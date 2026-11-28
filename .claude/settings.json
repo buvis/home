@@ -317,7 +317,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "bash \"$(ls -d \"$HOME\"/.claude/plugins/cache/ponytail/ponytail/*/hooks/ponytail-statusline.sh | sort -V | tail -n1)\""
+    "command": "bash \"$HOME/.config/herdr-app/mods/my-agents/claude-statusline.sh\""
   },
   "enabledPlugins": {
     "lua-lsp@claude-plugins-official": true,
@@ -370,10 +370,13 @@
       "effortLevel": "xhigh"
     },
     "claude-opus-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
     },
     "claude-sonnet-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "medium"
     }
   },
   "skipDangerousModePermissionPrompt": true,
