@@ -383,6 +383,8 @@ export default class ShipIt extends View {
 
   // ---- drawing
 
+  spinner(t, size = 13) { return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900); }
+
   icon(name, color, size = 14) { return svg(ICON(name)).size(size).flex_none().text_color(color); }
 
   sep(t) { return div().w(1).h(16).mx(12).flex_none().bg(t.border); }
@@ -399,7 +401,7 @@ export default class ShipIt extends View {
     return h_flex().id(id).h(26).px(9).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
       .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.background)
       .hover((s) => s.bg(t.hover)).on_click(onClick).when(Boolean(tip), (e) => e.tooltip(tip))
-      .child(spin ? svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(t.working).spin(900) : this.icon(icon, on ? t.accent : t.muted, 13))
+      .child(spin ? this.spinner(t) : this.icon(icon, on ? t.accent : t.muted, 13))
       .when(Boolean(label), (e) => e.child(div().text_color(t.foreground).child(label)))
       .children(extra ?? []);
   }
@@ -416,7 +418,7 @@ export default class ShipIt extends View {
       .when(Boolean(block), (e) => e.border_color(t.border).bg(t.background))
       .tooltip(block ?? `Merge #${this.pr.pr.number} into ${this.pr.pr.baseRefName}`)
       .child(this.merging || this.preparing
-        ? svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(t.working).spin(900)
+        ? this.spinner(t)
         : this.icon(merged ? "git-merge" : "rocket", block ? t.dim : t.solid_foreground, 13))
       .child(div().text_color(block ? t.dim : t.solid_foreground).font_semibold().child(this.merging || this.preparing ? "Shipping…" : merged ? "Shipped" : "Ship"));
   }
@@ -602,7 +604,7 @@ export default class ShipIt extends View {
     const p = this.pr;
     // While an agent writes the PR (until it shows, 5 minutes at most) or the web form opens: a spinner, and no second click.
     if (p?.kind === "none" && this.creating?.root === this.git?.root && Date.now() < this.creating.until) return h_flex().id("pr-create").h(26).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.border).bg(t.background)
-      .child(svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(t.working).spin(900))
+      .child(this.spinner(t))
       .child(div().text_color(t.muted).child("Creating PR…"));
     if (p?.kind === "none") return this.button("pr-create", t, { icon: "git-pull-request", label: "Create PR", tip: "Open a pull request for this branch on the remote host",
       onClick: (_e, cx) => {

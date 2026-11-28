@@ -574,7 +574,7 @@ export default class Review extends View {
         // While an agent writes the PR (until it shows, 5 minutes at most) or the web form opens: the strip's spinner, and no second click.
         this.creating?.root === this.root && Date.now() < this.creating.until
           ? h_flex().id("create").h(28).px(10).gap(6).flex_none().items_center().rounded(6).text_size(12).font_medium().border_1().border_color(t.border).bg(t.background)
-              .child(svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(t.working).spin(900))
+              .child(this.spinner(t))
               .child(div().text_color(t.muted).child("Creating PR…"))
           : this.button("create", t, "Create pull request", (_e, cx) => {
               const root = this.root, on = this.on;
