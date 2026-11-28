@@ -307,7 +307,8 @@ export default class Runway extends View {
   }
 
   // Draws the choices its opener sent. A choice starts its agent here; when the opener gave a
-  // `reply` key (another mod, such as the Issues panel), the choice goes back through shared state.
+  // `reply` key (another mod, such as the Issues panel), the choice and the switch's state go
+  // back through shared state as { key, unbound, at }.
   renderPicker(t) {
     const { title, tips = [], choices, reply, folder, on, paths } = this.picker;
     // "No sandbox" is off each time the popup opens. On, run-agent gets --no-sandbox (the *-unbound
@@ -315,12 +316,12 @@ export default class Runway extends View {
     const open = Boolean(this.unbound);
     const mark = open ? t.blocked : t.accent;
     // A popup is as tall as its content: without a fixed height the scrolling list collapses to nothing.
-    return v_flex().id("runway-pick").w_full().h(pickerHeight(choices, tips, !reply)).min_h(0).bg(t.popover).p(5).text_size(12.8)
+    return v_flex().id("runway-pick").w_full().h(pickerHeight(choices, tips, true)).min_h(0).bg(t.popover).p(5).text_size(12.8)
       .child(div().flex_none().px(9).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(title))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .when(!choices.length, (e) => e.child(div().px(9).py(6).text_color(t.dim).child("No agents available")))
         .children(choices.map((c) => {
-          const fixed = open && c.argv?.[0] !== "run-agent";
+          const fixed = open && Boolean(c.argv) && c.argv[0] !== "run-agent";
           const off = c.disabled || fixed;
           return h_flex().id(`pick-${idOf(c.key)}`).h(31).flex_none().px(9).gap(10).rounded(7).items_center()
             .text_color(t.foreground)
@@ -329,7 +330,7 @@ export default class Runway extends View {
             .on_click(() => {
               if (off) return;
               closeOverlay(props().overlay);
-              if (reply) setShared(reply, { key: c.key, at: Date.now() });
+              if (reply) setShared(reply, { key: c.key, unbound: open, at: Date.now() });
               else launch({ folder, on, paths, name: c.name_tab, task: c.task,
                 argv: open ? [c.argv[0], "--no-sandbox", ...c.argv.slice(1)] : c.argv });
             })
@@ -339,14 +340,13 @@ export default class Runway extends View {
             .child(div().flex_none().text_size(11).text_color(mark).child(fixed ? "sandbox only" : c.via));
         })))
       .children(tips.map((tip) => div().flex_none().px(9).py(2).text_size(11).text_color(t.dim).child(tip)))
-      .when(!reply, (e) => e
-        .child(div().flex_none().h(1).mx(4).my(3).bg(t.border))
-        .child(h_flex().id("pick-unbound").h(31).flex_none().px(9).gap(10).rounded(7).items_center().cursor_pointer()
-          .text_color(open ? t.blocked : t.muted).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { this.unbound = !open; cx.notify(); })
-          .child(div().w(14).h(14).flex_none().rounded(3).border_1().border_color(open ? t.blocked : t.input)
-            .when(open, (b) => b.bg(t.blocked)))
-          .child(div().flex_1().child("No sandbox"))));
+      .child(div().flex_none().h(1).mx(4).my(3).bg(t.border))
+      .child(h_flex().id("pick-unbound").h(31).flex_none().px(9).gap(10).rounded(7).items_center().cursor_pointer()
+        .text_color(open ? t.blocked : t.muted).hover((s) => s.bg(t.selected))
+        .on_click((_e, cx) => { this.unbound = !open; cx.notify(); })
+        .child(div().w(14).h(14).flex_none().rounded(3).border_1().border_color(open ? t.blocked : t.input)
+          .when(open, (b) => b.bg(t.blocked)))
+        .child(div().flex_1().child("No sandbox")));
   }
 
   askLane(card, snap, key, cx) {

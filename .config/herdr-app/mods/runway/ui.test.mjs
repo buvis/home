@@ -659,7 +659,7 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   assert.equal(spec.kind, "popup");
 
   const popup = popupOf({Runway}, spec);
-  assert.match(norm(popup), /^Solve #294 with Codex$/, "title and agents only: no sandbox switch, the panel starts the agent");
+  assert.match(norm(popup), /^Solve #294 with Codex No sandbox$/, "title, agents and the sandbox switch");
   const row = buttonOf(popup, "Codex");
   assert.deepEqual(walk(row).filter((n) => n.path).map((n) => n.path), ["icons/codex.svg"]);
   await click(row);
@@ -670,6 +670,17 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   view.takePick(makeCx());
   await settle();
   assert.equal(sent.length, 1, "an answer is used once");
+
+  // With the popup's No sandbox switch on, the panel starts the agent through run-agent --no-sandbox.
+  t.mock.timers.setTime(10_001);
+  action("send-to-agent").on.on_click(null, makeCx());
+  const second = popupViewOf({Runway}, calls.overlay.at(-1));
+  await click(walk(second.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound")));
+  await click(buttonOf(second.render(), "Codex"));
+  view.takePick(makeCx());
+  await settle();
+  assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex"]}]);
+  assert.deepEqual(agent.run, ["run-agent", "codex"], "the listed agent is not changed");
 });
 
 test("the strip counts active Runway items while the panel is closed and orders its actions", async () => {

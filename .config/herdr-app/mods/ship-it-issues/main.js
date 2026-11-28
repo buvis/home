@@ -219,7 +219,7 @@ export default class Issues extends View {
         .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Solve", true, () => {
           if (this.busy) return;
           this.pickingAgent = issue.number;
-          openOverlay({ mod: "runway", kind: "popup", width: 280, height: 40 + Math.max(1, agents.length) * 31,
+          openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, agents.length) * 31, // title, rows, the "No sandbox" switch
             props: { picker: { title: `Solve #${issue.number} with`, reply: PICK,
               choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
         }))
@@ -239,7 +239,11 @@ export default class Issues extends View {
     const number = this.pickingAgent;
     this.pickingAgent = null;
     const issue = this.issues.find((i) => i.number === number);
-    const agent = (this.agents[this.on ?? ""] ?? []).find((a) => a.key === pick.key);
+    const found = (this.agents[this.on ?? ""] ?? []).find((a) => a.key === pick.key);
+    // The popup's "No sandbox" switch: run-agent --no-sandbox, as the *-unbound aliases do.
+    const agent = found && pick.unbound
+      ? { ...found, run: ["run-agent", "--no-sandbox", ...found.run.filter((a, i) => i > 0 || !/(^|[/\\])run-agent$/.test(a))] }
+      : found;
     if (issue && agent && Date.now() - pick.at < 5000) cx.spawn(async (cx) => this.work(issue, agent, cx));
   }
 
