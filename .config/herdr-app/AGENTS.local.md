@@ -72,6 +72,10 @@ you rename or replace one of them.
   (`copilot --model gemini-...`). Agent's note, checked the same day:
   `"run": []` in `programs.json` no longer hides an agent (`knownAgents()`
   gives the built-in `run` back). To hide an agent, uninstall its program.
+- **Autopilot loops stay in the sandbox.** The agent popup's `No sandbox`
+  switch does not apply to `autocodex` (the row shows `sandbox only`). The
+  unbound starts are for sessions that the person watches. Do not add a
+  bypass to `autocodex` or its driver. Decided 2026-11-28.
 - **Polls stop while the window is hidden.** A timer that runs a program
   checks `window()?.visible === false` first
   (`node --test tests/window-hidden.test.mjs`). `pager` is the exception: it
