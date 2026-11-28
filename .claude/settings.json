@@ -333,7 +333,8 @@
     "ponytail@ponytail": true,
     "loupe@buvis-plugins": true,
     "agoge@buvis-plugins": true,
-    "autopilot@buvis-plugins": true
+    "autopilot@buvis-plugins": true,
+    "specflow@buvis-agent-plugins": true
   },
   "extraKnownMarketplaces": {
     "buvis-plugins": {
@@ -347,6 +348,12 @@
       "source": {
         "source": "github",
         "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "buvis-agent-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "buvis/agent-plugins"
       }
     }
   },
