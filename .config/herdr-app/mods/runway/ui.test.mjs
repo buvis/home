@@ -636,23 +636,29 @@ test("both ship-it panels ignore expired, wrong-kind and already consumed reques
 
 test("the Issues panel's Solve opens Runway's agent popup and starts the agent chosen there, once", async (t) => {
   t.mock.timers.enable({apis: ["Date"], now: 10_000});
-  const calls = world({...LOCAL, agents: () => []});
+  const agent = {key: "codex", name: "Codex", run: ["run-agent", "codex"], icon: "icons/codex.svg", tint: true, installed: true};
+  const calls = world({...LOCAL, agents: () => Promise.resolve([agent])});
   const values = new Map();
   Object.assign(globalThis.__herdr, {shared: (key) => values.get(key), setShared: (key, value) => values.set(key, value)});
   const {default: Issues} = await import("../ship-it-issues/main.js");
   const {default: Runway} = await import("./main.js");
   const issue = {number: 294, title: "Markup error", author: "bob", labels: [], assignees: []};
-  const agent = {key: "codex", name: "Codex", run: ["run-agent", "codex"], icon: "icons/codex.svg", tint: true};
   const sent = [];
+  // The panel starts with no agent list: each Solve asks which agents are installed now.
   const view = Object.assign(new Issues(), {
-    agents: {"": [agent]}, issues: [issue], work: (i, a) => sent.push([i, a]),
+    agents: {}, issues: [issue], work: (i, a) => sent.push([i, a]),
   });
   const action = (id) => walk(expand(view.details(issue, null, null, {})))
     .find((node) => node.calls.some(([method, args]) => method === "id" && args[0] === `issue-${id}-294`));
 
   assert.equal(action("agent-codex"), undefined, "no agent list inside the panel");
   assert.equal(norm(action("send-to-agent")), "Solve");
+  assert.equal(calls.knownAgents.length, 0, "no listing before Solve");
   action("send-to-agent").on.on_click(null, makeCx());
+  assert.equal(norm(action("send-to-agent")), "Listing agents…", "the button shows the wait");
+  await settle();
+  assert.equal(norm(action("send-to-agent")), "Solve");
+  assert.equal(calls.knownAgents.length, 1);
   assert.deepEqual(sent, [], "opening the popup starts nothing");
   const spec = calls.overlay.at(-1);
   assert.equal(spec.mod, "runway");
@@ -674,6 +680,8 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   // With the popup's No sandbox switch on, the panel starts the agent through run-agent --no-sandbox.
   t.mock.timers.setTime(10_001);
   action("send-to-agent").on.on_click(null, makeCx());
+  await settle();
+  assert.equal(calls.knownAgents.length, 2, "each Solve lists the agents again");
   const second = popupViewOf({Runway}, calls.overlay.at(-1));
   await click(walk(second.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound")));
   await click(buttonOf(second.render(), "Codex"));
@@ -681,6 +689,10 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   await settle();
   assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex"]}]);
   assert.deepEqual(agent.run, ["run-agent", "codex"], "the listed agent is not changed");
+
+  // One word per action button.
+  assert.equal(norm(action("tree")), "Worktree");
+  assert.equal(norm(action("copy")), "Copy");
 });
 
 test("the strip counts active Runway items while the panel is closed and orders its actions", async () => {

@@ -76,15 +76,24 @@ export default class Issues extends View {
       } catch (e) { if (this.key() === context) this.error = String(e); }
       finally { if (this.loading === started) this.loading = 0; cx.notify(); }
     });
-    // The agents this machine has, once.
-    if (this.agents[on ?? ""] === undefined) {
-      this.agents[on ?? ""] = [];
-      cx.spawn(async (cx) => {
-        try { this.agents[on ?? ""] = await installedAgents(on); }
-        catch (e) { delete this.agents[on ?? ""]; this.error = this.error ?? `Agents: ${e}`; }
-        cx.notify();
-      });
-    }
+  }
+
+  // Lists the agents installed now (Herdr keeps that check for a minute), then opens the same
+  // agent popup as Runway's (its picker mode). The choice comes back in shared PICK.
+  askAgent(issue, cx) {
+    if (this.busy) return;
+    const on = this.on, back = backTo();
+    this.busy = { number: issue.number, step: "Listing agents…" }; cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const agents = this.agents[on ?? ""] = await installedAgents(on);
+        this.pickingAgent = issue.number;
+        openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, agents.length) * 31, // title, rows, the "No sandbox" switch
+          props: { picker: { title: `Solve #${issue.number} with`, reply: PICK,
+            choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
+      } catch (e) { notify({ title: "Couldn't list agents", body: String(e?.message ?? e) || "The agent check failed", level: "error", timeout: 8000, ...back }); }
+      finally { this.busy = null; cx.notify(); }
+    });
   }
 
   memoKey() { return `${this.context}#${this.filter}`; }
@@ -179,7 +188,7 @@ export default class Issues extends View {
   }
 
   details(issue, path, space, t) {
-    const busy = this.busy?.number === issue.number, agents = this.agents[this.on ?? ""] ?? [];
+    const busy = this.busy?.number === issue.number;
     const draft = this.draft?.number === issue.number ? this.draft : null;
     const body = (issue.body || "").replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
@@ -204,7 +213,7 @@ export default class Issues extends View {
         .child(div().child("Branch name"))
         .child(Input.new(draft.input).w_full().h(30).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
         .when(draft.existing && draft.existing !== branchFor(issue), (e) => e.child(
-          button("existing-branch", "git-branch", "Use existing branch", false, () => {
+          button("existing-branch", "git-branch", "Existing", false, () => {
             if (!this.busy) { draft.input.set_value(draft.existing); draft.input.focus(); }
           }).tooltip(draft.existing)))
         .child(h_flex().gap(6).flex_wrap()
@@ -212,22 +221,15 @@ export default class Issues extends View {
             if (!this.busy) { this.draft = null; cx.notify(); }
           }))
           .child(button("confirm-branch", busy ? "loader" : "git-branch-plus",
-            busy ? this.busy.step : draft.agent ? `Create and start ${draft.agent.name}` : "Create worktree", true,
+            busy ? this.busy.step : "Create", true,
             (cx) => this.confirmBranch(issue, draft, cx))))))
       .when(!draft, (e) => e.child(h_flex().pt(3).gap(6).flex_wrap()
-        // The same agent popup as Runway's (its picker mode): the choice comes back in shared PICK.
-        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Solve", true, () => {
-          if (this.busy) return;
-          this.pickingAgent = issue.number;
-          openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, agents.length) * 31, // title, rows, the "No sandbox" switch
-            props: { picker: { title: `Solve #${issue.number} with`, reply: PICK,
-              choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
-        }))
-        .child(button("tree", path ? "folder" : "git-branch-plus", path ? (space ? "Go to space" : "Open worktree") : "Create worktree", false, (cx) => {
+        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Solve", true, (cx) => this.askAgent(issue, cx)))
+        .child(button("tree", path ? "folder" : "git-branch-plus", path ? (space ? "Space" : "Open") : "Worktree", false, (cx) => {
           this.pickingAgent = null; this.work(issue, null, cx);
         }))
         .child(button("host", "external-link", FORGE_NAME[this.forge] ?? "Open", false, (cx) => cx.open_url(issue.url)))
-        .child(button("copy", "copy", "Copy link", false, () => this.copy(issue)))));
+        .child(button("copy", "copy", "Copy", false, () => this.copy(issue)))));
   }
 
   // The popup answered: start the chosen agent on the issue that asked. An answer is used once,
