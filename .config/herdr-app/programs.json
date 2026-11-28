@@ -8,9 +8,6 @@
         "--trust-all-tools"
       ]
     },
-    "gemini": {
-      "run": []
-    },
     "claude": {
       "run": [
         "run-agent",

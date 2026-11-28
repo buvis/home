@@ -37,7 +37,7 @@ const hooks = registerHooks({
       } };
     `;
     else if (name === "herdr") {
-      const names = "exec run spaces panes appHome knownAgents focused home layout shared setShared notify agents hc window readTextFile theme nextCommand checking".split(" ");
+      const names = "exec run spaces panes appHome knownAgents focused home layout shared setShared notify agents hc window readTextFile theme nextCommand checking openOverlay".split(" ");
       stub = names.map((name) => `export const ${name} = globalThis.issueWorktreeTest.${name};`).join("\n");
     } else return next(name, context);
     return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };

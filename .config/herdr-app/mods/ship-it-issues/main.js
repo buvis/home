@@ -9,13 +9,14 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { exec, shared, setShared, notify, theme, nextCommand, checking } from "herdr";
+import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
 import { READ, location, ago, panelShown, Recent, tilde, backTo } from "./data.js";
 import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, places, spaceAt, ensureWorktree, installedAgents, openWorktree } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
 const FILTERS = [["all", "All"], ["mine", "Assigned to me"]];
 const PAGE = 15;
+const PICK = "ship-it.pick"; // shared: the agent chosen in Runway's picker popup, { key, at }
 
 export default class Issues extends View {
   init(_p, cx) {
@@ -23,6 +24,7 @@ export default class Issues extends View {
     this.expanded = null; this.agents = {}; // installed agents by machine
     this.memo = new Recent(12);
     this.bumpSeen = shared("ship-it.bump"); // the bar saw a PR or an issue appear, merge or close: ask again
+    this.pickSeen = shared(PICK)?.at; // the agent popup's last answer, already handled
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(120000, (cx) => this.refresh(cx));
@@ -179,7 +181,6 @@ export default class Issues extends View {
   details(issue, path, space, t) {
     const busy = this.busy?.number === issue.number, agents = this.agents[this.on ?? ""] ?? [];
     const draft = this.draft?.number === issue.number ? this.draft : null;
-    const picking = this.pickingAgent === issue.number;
     const body = (issue.body || "").replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
     const button = (id, icon, label, primary, click) => h_flex().id(`issue-${id}-${issue.number}`).h(26).px(9).gap(6).items_center().flex_none().rounded(6).cursor_pointer().text_size(12)
@@ -214,25 +215,36 @@ export default class Issues extends View {
             busy ? this.busy.step : draft.agent ? `Create and start ${draft.agent.name}` : "Create worktree", true,
             (cx) => this.confirmBranch(issue, draft, cx))))))
       .when(!draft, (e) => e.child(h_flex().pt(3).gap(6).flex_wrap()
-        .child(button("send-to-agent", busy ? "loader" : picking ? "x" : "rocket", busy ? this.busy.step : picking ? "Cancel" : "Send to agent…", !picking, (cx) => {
+        // The same agent popup as Runway's (its picker mode): the choice comes back in shared PICK.
+        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Send", true, () => {
           if (this.busy) return;
-          this.pickingAgent = picking ? null : issue.number; cx.notify();
+          this.pickingAgent = issue.number;
+          openOverlay({ mod: "runway", kind: "popup", width: 280, height: 40 + Math.max(1, agents.length) * 31,
+            props: { picker: { title: `Send #${issue.number} to`, reply: PICK,
+              choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
         }))
         .child(button("tree", path ? "folder" : "git-branch-plus", path ? (space ? "Go to space" : "Open worktree") : "Create worktree", false, (cx) => {
           this.pickingAgent = null; this.work(issue, null, cx);
         }))
         .child(button("host", "external-link", FORGE_NAME[this.forge] ?? "Open", false, (cx) => cx.open_url(issue.url)))
-        .child(button("copy", "copy", "Copy link", false, () => this.copy(issue)))))
-      .when(!draft && picking, (e) => e.child(v_flex().gap(4).p(6).rounded(6).border_1().border_color(t.border).bg(t.popover)
-        .child(div().px(4).child("Choose an agent"))
-        .children(agents.map((agent) => button(`agent-${agent.key}`, "rocket", agent.name, false, (cx) => {
-          if (this.busy || this.pickingAgent !== issue.number) return;
-          this.pickingAgent = null; this.work(issue, agent, cx);
-        })))
-        .when(!agents.length, (list) => list.child(div().px(4).child("No agents available")))));
+        .child(button("copy", "copy", "Copy link", false, () => this.copy(issue)))));
+  }
+
+  // The popup answered: start the chosen agent on the issue that asked. An answer is used once,
+  // and only while it is fresh and its issue is still listed.
+  takePick(cx) {
+    const pick = shared(PICK);
+    if (!pick || pick.at === this.pickSeen) return;
+    this.pickSeen = pick.at;
+    const number = this.pickingAgent;
+    this.pickingAgent = null;
+    const issue = this.issues.find((i) => i.number === number);
+    const agent = (this.agents[this.on ?? ""] ?? []).find((a) => a.key === pick.key);
+    if (issue && agent && Date.now() - pick.at < 5000) cx.spawn(async (cx) => this.work(issue, agent, cx));
   }
 
   render(cx) {
+    this.takePick(cx);
     const show = shared("runway.show"); if (show?.kind === "issue" && show.at !== this.showSeen && Date.now() - show.at < 5000) { this.showSeen = show.at; if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; } this.expanded = show.number; this.draft = null; this.pickingAgent = null; }
     const bump = shared("ship-it.bump");
     if (bump !== this.bumpSeen) { this.bumpSeen = bump; if (this.shown()) this.refresh(cx, true, true); else this.stale = true; }
