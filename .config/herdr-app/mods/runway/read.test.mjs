@@ -139,6 +139,27 @@ test("specflow_hosts_caches_each_machine_separately", async () => {
   assert.equal(fake.calls.length, before);
 });
 
+test("snapshot_reads_a_pm_folder_outside_any_git_repo", async () => {
+  const {mkdtempSync, mkdirSync, writeFileSync, realpathSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const {execFile} = await import("node:child_process");
+  const proj = `${realpathSync(mkdtempSync(`${tmpdir()}/runway-`))}/proj`;
+  mkdirSync(`${proj}/docs/dev/project-management/prds/backlog`, {recursive: true});
+  mkdirSync(`${proj}/sub`);
+  writeFileSync(`${proj}/docs/dev/project-management/prds/backlog/00001-x.md`, "# X\n");
+  globalThis.__herdr = {
+    exec: (command, args, {cwd}) => new Promise((resolve) => execFile(command, args,
+      {cwd, env: {...process.env, GIT_CEILING_DIRECTORIES: proj}},
+      (e, stdout, stderr) => resolve({code: e ? e.code ?? 1 : 0, stdout, stderr}))),
+    readTextFile: async () => { throw new Error("missing"); },
+  };
+  const {snapshot} = await freshReader();
+  const snap = await snapshot(`${proj}/sub`, null);
+  assert.equal(snap.root, proj);
+  assert.equal(snap.git, false, "no lanes without git");
+  assert.deepEqual(snap.checkouts.map((c) => [c.path, c.main, c.buckets.backlog]), [[proj, true, ["00001-x.md"]]]);
+});
+
 function fakeAgents(result) {
   const calls = [];
   globalThis.__herdr = {

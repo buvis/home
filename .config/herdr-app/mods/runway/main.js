@@ -488,7 +488,7 @@ export default class Runway extends View {
         })
         .child(label);
     // A held main spec is still a main spec; parked PRDs get Un-park, not a lane.
-    const lane = local && card.main &&
+    const lane = local && card.main && snap.git &&
       (card.kind === "spec" || (card.kind === "prd" && card.stage === "backlog" && card.group !== "parked"));
     const draft = lane && this.laneDraft?.key === key ? this.laneDraft : null;
     const buttons = [

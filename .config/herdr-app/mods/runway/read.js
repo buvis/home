@@ -45,15 +45,28 @@ async function checkout(t, l, on, script) {
     state, wave, specs, specsDir: conf?.specsDir ?? null };
 }
 
-export async function snapshot(cwd, on) {
+// Nearest folder at or above cwd holding the PM tree: a project tracked outside its own
+// repo (a bare dotfiles repo's subtree, like ~/.claude) has no `git rev-parse` toplevel.
+const PM_ROOT = `d=$PWD; while :; do [ -d "$d/${PM}" ] && { printf %s "$d"; exit 0; }; [ "$d" = / ] && exit 1; d=$(dirname "$d"); done`;
+
+async function gitTrees(cwd, on) {
   const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-  if (top?.code !== 0) return null;
+  if (top?.code !== 0) {
+    const pm = await exec("sh", ["-c", PM_ROOT], { cwd, on }).catch(() => null);
+    return pm?.code === 0 ? { git: false, trees: [{ path: pm.stdout, branch: null, main: true }], branches: [] } : null;
+  }
   const wl = await exec("git", [...READ, "worktree", "list", "--porcelain"], { cwd, on });
   if (wl.code !== 0) throw new Error(wl.stderr.trim() || "git worktree list failed");
   const refs = await exec("git", [...READ, "for-each-ref", "--format=%(refname:short)", "refs/heads"], { cwd, on });
-  const trees = parseWorktrees(wl.stdout);
+  return { git: true, trees: parseWorktrees(wl.stdout), branches: refs.stdout.split("\n").filter(Boolean) };
+}
+
+export async function snapshot(cwd, on) {
+  const g = await gitTrees(cwd, on);
+  if (!g) return null;
+  const { trees } = g;
   const root = trees[0].path;
-  const base = { root, repo: root.split("/").pop(), on, branches: refs.stdout.split("\n").filter(Boolean) };
+  const base = { root, repo: root.split("/").pop(), on, git: g.git, branches: g.branches };
   // A rejected exec (folder gone) skips that checkout.
   const outs = await Promise.all(trees.map((t) => exec("sh", ["-c", SCRIPT], { cwd: t.path, on }).then((r) => r.stdout, () => null)));
   const found = trees.map((t, i) => outs[i] !== null && { t, out: outs[i] }).filter(Boolean);
