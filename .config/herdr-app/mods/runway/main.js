@@ -1,10 +1,10 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { run, exec, appHome, readTextFile, notify as notifyRaw, openOverlay, theme, watchFolder, focused, checking } from "herdr";
+import { run, exec, appHome, readTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, focused, checking } from "herdr";
 import { notify, home, window, props, shared, setShared } from "herdr";
-import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor } from "./model.js";
+import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf } from "./model.js";
 import { snapshot, texts, repos, location, panelShown, places, spaceAt, installedAgents, specflowHosts } from "./read.js";
-import { pickOf, startLabel, startFor } from "./start.js";
+import { pickOf, startLabel, startWord, startFor, actionStartFor } from "./start.js";
 import { laneBranch, planLane, openLane, actionFor } from "./lane.js";
 
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support (fixed path; exec takes argv, no shell)
@@ -14,6 +14,44 @@ const busy = (t, text) => h_flex().p(8).gap(6).items_center().text_color(t.dim).
 const idOf = (s) => s.replace(/[^A-Za-z0-9_-]/g, "_");
 const PRDS = "docs/dev/project-management/prds";
 const LOOP = { name: "autoclaude", argv: ["autoclaude"] };
+
+// Colors: one per kind of card, one per stage, one per kind of chip. All from the theme.
+const tint = (c, alpha = "26") => (/^#[0-9a-f]{6}$/i.test(c) ? c + alpha : c);
+const kindColor = (kind, t) => ({ prd: t.accent, spec: t.ansi5, idea: t.ansi3 })[kind] ?? t.muted;
+const chipColor = (type, t) => ({ branch: t.ansi2, worktree: t.ansi2, issue: t.ansi4, pr: t.ansi4, ref: t.ansi4 })[type] ?? t.muted;
+function stageColor(card, t) {
+  if (card.group === "parked") return t.dim;
+  const s = card.stage;
+  if (s === "paused") return t.blocked;
+  if (s === "backlog" || s === "idea") return t.idle;
+  if (s === "review") return t.ansi4;
+  if (s === "closed" || s === "done") return t.done;
+  return t.working;
+}
+
+// The argv a start really runs: every agent goes through run-agent (the sandbox launcher).
+function argvFor(start, agent) {
+  const argv = [...start.argv];
+  // autocodex and the whole-queue autoclaude are shell functions that call run-agent themselves.
+  const direct = agent && argv[0] !== "autocodex";
+  if (direct && !/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
+  if (direct && agent.key === "codex" && !argv.includes("--no-daemon")) {
+    argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
+  }
+  return argv;
+}
+
+// Starts a program in the checkout's space (a new tab), or in a new space when it has none.
+function launch({ folder, on, paths, name, argv, task }) {
+  const extra = task ? { task } : {};
+  const s = spaceAt(folder, places(on), paths);
+  if (s) {
+    run("space.select", { id: s.id });
+    run("tab.new", { space: s.id, folder, name, argv, ...extra });
+  } else {
+    run("space.new", { folder, tab: name, machine: on ?? "", argv, ...extra });
+  }
+}
 
 // Mutations take paths after "--"; a nonzero exit is an error with the program's message.
 // Only status 1 means absent; any other failure is unknown, never treated as absent.
@@ -70,6 +108,9 @@ async function buildCards(snap) {
 
 export default class Runway extends View {
   init(_props, cx) {
+    // The agent picker popup: it draws the choices its opener sent and starts the chosen one.
+    this.picker = props()?.picker ?? null;
+    if (this.picker) return;
     this.scope = "this";
     this.loc = null;
     this.context = null;
@@ -242,28 +283,65 @@ export default class Runway extends View {
   }
 
   startAgent(card, start, snap, agent) {
-    const task = start.task ? { task: start.task } : {};
-    const argv = [...start.argv];
-    // autocodex and the whole-queue autoclaude are shell functions that call run-agent themselves.
-    const direct = agent && argv[0] !== "autocodex";
-    if (direct && !/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-    if (direct && agent.key === "codex" && !argv.includes("--no-daemon")) {
-      argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
+    launch({ folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path),
+      name: start.name, argv: argvFor(start, agent), task: start.task });
+  }
+
+  // Opens the agent picker at the pointer. `startOf(agent, env)` gives each agent's start
+  // (start.js); `flow` names the workflow a gated start runs.
+  pickAgent(card, snap, title, flow, startOf, cx) {
+    const got = this.agentsBy.get(snap.on);
+    if (!got?.list) {
+      if (got?.error) {
+        notify({ title: "Runway", body: "Could not list agents", level: "error" });
+        this.loadAgents(snap.on, cx);
+        cx.notify();
+      }
+      return;
     }
-    const s = spaceAt(card.checkout, places(snap.on), snap.checkouts.map((c) => c.path));
-    if (s) {
-      run("space.select", { id: s.id });
-      run("tab.new", { space: s.id, folder: card.checkout, name: start.name, argv, ...task });
-    } else {
-      run("space.new", { folder: card.checkout, tab: start.name, machine: snap.on ?? "", argv, ...task });
-    }
+    const env = { on: snap.on, pick: card.pick, specflow: got.hosts ?? {} };
+    const choices = got.list.map((a) => {
+      const s = startOf(a, env);
+      return { key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: s.gated ? flow : "",
+        disabled: Boolean(s.disabled), tip: s.tip ?? null, name_tab: s.name, argv: argvFor(s, a), task: s.task ?? null };
+    });
+    const tips = [...new Set(choices.map((c) => c.tip).filter(Boolean))];
+    const height = 40 + Math.max(1, choices.length) * 31 + tips.length * 34;
+    openOverlay({
+      mod: "runway", kind: "popup", width: 280, height,
+      props: { picker: { title, tips, choices, height,
+        folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path) } },
+    });
+  }
+
+  renderPicker(t) {
+    const { title, tips, choices, height, folder, on, paths } = this.picker;
+    // A popup is as tall as its content: without a fixed height the scrolling list collapses to nothing.
+    return v_flex().id("runway-pick").w_full().h(height).min_h(0).bg(t.popover).p(5).text_size(12.8)
+      .child(div().flex_none().px(9).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(title))
+      .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
+        .when(!choices.length, (e) => e.child(div().px(9).py(6).text_color(t.dim).child("No agents available")))
+        .children(choices.map((c) =>
+          h_flex().id(`pick-${idOf(c.key)}`).h(31).flex_none().px(9).gap(10).rounded(7).items_center()
+            .text_color(t.foreground)
+            .when(c.disabled, (e) => e.opacity(0.5))
+            .when(!c.disabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.selected)))
+            .on_click(() => {
+              if (c.disabled) return;
+              closeOverlay(props().overlay);
+              launch({ folder, on, paths, name: c.name_tab, argv: c.argv, task: c.task });
+            })
+            .child(!c.icon ? div().w(14).flex_none()
+              : c.tint ? svg(c.icon).size(14).flex_none().text_color(t.foreground) : image(c.icon).size(14).flex_none())
+            .child(div().flex_1().min_w(0).truncate().child(c.name))
+            .child(div().flex_none().text_size(11).text_color(t.accent).child(c.via)))))
+      .children(tips.map((tip) => div().flex_none().px(9).py(2).text_size(11).text_color(t.dim).child(tip)));
   }
 
   askLane(card, snap, key, cx) {
     if (this.laning) return;
     const input = InputState.new({ value: laneBranch(card), placeholder: "Branch name" });
     const draft = this.laneDraft = { key, input };
-    this.pickingAgent = null;
     input.on("submit", (_e, cx) => this.openLaneFor(card, snap, draft, cx));
     cx.timer.after(0, () => { if (this.laneDraft === draft) input.focus(); });
     cx.notify();
@@ -434,8 +512,9 @@ export default class Runway extends View {
       return div().id(chipId).px(6).py(2).rounded(4).text_size(10).border_1().border_color(t.border).bg(t.raised).text_color(t.muted)
         .child(chip.label);
     }
-    return div().id(chipId).px(6).py(2).rounded(4).text_size(10).cursor_pointer().border_1().border_color(t.border).bg(t.raised).text_color(t.muted)
-      .hover((s) => s.bg(t.hover))
+    const color = chipColor(chip.type, t);
+    return div().id(chipId).px(6).py(2).rounded(4).text_size(10).cursor_pointer().border_1().border_color(tint(color, "55")).bg(tint(color, "1a")).text_color(color)
+      .hover((s) => s.bg(tint(color, "33")))
       .on_click((e, cx) => {
         cx.stop_propagation();
         this.clickChip(chip, card, snap, cx, e?.modifiers);
@@ -447,41 +526,52 @@ export default class Runway extends View {
     const isParked = card.group === "parked";
     const kind = KIND_NAMES[card.kind] ?? card.kind;
     const checkoutName = card.main ? "main" : card.checkout.split("/").pop();
-    const meta = [card.stage, card.detail, card.next ? `next: ${card.next}` : null, checkoutName].filter(Boolean).join(" · ");
+    const meta = [card.detail, card.next ? `next: ${card.next}` : null, checkoutName].filter(Boolean).join(" · ");
     const rootId = idOf(snap.root);
     const controls = this.renderControls(card, snap, t);
+    const kc = kindColor(card.kind, t), sc = stageColor(card, t);
+    const level = progressOf(card);
 
     return v_flex().id(`card-${rootId}-${card.id}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .when(isParked, (e) => e.opacity(0.6))
       .on_click((_e, _cx) => this.openCard(card))
       .child(h_flex().gap(6).items_center().min_w(0)
-        .child(div().flex_none().px(4).py(1).rounded(3).text_size(10).font_semibold().bg(t.raised).text_color(t.muted).child(kind))
+        .child(div().flex_none().px(4).py(1).rounded(3).text_size(10).font_semibold().bg(tint(kc)).text_color(kc).child(kind))
+        .when(isParked, (e) => e.child(div().flex_none().px(4).py(1).rounded(3).text_size(10).font_semibold()
+          .bg(tint(t.blocked)).text_color(t.blocked).child("on hold")))
         .child(div().flex_none().text_size(11).text_color(t.dim).child(card.number))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(card.title)))
       .child(h_flex().gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
-        .child(div().min_w(0).truncate().child(meta)))
+        .child(div().flex_none().w(6).h(6).rounded(3).bg(sc))
+        .child(div().flex_none().text_color(sc).child(card.stage))
+        .child(div().flex_1().min_w(0).truncate().child(meta && `· ${meta}`))
+        // Four rising bars, like signal strength: how close the card is to done.
+        .when(level !== null, (e) => e.child(h_flex().id(`bars-${rootId}-${card.id}`).flex_none().gap(1).items_end()
+          .children([4, 6, 8, 10].map((h, i) => div().w(3).h(h).rounded(1).bg(i < level ? sc : t.border))))))
       .when(isParked && Boolean(card.reason), (e) =>
         e.child(div().text_size(11).text_color(t.dim).truncate().child(card.reason)))
       .when(card.chips.length > 0, (e) =>
         e.child(h_flex().gap(4).flex_wrap().items_center().pt(2)
           .children(card.chips.map((chip) => this.renderChip(chip, card, snap, t)))))
-      .when(Boolean(controls), (e) => e.child(controls))
-      .when(Boolean(startLabel(card)) && this.laneDraft?.key !== this.cardKey(card, snap), (e) => e.child(this.renderStart(card, snap, t)));
+      .when(Boolean(controls), (e) => e.child(controls));
   }
 
-  // Worktree and housekeeping actions, with a busy ring during changes.
+  // The card's next step (which asks for an agent), worktree and housekeeping actions,
+  // with a busy ring during changes and while the agents are listed.
   renderControls(card, snap, t) {
     const key = this.cardKey(card, snap);
-    const claude = this.agentsBy.get(snap.on)?.list?.find((a) => a.key === "claude");
+    const got = this.agentsBy.get(snap.on);
+    const listing = !got || Boolean(got.loading);
     const local = snap.on === null;
     const action = actionFor(card, card.fm, { specflow: card.config });
-    const needsClaude = action?.kind === "agent" && !claude;
-    const button = (id, label, act, disabled) =>
-      div().id(idOf(`${id}-${snap.root}-${card.id}`)).px(6).py(2).rounded(4)
-        .border_1().border_color(t.border).bg(t.raised).text_color(t.foreground)
+    const asks = action?.kind === "agent";
+    const button = (id, label, act, disabled, primary) =>
+      div().id(idOf(`${id}-${snap.root}-${card.id}`)).px(6).py(2).rounded(4).border_1()
+        .border_color(primary ? tint(t.accent, "80") : t.border).bg(primary ? tint(t.accent) : t.raised)
+        .text_color(primary ? t.accent : t.foreground)
         .when(disabled, (e) => e.opacity(0.5))
-        .when(!disabled, (e) => e.cursor_pointer().hover((st) => st.bg(t.hover)))
+        .when(!disabled, (e) => e.cursor_pointer().hover((st) => st.bg(primary ? tint(t.accent, "40") : t.hover)))
         .on_click((_e, cx) => {
           cx.stop_propagation();
           if (!disabled) act(cx);
@@ -491,18 +581,22 @@ export default class Runway extends View {
     const lane = local && card.main && snap.git &&
       (card.kind === "spec" || (card.kind === "prd" && card.stage === "backlog" && card.group !== "parked"));
     const draft = lane && this.laneDraft?.key === key ? this.laneDraft : null;
+    const label = this.laneDraft?.key === key ? null : startWord(card);
     const buttons = [
-      lane && !draft && button("lane", "Create worktree", (cx) => this.askLane(card, snap, key, cx), this.laning),
-      action && button("action", action.label, (cx) => (action.kind === "move"
-        ? this.unpark(card, snap, key, cx)
-        : this.startAgent(card, { name: `${card.number} ${claude.name}`, argv: claude.run, task: action.task }, snap, claude)),
-      Boolean(action.disabled || needsClaude)),
+      label && button("start", label, (cx) => this.pickAgent(card, snap, `${startLabel(card)} · ${card.number}`,
+        card.kind === "spec" ? "specflow" : "autopilot", (a, env) => startFor(card, a, env), cx), listing, true),
+      action && button("action", action.label, (cx) => (asks
+        ? this.pickAgent(card, snap, `${action.label} · ${card.number}`,
+          action.task.startsWith("/specflow:") ? "specflow" : "", (a, env) => actionStartFor(action, card, a, env), cx)
+        : this.unpark(card, snap, key, cx)),
+      Boolean(action.disabled || (asks && listing)), asks),
+      lane && !draft && button("lane", "Worktree", (cx) => this.askLane(card, snap, key, cx), this.laning),
     ].filter(Boolean);
     if (!buttons.length && !draft) return null;
-    const tip = action?.tip ?? (needsClaude ? "Needs Claude Code" : null);
+    const tip = action?.tip ?? null;
     return v_flex().gap(3).pt(2).text_size(11)
       .child(h_flex().gap(4).flex_wrap().items_center().children(buttons)
-        .when(this.busy.has(key), (e) => e.child(ring(t))))
+        .when(this.busy.has(key) || (listing && Boolean(label || asks)), (e) => e.child(ring(t))))
       .when(Boolean(draft), (e) => e.child(v_flex().gap(4)
         .on_click((_e, cx) => cx.stop_propagation())
         .on_key_down((event, cx) => {
@@ -513,51 +607,12 @@ export default class Runway extends View {
         .child(Input.new(draft.input).w_full().h(30).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
         .child(h_flex().gap(4)
           .child(button("cancel-lane", "Cancel", (cx) => { this.laneDraft = null; cx.notify(); }, this.laning))
-          .child(button("confirm-lane", "Create worktree", (cx) => this.openLaneFor(card, snap, draft, cx), this.laning)))))
+          .child(button("confirm-lane", "Create", (cx) => this.openLaneFor(card, snap, draft, cx), this.laning)))))
       .when(Boolean(tip), (e) => e.child(div().text_color(t.dim).child(tip)));
   }
 
   cardKey(card, snap) {
     return JSON.stringify([snap.on, snap.root, card.checkout, card.id]);
-  }
-
-  renderStart(card, snap, t) {
-    const got = this.agentsBy.get(snap.on);
-    const key = this.cardKey(card, snap);
-    const picking = this.pickingAgent === key;
-    const env = { on: snap.on, pick: card.pick, specflow: got?.hosts ?? {} };
-    const starts = (got?.list ?? []).map((a) => [a, startFor(card, a, env)]);
-    const tips = picking ? [...new Set(starts.map(([, s]) => s.tip).filter(Boolean))] : [];
-    return v_flex().gap(3).pt(2).text_size(11)
-      .child(h_flex().gap(4).flex_wrap().items_center()
-        .child(div().text_color(t.dim).child(startLabel(card)))
-        .child(div().id(idOf(`send-${key}`)).px(6).py(2).rounded(4)
-          .border_1().border_color(t.border).bg(t.raised).text_color(t.foreground)
-          .cursor_pointer().hover((st) => st.bg(t.hover))
-          .on_click((_e, cx) => {
-            cx.stop_propagation();
-            this.pickingAgent = picking ? null : key; cx.notify();
-          }).child(picking ? "Cancel" : "Send to agent…")))
-      .when(picking, (e) => e.child(v_flex().gap(4).p(6).rounded(6).border_1().border_color(t.border).bg(t.popover)
-        .child(div().px(4).child("Choose an agent"))
-        .when(!got || got.loading, (list) => list.child(busy(t, "Checking installed agents…")))
-        .when(Boolean(got?.error), (list) => list.child(div().text_color(t.dim).child("Could not list agents")))
-        .when(got?.list?.length === 0, (list) => list.child(div().text_color(t.dim).child("No agents available")))
-        .children(starts.map(([a, s]) =>
-          div().id(idOf(`start-${snap.root}-${card.id}-${a.key}`)).px(6).py(2).rounded(4)
-            .border_1().border_color(t.border).bg(t.raised).text_color(t.foreground)
-            .when(s.disabled, (e) => e.opacity(0.5))
-            .when(!s.disabled, (e) => e.cursor_pointer().hover((st) => st.bg(t.hover)))
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              if (!s.disabled && this.pickingAgent === key) {
-                this.pickingAgent = null;
-                this.startAgent(card, s, snap, a);
-                cx.notify();
-              }
-            })
-            .child(s.gated ? a.name : `${a.name} · ungated`)))))
-      .children(tips.map((tip) => div().text_color(t.dim).child(tip)));
   }
 
   renderGroups(snap, cards, t) {
@@ -570,13 +625,13 @@ export default class Runway extends View {
 
     if (prds.length > 0) {
       elements.push(
-        div().id(`group-prds-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(t.muted).child("PRDs"),
+        div().id(`group-prds-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(kindColor("prd", t)).child("PRDs"),
         ...prds.map((c) => this.renderCard(c, snap, t))
       );
     }
     if (specs.length > 0 || snap.specflow === "missing") {
       elements.push(
-        div().id(`group-specs-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(t.muted).child("Specs")
+        div().id(`group-specs-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(kindColor("spec", t)).child("Specs")
       );
       if (snap.specflow === "missing") {
         elements.push(div().id(`missing-specflow-${rootId}`).px(10).py(4).text_size(12).text_color(t.dim).child("specflow not found"));
@@ -585,7 +640,7 @@ export default class Runway extends View {
     }
     if (ideas.length > 0) {
       elements.push(
-        div().id(`group-ideas-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(t.muted).child("Ideas"),
+        div().id(`group-ideas-${rootId}`).px(10).pt(8).pb(2).text_size(11).font_semibold().text_color(kindColor("idea", t)).child("Ideas"),
         ...ideas.map((c) => this.renderCard(c, snap, t))
       );
     }
@@ -600,7 +655,7 @@ export default class Runway extends View {
             cx.notify();
           })
           .child(div().text_size(10).text_color(t.dim).child(open ? "▾" : "▸"))
-          .child(div().text_size(11).font_semibold().text_color(t.muted).child(`Parked (${parked.length})`))
+          .child(div().text_size(11).font_semibold().text_color(t.blocked).child(`Parked (${parked.length})`))
       );
       if (open) {
         elements.push(...parked.map((c) => this.renderCard(c, snap, t)));
@@ -615,11 +670,11 @@ export default class Runway extends View {
     return h_flex().id(`repo-${idOf(snap.root)}`).px(10).pt(8).pb(2).gap(8).items_center()
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(13).text_color(t.foreground).child(snap.repo))
       .when(Boolean(next), (e) => e.child(div().id(`run-queue-${idOf(snap.root)}`).flex_none().px(6).py(2).rounded(4)
-        .border_1().border_color(t.border).bg(t.raised).text_size(11).text_color(t.foreground)
-        .cursor_pointer().hover((st) => st.bg(t.hover))
+        .border_1().border_color(tint(t.accent, "80")).bg(tint(t.accent)).text_size(11).text_color(t.accent)
+        .cursor_pointer().hover((st) => st.bg(tint(t.accent, "40")))
         .tooltip(`Resumes work in progress, then implements backlog PRDs in ${next.checkout}`)
         .on_click(() => this.startAgent(next, LOOP, snap))
-        .child("Implement backlog")));
+        .child("Implement")));
   }
 
   renderContent(t) {
@@ -645,6 +700,7 @@ export default class Runway extends View {
   }
 
   render(cx) {
+    if (this.picker) return this.renderPicker(theme());
     if (this.countOnly) {
       this.refreshCount(cx);
       return div();
@@ -664,7 +720,8 @@ export default class Runway extends View {
     return v_flex().id("runway").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().whitespace_nowrap().child("Runway"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).whitespace_nowrap().child(String(count)))
+        .child(div().px(5).py(1).rounded(4).text_size(10).font_semibold().whitespace_nowrap()
+          .bg(count ? tint(t.accent) : t.raised).text_color(count ? t.accent : t.muted).child(String(count)))
         .child(div().flex_1())
         .when(this.loading, (e) => e.child(ring(t)))
         .child(div().id("runway-scope-chip").px(8).py(2).rounded(6).text_size(11).cursor_pointer()

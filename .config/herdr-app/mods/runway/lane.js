@@ -85,7 +85,7 @@ export function actionFor(card, fm, env) {
   }
   if (card.kind === "idea") {
     return env.specflow
-      ? { label: "Create spec", kind: "agent", task: `/specflow:spec-workflow Create a spec for ${itemName(card)}` }
+      ? { label: "Spec", kind: "agent", task: `/specflow:spec-workflow Create a spec for ${itemName(card)}` }
       : { label: "Elicit", kind: "agent", task: `/elicit-requirements ${card.number}` };
   }
   return null;

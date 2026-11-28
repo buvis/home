@@ -251,7 +251,7 @@ export function world({on = null, checkouts, spaces, focusedPane, agents, specfl
   const w = {on, home, specflowDirs, branches, specLinks: new Map(), unknownGit: [], checkouts: checkouts.map((c) => ({...c}))};
   w.fs = seed(w.checkouts, specflowDirs);
   w.fs.set(`${home}/.config/herdr-app/settings.json`, JSON.stringify({worktrees: {directory: worktreeDirectory}}));
-  const calls = {exec: [], run: [], notify: [], unknownGit: w.unknownGit};
+  const calls = globalThis.__calls = {exec: [], run: [], notify: [], overlay: [], unknownGit: w.unknownGit};
   globalThis.__herdr = {
     ...host(spaces, focusedPane, on, home),
     exec: async (command, args = [], options = {}) => {
@@ -263,6 +263,7 @@ export function world({on = null, checkouts, spaces, focusedPane, agents, specfl
     knownAgents: () => agents(),
     run: (name, args) => { calls.run.push([name, args]); return null; },
     notify: (n) => { calls.notify.push(n); return null; },
+    openOverlay: (spec) => { calls.overlay.push(spec); return "o1"; },
   };
   return {calls, fs: w.fs};
 }
@@ -275,7 +276,27 @@ export async function openPanel() {
   const view = new Runway({});
   view.init?.({}, makeCx());
   await settle();
-  return {render: () => expand(view.render(makeCx()))};
+  return {render: () => expand(view.render(makeCx())), Runway};
+}
+// The agent popup the last step button opened (a second copy of the mod with the overlay's props),
+// or null when no popup is waiting.
+export function popup(panel) {
+  const spec = globalThis.__calls.overlay.pop();
+  if (!spec) return null;
+  const props = globalThis.__herdr.props;
+  globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
+  const view = new panel.Runway({});
+  view.init?.({}, makeCx());
+  const tree = expand(view.render(makeCx()));
+  globalThis.__herdr.props = props;
+  return tree;
+}
+// The popup's row for the agent called `name` (its text starts with the name).
+export const rowOf = (tree, name) => walk(tree).slice(1).find((n) => n.on.on_click && norm(n).split(" ")[0] === name);
+// Clicks that agent in the waiting popup; false when there is no popup or no such agent.
+export async function choose(panel, name) {
+  const row = rowOf(popup(panel), name);
+  return row ? click(row) : false;
 }
 
 const agent = (key, name, run) => ({key, name, run, installed: true, icon: null, tint: false, tile: null,
@@ -329,8 +350,8 @@ export function cardOf(tree, title) {
   assert.ok(found.length, `card "${title}" is rendered and clickable in: ${norm(tree)}`);
   return found.sort((a, b) => norm(b).length - norm(a).length)[0];
 }
-export const LANE = "Create worktree";
-export const LOOP = "Implement backlog";
+export const LANE = "Worktree";
+export const LOOP = "Implement";
 export const labelled = (card, label) => walk(card).slice(1).find((n) => norm(n) === label);
 // A control click that is not stopped reaches its card; this run makes that visible in calls.run.
 export const BUBBLED = "test.card-click-bubbled";
@@ -357,7 +378,7 @@ export async function press(panel, title, label) {
 export async function confirmLane(panel, title) {
   const card = cardOf(panel.render(), title);
   if (!norm(card).includes("Branch name")) await press(panel, title, LANE);
-  await press(panel, title, LANE);
+  await press(panel, title, "Create");
 }
 export async function unfoldParked(panel) {
   const header = walk(panel.render()).filter((n) => n.on.on_click && /Parked \(\d+\)/.test(norm(n)))

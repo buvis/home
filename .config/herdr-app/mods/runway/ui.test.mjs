@@ -124,7 +124,7 @@ const MUTED = "#222222";
 
 // `specflowDirs`: folders `test -d` finds; a checkout's `specflow` list is its validate_spec.py status.
 function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs = []}) {
-  const calls = {exec: [], run: [], knownAgents: [], readTextFile: []};
+  const calls = {exec: [], run: [], knownAgents: [], readTextFile: [], overlay: [], notify: []};
   const files = filesOf(checkouts);
   // Reads and git calls answer only on the fixture's machine, so dropped `on` plumbing fails.
   const here = (options) => (options?.on ?? null) === on;
@@ -177,10 +177,11 @@ function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs 
     layout: () => PANEL, layouts: () => [], keys: () => [], commands: () => [],
     props: () => ({}), shared: () => undefined, setShared: () => null, setAgentOrder: () => null,
     nextCommand: () => new Promise(() => {}), watchFolder: () => Object.assign(new Promise(() => {}), {cancel() {}}),
-    notify: () => null, openOverlay: () => "o1", closeOverlay: () => null, setWindowTitle: () => null,
+    notify: (n) => { calls.notify.push(n); return null; },
+    openOverlay: (spec) => { calls.overlay.push(spec); return "o1"; }, closeOverlay: () => null, setWindowTitle: () => null,
     window: () => ({platform: "macos", active: true, visible: true}),
   };
-  return calls;
+  return (globalThis.__calls = calls);
 }
 
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
@@ -191,14 +192,24 @@ async function openPanel() {
   const view = new Runway({});
   view.init?.({}, makeCx());
   await settle();
-  return {render: () => expand(view.render(makeCx()))};
+  return {render: () => expand(view.render(makeCx())), Runway};
+}
+// The popup an openOverlay spec opens: a second copy of the mod, given the spec's props.
+function popupOf(panel, spec) {
+  const props = globalThis.__herdr.props;
+  globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
+  const view = new panel.Runway({});
+  view.init?.({}, makeCx());
+  const tree = expand(view.render(makeCx()));
+  globalThis.__herdr.props = props;
+  return tree;
 }
 
 const agent = (key, name, run) => ({key, name, run, installed: true, icon: null, tint: false, tile: null,
   color: null, shell: false, agent: true});
 const CLAUDE = agent("claude", "Claude", ["claude"]);
 const CODEX = agent("codex", "Codex", ["codex", "--no-daemon"]);
-const GEMINI = agent("gemini", "Gemini", ["gemini"]);
+const PI = agent("pi", "Pi", ["pi"]);
 
 // This computer: main /work/app with a space; worktree /wt/gamma without one, whose lowest wip name
 // (00005-old.md) is done on main: its card is dropped, yet autopilot there still picks it.
@@ -238,10 +249,10 @@ function cardOf(tree, title) {
   assert.ok(found.length, `card "${title}" is rendered and clickable in: ${norm(tree)}`);
   return found.sort((a, b) => norm(b).length - norm(a).length)[0];
 }
-// A button: the outermost node inside the card whose text is the agent name, maybe plus "ungated".
-const buttonRe = (name) => new RegExp(`^${name}(\\W+ungated)?$`);
+// A button: the outermost node inside the popup whose text is the agent name, maybe plus its workflow.
+const buttonRe = (name) => new RegExp(`^${name}( (autopilot|specflow))?$`);
 const buttonOf = (card, name) => walk(card).slice(1).find((n) => buttonRe(name).test(norm(n)));
-const agentButtons = (card) => [CLAUDE, CODEX, GEMINI, KIRO].map((a) => a.name).filter((n) => buttonOf(card, n));
+const agentButtons = (card) => [CLAUDE, CODEX, PI, KIRO].map((a) => a.name).filter((n) => buttonOf(card, n));
 // Clicks `node`; with `parent` (the card) given, the click bubbles to it unless stopped.
 async function click(node, parent) {
   const handler = walk(node).map((n) => n.on.on_click).find(Boolean);
@@ -255,60 +266,83 @@ const hasSpinner = (n) => walk(n).some((k) => k.path === "mods/workspace-chrome/
 const dimmed = (n) => walk(n).some((k) => k.calls.some(([m, a]) =>
   (m === "opacity" && a[0] < 1) || (m === "text_color" && (a[0] === DIM || a[0] === MUTED))));
 const KIRO = agent("kiro", "Kiro", ["kiro-cli", "chat"]);
-const AGENTS = () => Promise.resolve([CODEX, GEMINI, {...KIRO, installed: false}, {...CLAUDE, run: null},
+const AGENTS = () => Promise.resolve([CODEX, PI, {...KIRO, installed: false}, {...CLAUDE, run: null},
   CLAUDE, agent("copilot", "Copilot", null)]);
 const clean = () => assert.deepEqual(TASK_ERRORS, [], "no task rejected");
 const plain = (number, title, rel, stage, label) => `Work on PRD ${number} "${title}" in ${rel}. Its stage is ` +
   `${stage}. Do only this next stage: ${label}. Follow the repository's workflow documents. Stop when that stage is done.`;
 
-async function pickAgent(panel, title) {
+// The card's own button: its id starts with "start-" (the next stage) or "action-" (Elicit, Resume).
+const stepOf = (card, kind = "start") => walk(card).find((node) =>
+  node.calls.some(([method, args]) => method === "id" && String(args[0]).startsWith(`${kind}-`)));
+// Clicks the card's step button and gives the agent popup it opened, or null when none opened.
+async function pickAgent(panel, title, kind = "start") {
   const card = cardOf(panel.render(), title);
-  const trigger = walk(card).find((node) => node.on.on_click && norm(node) === "Send to agent…");
-  assert.ok(trigger, `${title} offers Send to agent`);
+  const trigger = stepOf(card, kind);
+  assert.ok(trigger, `${title} offers its ${kind} button: ${norm(card)}`);
+  const overlays = globalThis.__calls.overlay;
+  const before = overlays.length;
   await click(trigger, card);
-  return cardOf(panel.render(), title);
+  if (overlays.length === before) return null;
+  const spec = overlays.at(-1);
+  assert.equal(spec.mod, "runway");
+  assert.equal(spec.kind, "popup", "the picker is a popup at the pointer");
+  return popupOf(panel, spec);
 }
 
-test("Send to agent opens a picker of installed agents, Claude first, with ungated choices marked", async () => {
+test("the stage button is the action and opens a popup of installed agents, Claude first, each with its workflow", async () => {
   const calls = world({...LOCAL, agents: AGENTS});
   const panel = await openPanel();
   const closed = cardOf(panel.render(), "Queue alpha");
-  assert.deepEqual(agentButtons(closed), []);
+  assert.deepEqual(agentButtons(closed), [], "no agent list inside the card");
+  assert.equal(norm(stepOf(closed)), "Build", "the button names the action");
+  assert.doesNotMatch(norm(closed), /Send to agent|Choose an agent/);
   const alpha = await pickAgent(panel, "Queue alpha");
   const text = norm(alpha);
-  assert.match(text, /Start build/);
-  assert.deepEqual(agentButtons(alpha), ["Claude", "Codex", "Gemini"], "not installed or no run: no button");
-  assert.ok(text.indexOf("Start build") < text.indexOf("Claude"), "label before the buttons");
-  assert.ok(text.indexOf("Claude") < text.indexOf("Codex") && text.indexOf("Claude") < text.indexOf("Gemini"));
-  assert.equal(norm(buttonOf(alpha, "Claude")), "Claude");
-  assert.equal(norm(buttonOf(alpha, "Codex")), "Codex", "local Codex is gated");
-  assert.match(norm(buttonOf(alpha, "Gemini")), /^Gemini\W+ungated$/);
-  // The other checkout's card gets its own row from the same, single discovery.
-  assert.deepEqual(agentButtons(await pickAgent(panel, "Gamma work")), ["Claude", "Codex", "Gemini"]);
+  assert.match(text, /^Start build · 00010/, "the popup says what it starts");
+  assert.deepEqual(calls.run, [], "opening the popup starts nothing and does not open the card");
+  assert.deepEqual(agentButtons(alpha), ["Claude", "Codex", "Pi"], "not installed or no run: no button");
+  assert.ok(text.indexOf("Claude") < text.indexOf("Codex") && text.indexOf("Claude") < text.indexOf("Pi"));
+  assert.equal(norm(buttonOf(alpha, "Claude")), "Claude autopilot");
+  assert.equal(norm(buttonOf(alpha, "Codex")), "Codex autopilot", "local Codex runs autopilot");
+  assert.equal(norm(buttonOf(alpha, "Pi")), "Pi", "a plain prompt carries no mark");
+  assert.doesNotMatch(text, /ungated/);
+  // The other checkout's card gets its own popup from the same, single discovery.
+  assert.deepEqual(agentButtons(await pickAgent(panel, "Gamma work")), ["Claude", "Codex", "Pi"]);
   assert.equal(calls.knownAgents.length, 1, "agents are listed once for this machine");
   assert.equal(calls.knownAgents[0]?.on ?? null, null);
   clean();
 });
 
-test("off-pick card dims gated buttons, shows the tip last and starts nothing on click", async () => {
+test("each agent row shows the agent's icon before its name", async () => {
+  const icons = [{...CLAUDE, icon: "icons/claude.svg"}, {...CODEX, icon: "icons/codex.svg", tint: true}];
+  world({...LOCAL, agents: () => Promise.resolve(icons)});
+  const panel = await openPanel();
+  const popup = await pickAgent(panel, "Queue alpha");
+  const drawn = (name) => walk(buttonOf(popup, name)).filter((n) => n.path).map((n) => [n.kind, n.path]);
+  assert.deepEqual(drawn("Claude"), [["image", "icons/claude.svg"]], "a picture icon in full color");
+  assert.deepEqual(drawn("Codex"), [["svg", "icons/codex.svg"]], "a one-color glyph is tinted");
+  clean();
+});
+
+test("off-pick card dims autopilot rows, shows the tip last and starts nothing on click", async () => {
   const calls = world({...LOCAL, agents: AGENTS});
   const panel = await openPanel();
   const beta = await pickAgent(panel, "Queue beta");
   const text = norm(beta);
   const tip = "autopilot 0.10.0 starts 00010-alpha.md first";
-  assert.match(text, /Start build/);
-  assert.ok(text.endsWith(tip), `tip is the row's last line: ${text}`);
-  assert.ok(text.indexOf("Gemini") < text.indexOf(tip));
+  assert.ok(text.endsWith(tip), `tip is the popup's last line: ${text}`);
+  assert.ok(text.indexOf("Pi") < text.indexOf(tip));
   for (const name of ["Claude", "Codex"]) {
     const button = buttonOf(beta, name);
     assert.ok(button, `${name} button shown`);
     assert.ok(dimmed(button), `${name} is dimmed`);
-    await click(button, beta);
-    assert.deepEqual(calls.run, [], `disabled ${name} runs nothing, not even the card's open`);
+    await click(button);
+    assert.deepEqual(calls.run, [], `disabled ${name} runs nothing`);
   }
-  assert.ok(!dimmed(buttonOf(beta, "Gemini")), "ungated Gemini stays enabled");
+  assert.ok(!dimmed(buttonOf(beta, "Pi")), "the plain-prompt Pi stays enabled");
   // The pick itself carries no tip.
-  assert.ok(!norm(cardOf(panel.render(), "Queue alpha")).includes(tip));
+  assert.ok(!norm(await pickAgent(panel, "Queue alpha")).includes(tip));
   clean();
 });
 
@@ -324,29 +358,33 @@ test("idea, parked and finished cards get no stage buttons", async () => {
   for (const title of ["Late idea", "Paused thing", "Done thing"]) {
     const card = cardOf(tree, title);
     assert.deepEqual(agentButtons(card), [], `${title}: no agent buttons`);
+    assert.equal(stepOf(card), undefined, `${title}: no stage button`);
     assert.ok(!hasSpinner(card), `${title}: no busy ring`);
-    assert.doesNotMatch(norm(card), /Start build|Resume|Finish|Could not list agents/);
+    assert.doesNotMatch(norm(card), /Build|Resume|Finish|Could not list agents/);
   }
   // Their absence counts only once the labelled card shows the loaded agents.
-  assert.deepEqual(agentButtons(await pickAgent(panel, "Queue alpha")), ["Claude", "Codex", "Gemini"], "agents loaded");
+  assert.deepEqual(agentButtons(await pickAgent(panel, "Queue alpha")), ["Claude", "Codex", "Pi"], "agents loaded");
   clean();
 });
 
-test("agent row shows the shared busy ring while listing, then Could not list agents on failure", async () => {
-  let fail;
-  world({...LOCAL, agents: () => new Promise((_ok, no) => { fail = no; })});
+test("the stage button shows the shared busy ring while agents are listed, then reports a failed listing and retries", async () => {
+  const fails = [];
+  const calls = world({...LOCAL, agents: () => new Promise((_ok, no) => { fails.push(no); })});
   const panel = await openPanel();
-  const loading = await pickAgent(panel, "Queue alpha");
-  assert.match(norm(loading), /Start build/);
+  const loading = cardOf(panel.render(), "Queue alpha");
   assert.ok(hasSpinner(loading), "busy ring while knownAgents is pending");
-  assert.deepEqual(agentButtons(loading), []);
-  assert.ok(fail, "knownAgents was asked");
-  fail(new Error("shell exited 1"));
+  assert.ok(dimmed(stepOf(loading)), "the button waits for the listing");
+  assert.equal(await pickAgent(panel, "Queue alpha"), null, "no popup before the agents are known");
+  assert.equal(fails.length, 1, "knownAgents was asked");
+  fails[0](new Error("shell exited 1"));
   await settle();
   const failed = cardOf(panel.render(), "Queue alpha");
-  assert.match(norm(failed), /Could not list agents/);
   assert.ok(!hasSpinner(failed), "ring gone after the failure");
-  assert.deepEqual(agentButtons(failed), [], "no buttons remain");
+  assert.deepEqual(calls.notify, [], "a failed listing is silent until someone asks for agents");
+  assert.equal(await pickAgent(panel, "Queue alpha"), null, "no popup without a listing");
+  assert.deepEqual(calls.notify, [{title: "Runway", body: "Could not list agents", level: "error"}]);
+  assert.equal(fails.length, 2, "the click asks again");
+  assert.deepEqual(calls.run, [], "nothing starts");
   clean();
 });
 
@@ -379,18 +417,19 @@ test("stale done-on-main wip name still blocks gated starts, because autopilot r
   assert.ok(dimmed(buttonOf(gamma, "Claude")), "Claude dimmed: autopilot in /wt/gamma enters 00005-old.md");
   await click(buttonOf(gamma, "Claude"), gamma);
   assert.deepEqual(calls.run, [], "a gated start off the raw pick runs nothing");
-  await click(buttonOf(gamma, "Gemini"), gamma);
-  assert.deepEqual(calls.run, [["space.new", {folder: "/wt/gamma", tab: "00012 Gemini", machine: "", argv: ["run-agent", "gemini"],
+  await click(buttonOf(gamma, "Pi"), gamma);
+  assert.deepEqual(calls.run, [["space.new", {folder: "/wt/gamma", tab: "00012 Pi", machine: "", argv: ["run-agent", "pi"],
     task: plain("00012", "Gamma work", `${PM}/prds/wip/00012-gamma.md`, "wip", "Start build")}]]);
   assert.equal(calls.run[0][1].machine, "", "explicitly target this computer");
   clean();
 });
 
-test("remote cards list agents on their machine and start there, Codex ungated", async () => {
+test("remote cards list agents on their machine and start there, Codex with a plain prompt", async () => {
   const calls = world({...REMOTE, agents: () => Promise.resolve([CODEX, CLAUDE])});
   const panel = await openPanel();
   const main = await pickAgent(panel, "Remote thing");
-  assert.match(norm(buttonOf(main, "Codex")), /^Codex\W+ungated$/);
+  assert.equal(norm(buttonOf(main, "Codex")), "Codex", "no autopilot mark: autocodex is local only");
+  assert.equal(norm(buttonOf(main, "Claude")), "Claude autopilot");
   await click(buttonOf(main, "Codex"));
   const rel = `${PM}/prds/backlog/00020-remote.md`;
   assert.deepEqual(calls.run, [
@@ -417,7 +456,7 @@ test("All repos starts a local card locally while a remote space is focused", as
   assert.ok(scope, "scope control exists");
   await click(scope);
   const alpha = await pickAgent(panel, "Queue alpha");
-  assert.deepEqual(agentButtons(alpha), ["Claude", "Codex", "Gemini"]);
+  assert.deepEqual(agentButtons(alpha), ["Claude", "Codex", "Pi"]);
   assert.equal(globalThis.__herdr.spaces().find((s) => s.active).machine, "vps");
   assert.deepEqual(calls.knownAgents, [{on: null}], "All repos discovers local agents");
   await click(buttonOf(alpha, "Claude"));
@@ -438,7 +477,8 @@ test("spec card starts specflow only where it is installed, and tells which agen
   assert.ok(text.endsWith("specflow is not installed for Codex"), `tip is the row's last line: ${text}`);
   assert.ok(!dimmed(buttonOf(card, "Claude")), "Claude has specflow");
   assert.ok(dimmed(buttonOf(card, "Codex")), "Codex lacks specflow");
-  assert.match(norm(buttonOf(card, "Gemini")), /ungated$/);
+  assert.equal(norm(buttonOf(card, "Claude")), "Claude specflow");
+  assert.equal(norm(buttonOf(card, "Pi")), "Pi");
   await click(buttonOf(card, "Codex"), card);
   assert.deepEqual(calls.run, [], "a start without specflow runs nothing");
   await click(buttonOf(card, "Claude"), card);

@@ -21,6 +21,14 @@ export function startLabel(card) {
   return null;
 }
 
+// The one word on the card's button. startLabel stays the full name of the stage (popup title, plain task).
+export function startWord(card) {
+  const label = startLabel(card);
+  if (!label) return null;
+  if (card.kind === "spec") return "Continue";
+  return label.replace(/^(Start|Continue) /, "").replace(/,.*$/, "").replace(/^./, (c) => c.toUpperCase());
+}
+
 function plainTask(card) {
   const kind = card.kind === "prd" ? "PRD" : card.kind;
   const rel = card.file.slice(card.checkout.length + 1);
@@ -31,11 +39,28 @@ function plainTask(card) {
   );
 }
 
+const argvOf = (agent) => (agent.key === "copilot" ? [...agent.run, "-i"] : agent.run);
+
+// An intake or resume action (lane.js actionFor) for any agent. The slash command is Claude's:
+// a specflow host gets the request in words, any other agent gets the skill named in words.
+export function actionStartFor(action, card, agent, env) {
+  const name = `${card.number} ${agent.name}`;
+  const key = agent.key;
+  if (key === "claude") return { argv: agent.run, task: action.task, name, gated: true, disabled: false };
+  const [, skill, ask] = /^\/(\S+) (.*)$/.exec(action.task);
+  const plain = { argv: argvOf(agent), name, gated: false, disabled: false };
+  if (!skill.startsWith("specflow:")) return { ...plain, task: `Use the ${skill} skill for idea ${ask}.` };
+  if (!SPECFLOW.includes(key)) return { ...plain, task: `${ask}. Follow the repository's workflow documents.` };
+  const off = !env.specflow[key];
+  return { argv: agent.run, task: ask, name, gated: true, disabled: off,
+    ...(off ? { tip: `specflow is not installed for ${agent.name}` } : {}) };
+}
+
 export function startFor(card, agent, env) {
   const name = `${card.number} ${agent.name}`;
   const key = agent.key;
   const plain = {
-    argv: key === "copilot" ? [...agent.run, "-i"] : agent.run,
+    argv: argvOf(agent),
     task: plainTask(card),
     name,
     gated: false,

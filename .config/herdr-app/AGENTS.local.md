@@ -67,6 +67,11 @@ you rename or replace one of them.
 - **No prebuilt binaries from GitHub.** Before you add a mod, search it for
   `curl`, `releases/download`, `.tar.gz`, `fetch(` and installer scripts.
   Cloning source and copying JavaScript mods is accepted.
+- **Gemini CLI is retired and uninstalled** (2026-11-28; Google moved its
+  users to Antigravity). Gemini models stay reachable through Copilot
+  (`copilot --model gemini-...`). Agent's note, checked the same day:
+  `"run": []` in `programs.json` no longer hides an agent (`knownAgents()`
+  gives the built-in `run` back). To hide an agent, uninstall its program.
 - **Polls stop while the window is hidden.** A timer that runs a program
   checks `window()?.visible === false` first
   (`node --test tests/window-hidden.test.mjs`). `pager` is the exception: it

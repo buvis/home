@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {CLAUDE, LANE, LOCAL, NO_CLAUDE, PLUGIN, PM, REMOTE, SPECS, WITH_CLAUDE, cardOf, clean, click, exists,
-  failed, hasSpinner, labelled, mutations, norm, notBubbled, ok, openPanel, press, reloads, runsOf, settle, spec,
+import {CLAUDE, CODEX, LANE, LOCAL, NO_CLAUDE, PLUGIN, PM, REMOTE, SPECS, WITH_CLAUDE, cardOf, choose, clean, click, exists,
+  failed, hasSpinner, labelled, mutations, norm, notBubbled, ok, openPanel, popup, press, reloads, rowOf, runsOf, settle, spec,
   started, status, unfoldParked, walk, world} from "./housekeeping-harness.mjs";
 
 // Un-park, Resume and intake controls (actionFor's result); lane and loop are in housekeeping.test.mjs.
 const UNPARK = "Un-park";
 const RESUME = "Resume";
 const ELICIT = "Elicit";
-const CREATE = "Create spec";
+const CREATE = "Spec";
 const TRIAGE_TIP = "Triage stub: promote it by writing a PRD";
 // A tip shows as card text or as a string argument of one of its elements (a tooltip).
 const shows = (card, tip) => norm(card).includes(tip) ||
@@ -146,7 +146,7 @@ const PARKED_SPEC = {...SPECS, checkouts: [
   {...SPECS.checkouts[0], specflow: [spec("00009-cross-host-validation", "waiting on upstream")]},
   SPECS.checkouts[1]]};
 
-test("a parked main spec offers Resume, which starts Claude with the resume task in main's space", async () => {
+test("a parked main spec offers Resume, which asks for an agent and starts Claude with the resume task in main's space", async () => {
   const {calls} = world({...PARKED_SPEC, agents: WITH_CLAUDE});
   const panel = await openPanel();
   const {card, control} = await parkedControl(panel, "cross host validation", RESUME);
@@ -156,6 +156,8 @@ test("a parked main spec offers Resume, which starts Claude with the resume task
   assert.equal(labelled(paused, RESUME), undefined, "the parked PRD has no Resume");
   assert.equal(labelled(paused, LANE), undefined, "the parked PRD has no New worktree");
   await click(control, card);
+  assert.deepEqual(calls.run, [], "Resume starts nothing before an agent is chosen");
+  assert.ok(await choose(panel, "Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
     ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", ...CLAUDE.run],
@@ -172,9 +174,10 @@ async function startIdeas(fixture, label, taskOf) {
   for (const [title, name] of IDEAS) {
     calls.run.length = 0;
     const card = cardOf(panel.render(), title);
-    assert.doesNotMatch(norm(card), /Needs Claude Code/, "enabled with Claude");
     assert.equal(labelled(card, label === ELICIT ? CREATE : ELICIT), undefined, `${title}: only ${label}`);
     await press(panel, title, label);
+    assert.deepEqual(calls.run, [], `${title}: the card click is stopped and nothing starts before a choice`);
+    assert.ok(await choose(panel, "Claude"), `${title}: ${label} asks which agent`);
     assert.deepEqual(calls.run, [
       ["space.select", {id: "s1"}],
       ["tab.new", {space: "s1", folder: "/work/app", name: `${name.slice(0, 5)} Claude`, argv: ["run-agent", ...CLAUDE.run],
@@ -217,6 +220,7 @@ test("Resume, Elicit and Create spec without a space for main open a new space o
     const panel = await openPanel();
     if (c.parked) await unfoldParked(panel);
     await press(panel, c.title, c.label);
+    assert.ok(await choose(panel, "Claude"));
     const spaces = runsOf(calls, "space.new");
     assert.equal(spaces.length, 1, `${c.label}: one new space: ${JSON.stringify(calls.run)}`);
     const {folder, machine, argv, task} = spaces[0];
@@ -227,14 +231,30 @@ test("Resume, Elicit and Create spec without a space for main open a new space o
   }
 });
 
-test("without Claude the intake control is disabled with Needs Claude Code and starts nothing", async () => {
-  for (const agents of NO_CLAUDE) {
-    const {calls} = world({...LOCAL, agents});
-    const panel = await openPanel();
-    const card = cardOf(panel.render(), "Late idea");
-    assert.match(norm(card), /Needs Claude Code/);
-    for (const node of walk(card).slice(1).filter((n) => n.on.on_click)) await click(node, card);
-    assert.deepEqual(started(calls), [], "no agent tab");
-    clean();
-  }
+test("the intake control offers every installed agent: without Claude, Elicit goes to Codex in words", async () => {
+  const [none, codexOnly] = NO_CLAUDE;
+  const {calls} = world({...LOCAL, agents: codexOnly});
+  const panel = await openPanel();
+  assert.doesNotMatch(norm(cardOf(panel.render(), "Late idea")), /Needs Claude Code/);
+  await press(panel, "Late idea", ELICIT);
+  const tree = popup(panel);
+  assert.match(norm(tree), /^Elicit · 00022/, "the popup says what it starts");
+  assert.equal(rowOf(tree, "Claude"), undefined, "Claude is not installed");
+  await click(rowOf(tree, "Codex"));
+  assert.deepEqual(calls.run, [
+    ["space.select", {id: "s1"}],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00022 Codex", argv: ["run-agent", ...CODEX.run],
+      task: "Use the elicit-requirements skill for idea 00022."}],
+  ]);
+  clean();
+
+  // No agent at all: the popup says so and nothing starts.
+  const empty = world({...LOCAL, agents: none});
+  const bare = await openPanel();
+  await press(bare, "Late idea", ELICIT);
+  const nothing = popup(bare);
+  assert.match(norm(nothing), /No agents available/);
+  for (const node of walk(nothing).filter((n) => n.on.on_click)) await click(node);
+  assert.deepEqual(started(empty.calls), [], "no agent tab");
+  clean();
 });

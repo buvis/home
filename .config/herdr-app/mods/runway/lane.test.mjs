@@ -443,7 +443,7 @@ test("parked_spec_resumes_through_specflow", () => {
 test("idea_creates_spec_where_specflow_is_configured", () => {
   for (const [name, fm] of [["00022-late", {}], ["00023-night-mode", null]]) {
     const a = actionFor(ideaCard(name, { title: "Late Night" }), fm, SPEC_ON);
-    assert.equal(a.label, "Create spec");
+    assert.equal(a.label, "Spec");
     assert.equal(a.kind, "agent");
     assert.equal(a.task, `/specflow:spec-workflow Create a spec for ${name}`);
     assert.ok(!a.disabled);

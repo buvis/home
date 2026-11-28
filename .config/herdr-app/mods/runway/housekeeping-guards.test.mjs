@@ -24,7 +24,7 @@ test("intake uses its checkout's config rather than another checkout's config", 
     const panel = await openPanel();
     const card = cardOf(panel.render(), "Late idea");
     assert.ok(labelled(card, "Elicit"), "this idea's checkout has no specflow config");
-    assert.equal(labelled(card, "Create spec"), undefined);
+    assert.equal(labelled(card, "Spec"), undefined);
     clean();
   }
 });
@@ -39,7 +39,7 @@ test("a failed specflow config probe keeps every card and falls back to Elicit",
     assert.ok(cardOf(tree, "Queue alpha"), "an optional intake hint never hides the queue");
     const idea = cardOf(tree, "Late idea");
     assert.ok(labelled(idea, "Elicit"), "an unknown config reads as no config");
-    assert.equal(labelled(idea, "Create spec"), undefined);
+    assert.equal(labelled(idea, "Spec"), undefined);
     clean();
   }
 });

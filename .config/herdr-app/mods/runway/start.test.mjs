@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickOf, startFor, startLabel } from "./start.js";
+import { actionStartFor, pickOf, startFor, startLabel, startWord } from "./start.js";
 
 const PRDS = "docs/dev/project-management/prds";
 
@@ -337,6 +337,59 @@ test("spec_start_is_disabled_without_specflow", () => {
   const titled = specCard("00009-lanes", "tasks", "design gate", { title: "Queue View" });
   const c = startFor(titled, GEMINI, env(null, null, NO_SPECFLOW));
   assert.equal(c.task, plain("spec", "00009", "Queue View", "docs/specs/00009-lanes/requirements.md", "tasks", "Continue: design gate"));
+});
+
+const IDEA = { id: "idea:00022-late", kind: "idea", number: "00022", title: "late", group: "idea", stage: "idea" };
+const ELICIT = { label: "Elicit", kind: "agent", task: "/elicit-requirements 00022" };
+const CREATE = { label: "Spec", kind: "agent", task: "/specflow:spec-workflow Create a spec for 00022-late" };
+
+test("intake_action_keeps_the_slash_command_for_claude_only", () => {
+  for (const action of [ELICIT, CREATE]) {
+    const a = actionStartFor(action, IDEA, CLAUDE, env(null, null, NO_SPECFLOW));
+    assert.deepEqual(a, { argv: ["claude"], task: action.task, name: "00022 Claude", gated: true, disabled: false });
+  }
+  // A key that only starts with "claude" is another agent: it gets words, not the slash command.
+  assert.equal(actionStartFor(ELICIT, IDEA, CLAUDE_ALT, env(null)).task, "Use the elicit-requirements skill for idea 00022.");
+});
+
+test("elicit_names_the_skill_in_words_for_other_agents", () => {
+  for (const who of [CODEX, KIRO, GEMINI]) {
+    const a = actionStartFor(ELICIT, IDEA, who, env(null, null, NO_SPECFLOW));
+    assert.deepEqual(a, { argv: who.run, task: "Use the elicit-requirements skill for idea 00022.",
+      name: `00022 ${who.name}`, gated: false, disabled: false }, who.key);
+  }
+  assert.deepEqual(actionStartFor(ELICIT, IDEA, COPILOT, env(null)).argv, ["copilot", "-i"]);
+});
+
+test("specflow_action_needs_specflow_on_its_hosts_and_is_plain_words_elsewhere", () => {
+  const some = { claude: false, codex: true, kiro: false };
+  const codex = actionStartFor(CREATE, IDEA, CODEX, env(null, null, some));
+  assert.deepEqual(codex, { argv: CODEX.run, task: "Create a spec for 00022-late", name: "00022 Codex", gated: true, disabled: false });
+  const kiro = actionStartFor(CREATE, IDEA, KIRO, env(null, null, some));
+  assert.equal(kiro.disabled, true);
+  assert.equal(kiro.tip, "specflow is not installed for Kiro");
+  const other = actionStartFor(CREATE, IDEA, COPILOT, env(null, null, some));
+  assert.deepEqual(other, { argv: ["copilot", "-i"], task: "Create a spec for 00022-late. Follow the repository's workflow documents.",
+    name: "00022 Copilot", gated: false, disabled: false });
+  const resume = { label: "Resume", kind: "agent", task: "/specflow:spec-workflow Resume 00009-lanes" };
+  assert.equal(actionStartFor(resume, QUEUE, CODEX, env(null)).task, "Resume 00009-lanes");
+});
+
+test("button_word_is_one_word_for_every_stage", () => {
+  const word = (stage, next, bucket = "wip") => startWord(prdCard("00012-gamma.md", stage, next, { bucket }));
+  assert.equal(word("backlog", "build", "backlog"), "Build");
+  assert.equal(word("wip", "build"), "Build");
+  assert.equal(word("build", "build"), "Build");
+  assert.equal(word("review", "build"), "Rework");
+  assert.equal(word("build", "review, cycle 1"), "Review");
+  assert.equal(word("review", "review, cycle 12"), "Review");
+  assert.equal(word("paused", "build"), "Resume");
+  assert.equal(word("review", "done"), "Finish");
+  assert.equal(startWord(QUEUE), "Continue");
+  assert.equal(startWord(LANES), "Continue");
+  // No stage to start: no button.
+  assert.equal(word("closed", ""), null);
+  assert.equal(startWord(prdCard("00031-held.md", "backlog", "build", { group: "parked" })), null);
 });
 
 test("copilot_gets_dash_i", () => {

@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jumpFor, newestVersion, ownItems, parseFrontmatter, parseListing, parseWorktrees, scanRefs, titleOf, toCard } from "./model.js";
+import { jumpFor, newestVersion, ownItems, parseFrontmatter, parseListing, parseWorktrees, progressOf, scanRefs, titleOf, toCard } from "./model.js";
+
+test("progress_bars_rise_with_the_stage_and_are_absent_when_unknown", () => {
+  const prd = (stage, detail = "") => progressOf({ kind: "prd", group: "prd", stage, detail });
+  assert.equal(prd("backlog"), 0);
+  assert.equal(prd("wip", "no state"), 0);
+  assert.equal(prd("build"), 1);
+  assert.equal(prd("build", "2/7 tasks"), 1);
+  assert.equal(prd("build", "4/8 tasks"), 2);
+  assert.equal(prd("build", "7/7 tasks"), 2);
+  assert.equal(prd("review", "cycle 1 of 4"), 3);
+  assert.equal(prd("closed"), 4);
+  assert.equal(prd("paused", "waiting"), null, "a paused PRD does not say how far it got");
+  const spec = (stage) => progressOf({ kind: "spec", group: "spec", stage });
+  assert.deepEqual(["requirements", "design", "tasks", "implementation"].map(spec), [1, 2, 3, 4]);
+  assert.equal(progressOf({ kind: "spec", group: "parked", stage: "design" }), null);
+  assert.equal(progressOf({ kind: "prd", group: "parked", stage: "parked" }), null);
+  assert.equal(progressOf({ kind: "idea", group: "idea", stage: "idea" }), null);
+});
 
 const stem = (names) => names.map((n) => n.replace(/\.md$/, ""));
 

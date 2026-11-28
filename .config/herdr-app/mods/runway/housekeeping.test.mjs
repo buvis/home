@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {CLAUDE, LANE, LOCAL, LOOP, NO_CLAUDE, PM, REMOTE, SPECS, WITH_CLAUDE, ZED, ZETA, allRepos, cardOf, clean,
+import {CLAUDE, LANE, LOCAL, LOOP, NO_CLAUDE, PM, REMOTE, SPECS, WITH_CLAUDE, ZED, ZETA, allRepos, cardOf, choose, clean,
   click, exists, failed, gitCalls, gitWhere, hasSpinner, labelled, mutations, norm, notBubbled, openPanel, press, confirmLane,
   reloads, runsOf, settle, started, status, unfoldParked, walk, world} from "./housekeeping-harness.mjs";
 
@@ -35,17 +35,15 @@ test("remote cards offer neither Create worktree nor the loop", async () => {
       assert.equal(labelled(cardOf(tree, title), LANE), undefined, `${title}: no ${LANE}`);
       assert.equal(labelled(cardOf(tree, title), LOOP), undefined, `${title}: no loop`);
     }
-    await press(panel, "Remote thing", "Send to agent…");
-    const card = cardOf(panel.render(), "Remote thing");
+    await press(panel, "Remote thing", "Build");
+    notBubbled(calls);
     if (agents !== WITH_CLAUDE) {
-      // No live Claude control without Claude: absent, or marked as needing it and starting nothing.
-      assert.ok(!labelled(card, "Claude") || /Needs Claude Code/.test(norm(card)), `no Claude control: ${norm(card)}`);
-      if (labelled(card, "Claude")) await click(labelled(card, "Claude"), card);
+      assert.equal(await choose(panel, "Claude"), false, "no Claude row without Claude");
       assert.deepEqual(started(calls), [], "nothing starts without Claude");
       clean();
       continue;
     }
-    await press(panel, "Remote thing", "Claude");
+    assert.ok(await choose(panel, "Claude"), "the popup offers Claude");
     assert.ok(runsOf(calls, "tab.new").some((a) => JSON.stringify(a.argv) === JSON.stringify(["run-agent", ...CLAUDE.run])),
       `the Claude control starts Claude: ${JSON.stringify(calls.run)}`);
     clean();
@@ -189,7 +187,7 @@ test("a shell-only lane uses the edited branch and configured directory after co
 
   await press(panel, title, LANE);
   input().text = "feature/cross-host";
-  await press(panel, title, LANE);
+  await press(panel, title, "Create");
   const path = "/home/u/checkouts/app/feature-cross-host";
   assertWorktreeAdded(calls, {main: "/work/app", branch: "feature/cross-host", path});
   assert.deepEqual(calls.run, [["space.new", {folder: path, machine: ""}]]);

@@ -128,6 +128,15 @@ function specFields({ phase, state, gates, nextTask, hold }) {
   return { group: hold ? "parked" : "spec", stage: phase, detail: state === "valid" ? "" : `state ${state}`, next, reason };
 }
 
+// How far along a card is, as 0..4 bars. Null when that is unknown or not meant: ideas, parked, paused.
+export function progressOf(card) {
+  if (card.group === "parked" || card.kind === "idea") return null;
+  if (card.kind === "spec") return { requirements: 1, design: 2, tasks: 3, implementation: 4 }[card.stage] ?? null;
+  const done = /^(\d+)\/(\d+) tasks$/.exec(card.detail ?? "");
+  const build = done && Number(done[1]) * 2 >= Number(done[2]) ? 2 : 1;
+  return { backlog: 0, wip: 0, build, review: 3, closed: 4, done: 4 }[card.stage] ?? null;
+}
+
 export function toCard(item, text, checkout) {
   const { kind, name } = item;
   const path = checkout.path;
