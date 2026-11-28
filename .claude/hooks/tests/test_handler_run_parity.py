@@ -261,11 +261,12 @@ def _run_in_process(
 #   enforce_prd_location (block AND allow), validate_state_json_hook (reject AND
 #   accept), track_cost / track_skills (pinned side-effect file),
 #   review_coverage_hook (exit 2), autopilot_context_cap_hook (rotation stdout).
-# The remaining FOUR are EXISTENCE-ONLY here (benign parity + run-exists). Three
+# The remaining THREE are EXISTENCE-ONLY here (benign parity + run-exists). Two
 # need external state this parity test must not fabricate hermetically -
 #   cartographer-echo                      (tree-sitter + real repo corpus)
 #   strunk-ruling-inject                   (installed strunk plugin cache)
-#   notify                                 (real desktop/network presence probes)
+# (notify left this list 2026-11-28: its hook route is RETIRED in dispatch.py,
+# run() is a deliberate no-op, and test_notify_retired.py pins that.)
 # and enforce_write_scope rides its disarmed path: _STRIP_ENV drops its arming
 # marker from BOTH legs, so it returns (0, "", "") whatever the payload names.
 # Each handler's OWN suite covers its behavior; here they only prove run()
@@ -294,16 +295,6 @@ _HANDLERS = [
             "session_id": "s",
         },
         id="strunk-ruling-inject",
-    ),
-    pytest.param(
-        str(HOOKS_DIR / "notify.py"),
-        {
-            "hook_event_name": "Stop",
-            "background_tasks": [{"status": "running"}],
-            "cwd": "/tmp",
-            "session_id": "s",
-        },
-        id="notify",
     ),
     pytest.param(
         str(HOOKS_DIR / "track_cost.py"),
@@ -710,7 +701,14 @@ def test_autopilot_context_cap_hook_emits_rotation_envelope(tmp_path, monkeypatc
     # stub): state.json must gain a cap_rotations entry and next_phase == build.
     for state_cwd in (sub_cwd, in_cwd):
         st = json.loads(
-            (state_cwd / "docs" / "dev" / "project-management" / "autopilot" / "state.json").read_text(),
+            (
+                state_cwd
+                / "docs"
+                / "dev"
+                / "project-management"
+                / "autopilot"
+                / "state.json"
+            ).read_text(),
         )
         assert st.get("cap_rotations"), (
             "rotation must be recorded in state.cap_rotations"
