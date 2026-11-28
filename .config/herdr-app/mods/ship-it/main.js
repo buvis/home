@@ -408,7 +408,7 @@ export default class ShipIt extends View {
   shipButton(t) {
     const block = this.shipBlock(), merged = this.pr?.pr?.state === "MERGED";
     if (merged && this.git?.worktree) return this.button("cleanup", t, {
-      icon: "check", label: this.cleaning ? "Cleaning…" : "Clean up", spin: this.cleaning,
+      icon: "brush-cleaning", label: this.cleaning ? "Cleaning…" : "Clean up", spin: this.cleaning,
       onClick: (_e, cx) => this.tryAskCleanup(cx), tip: "Remove the merged worktree and local/remote branch",
     });
     return h_flex().id("ship").h(26).px(10).gap(6).flex_none().items_center().rounded(6).border_1()
@@ -473,7 +473,7 @@ export default class ShipIt extends View {
     if (!conflicted && !open && !review) return null;
     return h_flex().gap(2).min_w(0).items_center()
       .when(conflicted, (e) => e.child(this.group("conflicts", t, h_flex().gap(4).items_center().text_color(t.ansi1).whitespace_nowrap()
-        .child(this.icon("git-merge", t.ansi1, 12)).child("Conflicts"), () => this.openReview("overview"), `Conflicts with ${pr.baseRefName}`)))
+        .child(this.icon("triangle-alert", t.ansi1, 12)).child("Conflicts"), () => this.openReview("overview"), `Conflicts with ${pr.baseRefName}`)))
       .when(open > 0, (e) => e.child(this.group("threads", t, h_flex().gap(4).items_center().text_color(t.accent)
         .child(this.icon("message-square", t.accent, 12)).child(String(open)), () => this.openReview("overview"), `${open} open review thread${open > 1 ? "s" : ""}`)))
       .when(Boolean(review), (e) => e.child(this.group("review", t, div().text_color(t[review.color] ?? t.muted).whitespace_nowrap().child(review.label), () => this.openReview("overview"))));

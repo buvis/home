@@ -530,7 +530,7 @@ export default class Review extends View {
     const badge = (text, color) => div().h(18).min_w(18).px(5).flex().items_center().justify_center().rounded(9).bg(t.raised).text_size(10.5).font_medium().text_color(color).child(text);
     const extra = {
       files: files ? badge(this.limited ? `${MAX_FILES}+` : String(files), t.muted) : null,
-      checks: c.fail + c.cancel ? badge(String(c.fail + c.cancel), t.ansi1) : c.pending ? badge(String(c.pending), t.ansi3) : c.pass ? h_flex().child(this.icon("check", t.ansi2, 12)) : null,
+      checks: c.fail + c.cancel ? badge(String(c.fail + c.cancel), t.ansi1) : c.pending ? badge(String(c.pending), t.ansi3) : c.pass ? h_flex().child(this.icon("circle-check", t.ansi2, 12)) : null,
       overview: pr && (pr.comments?.length || 0) + (pr.reviews?.length || 0) ? badge(String((pr.comments?.length || 0) + (pr.reviews?.length || 0)), t.muted) : null,
     };
     return h_flex().h(42).flex_none().pl(6).pr(8).gap(2).items_center().border_b(1).border_color(t.border).bg(t.chrome)
@@ -591,7 +591,7 @@ export default class Review extends View {
         .on_click((_e, cx) => { this.tab = "checks"; cx.notify(); }).tooltip("Show checks")
         .when(c.pass > 0, (e) => e.child(h_flex().gap(4).items_center().text_size(11.5).text_color(t.ansi2).child(this.icon("circle-check", t.ansi2, 12)).child(String(c.pass))))
         .when(c.fail + c.cancel > 0, (e) => e.child(h_flex().gap(4).items_center().text_size(11.5).text_color(t.ansi1).child(this.icon("circle-x", t.ansi1, 12)).child(String(c.fail + c.cancel))))
-        .when(c.pending > 0, (e) => e.child(h_flex().gap(4).items_center().text_size(11.5).text_color(t.ansi3).child(this.icon("circle-dot", t.ansi3, 12)).child(String(c.pending))))))
+        .when(c.pending > 0, (e) => e.child(h_flex().gap(4).items_center().text_size(11.5).text_color(t.ansi3).child(this.icon("clock", t.ansi3, 12)).child(String(c.pending))))))
       .when(Boolean(review), (e) => e.child(this.pill(review.label, t[review.color] ?? t.muted, t)))
       .when(Boolean(merge), (e) => e.child(this.pill(merge[0], merge[1], t)))
       .children((pr.labels ?? []).map((l) => this.pill(l.name, l.color ? `#${l.color}` : t.muted, t, { filled: true })))
@@ -663,7 +663,7 @@ export default class Review extends View {
     ].join("\n");
     return v_flex().w_full().rounded(8).border_1().border_color(t.ansi1 + "66").overflow_hidden()
       .child(h_flex().h(36).px(12).gap(8).items_center().bg(t.ansi1 + "14")
-        .child(this.icon("git-merge", t.ansi1, 14))
+        .child(this.icon("triangle-alert", t.ansi1, 14))
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Conflicts with ${base}`))
         .child(div().text_size(12).text_color(t.muted).child(files?.length ? `${files.length} file${files.length > 1 ? "s" : ""}` : files ? "" : "The host reports conflicts"))
         .child(div().flex_1())
