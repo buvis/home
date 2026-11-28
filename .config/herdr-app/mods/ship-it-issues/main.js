@@ -216,11 +216,11 @@ export default class Issues extends View {
             (cx) => this.confirmBranch(issue, draft, cx))))))
       .when(!draft, (e) => e.child(h_flex().pt(3).gap(6).flex_wrap()
         // The same agent popup as Runway's (its picker mode): the choice comes back in shared PICK.
-        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Send", true, () => {
+        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Delegate", true, () => {
           if (this.busy) return;
           this.pickingAgent = issue.number;
           openOverlay({ mod: "runway", kind: "popup", width: 280, height: 40 + Math.max(1, agents.length) * 31,
-            props: { picker: { title: `Send #${issue.number} to`, reply: PICK,
+            props: { picker: { title: `Delegate #${issue.number} to`, reply: PICK,
               choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
         }))
         .child(button("tree", path ? "folder" : "git-branch-plus", path ? (space ? "Go to space" : "Open worktree") : "Create worktree", false, (cx) => {

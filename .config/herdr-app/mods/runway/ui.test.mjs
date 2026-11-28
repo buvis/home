@@ -634,7 +634,7 @@ test("both ship-it panels ignore expired, wrong-kind and already consumed reques
   }
 });
 
-test("the Issues panel's Send opens Runway's agent popup and starts the agent chosen there, once", async (t) => {
+test("the Issues panel's Delegate opens Runway's agent popup and starts the agent chosen there, once", async (t) => {
   t.mock.timers.enable({apis: ["Date"], now: 10_000});
   const calls = world({...LOCAL, agents: () => []});
   const values = new Map();
@@ -651,7 +651,7 @@ test("the Issues panel's Send opens Runway's agent popup and starts the agent ch
     .find((node) => node.calls.some(([method, args]) => method === "id" && args[0] === `issue-${id}-294`));
 
   assert.equal(action("agent-codex"), undefined, "no agent list inside the panel");
-  assert.equal(norm(action("send-to-agent")), "Send");
+  assert.equal(norm(action("send-to-agent")), "Delegate");
   action("send-to-agent").on.on_click(null, makeCx());
   assert.deepEqual(sent, [], "opening the popup starts nothing");
   const spec = calls.overlay.at(-1);
@@ -659,7 +659,7 @@ test("the Issues panel's Send opens Runway's agent popup and starts the agent ch
   assert.equal(spec.kind, "popup");
 
   const popup = popupOf({Runway}, spec);
-  assert.match(norm(popup), /^Send #294 to Codex$/, "title and agents only: no sandbox switch, the panel starts the agent");
+  assert.match(norm(popup), /^Delegate #294 to Codex$/, "title and agents only: no sandbox switch, the panel starts the agent");
   const row = buttonOf(popup, "Codex");
   assert.deepEqual(walk(row).filter((n) => n.path).map((n) => n.path), ["icons/codex.svg"]);
   await click(row);
