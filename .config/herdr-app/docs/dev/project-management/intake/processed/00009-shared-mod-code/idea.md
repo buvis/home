@@ -1,6 +1,6 @@
 # Shared behavior and components for the Herdr mods
 
-Status: intake, not yet specced. Recorded 2026-11-29.
+Status: processed, specced as PRDs 00009 (A), 00010 (B), 00011 (C1), 00012 (C2), 00013 (D), 00014 (E). Recorded 2026-11-29.
 
 ## Idea (from the user)
 
