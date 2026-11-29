@@ -53,7 +53,7 @@ An explicit hold is a forge label named `blocked`, `on hold`, or `on-hold`, afte
 
   - `checkKind(check)` names one check. Let `v` be `(check.conclusion || check.state || "")` in upper case. In this order: a `status` that is present and not `COMPLETED`, or `v` of `PENDING` or `EXPECTED`, is `pending`; `v` of `FAILURE`, `ERROR`, `TIMED_OUT`, `ACTION_REQUIRED` or `STARTUP_FAILURE` is `fail` (the list of `checkState` in `mods/ship-it-prs/prs.js:16`); `SUCCESS` is `pass`; `SKIPPED` or `NEUTRAL` is `skip`; `CANCELLED` is `cancel`; anything else is `unknown`.
   - "Any known failed check": `checksFailed === true`, or a check of kind `fail`.
-  - "Every check passed": each check is of kind `pass`. Missing or unrecognized check results never count as passed. A list with a skipped or canceled check does not match this row.
+  - "Every check passed": at least one check is of kind `pass`, and each other check is `pass` or `skip`. A skipped or neutral check did not fail and did not run, so it does not block this row; the forge shows such a PR as passed too (decided 2026-11-29). A check of kind `cancel` or `unknown` blocks it. Missing or unrecognized check results never count as passed.
   - Apply the same rules in `This space` and `All spaces` using the facts their list results provide. Status display adds no per-row requests.
 
 #### Feature: Check progress
@@ -136,7 +136,7 @@ docs/dev/project-management/autopilot/reports/00012-acceptance.md
 - **Responsibility**: The rules as pure functions, and the bar.
 - **Location**: `lib/buvis-lib.js`
 - **Exports**: `isHold(labels)`, `checkKind(check)`, `prStatus(facts)`, `checkProgress(checks)`, `issueStatus(facts)`, `meter(t, id, finished, total, color)`
-New symbols: `isHold`, `checkKind`, `prStatus`, `checkProgress`, `issueStatus`, `meter`, `checksFailed`, `SUCCESS`, `NEUTRAL`, `CANCELLED`, `hold_label_matches_whole_name_ignoring_case_and_spaces`, `status_pr_each_table_row`, `status_pr_hold_beats_failing_checks`, `status_pr_failing_beats_changes_requested_and_running`, `status_pr_running_beats_draft_and_review`, `status_pr_draft_beats_review_required_and_approved`, `status_pr_unknown_or_skipped_check_is_not_passed`, `status_pr_missing_fields_give_open`, `status_pr_bitbucket_failure_flag_gives_failing_without_progress`, `status_pr_same_facts_same_status_in_both_views`, `progress_counts_failed_skipped_and_canceled_as_finished`, `progress_is_hidden_when_empty_unknown_or_all_finished`, `status_issue_each_table_row`, `status_issue_assigned_has_no_progress_bar`
+New symbols: `isHold`, `checkKind`, `prStatus`, `checkProgress`, `issueStatus`, `meter`, `checksFailed`, `SUCCESS`, `NEUTRAL`, `CANCELLED`, `hold_label_matches_whole_name_ignoring_case_and_spaces`, `status_pr_each_table_row`, `status_pr_hold_beats_failing_checks`, `status_pr_failing_beats_changes_requested_and_running`, `status_pr_running_beats_draft_and_review`, `status_pr_draft_beats_review_required_and_approved`, `status_pr_unknown_or_canceled_check_is_not_passed`, `status_pr_skipped_check_does_not_block_passed`, `status_pr_missing_fields_give_open`, `status_pr_bitbucket_failure_flag_gives_failing_without_progress`, `status_pr_same_facts_same_status_in_both_views`, `progress_counts_failed_skipped_and_canceled_as_finished`, `progress_is_hidden_when_empty_unknown_or_all_finished`, `status_issue_each_table_row`, `status_issue_assigned_has_no_progress_bar`
 
 ### Module: List skeleton
 - **Maps to capability**: List skeleton
@@ -170,7 +170,7 @@ PRD 00011 is done (checked by `eligibility:`).
 **Goal**: The rules exist as tested functions. No panel changes.
 
 **Tasks**:
-- [ ] Add `isHold`, `checkKind`, `prStatus`, `checkProgress`, `issueStatus` and `meter` to `lib/buvis-lib.js`, with the fourteen hold, status and progress tests named in Module: Status in `tests/lib.test.mjs`. `status_pr_each_table_row` and `status_issue_each_table_row` hold one case per table row, with the text, the color and the hold flag. Do not sync yet. (no deps) - Acceptance: `node --test --test-name-pattern "status_|progress_|hold_" tests/lib.test.mjs` passes.
+- [ ] Add `isHold`, `checkKind`, `prStatus`, `checkProgress`, `issueStatus` and `meter` to `lib/buvis-lib.js`, with the fifteen hold, status and progress tests named in Module: Status in `tests/lib.test.mjs`. `status_pr_each_table_row` and `status_issue_each_table_row` hold one case per table row, with the text, the color and the hold flag. Do not sync yet. (no deps) - Acceptance: `node --test --test-name-pattern "status_|progress_|hold_" tests/lib.test.mjs` passes.
 
 **Exit Criteria**: Every table row, the overlaps and the missing-field cases are pinned.
 
@@ -218,7 +218,8 @@ PRD 00011 is done (checked by `eligibility:`).
 - **Happy path** (`status_pr_each_table_row`): nine cases, one per row, each returning the row's text, color and hold flag.
 - **Priority** (`status_pr_hold_beats_failing_checks`, `status_pr_failing_beats_changes_requested_and_running`, `status_pr_running_beats_draft_and_review`, `status_pr_draft_beats_review_required_and_approved`): overlapping states return the higher row.
 - **Edge case** (`hold_label_matches_whole_name_ignoring_case_and_spaces`): `" On Hold "`, `BLOCKED` and `on-hold` match; `blocked-by-design` and `hold` do not.
-- **Edge case** (`status_pr_unknown_or_skipped_check_is_not_passed`): checks `[SUCCESS, SKIPPED]` or `[SUCCESS, STALE]` with no review decision → `Open`, not `Checks passed`.
+- **Edge case** (`status_pr_unknown_or_canceled_check_is_not_passed`): checks `[SUCCESS, CANCELLED]` or `[SUCCESS, STALE]` with no review decision → `Open`, not `Checks passed`.
+- **Edge case** (`status_pr_skipped_check_does_not_block_passed`): `[SUCCESS, SKIPPED, NEUTRAL]` → `Checks passed`; `[SKIPPED]` alone → `Open`.
 - **Edge case** (`status_pr_missing_fields_give_open`): `prStatus({})` → `Open`, `muted`, no hold.
 - **Progress** (`progress_counts_failed_skipped_and_canceled_as_finished`): three running and five passed → `{ finished: 5, total: 8 }`; one failed, one skipped, one canceled, one running → `{ finished: 3, total: 4 }`.
 - **Progress** (`progress_is_hidden_when_empty_unknown_or_all_finished`): `[]`, absent, a list with an unknown check, and a list with no running check → null.
@@ -229,7 +230,7 @@ PRD 00011 is done (checked by `eligibility:`).
 
 ## Risks
 
-- **A list with a skipped check reads `Open`, not `Checks passed`**: this follows the table as written ("every check passed"). The test pins it, and the final report names it so the user can change the rule.
+- **"Every check passed" is read with skipped checks allowed**: the table text is unchanged; only the reading of "passed" is set, in "PR status". Two tests pin both sides (skipped passes, canceled and unknown do not).
 - **The move onto `ListPanel` changes a guard**: `tests/list-panel.test.mjs` is written against the old panels first and must pass unchanged after the move; the existing Runway jump and hidden-window tests stay untouched.
 - **`ghx` or `gh` rejects a new queue field**: `isDraft`, `reviewDecision` and `labels` are already in `FIELDS` for the same commands; `queue_row_carries_the_bitbucket_failure_flag` and click steps 5 and 6 check the queue live.
 - **`mods/ship-it-prs/main.js` moves further from upstream**: accepted in PRD 00011's scope decision; `forks.json` keeps it out of unattended merges.

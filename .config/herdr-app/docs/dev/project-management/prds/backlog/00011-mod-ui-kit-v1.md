@@ -81,7 +81,7 @@ The owner of this Herdr setup, who reads these panels all day.
   - The title line of `details` goes. While the row is open, the row's own title wraps (`whitespace_normal`) in place of `truncate`, so the full title is readable once.
   - The two blocks are 8 px apart; lines inside a block are 3 px apart.
   - The scope choices (`This space`, `All spaces`), the filters (`All`, `Mine`, `To review`) and the queue filters (`Open`, `To review`, `Failing checks`) keep their ids, commands and effect.
-  - The Issues row is not reworked here.
+  - The open Issues row follows the same two rules (decided 2026-11-29): the title line of `details` in `mods/ship-it-issues/main.js` goes, and the row's own title wraps while the row is open. Its fact lines (author and assignees, labels, worktree) form one block, 8 px above the body text and the action row. Its buttons and its branch-name form stay. Test `issue_details_show_the_title_once` in `tests/ship-it-issues-local.test.mjs`.
 
 ### Capability: Follow-up for PRD 00008
 
@@ -105,6 +105,7 @@ mods/bim-projects/main.js
 mods/tab-notes/main.js
 mods/tab-notes/buvis-lib.js              # new managed copy
 tests/ship-it-prs-local.test.mjs         # PR row tests
+tests/ship-it-issues-local.test.mjs      # Issues row test
 mods/runway/buvis-lib.js                 # re-synced
 mods/roster/buvis-lib.js                 # re-synced
 mods/ship-it-issues/buvis-lib.js         # re-synced
@@ -133,7 +134,7 @@ New symbols: `panelFrame`, `panelHeader`, `listRow`, `statusDot`, `bars`, `kit_b
 - **Responsibility**: Draw through the kit; the PR row layout.
 - **Location**: `mods/runway/main.js`, `mods/ship-it-issues/main.js`, `mods/ship-it-prs/main.js`, `mods/bim-projects/main.js`, `mods/tab-notes/main.js`
 - **Exports**: none new.
-New symbols: `pr_details_show_the_title_once`, `pr_details_group_checks_with_review`, `pr_details_keep_worktree_forge_and_copy_actions`, `pr_scope_and_filters_still_switch`
+New symbols: `issue_details_show_the_title_once`, `pr_details_show_the_title_once`, `pr_details_group_checks_with_review`, `pr_details_keep_worktree_forge_and_copy_actions`, `pr_scope_and_filters_still_switch`
 
 ## Dependency Graph
 
@@ -154,7 +155,7 @@ PRD 00010 is done (checked by `eligibility:`).
 **Goal**: The kit exists and is tested. No panel changes.
 
 **Tasks**:
-- [ ] Save the before screenshots: each of the five panels, and the PRs panel with one PR open (`herdr-app shot`, 6 PNG files under `docs/dev/project-management/autopilot/reports/`). Follow "The live window" in `AGENTS.local.md`. (no deps) - Acceptance: the 6 files exist.
+- [ ] Save the before screenshots: each of the five panels, the PRs panel with one PR open, and the Issues panel with one issue open (`herdr-app shot`, 7 PNG files under `docs/dev/project-management/autopilot/reports/`). Follow "The live window" in `AGENTS.local.md`. (no deps) - Acceptance: the 7 files exist.
 - [ ] Add the nine kit exports to `lib/buvis-lib.js` and the seven kit tests named in Module: Kit to `tests/lib.test.mjs`. Do not sync yet. (no deps) - Acceptance: `node --test --test-name-pattern "kit_" tests/lib.test.mjs` passes; `rg -c "#[0-9a-fA-F]{6}" lib/buvis-lib.js` finds nothing.
 
 **Exit Criteria**: The kit is tested against the fake element tree.
@@ -171,7 +172,7 @@ PRD 00010 is done (checked by `eligibility:`).
 **Goal**: The other four panels use the kit, and the PR row has its layout.
 
 **Tasks**:
-- [ ] Issues: frame, header, filter chips, rows, buttons. (depends on: Phase 1) - Acceptance: `node --test tests/ship-it-issues-local.test.mjs mods/runway/ui.test.mjs` passes; `herdr-app check mods/ship-it-issues` exits 0.
+- [ ] Issues: frame, header, filter chips, rows, buttons; then the open row (title once, one fact block) with `issue_details_show_the_title_once`. (depends on: Phase 1) - Acceptance: `node --test tests/ship-it-issues-local.test.mjs mods/runway/ui.test.mjs` passes; `herdr-app check mods/ship-it-issues` exits 0.
 - [ ] PRs: frame, header, scope and filter chips, rows, buttons; then the open row layout; add the four PR row tests named in Module: Panels. (depends on: Phase 1) - Acceptance: `node --test tests/ship-it-prs-local.test.mjs tests/window-hidden.test.mjs mods/runway/ui.test.mjs` passes; `rg -c "scopeButton" mods/ship-it-prs/main.js` finds nothing; `herdr-app check mods/ship-it-prs` exits 0.
 - [ ] Projects: frame, header, chips, badges, buttons, rows. (depends on: Phase 1) - Acceptance: `node --test mods/bim-projects/test.mjs` passes; `herdr-app check mods/bim-projects` exits 0.
 - [ ] Notes: `bin/sync-lib add lib/buvis-lib.js tab-notes`, then frame and header. (depends on: Phase 1) - Acceptance: `node --test mods/tab-notes/colors.test.mjs` passes; `herdr-app check mods/tab-notes` exits 0.
@@ -184,11 +185,11 @@ PRD 00010 is done (checked by `eligibility:`).
 **Goal**: The user accepts the look and confirms the panels work.
 
 **Tasks**:
-- [ ] Save the after screenshots of the same six views and write `docs/dev/project-management/autopilot/reports/00011-acceptance.md` with each before and after pair side by side. Show it to the user before the click list. (depends on: Phase 2) - Acceptance: the report names 12 PNG files that exist.
+- [ ] Save the after screenshots of the same seven views and write `docs/dev/project-management/autopilot/reports/00011-acceptance.md` with each before and after pair side by side. Show it to the user before the click list. (depends on: Phase 2) - Acceptance: the report names 14 PNG files that exist.
 - [ ] Hand this click list to the user, and record each result in the report. (depends on: the screenshots) - Acceptance: the report has a result for each step.
   1. Open Runway, Issues, PRs, Projects and Notes in turn. Each has the same frame and the same header height and title weight.
   2. In Runway, the cards, chips, stage dots and bars look as in the before screenshot. Click a branch chip: it goes to that space as before.
-  3. In Issues, click each filter chip. The list changes and the chosen chip is marked.
+  3. In Issues, click each filter chip. The list changes and the chosen chip is marked. Open an issue: its title shows once.
   4. In PRs, open a PR with a long title. The title shows once and wraps. Below it are the branch block, then the checks and review block, then one row of actions.
   5. In that row, click `Copy` (a toast names the link), the forge button (the browser opens the PR) and the worktree button (its space opens).
   6. In PRs, switch between `This space` and `All spaces`, then click each filter in both. Each list loads.
