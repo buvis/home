@@ -112,6 +112,7 @@ Local branch labels, hold-in-Done, and the error log remain. Provenance versions
 remain unchanged because these are partial ports. Regression command:
 `node --test tests/mod-ports.test.mjs`. See
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
+2026-11-29: the unused `my-spaces` clone and its tests were removed.
 
 Toast durations now use milliseconds. Check-mode startup skips background work.
 See `docs/dev/project-management/reviews/herdr-checker-closeout-2026-11-24.md`.
@@ -231,7 +232,7 @@ Changes buttons again (`workspace.panels`).
 | quote-reply (daniel7an) | Installed 2026-11-08, removed the same day on request. |
 | Agent sessions (cunderw) | Not wanted. |
 | Kiosk, Telescope, Sheepdog, WASM Mods, Mission Control | Need a downloaded helper program or installer. |
-| Tab bar, spaces sidebar, pane header replacements (Auto tabs, Session titles, Better *, Spaces *, Paddock, Crest, ...) | Collide with the my-tabs, my-spaces/my-space-folders, my-pane clones. |
+| Tab bar, spaces sidebar, pane header replacements (Auto tabs, Session titles, Better *, Spaces *, Paddock, Crest, ...) | Collide with the my-tabs, my-space-folders, my-pane clones. |
 | Splits Nav | mods/nav already does ctrl-h/j/k/l with nvim. |
 | Desktop notifications | mods/pager covers desktop and phone alerts. |
 | Automations, Automate everything, Task scheduler | Overlap the autoclaude loop and the sysup rule for recurring work. |

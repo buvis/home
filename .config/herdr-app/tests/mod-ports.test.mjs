@@ -52,8 +52,8 @@ const hooks = registerHooks({
       : next(name, context);
   },
 });
-const [Agents, Tabs, Folders, Spaces, Toast, Status] = await Promise.all(
-  ["my-agents", "my-tabs", "my-space-folders", "my-spaces", "my-toast", "my-status"]
+const [Agents, Tabs, Folders, Toast, Status] = await Promise.all(
+  ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status"]
     .map(async name => (await import(`../mods/${name}/main.js`)).default),
 );
 hooks.deregister();
@@ -80,7 +80,7 @@ function start(Class) {
   return view;
 }
 
-for (const [name, Class] of [["agents", Agents], ["space folders", Folders], ["spaces", Spaces], ["status", Status]]) {
+for (const [name, Class] of [["agents", Agents], ["space folders", Folders], ["status", Status]]) {
   test(`${name}: checks render without launching background work`, () => {
     data.checking = true;
     const view = new Class();
@@ -113,27 +113,16 @@ for (const value of ["{bad", "null", "false", "7", '"wrong"', "{}"]) {
     stored = { pins: value, "machines.folded": value };
     assert.deepEqual(start(Agents).pendingPins, []);
     assert.deepEqual([...start(Folders).folded], []);
-    assert.deepEqual([...start(Spaces).folded], []);
   });
 }
-for (const value of ["{bad", "null", "false", "7", '"wrong"', "[]", '{"vps":null}']) {
-  test(`reconnect state recovers without blocking the sidebar: ${value}`, () => {
-    stored["machines.reconnecting"] = value;
-    assert.deepEqual(start(Spaces).reconnecting, {});
-  });
-}
-test("valid saved choices survive initialization and reconnect busy resets", () => {
+test("valid saved choices survive initialization", () => {
   stored = { changed: '{"t1":{"s":"working","at":12}}', pins: '["t2"]',
-    panels: '{"s1":"runway"}', "machines.folded": '["vps"]',
-    "machines.reconnecting": '{"vps":{"machine":"vps","busy":true}}' };
+    panels: '{"s1":"runway"}', "machines.folded": '["vps"]' };
   const agents = start(Agents);
   assert.equal(agents.since({ address: "t1" }), 12);
   assert.deepEqual(agents.pendingPins, ["t2"]);
   assert.equal(start(Tabs).panels.s1, "runway");
   assert.deepEqual([...start(Folders).folded], ["vps"]);
-  const spaces = start(Spaces);
-  assert.deepEqual([...spaces.folded], ["vps"]);
-  assert.deepEqual(spaces.reconnecting.vps, { machine: "vps", busy: false });
 });
 
 function family(status, kept = true) {

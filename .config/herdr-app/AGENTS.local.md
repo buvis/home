@@ -34,10 +34,9 @@ shipped mod.
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
 | `my-worktree` | `worktree` 0.1.18 | Only local edit: the ring spinner (2 lines). Rebase it on each release |
 | `my-status`, `my-toast` | `workspace-status`, `toast` | Notification log (below) |
-| `my-spaces` | `spaces` | Old clone, not in the layout |
 
-Who opens whom (2026-11-24): `my-tabs`, `my-pane`, `my-space-folders`,
-`my-spaces` and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
+Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
+and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
 `my-menu`, `my-new-menu` and `runway` open `my-worktree`. Keep this chain when
 you rename or replace one of them.
 

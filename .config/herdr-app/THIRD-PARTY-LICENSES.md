@@ -17,7 +17,7 @@ owner's own work.
 | reviewer | https://github.com/vytasgavelis/herdr-reviewer | MIT | unmodified; itself derived from Herdr's changes mod |
 | on-screen | https://github.com/kerembakir/herdr-mods | Apache-2.0 | unmodified; itself derived from Lakris2407/herdr-path-menu |
 | on-screen | https://github.com/Lakris2407/herdr-path-menu | Apache-2.0 | upstream of on-screen |
-| my-menu, my-new-menu, my-pane, my-space-folders, my-spaces, my-tabs, my-worktree | https://github.com/herdrdev/herdr-app | Apache-2.0 | modified copies of Herdr's shipped menu, new-menu, pane, spaces, tabs and worktree mods |
+| my-menu, my-new-menu, my-pane, my-space-folders, my-tabs, my-worktree | https://github.com/herdrdev/herdr-app | Apache-2.0 | modified copies of Herdr's shipped menu, new-menu, pane, spaces, tabs and worktree mods |
 
 ## iml885203/herdr-mods (MIT)
 

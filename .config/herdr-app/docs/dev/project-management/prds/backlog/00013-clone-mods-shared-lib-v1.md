@@ -13,7 +13,7 @@ Build in an attended session: this home is not a git repository (`AGENTS.local.m
 ## Overview
 
 ### Problem Statement
-The ten `my-*` mods are clones of mods that Herdr ships. On each Herdr release their local edits are carried onto the new shipped code by hand. An edit that repeats shared code (the busy ring) is one more line to redo, and nothing checks that a refactoring touched only lines that were already local. The discovery's rule for these mods is strict: lib code replaces only lines that are already a local edit.
+The nine `my-*` mods are clones of mods that Herdr ships. On each Herdr release their local edits are carried onto the new shipped code by hand. An edit that repeats shared code (the busy ring) is one more line to redo, and nothing checks that a refactoring touched only lines that were already local. The discovery's rule for these mods is strict: lib code replaces only lines that are already a local edit.
 
 Measured 2026-11-29 (a local line is a line whose text is not in the same file of the shipped mod named by `cloned_from` in `mod.json`):
 
@@ -22,7 +22,6 @@ Measured 2026-11-29 (a local line is a line whose text is not in the same file o
 | `my-worktree` | the ring in `mods/my-worktree/main.js` (1 site) |
 | `my-space-folders` | the ring in `mods/my-space-folders/main.js` (2 sites: the folded folder, the machine loading row) |
 | `my-agents`, `my-menu`, `my-new-menu`, `my-pane`, `my-status`, `my-tabs`, `my-toast` | none |
-| `my-spaces` | not in `layouts/buvis.json`; out of this PRD |
 
 Not repeats, so they stay: `my-new-menu` lists agents with `knownAgents` but keeps agents that are not installed (`installedAgents` drops them); the `notify` calls of `my-menu` and `my-new-menu` are plain notices; `my-toast` reads the `pane.focus` action that `backTo` writes. The kit is not for these mods: the discovery limits the look change to the side panels.
 
@@ -58,8 +57,7 @@ The owner of this Herdr setup, and the agent session that carries the clones ont
 - **Outputs**: One new import line per file, `import { ring } from "./buvis-lib.js";`, placed after the last existing import. `my-worktree`: `ring(t)`. `my-space-folders`: `ring(t, 11)` on the folded folder and `ring(t)` on the machine loading row.
 - **Behavior**:
   - Premise: each ring line is a local edit. Re-check with `node bin/local-edits.mjs my-worktree my-space-folders` at execution; a ring line that is in the shipped file is skipped and reported.
-  - Re-scan rule: at execution, run the tool for all ten clones. A local line that is the same expression as a lib export's body (the ring, the `backTo` object, the `installedAgents` filter and sort, the `worktreeDirectory` lookup, the select-or-make pair of `openIn`) is replaced in the same way. Any other finding is reported, not changed.
-  - `my-spaces`: premise `rg -c "my-spaces" layouts` finds nothing. Then it is left alone. If a layout names it, treat it as the other clones.
+  - Re-scan rule: at execution, run the tool for all nine clones. A local line that is the same expression as a lib export's body (the ring, the `backTo` object, the `installedAgents` filter and sort, the `worktreeDirectory` lookup, the select-or-make pair of `openIn`) is replaced in the same way. Any other finding is reported, not changed.
   - No other line of a clone changes.
 
 ## Structural Decomposition
@@ -115,7 +113,7 @@ PRD 00012 is done (checked by `eligibility:`).
 
 **Tasks**:
 - [ ] Write `bin/local-edits.mjs` and `tests/local-edits.test.mjs` with the six tests named in Module: Local-edit tool. The tests use a temp folder as the home and a local bare repository as the cache. (no deps) - Acceptance: `node --test tests/local-edits.test.mjs` passes.
-- [ ] Run `node bin/local-edits.mjs my-agents my-menu my-new-menu my-pane my-space-folders my-spaces my-status my-tabs my-toast my-worktree` and put the list of local lines that repeat a lib export in `docs/dev/project-management/autopilot/reports/00013-acceptance.md`. Then run it with `--save docs/dev/project-management/autopilot/reports/00013-local-edits-before.json`. (depends on: the tool) - Acceptance: the JSON file exists and names ten mods; the report lists the findings, and each one that this PRD's table lacks has "replace" or "report only" with its reason.
+- [ ] Run `node bin/local-edits.mjs my-agents my-menu my-new-menu my-pane my-space-folders my-status my-tabs my-toast my-worktree` and put the list of local lines that repeat a lib export in `docs/dev/project-management/autopilot/reports/00013-acceptance.md`. Then run it with `--save docs/dev/project-management/autopilot/reports/00013-local-edits-before.json`. (depends on: the tool) - Acceptance: the JSON file exists and names nine mods; the report lists the findings, and each one that this PRD's table lacks has "replace" or "report only" with its reason.
 
 **Exit Criteria**: The before state is on disk.
 

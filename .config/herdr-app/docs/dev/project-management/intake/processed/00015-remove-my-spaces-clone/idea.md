@@ -1,6 +1,6 @@
 # Remove the unused `my-spaces` clone
 
-Status: intake, not yet specced. Recorded 2026-11-29.
+Status: processed, done directly without a PRD on 2026-11-29 (folder, its tests and the ledger lines removed; PRDs 00009 and 00013 updated). Recorded 2026-11-29.
 
 ## Idea (from the agent, while writing PRD 00013)
 
