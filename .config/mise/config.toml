@@ -63,6 +63,7 @@ gum = "latest"
 viddy = "latest"
 git-lfs = "latest"
 groovy = "latest"
+lua-language-server = "latest"
 
 [settings]
 experimental = true
