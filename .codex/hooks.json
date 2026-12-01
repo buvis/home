@@ -4,7 +4,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
+            "command": "python3 \"$HOME/.codex/hooks/moshi_hook.py\"",
             "type": "command"
           }
         ]
@@ -14,7 +14,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/design-quality-check.py'",
+            "command": "python3 \"$HOME/.codex/hooks/design-quality-check.py\"",
             "timeout": 5,
             "type": "command"
           }
@@ -26,22 +26,22 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/protect_config.py'",
+            "command": "python3 \"$HOME/.codex/hooks/protect_config.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/enforce_prd_location.py'",
+            "command": "python3 \"$HOME/.codex/hooks/enforce_prd_location.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/block-suppression-markers.py'",
+            "command": "python3 \"$HOME/.codex/hooks/block-suppression-markers.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/gateguard-fact-force.py'",
+            "command": "python3 \"$HOME/.codex/hooks/gateguard-fact-force.py\"",
             "timeout": 5,
             "type": "command"
           }
@@ -51,22 +51,22 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/validate_commit_msg.py'",
+            "command": "python3 \"$HOME/.codex/hooks/validate_commit_msg.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/block_working_document_redirects.py'",
+            "command": "python3 \"$HOME/.codex/hooks/block_working_document_redirects.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/enforce_prd_location.py'",
+            "command": "python3 \"$HOME/.codex/hooks/enforce_prd_location.py\"",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "python3 '/Users/bob/.codex/hooks/gateguard-fact-force.py'",
+            "command": "python3 \"$HOME/.codex/hooks/gateguard-fact-force.py\"",
             "timeout": 5,
             "type": "command"
           }
@@ -78,7 +78,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
+            "command": "python3 \"$HOME/.codex/hooks/moshi_hook.py\"",
             "type": "command"
           }
         ]
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 '/Users/bob/.codex/hooks/herdr_revive.py'",
+            "command": "python3 \"$HOME/.codex/hooks/herdr_revive.py\"",
             "timeout": 10
           }
         ]
@@ -98,7 +98,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node /Users/bob/.config/herdr-app/mods/revive/revive.mjs hook",
+            "command": "node \"$HOME/.config/herdr-app/mods/revive/revive.mjs\" hook",
             "timeout": 10
           }
         ]
@@ -108,7 +108,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/track_cost.py'",
+            "command": "python3 \"$HOME/.codex/hooks/track_cost.py\"",
             "timeout": 10,
             "type": "command"
           }
@@ -117,7 +117,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
+            "command": "python3 \"$HOME/.codex/hooks/moshi_hook.py\"",
             "type": "command"
           }
         ]
@@ -127,7 +127,7 @@
       {
         "hooks": [
           {
-            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
+            "command": "python3 \"$HOME/.codex/hooks/moshi_hook.py\"",
             "type": "command"
           }
         ]
@@ -139,7 +139,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 '/Users/bob/.codex/hooks/herdr_revive.py'",
+            "command": "python3 \"$HOME/.codex/hooks/herdr_revive.py\"",
             "timeout": 3
           }
         ]
@@ -149,7 +149,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node /Users/bob/.config/herdr-app/mods/revive/revive.mjs hook",
+            "command": "node \"$HOME/.config/herdr-app/mods/revive/revive.mjs\" hook",
             "timeout": 3
           }
         ]
