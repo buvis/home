@@ -27,12 +27,13 @@ function element(kind) {
 const functions = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme",
   "shared", "setShared", "setAgentOrder", "openOverlay", "closeOverlay", "props", "window",
   "layout", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "home",
-  "nextCommand", "appHome", "checking", "keys"];
+  "nextCommand", "appHome", "checking", "keys", "notify"];
 globalThis.modPortTest = {
   element,
   call(name, ...args) {
     if (name === "shared") return data.shared[args[0]];
     if (name === "setShared") { data.shared[args[0]] = args[1]; return; }
+    if (name === "exec" && data.exec) return data.exec(...args);
     if (name in data) return data[name];
     calls.push([name, ...args]);
   },
@@ -43,7 +44,12 @@ const modules = {
     export const div = () => globalThis.modPortTest.element("div"), image = div;
     export const svg = path => globalThis.modPortTest.element("svg").asset(path);`,
   "gpui-base": `export const v_flex = () => globalThis.modPortTest.element("column"), h_flex = () => globalThis.modPortTest.element("row");
-    export const InputState = {}, Input = {}, TextView = { markdown: (_id, text) => v_flex().child(text) };`,
+    export const InputState = {}, Input = {}, TextView = { markdown: (_id, text) => v_flex().child(text) };
+    export const Textarea = { new: () => v_flex().id("reply-input") };
+    export const TextareaState = { new() {
+      let text = "";
+      return { value: () => text, set_value: value => { text = value; }, on() {} };
+    } };`,
 };
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -94,6 +100,48 @@ const walk = root => root && typeof root === "object"
   ? [root, ...root.kids.flatMap(walk)] : [];
 const find = (root, id) => walk(root).find(node => node.styles.id?.[0] === id);
 const text = root => typeof root === "string" ? root : root?.kids?.map(text).join(" ") ?? "";
+
+test("the decision dialog shows follow-ups and replies to the selected revision", async () => {
+  const tasks = [];
+  const commands = [];
+  const context = { ...cx, spawn: (task) => tasks.push(task) };
+  const request = { id: "request", title: "Rollout", messages: ["Choose a day.", "Tuesday has less traffic."], terminal: "t1", revision: 2 };
+  data.props = { decisions: true, overlay: "decision-dialog" };
+  data.exec = (_program, args) => {
+    commands.push(args.slice(2));
+    return { code: 0, stdout: JSON.stringify(args[2] === "pending" ? [request] : {}), stderr: "" };
+  };
+  const view = new Agents();
+  view.init({}, context);
+  await tasks.shift()(context);
+  assert.match(text(view.render()), /Tuesday has less traffic/);
+  assert.equal(find(view.render(), "reply-decision").events.on_click, undefined);
+  view.decisions.input.set_value("Tuesday.");
+  find(view.render(), "reply-decision").events.on_click(null, context);
+  await tasks.shift()(context);
+  assert.deepEqual(commands, [["pending"], ["reply", "request", "2", "Tuesday."]]);
+  assert.match(text(view.render()), /No decisions waiting/);
+});
+
+test("the decision count opens the inbox and polls only while visible", async () => {
+  const tasks = [];
+  const timers = [];
+  const context = { ...cx, spawn: (task) => tasks.push(task), timer: { every: (_ms, task) => timers.push(task) } };
+  data.window.visible = false;
+  data.exec = () => ({ code: 0, stdout: '[{"id":"request","revision":1}]', stderr: "" });
+  const view = new Agents();
+  view.init({}, context);
+  tasks.shift(); // The command listener is independent of polling.
+  timers[0](context);
+  assert.equal(tasks.length, 0);
+  data.window.visible = true;
+  timers[0](context);
+  await tasks.shift()(context);
+  const button = find(view.render(context), "agent-decisions");
+  assert.equal(text(button), "Decisions (1)");
+  button.events.on_click();
+  assert.equal(calls.find(([name]) => name === "openOverlay")?.[1].props.decisions, true);
+});
 
 for (const value of ["{bad", "null", "false", "7", '"wrong"', "[]"]) {
   test(`agent and panel maps recover from invalid saved state: ${value}`, () => {

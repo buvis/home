@@ -3,7 +3,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking, notify, nextCommand } from "herdr";
+import { DecisionDialog, DecisionInbox, decisionsButton, openDecisions } from "./decisions.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -60,6 +61,12 @@ function icon(p, size, color) {
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
+    if (props()?.decisions) {
+      this.decisions = new DecisionDialog();
+      this.decisions.init(cx, checking());
+      return;
+    }
+    this.inbox = new DecisionInbox();
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -69,6 +76,10 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     if (checking()) return;
+    this.inbox.start(cx, (_current, added) => {
+      if (added.length) notify({ title: added.length === 1 ? "Decision requested" : `${added.length} decisions requested`, body: added[0].title });
+    });
+    cx.spawn(async () => { for (;;) if (await nextCommand() === "decisions") openDecisions(); });
     cx.timer.every(30000, (cx) => cx.notify());
   }
 
@@ -209,7 +220,9 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.decisions) return this.decisions.render();
     const collapsed = narrow();
+    const decisions = this.inbox.requests.length;
     const sort = sortOf();
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
@@ -426,6 +439,8 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
+      .when(decisions > 0, (el) => el.child(h_flex().px(collapsed ? 0 : 9).flex_none()
+        .when(collapsed, (row) => row.justify_center()).child(decisionsButton(t, decisions, collapsed))))
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
         el.child(

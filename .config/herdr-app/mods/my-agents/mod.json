@@ -1,6 +1,9 @@
 {
   "place": "none",
   "title": "Agents",
+  "palette": [
+    { "title": "Decisions", "command": "my-agents.decisions", "words": "agent questions decision inbox replies" }
+  ],
   "cloned_from": {
     "name": "agents",
     "version": "0.1.14"

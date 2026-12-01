@@ -78,6 +78,7 @@ an existing matching agent tab on a repeat click. Tests are in
 Local edit for PRD 00006: ship-it-prs and ship-it-issues read shared "runway.show" at the top of render and expand that PR or issue (the runway mod's chip jump).
 Ship-it-issues asks for an editable Git Flow branch name before creating a worktree. It offers any existing issue branch as a choice, uses the configured worktree directory, and saves the issue link in local Git config so edited names reopen from the issue.
 The agent picker is one popup for installed agents, with icons: the runway mod opened with `props.picker`. The Issues panel's action buttons are one word (`Solve`, `Worktree` / `Open` / `Space`, `Copy`, `Create`, `Existing`). `Solve` lists the installed agents at each click, then opens it with `reply: "ship-it.pick"`, reads the choice from that shared key, and launches the agent through run-agent with its configured arguments.
+The Issues panel starts the worktree check on a timer after reading the picker reply. This lets the check request a redraw after the current render.
 Runway opens from the repository strip, before Issues and PRs. Its badge counts the current repository's items outside Parked. `Worktree` asks for a branch name and opens a shell. The step button (`Build`, `Review`, `Elicit`, ...) opens the agent picker and uses run-agent for the chosen workflow. The picker's `No sandbox` switch (off on each open) adds `--no-sandbox` to run-agent, as the `*-unbound` aliases do; local Codex autopilot (`autocodex`) cannot leave the sandbox. The Issues panel gets the switch's state in its reply (`unbound`) and starts the agent the same way.
 `Implement` runs the repository queue from the Runway header.
 On a fresh Runway jump from All spaces, ship-it-prs switches to This space, drops the queue request and refreshes the repo list. On a jump, both panels also reset a Mine, To review or Assigned to me filter to All.
@@ -129,6 +130,8 @@ session record to reopen an agent. Ship It PRs shows open pull requests,
 review requests and failing checks across GitHub and Bitbucket spaces. The Claude
 status line keeps Ponytail and sends the reported context reading and session
 ID to herdr-core for the agent list. Jira workstream queues are in project intake.
+
+2026-12-01: adapted the decision inbox from [Super Agent](https://github.com/ergunozyurt/herdr-super-agent). `my-agents` shows pending questions and follow-ups. Agents retrieve replies by request ID. See [Decisions in Herdr](mods/my-agents/DECISIONS.md).
 
 ## Herdr 0.1.18 round (2026-11-24)
 
