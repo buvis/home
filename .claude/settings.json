@@ -376,7 +376,7 @@
       "effortLevel": "medium"
     },
     "claude-fable-5-2": {
-      "effortLevel": "medium"
+      "effortLevel": "xhigh"
     }
   },
   "skipDangerousModePermissionPrompt": true,
