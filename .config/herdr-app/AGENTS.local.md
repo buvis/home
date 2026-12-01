@@ -165,8 +165,8 @@ panel in each space you touched.
   trusted ("Hooks need review" at start).
   Safety net: the `muster` mod (hidden float in `layouts/buvis.json`) runs
   `revive.mjs adopt` every 10 minutes while the window shows, so a Claude
-  session the hook missed is recorded soon after it starts. It logs
-  `muster: Remembered ...` on each catch.
+  session the hook missed is recorded soon after it starts. Each catch posts
+  a warning ("Muster recorded sessions Revive missed") to `alerts.log`.
   Kiro has no Revive support.
 
 ## Tests
