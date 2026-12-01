@@ -65,6 +65,9 @@ export OPENFAAS_URL=https://fn.buvis.net
 # Autopilot wave worktrees go under ~/git/src/worktrees/<repo>/, never beside the repo
 export AUTOPILOT_WORKTREE_ROOT="$HOME/git/src/worktrees"
 
+# macOS: make k9s (and other XDG-aware tools) read ~/.config instead of ~/Library/Application Support
+export XDG_CONFIG_HOME="$HOME/.config"
+
 # pnpm
 export PNPM_HOME="$HOME/Library/pnpm"
 case ":$PATH:" in
