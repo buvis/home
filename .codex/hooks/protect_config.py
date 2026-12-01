@@ -1,16 +1,18 @@
 """PreToolUse hook: block Edit/Write to linter and formatter config files.
 
-The policy is to fix the source code rather than weaken the linter. Replaces
-~/.claude/hooks/protect-config.sh.
+The policy is to fix the source code rather than weaken the linter.
+Policy: aegis/rules/coding-style.md (Warnings section).
 """
 
 import os
-import sys
-from pathlib import Path
+import re
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import allow, block, read_input
 
-from _common import allow, block, read_input  # noqa: E402
+# A ruff config that only pins the Python version weakens nothing: it stops
+# fixes the supported version cannot run (such as datetime.UTC before 3.11).
+RUFF_CONFIGS: frozenset[str] = frozenset({".ruff.toml", "ruff.toml"})
+PIN_LINE = re.compile(r'^\s*(?:target-version\s*=\s*"py3\d+"\s*)?(?:#.*)?$')
 
 PROTECTED_BASENAMES: frozenset[str] = frozenset({
     # eslint
@@ -61,12 +63,33 @@ PROTECTED_BASENAMES: frozenset[str] = frozenset({
 })
 
 
+def only_version_pin(file_path: str, tool_input: dict) -> bool:
+    """Whether the file as it is and every text the call writes hold only a target-version pin."""
+    texts = [tool_input.get(k) for k in ("content", "old_string", "new_string")]
+    for edit in tool_input.get("edits") or []:
+        texts += [edit.get("old_string"), edit.get("new_string")]
+    texts = [t for t in texts if isinstance(t, str)]
+    if not texts:
+        return False
+    try:
+        with open(file_path, encoding="utf-8") as existing:
+            texts.append(existing.read())
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeDecodeError):
+        return False
+    return all(PIN_LINE.match(line) for text in texts for line in text.splitlines())
+
+
 def main() -> None:
     data = read_input()
-    file_path = (data.get("tool_input") or {}).get("file_path") or ""
+    tool_input = data.get("tool_input") or {}
+    file_path = tool_input.get("file_path") or ""
     if not file_path:
         allow()
     basename = os.path.basename(file_path)
+    if basename in RUFF_CONFIGS and only_version_pin(file_path, tool_input):
+        allow()
     if basename in PROTECTED_BASENAMES:
         block(
             f"BLOCKED: editing {basename} is not allowed. "

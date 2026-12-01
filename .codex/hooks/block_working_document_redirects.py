@@ -1,28 +1,32 @@
-"""Block shell redirects into development-artifact directories."""
+"""Block shell redirects into development-artifact directories.
+
+Files in docs/dev/project-management/ and docs/dev/tmp/ must use Write.
+Policy: aegis/rules/working-documents.md.
+"""
 
 import re
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import allow, block, read_input
 
-from _common import allow, block, read_input  # noqa: E402
-
+# `>|` is the noclobber-override redirect; allow the optional `|` after the
+# operator. The target may itself be quoted (`> "docs/dev/project-management/x"`), so quotes are
+# NOT stripped first - the path is matched in place, quotes and all.
 WORKING_DIR_RE = r"docs/dev/(?:project-management|tmp)/"
 REDIRECT_RE = re.compile(rf"(>>?|&>)\|?\s*[^\s&|;]*{WORKING_DIR_RE}")
+# Exclude `<` so reading from either tree and teeing elsewhere is not blocked.
 TEE_RE = re.compile(rf"\btee\b[^|;&<]*{WORKING_DIR_RE}")
 
 REDIRECT_MSG = """\
-BLOCKED: shell redirects into docs/dev/project-management/ or docs/dev/tmp/ are not allowed.
+BLOCKED: shell redirects into `docs/dev/project-management/` or `docs/dev/tmp/` are not allowed.
 
-Use the Write tool for development artifacts.
-See ~/.claude/AGENTS.md (Working documents)."""
+Use the Write tool for development artifacts instead.
+Policy: aegis/rules/working-documents.md."""
 
 TEE_MSG = """\
-BLOCKED: tee writes into docs/dev/project-management/ or docs/dev/tmp/ are not allowed.
+BLOCKED: `tee` writes into `docs/dev/project-management/` or `docs/dev/tmp/` are not allowed.
 
-Use the Write tool for development artifacts.
-See ~/.claude/AGENTS.md (Working documents)."""
+Use the Write tool for development artifacts instead.
+Policy: aegis/rules/working-documents.md."""
 
 
 def main() -> None:

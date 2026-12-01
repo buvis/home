@@ -4,7 +4,7 @@
       {
         "hooks": [
           {
-            "command": "'/Users/bob/.local/bin/moshi-hook' codex-hook",
+            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
             "type": "command"
           }
         ]
@@ -78,7 +78,7 @@
       {
         "hooks": [
           {
-            "command": "'/Users/bob/.local/bin/moshi-hook' codex-hook",
+            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
             "type": "command"
           }
         ]
@@ -88,7 +88,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -lc 'exec node \"$HOME/.config/herdr-app/mods/revive/revive.mjs\" hook'",
+            "command": "python3 '/Users/bob/.codex/hooks/herdr_revive.py'",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /Users/bob/.config/herdr-app/mods/revive/revive.mjs hook",
             "timeout": 10
           }
         ]
@@ -107,7 +117,7 @@
       {
         "hooks": [
           {
-            "command": "'/Users/bob/.local/bin/moshi-hook' codex-hook",
+            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
             "type": "command"
           }
         ]
@@ -117,7 +127,7 @@
       {
         "hooks": [
           {
-            "command": "'/Users/bob/.local/bin/moshi-hook' codex-hook",
+            "command": "python3 '/Users/bob/.codex/hooks/moshi_hook.py'",
             "type": "command"
           }
         ]
@@ -129,7 +139,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -lc 'exec node \"$HOME/.config/herdr-app/mods/revive/revive.mjs\" hook'",
+            "command": "python3 '/Users/bob/.codex/hooks/herdr_revive.py'",
+            "timeout": 3
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /Users/bob/.config/herdr-app/mods/revive/revive.mjs hook",
             "timeout": 3
           }
         ]
