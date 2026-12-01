@@ -60,6 +60,8 @@
 !.codex/hooks
 .codex/hooks/*
 !.codex/hooks/notify.py
+!.codex/hooks/moshi_hook.py
+!.codex/hooks/herdr_revive.py
 !.codex/hooks/_common.py
 !.codex/hooks/block-suppression-markers.py
 !.codex/hooks/block_working_document_redirects.py
