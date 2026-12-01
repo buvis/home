@@ -286,6 +286,14 @@
       },
       "edge": "bottom",
       "align": "center"
+    },
+    {
+      "id": "muster",
+      "content": {
+        "mod": "muster"
+      },
+      "edge": "top",
+      "align": "center"
     }
   ],
   "titlebar": "none",

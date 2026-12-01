@@ -8,7 +8,7 @@ import { test, beforeEach } from "node:test";
 
 const MODS = new URL("../mods/", import.meta.url);
 const source = (path) => readFileSync(new URL(path, MODS), "utf8");
-const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"] };
+const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"], muster: ["adopt"] };
 const PANELS = ["ship-it", "ship-it-prs", "ship-it-review", "ship-it-issues"];
 const LOADED = [...Object.keys(POLLERS), "ship-it-prs", "runway"];
 

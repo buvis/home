@@ -163,6 +163,11 @@ panel in each space you touched.
   cwd and first message (`codex resume <id>`). Then run `revive.mjs adopt`
   to record running Claude sessions. Codex only records after its hooks are
   trusted ("Hooks need review" at start).
+  Safety net: the `muster` mod (hidden float in `layouts/buvis.json`) runs
+  `revive.mjs adopt` every 10 minutes while the window shows, so a Claude
+  session the hook missed is recorded soon after it starts. It logs
+  `muster: Remembered ...` on each catch.
+  Kiro has no Revive support.
 
 ## Tests
 
