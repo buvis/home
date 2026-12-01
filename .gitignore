@@ -119,5 +119,4 @@
 __pycache__
 !*.secret
 **/.claude/settings.local.json
-.config/buvis/buvis-mcp-calcard.local.yaml
 .pi/agent/models.json
