@@ -1,4 +1,4 @@
-#!/opt/homebrew/bin/python3
+#!/usr/bin/env python3
 """warrant: human-approved execution of one exact command outside the agent sandbox.
 
   warrant request [--cwd DIR] [--env K=V]... [--reason TEXT] [--timeout SEC] [--no-wait] -- CMD [ARG...]

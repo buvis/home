@@ -1,6 +1,6 @@
 """Checks for ~/bin/herdr-relay: only display-only report methods reach herdr, nothing else.
 
-Run: /opt/homebrew/bin/python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p 'test_herdr_relay.py'
+Run: python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p 'test_herdr_relay.py'
 """
 
 from __future__ import annotations

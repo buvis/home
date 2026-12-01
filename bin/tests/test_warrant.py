@@ -1,6 +1,6 @@
 """Checks for ~/bin/warrant: no approval means no execution, and an approval binds to one exact operation.
 
-Run: /opt/homebrew/bin/python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p test_warrant.py
+Run: python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p test_warrant.py
 """
 
 from __future__ import annotations
