@@ -26,3 +26,7 @@ tasks:
     run:
       - mkdir -p ~/.local/.config/brew
       - brew bundle dump --force --formula --cask --tap --file ~/.local/.config/brew/Brewfile
+
+  sysup:
+    every: 1d
+    run: if command -v sysup >/dev/null 2>&1; then sysup; fi
