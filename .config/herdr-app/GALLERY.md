@@ -69,6 +69,12 @@ add `-i` before the task for Copilot (`copilot "<prompt>"` is rejected);
 Gemini with `"run": []` (CLI discontinued; ship-it and my-new-menu skip
 agents with an empty `run`). on-screen's pane
 menu gained Copy path and Copy branch name the same day.
+Expanded GitHub PRs in This space also offer Address comments and Fix checks
+for branches in the same repository. The chosen agent gets unresolved review
+threads or failed checks, with local edits only. The action checks the selected
+commit, uses the configured worktree directory for new checkouts, and focuses
+an existing matching agent tab on a repeat click. Tests are in
+`tests/ship-it-pr-actions-local.test.mjs`.
 Local edit for PRD 00006: ship-it-prs and ship-it-issues read shared "runway.show" at the top of render and expand that PR or issue (the runway mod's chip jump).
 Ship-it-issues asks for an editable Git Flow branch name before creating a worktree. It offers any existing issue branch as a choice, uses the configured worktree directory, and saves the issue link in local Git config so edited names reopen from the issue.
 The agent picker is one popup for installed agents, with icons: the runway mod opened with `props.picker`. The Issues panel's action buttons are one word (`Solve`, `Worktree` / `Open` / `Space`, `Copy`, `Create`, `Existing`). `Solve` lists the installed agents at each click, then opens it with `reply: "ship-it.pick"`, reads the choice from that shared key, and launches the agent through run-agent with its configured arguments.

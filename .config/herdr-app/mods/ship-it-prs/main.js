@@ -12,10 +12,11 @@ import { exec, appHome, shared, setShared, notify, theme, nextCommand, knownAgen
 import { READ, location, ago, prLook, reviewLook, panelShown, Recent, tilde, forgeOf, backTo } from "./data.js";
 import { checkState, checkCounts, localBranch, worktrees, addWorktree, places, spaceAt, showSpace, treeLook } from "./prs.js";
 import { queueTargets, readQueue } from "./pr-queue.js";
+import { FIX_ACTIONS, canFix, loadFixTask, fixCheckoutMatches, findFixAgent } from "./pr-actions.js";
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
-const FIELDS = "number,title,author,isDraft,state,url,headRefName,isCrossRepository,labels,baseRefName,reviewDecision,reviewRequests,updatedAt,additions,deletions,statusCheckRollup";
+const FIELDS = "number,title,author,isDraft,state,url,headRefName,headRefOid,isCrossRepository,labels,baseRefName,reviewDecision,reviewRequests,updatedAt,additions,deletions,statusCheckRollup";
 const QUEUE_FIELDS = "number,title,url,updatedAt,headRefOid,statusCheckRollup";
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["review", "To review"]];
 const SEARCH = { all: "sort:updated-desc", mine: "author:@me sort:updated-desc", review: "review-requested:@me sort:updated-desc" };
@@ -233,6 +234,48 @@ export default class PullRequests extends View {
     });
   }
 
+  startFix(pr, action, agent, cx) {
+    if (this.opening || !this.root || !canFix(pr)) return;
+    const root = this.root, on = this.on, back = backTo(), label = FIX_ACTIONS[action];
+    const tab = `#${pr.number} ${label} · ${agent.name} · ${pr.headRefOid.slice(0, 12)}`;
+    const argv = [...agent.run];
+    if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
+    if (agent.key === "codex" && !argv.includes("--no-daemon")) {
+      argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
+    }
+    if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
+    this.opening = pr.number;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const trees = await worktrees(root, on);
+        const branch = pr.headRefName, existing = Object.hasOwn(trees, branch) ? trees[branch] : null;
+        const pane = existing && findFixAgent(spaces(), panes(), on, existing, tab, agent.key);
+        if (pane) return run("pane.focus", { pane });
+        const task = await loadFixTask(pr, action, (query, { owner, repo, number }) =>
+          exec(on ? "gh" : GH(), ["api", "graphql", "--hostname", "github.com", "-f", `query=${query}`,
+            "-f", `owner=${owner}`, "-f", `repo=${repo}`, "-F", `number=${number}`], { cwd: root, on }));
+        const path = existing ?? await addWorktree(root, on, pr, pr.headRefOid);
+        const checkout = await exec("git", [...READ, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"], { cwd: path, on });
+        if (checkout.code !== 0 || !fixCheckoutMatches(pr, checkout.stdout)) {
+          throw new Error("The checkout is on a different branch or commit. Update it before starting a fix.");
+        }
+        if (this.root === root && this.on === on) this.trees = { ...trees, [branch]: path };
+        const space = spaceAt(path, places(on), Object.values(trees));
+        const [command, args] = space
+          ? ["tab.new", { space: space.id, folder: path, name: tab, argv, task }]
+          : ["space.new", { folder: path, tab, ...(on ? { machine: on } : {}), argv, task }];
+        const result = await exec("herdr-app", ["do", command, JSON.stringify(args)]);
+        if (result.code !== 0) throw new Error(result.stderr?.trim() || "Herdr did not confirm the launch. Check the space before retrying.");
+      } catch (e) {
+        notify({ title: `Couldn't start ${label.toLowerCase()} for #${pr.number}`, body: String(e.message ?? e), level: "error", timeout: 8000, ...back });
+      } finally {
+        this.opening = null;
+        cx.notify();
+      }
+    });
+  }
+
   // "loader" is the shared busy ring (same as the tab bar, agents list and Ship bar).
   icon(name, color, size = 14) {
     if (name === "loader") return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(theme().working).spin(900);
@@ -276,6 +319,7 @@ export default class PullRequests extends View {
     const asked = (pr.reviewRequests ?? []).map((r) => r.login ?? r.name ?? r.slug).filter(Boolean);
     const path = this.trees[localBranch(pr)], space = spaceAt(path, where, Object.values(this.trees)), look = treeLook(path, space), busy = this.opening === pr.number;
     const agents = this.agents[this.on ?? ""] ?? [];
+    const fix = canFix(pr) && this.fixMode?.url === pr.url ? this.fixMode.action : null;
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
     const checks = [[n.fail, "failed", "ansi1"], [n.pending, "running", "ansi3"], [n.pass, "passed", "ansi2"]].filter(([k]) => k)
       .map(([k, what, color], i) => div().flex_none().text_color(t[color]).child(`${i ? "· " : ""}${k} ${what}`));
@@ -291,8 +335,17 @@ export default class PullRequests extends View {
         ...(asked.length ? [div().min_w(0).truncate().child(`· asked: ${asked.join(", ")}`)] : [])))
       .when((pr.labels ?? []).length > 0, (e) => e.child(line("circle-dot", div().min_w(0).truncate().child(pr.labels.map((l) => l.name).join(", ")))))
       .child(line("folder", div().min_w(0).truncate().child(here ? "Checked out here" : path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet")))
+      .when(agents.length > 0 && canFix(pr), (e) => e.child(h_flex().gap(4).flex_wrap()
+        .children([[null, "Review"], ...Object.entries(FIX_ACTIONS)].map(([action, label]) =>
+          this.scopeButton(`pr-action-${action ?? "review"}-${pr.number}`, label, action === (fix || null), (cx) => {
+            cx.stop_propagation();
+            this.fixMode = { url: pr.url, action };
+            cx.notify();
+          }, t)))))
       .child(h_flex().pt(3).gap(6).flex_wrap()
-        .children(agents.map((a, i) => button(`agent-${a.key}`, busy ? "loader" : "rocket", i === 0 ? `Review with ${a.name}` : a.name, i === 0, (cx) => this.worktree(pr, cx, a))))
+        .children(agents.map((a, i) => button(`agent-${a.key}`, busy ? "loader" : "rocket",
+          i === 0 ? `${FIX_ACTIONS[fix] ?? "Review"} with ${a.name}` : a.name, i === 0,
+          (cx) => fix ? this.startFix(pr, fix, a, cx) : this.worktree(pr, cx, a))))
         .when(!agents.length, (e) => e.child(button("agent", "rocket", "No agent installed", false, () => {})))
         .when(!here, (e) => e.child(button("open-tree", busy ? "loader" : look.icon, busy ? (path ? "Opening…" : "Creating…") : look.label, false, (cx) => this.worktree(pr, cx))))
         .child(button("github", "external-link", forgeOf(pr.url), false, (cx) => cx.open_url(pr.url)))

@@ -4,7 +4,7 @@
 //
 // data.js is a copy: edit mods/ship-it/data.js and run scripts/install.sh.
 
-import { exec, run, spaces, panes } from "herdr";
+import { exec, run, spaces, panes, appHome, readTextFile } from "herdr";
 import { READ, tilde } from "./data.js";
 
 // One word for a PR's checks: "fail", "pending", "pass" or null (none).
@@ -44,7 +44,7 @@ export async function worktrees(root, on) {
 // Fetch the PR's head from origin and check it out in a new worktree:
 // its branch, tracking origin's (a local branch of that name is used as it
 // is), or for a fork's PR pull/<n>/head on pr-<n>. Returns the path.
-export async function addWorktree(root, on, pr) {
+export async function addWorktree(root, on, pr, expectedHead) {
   const git = async (args, what) => {
     const r = await exec("git", args, { cwd: root, on });
     if (r.code !== 0) throw new Error((r.stderr || `${what} failed`).trim().split("\n").pop());
@@ -53,15 +53,31 @@ export async function addWorktree(root, on, pr) {
   const branch = localBranch(pr);
   const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], "git rev-parse");
   const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
-  const home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on })).stdout.trim();
-  if (!home) throw new Error("Couldn't find the home folder");
-  const path = `${home}/.herdr/worktrees/${main.split("/").pop()}/${slug(branch)}`;
+  const raw = expectedHead ? await readTextFile(`${appHome()}/settings.json`) : null;
+  let directory = JSON.parse(raw ?? "{}")?.worktrees?.directory ?? "~/.herdr/worktrees";
+  if (typeof directory !== "string") throw new Error("Set a valid worktree directory.");
+  directory = directory.replace(/\\/g, "/");
+  if (directory === "~" || directory.startsWith("~/")) {
+    const home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on })).stdout.trim();
+    if (!home) throw new Error("Couldn't find the home folder");
+    directory = home.replace(/\/$/, "") + directory.slice(1);
+  }
+  if (!directory.startsWith("/") && !/^[A-Za-z]:\//.test(directory)) throw new Error("Set an absolute worktree directory.");
+  const folder = slug(branch);
+  const leaf = expectedHead && (!folder || folder === "." || folder === "..") ? `pr-${pr.number}` : folder;
+  const path = `${directory.replace(/\/+$/, "")}/${main.split("/").pop()}/${leaf}`;
   const local = (await exec("git", [...READ, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: root, on })).code === 0;
   if (pr.isCrossRepository) {
     await git(["fetch", "origin", `pull/${pr.number}/head`], "git fetch");
     await git(local ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, "FETCH_HEAD"], "git worktree add");
   } else {
+    if (expectedHead && local && await git(["rev-parse", "--verify", `refs/heads/${branch}`], "git rev-parse") !== expectedHead) {
+      throw new Error("The local branch is on a different commit. Update it before starting a fix.");
+    }
     await git(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], "git fetch");
+    if (expectedHead && await git(["rev-parse", "--verify", `refs/remotes/origin/${branch}`], "git rev-parse") !== expectedHead) {
+      throw new Error("The fetched branch is on a different commit. Refresh the PR and try again.");
+    }
     await git(local ? ["worktree", "add", path, branch] : ["worktree", "add", "--track", "-b", branch, path, `origin/${branch}`], "git worktree add");
   }
   return path;

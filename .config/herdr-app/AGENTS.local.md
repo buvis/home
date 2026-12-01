@@ -156,6 +156,13 @@ panel in each space you touched.
   after `hmod-merge --auto`, so an unattended merge that breaks an edit fails
   the step. A mod's own update prompt goes around the merge lanes: turn its
   check off (walkthrough: `check: false` in `view.js`).
+- Agent's note, 2026-12-01. Revive resumes only terminals with `revive.*`
+  labels. After a reboot, most terminals had none. To recover: each
+  terminal's `herdr.context` label starts with its last Claude session id
+  (`claude --resume <id>`). Codex tabs: match `~/.codex/sessions` rollouts by
+  cwd and first message (`codex resume <id>`). Then run `revive.mjs adopt`
+  to record running Claude sessions. Codex only records after its hooks are
+  trusted ("Hooks need review" at start).
 
 ## Tests
 
