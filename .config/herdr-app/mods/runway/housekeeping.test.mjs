@@ -153,6 +153,8 @@ test("Create worktree on a backlog PRD adds a worktree from main and opens a she
     await confirmLane(panel, c.title);
     assertLaneOpened(calls, c);
     assertPrdMoved(fs, c, text);
+    const worktreeName = c.path.split("/").pop();
+    assert.equal(fs.get(`${c.main}/.git/worktrees/${worktreeName}/autopilot-scope`), `${c.file}\n`);
     const shown = [c.path, c.path.replace(new RegExp(`^${c.home}`), "~")];
     assert.ok(calls.notify.some((n) => String(n.body).includes(c.file) &&
       shown.some((p) => String(n.body).includes(p))), `success names file and path: ${JSON.stringify(calls.notify)}`);

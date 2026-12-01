@@ -97,7 +97,7 @@ export const walk = (n, out = []) => {
 };
 export const norm = (n) => textOf(n).replace(/\s+/g, " ").trim();
 
-// An in-memory disk per world: path -> text (null for a folder). Only the fake exec touches it.
+// An in-memory disk per world: path -> text (null for a folder).
 export const PM = "docs/dev/project-management";
 const SECTIONS = ["backlog", "wip", "hold", "done"];
 const TITLES = {"00005-old.md": "Old thing", "00010-alpha.md": "Queue alpha", "00011-beta.md": "Queue beta",
@@ -188,6 +188,10 @@ function git(w, args, c) {
     return status(args.some(named) ? 0 : 1);
   }
   if (args.includes("rev-parse")) {
+    if (args.includes("--git-path") && args.at(-1) === "autopilot-scope") {
+      const name = c.path.split("/").pop();
+      return ok(`${w.checkouts[0].path}/.git/worktrees/${name}/autopilot-scope\n`);
+    }
     return ok(`${args.includes("--git-common-dir") ? `${w.checkouts[0].path}/.git` : c.path}\n`);
   }
   // Never accept a git command the fixture does not model.
@@ -260,6 +264,11 @@ export function world({on = null, checkouts, spaces, focusedPane, agents, specfl
       return (await intercept?.({command, args, options, real, fs: w.fs})) ?? real();
     },
     readTextFile: async (path, options) => ((options?.on ?? null) === on ? w.fs.get(path) ?? null : null),
+    writeTextFile: async (path, text, expected) => {
+      if ((w.fs.get(path) ?? null) !== expected) throw new Error("Stale file snapshot");
+      w.fs.set(path, text);
+      return null;
+    },
     knownAgents: () => agents(),
     run: (name, args) => { calls.run.push([name, args]); return null; },
     notify: (n) => { calls.notify.push(n); return null; },

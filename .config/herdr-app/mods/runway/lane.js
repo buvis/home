@@ -63,6 +63,17 @@ export async function openLane(plan, io) {
       if ((await io.exists(from)) || !(await io.exists(to))) {
         throw new Error(`The PRD move did not complete. Check ${from} and ${to}`);
       }
+      const scope = await io.git(["rev-parse", "--git-path", "autopilot-scope"], path);
+      const gitPath = scope.stdout.trim();
+      if (scope.code !== 0 || !gitPath) {
+        throw new Error(`Could not find the autopilot scope path. Worktree: ${path}`);
+      }
+      const scopePath = gitPath.startsWith("/") ? gitPath : `${path}/${gitPath}`;
+      try {
+        await io.write(scopePath, `${to.split("/").pop()}\n`);
+      } catch (e) {
+        throw new Error(`Could not write the autopilot scope (${e?.message ?? e}). Worktree: ${path}`);
+      }
       if (await io.exists(stale)) await io.remove(stale);
     }
     return { path, branch };

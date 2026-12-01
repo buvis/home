@@ -64,14 +64,18 @@ const QUEUE = specCard("00008-queue-view");
 const LANES = specCard("00031-runway-lanes", { checkout: "/src/tool" });
 
 const ok = (stderr = "") => ({ code: 0, stderr });
+const scopeArgs = ["rev-parse", "--git-path", "autopilot-scope"];
 
 // Fake I/O: a set of existing paths and a log of every call. `checkout` lists paths git add creates.
-function fakeIo(existing, { git = ok(), checkout = [], move } = {}) {
+function fakeIo(existing, { git = ok(), checkout = [], move, scope = {
+  code: 0, stdout: "/repo/.git/worktrees/x/autopilot-scope\n",
+}, write } = {}) {
   const fs = new Set(existing);
   const calls = [];
   const io = {
     async git(args, cwd) {
       calls.push(["git", args, cwd]);
+      if (args[0] === "rev-parse") return scope;
       const r = typeof git === "function" ? await git(args, cwd) : git;
       if (r.code === 0) for (const p of checkout) fs.add(p);
       return r;
@@ -92,6 +96,11 @@ function fakeIo(existing, { git = ok(), checkout = [], move } = {}) {
     },
     async mkdir(p) {
       calls.push(["mkdir", p]);
+      fs.add(p);
+    },
+    async write(p, contents) {
+      calls.push(["write", p, contents]);
+      if (write) return write(p, contents);
       fs.add(p);
     },
   };
@@ -225,15 +234,24 @@ test("refuses_existing_branch", () => {
   assert.equal(planLane(GAMMA, at(`${p}-old`), "/h").error, undefined);
 });
 
-test("moves_prd_into_worktree_wip_and_removes_stale_copy", async () => {
-  for (const [card, r, home] of [[GAMMA, HERDR, "/Users/a"], [CACHE, TOOL, "/home/b"]]) {
+test("writes_autopilot_scope_after_prd_move", async () => {
+  const absolute = "/repo/.git/worktrees/x/autopilot-scope";
+  const relative = "../.git/worktrees/x/autopilot-scope";
+  for (const [card, r, home, gitPath] of [
+    [GAMMA, HERDR, "/Users/a", absolute],
+    [CACHE, TOOL, "/home/b", relative],
+  ]) {
     const plan = planLane(card, r, home);
-    const f = fakeIo([plan.from], { checkout: [plan.stale] });
+    const f = fakeIo([plan.from], {
+      checkout: [plan.stale], scope: { code: 0, stdout: `${gitPath}\n` },
+    });
     assert.deepEqual(await openLane(plan, f.io), { path: plan.path, branch: plan.branch });
     assert.deepEqual(f.writes(), [
       ["git", addArgs(plan), r.main],
       ["mkdir", `${plan.path}/${PRDS}/wip`],
       ["move", plan.from, plan.to],
+      ["git", scopeArgs, plan.path],
+      ["write", gitPath === absolute ? absolute : `${plan.path}/${relative}`, `${card.file.split("/").pop()}\n`],
       ["remove", plan.stale],
     ]);
     assert.ok(f.fs.has(plan.to));
@@ -250,6 +268,38 @@ test("moves_prd_into_worktree_wip_and_removes_stale_copy", async () => {
   const f = fakeIo([plan.from]);
   assert.deepEqual(await openLane(plan, f.io), { path: plan.path, branch: plan.branch });
   assert.equal(f.calls.filter((c) => c[0] === "remove").length, 0);
+});
+
+test("reports_worktree_when_scope_path_cannot_be_resolved", async () => {
+  const plan = planLane(GAMMA, HERDR, "/h");
+  for (const scope of [
+    { code: 1, stdout: "" },
+    { code: 128, stdout: "/repo/.git/worktrees/x/autopilot-scope\n" },
+    { code: 0, stdout: " \n" },
+  ]) {
+    const f = fakeIo([plan.from], { checkout: [plan.stale], scope });
+    await assert.rejects(openLane(plan, f.io), {
+      message: `Could not find the autopilot scope path. Worktree: ${plan.path}`,
+    });
+    assert.ok(f.fs.has(plan.to));
+    assert.ok(f.fs.has(plan.stale));
+    assert.ok(!f.calls.some(([op]) => op === "write" || op === "remove"));
+  }
+});
+
+test("reports_worktree_when_scope_write_fails", async () => {
+  const plan = planLane(GAMMA, HERDR, "/h");
+  const f = fakeIo([plan.from], {
+    checkout: [plan.stale],
+    write: () => { throw new Error("EEXIST"); },
+  });
+  await assert.rejects(openLane(plan, f.io), {
+    message: `Could not write the autopilot scope (EEXIST). Worktree: ${plan.path}`,
+  });
+  assert.ok(f.fs.has(plan.to));
+  assert.ok(!f.fs.has(plan.from));
+  assert.ok(f.fs.has(plan.stale));
+  assert.ok(!f.calls.some(([op]) => op === "remove"));
 });
 
 test("changes_nothing_when_worktree_add_fails", async () => {
@@ -371,7 +421,7 @@ test("clears_busy_flag_after_failure", async () => {
   }
 });
 
-test("spec_lane_moves_no_file", async () => {
+test("spec_lane_writes_no_scope", async () => {
   for (const [card, r] of [[QUEUE, HERDR], [LANES, TOOL]]) {
     const plan = planLane(card, r, "/h");
     const f = fakeIo([]);

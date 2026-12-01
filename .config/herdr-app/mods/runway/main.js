@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { run, exec, appHome, readTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, focused, checking } from "herdr";
+import { run, exec, appHome, readTextFile, writeTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, focused, checking } from "herdr";
 import { notify, home, window, props, shared, setShared } from "herdr";
 import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf } from "./model.js";
 import { snapshot, texts, repos, location, panelShown, places, spaceAt, installedAgents, specflowHosts } from "./read.js";
@@ -76,6 +76,7 @@ const LANE_IO = {
   git: (args, cwd) => exec("git", ["-C", cwd, ...args], { timeout: 300000 }),
   mkdir: (path) => checked("mkdir", ["-p", "--", path]),
   move: (from, to) => checked("mv", ["-n", "--", from, to]),
+  write: (path, text) => writeTextFile(path, text, null),
   remove: (path) => checked("rm", ["-f", "--", path]),
 };
 const failure = (e) => notify({ title: "Runway", body: String(e?.message ?? e), level: "error" });
