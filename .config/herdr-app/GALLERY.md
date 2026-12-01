@@ -5,6 +5,11 @@ edited. Update tracking itself is hmod's: open Mod updates with Ctrl-Q `m` `u`,
 or run `bin/hmod check` (data in `~/.local/state/herdr-mod-updater`; the clone
 is `~/git/src/github.com/jonathan-fielding/herdr-mod-updater`).
 
+Checking the gallery for new mods (2026-12-01): the `catchup-herdr-gallery`
+skill. It keeps one verdict per gallery mod in `gallery-ledger.jsonl`, so a mod
+that was decided is not asked about again. The "Declined" table below is where
+class rules live (why a kind of mod is refused); the skill reads it each run.
+
 Policy: no downloads of prebuilt binaries or release bundles from GitHub. Grep a
 mod for `curl`, `releases/download`, `.tar.gz`, `fetch(` and installer scripts
 before adding it.

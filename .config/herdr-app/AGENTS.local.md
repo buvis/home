@@ -17,6 +17,12 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   immediately before you edit it. Do not revert a change you did not make.
 - `GALLERY.md` is the ledger of installed gallery mods, their keys, their
   local edits, and the declined mods. Update it with each change.
+- `gallery-ledger.jsonl` holds one verdict for each gallery mod that was
+  looked at (installed, declined, skip, defer, candidate), so that no gallery
+  check asks about a mod twice. Agent's note, 2026-12-01: the
+  `catchup-herdr-gallery` skill writes it through its `record` command. Do
+  not edit rows by hand. `GALLERY.md` stays the place for why a class of mods
+  is refused; the skill reads those rules at the start of each run.
 - After a Herdr update, the review of what to use is in
   `docs/dev/project-management/reviews/herdr-<version>-opportunities-<date>.md`.
 
