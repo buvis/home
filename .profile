@@ -83,8 +83,15 @@ fi
 
 # Use gpg with ssh
 if [[ $IS_MAC ]]; then
-  GPG_TTY=$(tty)
-  export GPG_TTY
+  # A shell with no terminal gets "not a tty" from tty. A tool that writes to
+  # $GPG_TTY then creates a file of that name in its folder. Take the terminal
+  # when there is one, keep an inherited device path, and drop anything else.
+  if tty_path=$(tty 2>/dev/null); then
+    export GPG_TTY=$tty_path
+  elif [[ ${GPG_TTY-} != /dev/* ]]; then
+    unset GPG_TTY
+  fi
+  unset tty_path
 
   # Lazy-load SSH socket only when needed
   ssh() {
