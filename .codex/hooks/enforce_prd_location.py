@@ -1,23 +1,58 @@
-"""PreToolUse hook: keep PRD lifecycle dirs (backlog/, wip/, done/) under
-`docs/dev/project-management/prds/` only.
+"""PreToolUse hook: enforce where working documents live.
 
-Replaces both ~/.claude/hooks/enforce-prd-location.sh (Edit/Write/MultiEdit)
-and ~/.claude/hooks/enforce-prd-location-bash.sh (Bash). Branches on
-`tool_name` and applies the matching validator.
+Two layers, one gate (merged 2026-08-23):
+
+1. PRD lifecycle dirs (backlog/, wip/, hold/, done/) exist under
+   `docs/dev/project-management/prds/` only, never at repo root (Edit/Write/MultiEdit + Bash).
+   Replaces the old enforce-prd-location.sh / enforce-prd-location-bash.sh
+   pair; branches on `tool_name`.
+2. The tracked docs/dev/project-management layout contract (aegis
+   rules/working-documents.md) holds at write time: root holds no files
+   (named keepers live in meta/), new top-level dirs are forbidden, and files
+   directly in prds/ must sit in a lifecycle subdir. Temporary assets belong
+   under the globally ignored docs/dev/tmp/ tree. File tools only - aegis's
+   redirect hook funnels shell redirects into the Write tool, which lands
+   here; `mv`/`cp` via Bash is owned by warden.
 """
 
 import os
-import re
-import subprocess
+import shlex
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _common import allow, block, read_input  # noqa: E402
+from _common import allow, block, read_input, resolve_toplevel
 
-LIFECYCLE_DIRS = ("backlog", "wip", "done")
-BASH_LIFECYCLE_RE = re.compile(r"(^|\s|=)(\./)?(backlog|wip|done)/")
+LIFECYCLE_DIRS = ("backlog", "wip", "hold", "done")
+KEEP_NAMES = {
+    "project-capsule.md",
+    "decisions.md",
+    "troubleshooting.md",
+    "assumptions.md",
+    "agoge-profile.md",
+    "ecc-cursor",
+    "upstream-cursor",
+}
+KNOWN_DIRS = {
+    "prds",
+    "designs",
+    "reviews",
+    "plans",
+    "autopilot",
+    "meta",
+    "discovery",
+    "intake",
+    "specs",
+    "notes",
+    "walkthroughs",
+    "audit-results",
+    "spikes",
+}
+
+FS_MUTATING_COMMANDS = frozenset(
+    {"mv", "cp", "rm", "rsync", "ln", "mkdir", "rmdir", "scp", "tar"},
+)
 
 
 def _block_path_msg(rel: str) -> str:
@@ -27,6 +62,7 @@ BLOCKED: `{rel}` looks like a PRD lifecycle path at repo root.
 PRDs must live under `docs/dev/project-management/prds/`:
   - docs/dev/project-management/prds/backlog/    (planned, not started)
   - docs/dev/project-management/prds/wip/        (actively implementing)
+  - docs/dev/project-management/prds/hold/       (parked)
   - docs/dev/project-management/prds/done/       (completed)
 
 If this is a PRD, retry with `docs/dev/project-management/prds/{rel}`.
@@ -36,11 +72,12 @@ If this is genuinely something else that must live at repo root, rename the dire
 def _block_bash_msg(matches: list[str]) -> str:
     formatted = "\n".join(f"  {m}" for m in matches)
     return f"""\
-BLOCKED: command references a repo-root `backlog/`, `wip/`, or `done/` directory.
+BLOCKED: command references a repo-root `backlog/`, `wip/`, `hold/`, or `done/` directory.
 
 PRDs must live under `docs/dev/project-management/prds/`:
   - docs/dev/project-management/prds/backlog/    (planned, not started)
   - docs/dev/project-management/prds/wip/        (actively implementing)
+  - docs/dev/project-management/prds/hold/       (parked)
   - docs/dev/project-management/prds/done/       (completed)
 
 Offending references in the command:
@@ -50,67 +87,115 @@ If this is a PRD move, retry with `docs/dev/project-management/prds/<lifecycle>/
 If this is genuinely an unrelated directory, rename it to avoid clashing with PRD lifecycle folders."""
 
 
-def _existing_ancestor(path: str) -> str | None:
-    """Walk up `path` until an existing directory is found."""
-    probe = os.path.dirname(path) or "/"
-    while probe and probe != "/" and not os.path.isdir(probe):
-        probe = os.path.dirname(probe)
-    if probe and os.path.isdir(probe):
-        return probe
+def _root_msg(name: str) -> str:
+    if name in KEEP_NAMES:
+        return f"""\
+BLOCKED: `{name}` would land in docs/dev/project-management ROOT. It is a named keeper, and its
+canonical home is `docs/dev/project-management/meta/{name}` - write it there."""
+    keepers = ", ".join(sorted(KEEP_NAMES))
+    return f"""\
+BLOCKED: `{name}` would land in docs/dev/project-management ROOT. Root holds no files: the named
+keepers ({keepers}) live in `docs/dev/project-management/meta/`, everything else in a dir below.
+
+- Throwaway output -> `docs/dev/tmp/{name}` (prefix the 5-digit PRD number
+  when one applies, so it dies with the PRD).
+- Durable artifact -> a curated dir (discovery/, notes/, audit-results/, ...).
+- Genuinely a new keeper -> add it to KEEP_NAMES in
+  ~/.claude/hooks/enforce_prd_location.py, then write it under
+  `docs/dev/project-management/meta/`.
+- Editing an existing stray? `mv` it under docs/dev/tmp/ first, then edit."""
+
+
+def _meta_msg(name: str) -> str:
+    return f"""\
+BLOCKED: `meta/{name}` - docs/dev/project-management/meta/ holds ONLY the named keepers
+({", ".join(sorted(KEEP_NAMES))}).
+
+Throwaway output goes to `docs/dev/tmp/`, durable artifacts to a curated
+dir. A genuinely new keeper gets added to KEEP_NAMES first."""
+
+
+def _foreign_msg(top: str) -> str:
+    return f"""\
+BLOCKED: `{top}/` is not a docs/dev/project-management top-level dir. New top-level dirs are
+forbidden (they become GC blind spots); the vocabulary is:
+{", ".join(sorted(KNOWN_DIRS))}.
+
+One-off workspaces belong under `docs/dev/tmp/{top}/` (PRD-numbered when one
+applies). Curated content goes in an existing curated dir."""
+
+
+def _trash_msg() -> str:
+    return """\
+BLOCKED: `.trash/` is temporary state and does not belong in tracked
+docs/dev/project-management/. Put disposable material under docs/dev/tmp/."""
+
+
+def _prds_root_msg(rel: str) -> str:
+    return f"""\
+BLOCKED: `{rel}` sits directly in docs/dev/project-management/prds/ - PRDs live in a lifecycle
+subdir (prds/backlog/, prds/wip/, prds/hold/, prds/done/).
+
+Not a PRD? Plans go in docs/dev/project-management/plans/ (PRD-numbered) or docs/dev/tmp/."""
+
+
+def _rel_in_project_management(file_path: str) -> tuple[str, ...] | None:
+    """Return path parts below a docs/dev/project-management directory."""
+    norm = os.path.normpath(os.path.expanduser(file_path))
+    parts = Path(norm).parts
+    marker = ("docs", "dev", "project-management")
+    for i in range(len(parts) - 2):
+        if parts[i : i + 3] == marker:
+            return parts[i + 3 :]
     return None
 
 
-def _repo_root(probe: str) -> str | None:
-    try:
-        result = subprocess.run(
-            ["git", "-C", probe, "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    root = result.stdout.strip()
-    return root or None
+def _check_project_management_layout(rel: tuple[str, ...]) -> str | None:
+    """Return a block reason if a store-relative path violates the layout."""
+    top = rel[0]
+    if len(rel) == 1:
+        return _root_msg(top)
+    if top == "meta":
+        if len(rel) == 2 and rel[1] in KEEP_NAMES:
+            return None
+        return _meta_msg("/".join(rel[1:]))
+    if top == ".trash":
+        return _trash_msg()
+    if top == "prds":
+        if len(rel) >= 3 and rel[1] in LIFECYCLE_DIRS:
+            return None
+        return _prds_root_msg("/".join(rel))
+    if top not in KNOWN_DIRS:
+        return _foreign_msg(top)
+    return None
 
 
 def _check_file_path(file_path: str) -> str | None:
-    """Return a block reason if file_path violates the rule, else None."""
+    """Return a block reason if file_path violates the rules, else None."""
     if not file_path:
         return None
-    # Normalize relative paths up-front so `_existing_ancestor` always resolves
-    # against an existing directory (matching the bash original's `dirname`
-    # walk reaching `.` when the path is relative).
-    file_path = os.path.abspath(file_path)
-    if "/docs/dev/project-management/prds/" in file_path:
-        return None
-    probe = _existing_ancestor(file_path)
-    if probe is None:
-        return None
-    root = _repo_root(probe)
-    if root is None:
-        return None
-    # `file_path` is already absolute (normalized at the top of this function),
-    # so no further joining is required.
-    abs_path = file_path
-    # macOS aliases (/tmp -> /private/tmp) make string-prefix comparison against
-    # the git-toplevel root unreliable. Canonicalize by replacing the existing
-    # probe prefix with its resolved form, then re-appending the unresolved tail.
-    canon_probe = str(Path(probe).resolve())
-    if abs_path == probe:
-        canon_abs = canon_probe
-    elif abs_path.startswith(probe + "/"):
-        canon_abs = canon_probe + abs_path[len(probe):]
-    else:
-        return None
-    if not canon_abs.startswith(root + "/"):
-        return None
-    rel = canon_abs[len(root) + 1:]
-    head = rel.split("/", 1)[0]
-    if head in LIFECYCLE_DIRS:
-        return _block_path_msg(rel)
+    file_path = file_path.encode("utf-8", "replace").decode("utf-8")
+    # Lifecycle check first, on the RESOLVED path: a symlink escape
+    # (docs/dev/project-management/prds/sneak -> repo-root backlog/) resolves OUT of docs/dev/project-management
+    # and must block with the resolved location, not the layout message.
+    resolved = Path(file_path).resolve()
+    root = resolve_toplevel(str(resolved))
+    if root is not None:
+        try:
+            rel_parts = resolved.relative_to(Path(root).resolve()).parts
+        except ValueError:
+            rel_parts = ()
+        if (
+            rel_parts
+            and rel_parts[:4] != ("docs", "dev", "project-management", "prds")
+            and rel_parts[0] in LIFECYCLE_DIRS
+        ):
+            return _block_path_msg("/".join(rel_parts))
+    # Inside docs/dev/project-management, the layout contract decides the
+    # rest, including the prds lifecycle-subdir requirement.
+    rel = _rel_in_project_management(file_path)
+    if rel:
+        return _check_project_management_layout(rel)
     return None
 
 
@@ -134,28 +219,66 @@ def _validate_bash_mode(data: dict) -> None:
     cmd = (data.get("tool_input") or {}).get("command") or ""
     if not cmd:
         return
+    try:
+        tokens = shlex.split(cmd, comments=True)
+    except ValueError:
+        return
+    # ponytail: token-presence, not argument-position - a compound command
+    # whose fs-mutating verb is bundled oddly can still slip a bare word
+    # past, and an unrelated bare word in a command that happens to contain
+    # `rm` will block; upgrade path is per-command argument-position parsing.
+    has_fs_mutator = any(t in FS_MUTATING_COMMANDS for t in tokens)
     matches: list[str] = []
     seen: set[str] = set()
-    for m in BASH_LIFECYCLE_RE.finditer(cmd):
-        leading, dot_slash, name = m.group(1), m.group(2) or "", m.group(3)
-        # Reconstruct the matched token without the leading boundary char
-        token = f"{dot_slash}{name}/"
-        if token in seen:
-            continue
-        seen.add(token)
-        matches.append(token)
+    for token in tokens:
+        # A whitespace-split token can still hide a path after an = -
+        # VAR=backlog/x.md or --log-file=backlog/x.md - splitting on
+        # every = reproduces the old regex's (^|\s|=) boundary set
+        # (shlex.split already handles the ^/whitespace cases).
+        for segment in token.split("="):
+            candidate = segment.removeprefix("./")
+            parts = PurePosixPath(candidate).parts
+            if not parts:
+                continue
+            if parts[:4] == ("docs", "dev", "project-management", "prds"):
+                continue
+            if parts[0] in LIFECYCLE_DIRS and (
+                len(parts) > 1 or segment.endswith("/") or has_fs_mutator
+            ):
+                key = f"{parts[0]}/"
+                if key not in seen:
+                    seen.add(key)
+                    matches.append(key)
     if matches:
         block(_block_bash_msg(sorted(matches)))
 
 
 def main() -> None:
-    data = read_input()
-    tool = data.get("tool_name", "")
-    if tool in {"Edit", "Write", "MultiEdit"}:
-        _validate_file_mode(data)
-    elif tool == "Bash":
-        _validate_bash_mode(data)
+    try:
+        data = read_input()
+        tool = data.get("tool_name", "")
+        if tool in {"Edit", "Write", "MultiEdit"}:
+            _validate_file_mode(data)
+        elif tool == "Bash":
+            _validate_bash_mode(data)
+    except Exception as exc:
+        # block()/allow() raise SystemExit (BaseException), so a real block
+        # still fires; only an UNEXPECTED error lands here. Fail open but LOUD
+        # — a policy hook that crashes silently disables the gate with no
+        # signal (PRD 00086 R4).
+        print(f"policy hook degraded: enforce_prd_location: {exc}", file=sys.stderr)
     allow()
+
+
+def run(payload):
+    """Dispatcher entry point (hooks/dispatch.py). The handler owns its own
+    capture: `capture_main` feeds `payload` as stdin, captures stdout/stderr and
+    maps main()'s exit, so run() RETURNS the (exit_code, stdout, stderr) triple
+    the dispatcher surfaces unchanged. `_common` is imported here, not at module
+    scope, so the standalone `__main__` path is unaffected."""
+    from _common import capture_main
+
+    return capture_main(main, payload)
 
 
 if __name__ == "__main__":
