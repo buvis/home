@@ -2,13 +2,13 @@
 // paths.js finds a command that has a line of its own (a `$ ` prompt, a fence, an indent).
 // Agents also write "1. Approve the commit: ~/bin/warrant approve <id>. It expires ..." and
 // "Run gh workflow run test.yml --repo x." Those lines start with prose, and the screen text
-// (`hc read`) has no colors, so the code span the agent drew is not marked.
+// (`hc read`) has no colors. A read-only observer supplies the missing boundaries.
 //
 // There is no list of programs, phrases or lead-in words here. The rule:
 //   1. Rows that the agent wrapped are joined again (unwrapRows).
 //   2. A row is cut into sentence parts at . , ; : ! ? before a space, never inside quotes
 //      or a code span.
-//   3. A part with a code span (`...`, where the terminal shows the backticks): the span
+//   3. A part with a highlighted or backtick-delimited code span: the span
 //      is the command when it has two words or more.
 //   4. Any other part: a command can start at a lowercase word (a program by name) that has
 //      an option (` -x`, ` --x`) after it, or at a path that has an option or an argument
@@ -18,9 +18,11 @@
 // The option is what tells a command from prose: "run more tests" has a program (more) and
 // no option. Not offered: a part with "…" (the agent cut it), a part whose quote never
 // closes, a numbered diff row.
-// Known limits, by design: a command with no option and no code span is not found
+// With plain text alone, a command with no option and no code span is not found
 // (`git status`), and prose after a command in the same part stays on it
 // ("bim --update in your own terminal").
+import { paintedRows, highlightedLine } from "./paint.js";
+
 // No Herdr imports: main.js hands in `hc` and `exec`, and `node --test` runs the rest.
 
 const NAME = /^[a-z][\w.+-]*$/, PATH = /^(?:~\/|\.{1,2}\/|\/)\S+$/, OPTION = /^--?[A-Za-z][\w-]*(?:=\S+)?$/, DIGIT = /\d/;
@@ -64,12 +66,17 @@ export const wrappedRows = (text, cols = 0) => new Set(rowGroups(text, cols).fil
 /** A line cut into sentence parts at . , ; : ! ? before a space, but never inside quotes or
  *  a code span (`...`): { parts: [[from, to]], quoted: [per character], spans: [[from, to]] }.
  *  A quote that never closes takes the rest of the line with it: not a whole command. */
-function sentenceParts(line) {
+function sentenceParts(line, highlights) {
+  const starts = new Map(highlights.map((span) => [span.start, span.end]));
   const parts = [], spans = [], quoted = new Array(line.length).fill(false);
   let from = 0, quote = "", opened = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (quote) {
+    if (!quote && starts.has(i)) {
+      const end = starts.get(i);
+      spans.push([i, end]);
+      i = end - 1;
+    } else if (quote) {
       quoted[i] = true;
       if (ch === quote) { if (ch === "`") spans.push([opened + 1, i]); quote = ""; }
     } else if (ch === "`" || (ch === "'" || ch === '"') && (i === 0 || /[\s=(]/.test(line[i - 1]))) {
@@ -85,13 +92,28 @@ function sentenceParts(line) {
 
 /** Where a command can start inside a sentence, lowest row first: [{ text, program, part }].
  *  The starts of one sentence part share `part`; the shell chooses among them (firstRunnable). */
-export function inlineCommands(text, cols = 0) {
-  const lines = unwrapRows(text, cols), out = [];
+export function inlineCommands(text, cols = 0, paint = "") {
+  const lines = rowGroups(text, cols), painted = paintedRows(paint), out = [];
+  let fenced = false;
+  const standalone = lines.map((group) => {
+    if (/^\s*```/.test(group[0])) { fenced = !fenced; return true; }
+    return fenced || /^\s*[$!] /.test(group[0]);
+  });
   for (let row = lines.length - 1; row >= 0; row--) {
-    const line = lines[row];
+    if (standalone[row] && lines[row].length === 1) continue; // paths.js handles these rows whole.
+    const { line, spans: runs } = highlightedLine(lines[row], painted);
     // A numbered diff row (`  12 +text`): its + and - are not options, its text is a file's.
     if (DIFF_ROW.test(line)) continue;
-    const { parts, quoted, spans } = sentenceParts(line);
+    const highlights = standalone[row] ? [] : runs.filter(({ start, end }) => {
+      const span = line.slice(start, end).trim();
+      const program = span.split(/\s+/)[0];
+      // Only a whole, independently colored command can mark a boundary.
+      const tail = line.slice(end).trimStart();
+      return !/^(?:--?\w|[|&<>\\])/.test(tail) && span.includes(" ") && (NAME.test(program) || PATH.test(program))
+        && (!start || /[\s(:]/.test(line[start - 1]))
+        && (end === line.length || /[\s.,;:!?)]/.test(line[end]) || /\s/.test(line[end - 1]));
+    });
+    const { parts, quoted, spans } = sentenceParts(line, highlights);
     parts.forEach(([a, b], k) => {
       const part = line.slice(a, b);
       if (part.includes("…")) return;
@@ -100,7 +122,10 @@ export function inlineCommands(text, cols = 0) {
         // The agent's own code span: the span is the command, with an option or without.
         code.forEach(([s, e], n) => {
           const span = line.slice(s, e).trim(), first = span.split(/\s+/)[0];
-          if (span.includes(" ") && (NAME.test(first) || PATH.test(first))) out.push({ text: span, program: first, part: `${row}:${k}:${n}` });
+          if (span.includes(" ") && (NAME.test(first) || PATH.test(first))) {
+            const following = line.slice(e).trimStart().match(/^[a-z]+\b/i)?.[0];
+            out.push({ text: span, program: first, part: `${row}:${k}:${n}`, exact: true, following, rows: lines[row] });
+          }
         });
         return;
       }
@@ -123,8 +148,11 @@ export function inlineCommands(text, cols = 0) {
 // `sudo install -m ...`) without a trace; a row that starts with prose is wrong in plain sight.
 export function firstRunnable(found, runnable) {
   const out = [], done = new Set();
-  for (const c of found) {
+  const exact = found.filter((c) => c.exact && runnable.has(c.program));
+  const proseCopies = exact.filter((c) => c.following).map((c) => c.text + " " + c.following);
+  for (const c of [...exact, ...found.filter((c) => !c.exact)]) {
     if (done.has(c.part) || !runnable.has(c.program)) continue;
+    if (!c.exact && proseCopies.some((prefix) => c.text === prefix || c.text.startsWith(prefix + " "))) continue;
     done.add(c.part);
     out.push(c.text);
   }
@@ -133,12 +161,16 @@ export function firstRunnable(found, runnable) {
 
 /** The commands inside sentences on a terminal's screen whose program checks out. */
 export async function inlineOnScreen(terminal, cwd, { hc, exec }) {
-  const [read, got] = await Promise.all([hc(["read", terminal]), hc(["get", terminal, "--json"]).catch(() => null)]);
+  const [read, got, observation] = await Promise.all([
+    hc(["read", terminal]), hc(["get", terminal, "--json"]).catch(() => null),
+    exec("timeout", ["-k", "0.2", "0.35", "hc", "attach", "--observe", terminal], { timeout: 1500 }).catch(() => null),
+  ]);
   if (read.code !== 0) return { commands: [], wrapped: new Set() };
   // The pane's width tells wrapped rows apart. Unknown (0): rows are read as they are.
   let cols = 0;
   try { cols = Number(JSON.parse(got?.stdout ?? "{}").cols) || 0; } catch { cols = 0; }
-  const found = inlineCommands(read.stdout, cols);
+  const paint = [0, 124].includes(observation?.code) ? observation.stdout : "";
+  const found = inlineCommands(read.stdout, cols, paint);
   const programs = [...new Set(found.map((c) => c.program))];
   let runnable = new Set();
   if (programs.length) {
@@ -152,7 +184,15 @@ export async function inlineOnScreen(terminal, cwd, { hc, exec }) {
     // Only lines that are one of the programs count: such a shell may print on start.
     runnable = new Set(String(r?.stdout ?? "").split("\n").map((l) => l.trim()).filter(Boolean));
   }
-  return { commands: firstRunnable(found, runnable), wrapped: wrappedRows(read.stdout, cols) };
+  const wrapped = wrappedRows(read.stdout, cols);
+  for (const c of found) {
+    if (!c.exact || !runnable.has(c.program)) continue;
+    // The upstream indented-line finder must not add the whole prose row back.
+    for (const row of c.rows) {
+      if (row.trim() !== c.text) wrapped.add(row.trim());
+    }
+  }
+  return { commands: firstRunnable(found, runnable), wrapped };
 }
 
 /** Whether the menu lists only what is on screen: opened by the key it does. Herdr's pane
@@ -167,7 +207,7 @@ export const rowLimit = (p) => (onScreenOnly(p) ? 20 : 9);
 /** argv for "Run in a split": the command inside the person's interactive login shell, as if
  *  typed there (the profile and rc files run first: GPG_TTY for this pane, functions,
  *  aliases), then a login shell so the pane stays. A bare `sh -c` skipped all of that. */
-export const runInShell = (command) => ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -lic "$0"', `${command}\nexec "$SHELL" -l`];
+export const runInShell = (command) => ["sh", "-c", 'printf "Running: %s\\nCtrl+C to interrupt.\\n" "$0"; exec "${SHELL:-/bin/sh}" -lic "$1"', command, `${command}\nexec "$SHELL" -l`];
 
 /** A command as a row label: without the folder of its program, so the part that tells two
  *  commands apart (`warrant approve 647c…` and `warrant wait 2050…`) comes first in the row. */

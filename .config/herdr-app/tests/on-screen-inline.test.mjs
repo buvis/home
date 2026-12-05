@@ -86,6 +86,7 @@ test("a command is offered only when the shell can run its program", async () =>
   const screen = `Files: /tmp/a1.txt and /tmp/b2.txt\nRun: ./real.sh --go\nApprove: ${APPROVE}`;
   const asked = [];
   const exec = async (cmd, args, options) => {
+    if (cmd === "timeout") return { code: 127, stdout: "" };
     asked.push({ cmd, programs: args.slice(3), cwd: options.cwd });
     return { code: 0, stdout: "./real.sh\n~/bin/warrant\n" };
   };
@@ -102,6 +103,7 @@ test("a program by name counts when the person's shell can run it; a shell keywo
     const calls = [];
     // The real check, in a real shell with a home of its own (the person's profile stays out).
     const exec = async (cmd, args, options) => {
+      if (cmd === "timeout") return { code: 127, stdout: "" };
       calls.push(args[1]);
       const r = spawnSync(cmd, args, { cwd: options.cwd, env: { HOME: home, SHELL: "/bin/bash", PATH: "/usr/bin:/bin" }, encoding: "utf8" });
       return { code: r.status, stdout: r.stdout };
@@ -243,4 +245,60 @@ test("the menu keeps nine rows and three commands: inline ones first, none twice
   // Nothing inline: a full menu of nine rows comes back as it was.
   const nine = [...paths.slice(0, 7), { cmd: true, path: "git status" }, { cmd: true, path: APPROVE }];
   assert.deepEqual(mergeRows(nine, []), nine);
+});
+
+test("the picker uses the highlighted command and drops prose copies of the same instruction", async () => {
+  const wait = `~/bin/warrant wait ${ID}`;
+  const tint = (s) => `\x1b[38;2;177;185;249m${s}\x1b[0m`;
+  const plain = [
+    `    a. Run ${APPROVE} outside the sandbox.`,
+    `  - Waiting: Check it with ${wait}. When it ends, continue.`,
+    `    a. Run ${APPROVE} outside another terminal.`,
+    "Check git status before continuing.",
+  ].join("\n");
+  const paint = [
+    `    a. Run ${tint(APPROVE + " ")}outside the sandbox.`,
+    `  - Waiting: Check it with ${tint(wait)}. When it ends, continue.`,
+    `    a. Run ${APPROVE} outside another terminal.`,
+    `Check ${tint("git status")} before continuing.`,
+  ].join("\r\n");
+  const hc = async ([op]) => ({ code: 0, stdout: op === "get" ? '{"cols":160}' : plain });
+  const exec = async (prog) => prog === "sh" ? { code: 0, stdout: "~/bin/warrant\ngit\n" } : { code: 124, stdout: paint };
+  const found = await inlineOnScreen("t1", "/work", { hc, exec });
+  assert.deepEqual(found.commands.sort(), [APPROVE, wait, "git status"].sort());
+});
+
+test("Execute identifies a silent command before it runs, without changing its arguments", () => {
+  const home = mkdtempSync(join(tmpdir(), "on-screen-silent-"));
+  try {
+    const cmd = "printf '%s' 'literal $HOME'; exit 0";
+    const [program, ...args] = runInShell(cmd);
+    const r = spawnSync(program, args, { env: { HOME: home, SHELL: "/bin/bash", PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+    assert.equal(r.status, 0);
+    assert.ok(r.stdout.startsWith("Running: " + cmd + "\n"));
+    assert.ok(r.stdout.endsWith("literal $HOME"));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("colored code can wrap, contain punctuation, and use different terminal palettes", () => {
+  const cmd = "printf '%s, %s' before after";
+  const plain = "For the result run printf '%s, %s' before\n  after outside this terminal.";
+  for (const fg of ["34", "94", "38;5;123", "38;2;70;90;100"]) {
+    const paint = `For the result run \x1b[${fg}mprintf '%s, %s' before\x1b[0m\r\n  \x1b[${fg}mafter\x1b[0m outside this terminal.`;
+    assert.deepEqual(firstRunnable(inlineCommands(plain, 42, paint), new Set(["printf"])), [cmd]);
+  }
+});
+
+test("stale colors and terminal titles cannot supply a command", () => {
+  const plain = "Check git status outside the shell.";
+  const paint = "Check \x1b[35mgit status\x1b[0m outside another shell.\x1b]2;git status outside the shell.\x07";
+  assert.deepEqual(inlineCommands(plain, 0, paint), []);
+});
+
+test("a shell prompt keeps the complete pipeline even when only part is colored", () => {
+  const command = "git status --short | wc -l";
+  const screen = "$ " + command;
+  const paint = "$ \x1b[32mgit status --short\x1b[0m | wc -l";
+  const extra = firstRunnable(inlineCommands(screen, 90, paint), new Set(["git", "wc"]));
+  assert.deepEqual(mergeRows([{ cmd: true, path: command }], extra), [{ cmd: true, path: command }]);
 });
