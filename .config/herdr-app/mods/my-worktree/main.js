@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
+import { run, props, closeOverlay, theme, spaces, panes, terminals, focused, notify, exec, home, appHome, readTextFile } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
@@ -44,9 +44,11 @@ const ago = (s) => {
 // Every checkout of a repo (`git worktree list`), the main one first, then
 // the most recently committed: { path, branch, main, at }.
 async function checkouts(repo, on) {
-  const list = await git(repo.main, ["worktree", "list", "--porcelain"], on);
-  if (!list.ok) return [];
-  const refs = await git(repo.main, ["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"], on);
+  const [list, refs] = await Promise.all([
+    git(repo.main, ["worktree", "list", "--porcelain"], on),
+    git(repo.main, ["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"], on),
+  ]);
+  if (!list.ok) throw new Error(list.err || "git worktree list failed.");
   const when = new Map(refs.out.split("\n").map((l) => l.split("\t")).map(([b, at]) => [b, Number(at) || 0]));
   const out = [];
   for (const block of list.out.split(/\n\n+/)) {
@@ -113,9 +115,15 @@ async function submodules(top, on) {
 // The repo a folder belongs to: its main checkout and name, and whether
 // the folder is itself a linked worktree. null outside git.
 async function repoOf(folder, on) {
-  const top = await git(folder, ["rev-parse", "--show-toplevel"], on);
-  const common = await git(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"], on);
-  if (!top.ok || !common.ok) return null;
+  const [top, common] = await Promise.all([
+    git(folder, ["rev-parse", "--show-toplevel"], on),
+    git(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"], on),
+  ]);
+  if (!top.ok) {
+    if (/^fatal: not a git repository\b/i.test(top.err)) return null;
+    throw new Error(top.err || "git rev-parse --show-toplevel failed.");
+  }
+  if (!common.ok) throw new Error(common.err || "git rev-parse --git-common-dir failed.");
   const main = common.out.endsWith("/.git") ? common.out.slice(0, -5) : common.out;
   // A bare repo hidden beside its worktrees (<project>/.bare) is named after its project.
   const parts = main.split("/"), name = parts.at(-1) === ".bare" ? parts.at(-2) : parts.at(-1);
@@ -144,6 +152,7 @@ export default class Worktree extends View {
     this.repo = undefined; // undefined: looking, null: not in git
     this.dirty = false;
     this.unpushed = [];
+    const terminal = focused()?.terminal;
     cx.spawn(async (cx) => {
       try {
         if (this.on) {
@@ -170,7 +179,13 @@ export default class Worktree extends View {
         this.handle.focus();
         if (props().action !== "remove") cx.timer.after(100, () => this.input.focus());
         if (props().branch) await this.work(cx);
-      } catch (error) { this.repo = null; this.error = String(error); cx.notify(); }
+      } catch (error) {
+        this.repo = null;
+        const body = error?.message || String(error || "Could not read the worktree folder.");
+        notify({ level: "error", title: "Could not load worktree", body,
+          ...(terminal ? { action: { name: "pane.focus", args: { terminal } } } : {}) });
+        this.close();
+      }
     });
   }
 

@@ -38,7 +38,7 @@ shipped mod.
 | `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab |
 | `my-pane` | `pane` | Pane header: unfocused headers fade, right-click opens `my-menu` |
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
-| `my-worktree` | `worktree` 0.1.18 | Only local edit: the ring spinner (2 lines). Rebase it on each release |
+| `my-worktree` | `worktree` 0.1.20 | Ring spinner and load errors in notification history. Rebase it on each release |
 | `my-status`, `my-toast` | `workspace-status`, `toast` | Notification log (below) |
 
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`

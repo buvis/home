@@ -147,11 +147,19 @@ ID to herdr-core for the agent list. Jira workstream queues are in project intak
 
 2026-12-01: adapted the decision inbox from [Super Agent](https://github.com/ergunozyurt/herdr-super-agent). `my-agents` shows pending questions and follow-ups. Agents retrieve replies by request ID. See [Decisions in Herdr](mods/my-agents/DECISIONS.md).
 
+## Herdr 0.1.20 (2026-12-06)
+
+The agent launcher creates unnamed tabs. The tab bar follows the program and
+its agent title. Explicit tab names stay fixed. Agent status ages use the
+time reported by core. The worktree picker runs independent Git reads together
+and sends lookup failures to notification history.
+[Release review](docs/dev/project-management/reviews/herdr-0.1.20-opportunities-2026-12-06.md).
+
 ## Herdr 0.1.18 round (2026-11-24)
 
 Report: `docs/dev/project-management/reviews/herdr-0.1.18-opportunities-2026-11-24.md`.
 
-- `my-worktree` is shipped `worktree` 0.1.18 plus the ring spinner (2 lines).
+- `my-worktree` was based on shipped `worktree` 0.1.18 plus the ring spinner (2 lines).
   It stops the space's programs before git deletes the checkout, refuses a
   locked worktree and the main checkout, reads `worktrees.directory` and gives
   git 10 minutes. On each release: copy shipped `main.js` over it and redo the

@@ -124,6 +124,7 @@ test("a terminal menu with no on-screen paths still fits its pane actions", asyn
   props = { tab: "pane", target: { pane: pane.pane, terminal: pane.terminal }, overlay: "menu" };
   let pending;
   new TerminalMenu().init(props, {
+    bind_keys(bindings) { assert.ok(bindings.some(binding => binding.keystroke === "tab")); },
     focus_handle: () => ({ focus() {} }),
     spawn: task => { pending = task(); },
   });

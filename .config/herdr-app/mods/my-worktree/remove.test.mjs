@@ -10,6 +10,7 @@ const modules = {
     export const InputState = { new: () => ({ on() {}, focus() {}, value: () => "" }) };`,
   herdr: `const t = globalThis.worktreeTest;
     export const { exec, run, props, spaces, panes, terminals, home, appHome, readTextFile } = t;
+    export const focused = () => ({ terminal: "t1" }), notify = (event) => t.alert(event);
     export const closeOverlay = () => {}, theme = null;`,
 };
 
@@ -27,6 +28,8 @@ function reset(over = {}) {
 function exec(program, args, opts = {}) {
   assert.equal(program, "git");
   s.log.push(["git", args, opts]);
+  if (s.fail && args.includes(s.fail)) return { code: 128, stdout: "", stderr: s.stderr };
+  if (args[0] === "for-each-ref") return ok();
   if (args.includes("config")) return { code: 1, stdout: "" }; // no submodules
   if (args.includes("status")) return ok("");
   if (args.includes("--absolute-git-dir")) return ok("/repo/.git/worktrees/topic");
@@ -40,6 +43,7 @@ function exec(program, args, opts = {}) {
 }
 
 globalThis.worktreeTest = {
+  alert: (event) => s.log.push(["alert", event]),
   exec: async (...a) => exec(...a),
   run: (name, args) => s.log.push(["run", name, args]),
   props: () => s.props,
@@ -117,3 +121,19 @@ test("creates checkouts under settings.json worktrees.directory and gives git te
   assert.equal(opts.timeout, 600_000);
   assert.deepEqual(s.log.at(-1), ["run", "space.new", { folder: "/home/u/git/src/worktrees/repo/feature-x", machine: "", tab: undefined, argv: undefined }]);
 });
+
+for (const fail of ["--show-toplevel", "--git-common-dir", "list"]) {
+  test(`opening a worktree reports Git's ${fail} failure in the notification log`, async () => {
+    reset({ props: { space: "worktree-space", action: "open" }, fail, stderr: "fatal: cannot access checkout" });
+    let loaded;
+    const cx = { spawn: task => { loaded = task(cx); }, notify() {}, focus_handle: () => ({ focus() {} }), timer: { after() {} } };
+    const dialog = new Worktree();
+    dialog.init({}, cx);
+    await loaded;
+    const alert = s.log.find(([kind]) => kind === "alert")?.[1];
+    assert.equal(alert?.level, "error");
+    assert.match(alert.body, /fatal: cannot access checkout/);
+    assert.deepEqual(alert.action, { name: "pane.focus", args: { terminal: "t1" } });
+    assert.equal(dialog.repo, null);
+  });
+}

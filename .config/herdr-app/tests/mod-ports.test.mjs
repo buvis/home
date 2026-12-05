@@ -27,7 +27,7 @@ function element(kind) {
 const functions = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme",
   "shared", "setShared", "setAgentOrder", "openOverlay", "closeOverlay", "props", "window",
   "layout", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "home",
-  "nextCommand", "appHome", "checking", "keys", "notify"];
+  "nextCommand", "appHome", "checking", "keys", "notify", "knownAgents"];
 globalThis.modPortTest = {
   element,
   call(name, ...args) {
@@ -62,8 +62,8 @@ const hooks = registerHooks({
       : next(name, context);
   },
 });
-const [Agents, Tabs, Folders, Toast, Status] = await Promise.all(
-  ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status"]
+const [Agents, Tabs, Folders, Toast, Status, NewMenu] = await Promise.all(
+  ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status", "my-new-menu"]
     .map(async name => (await import(`../mods/${name}/main.js`)).default),
 );
 hooks.deregister();
@@ -104,6 +104,49 @@ const walk = root => root && typeof root === "object"
   ? [root, ...root.kids.flatMap(walk)] : [];
 const find = (root, id) => walk(root).find(node => node.styles.id?.[0] === id);
 const text = root => typeof root === "string" ? root : root?.kids?.map(text).join(" ") ?? "";
+
+test("unnamed tabs follow the running agent and return to the shell after exit", () => {
+  const tab = { id: "tb1", name: "1", named: false };
+  data.spaces = [{ active: true, tabs: [tab] }];
+  const pane = { tab: tab.id, title: "✻ Review tests", terminal: "t1", program: { agent: true, name: "Claude" } };
+  data.panes = [pane];
+  const tabs = start(Tabs);
+  const label = () => text(find(tabs.render(), "tab-tb1")).trim();
+  assert.equal(label(), "Review tests");
+  pane.title = "/repo";
+  assert.equal(label(), "Claude");
+  pane.program = { name: "zsh", shell: true };
+  assert.equal(label(), "zsh");
+  Object.assign(tab, { named: true, name: "tb3" });
+  assert.equal(label(), "tb3");
+});
+
+test("agent launches by click and number both leave the tab unnamed", () => {
+  data.spaces = [{ active: true, id: "s1" }];
+  const menu = new NewMenu();
+  menu.agents = [{ key: "pi", name: "Pi", installed: true, run: ["pi"] }];
+  const root = menu.render();
+  find(root, "pi").events.on_click();
+  root.events.on_key_down({ key: "1", modifiers: {} });
+  assert.deepEqual(calls.filter(([cmd]) => cmd === "run"), Array(2).fill(
+    ["run", "tab.new", { space: "s1", argv: ["pi"] }]));
+});
+
+test("status age uses the core time even for transitions missed while away", () => {
+  const agents = start(Agents);
+  const agent = { address: "t1", status: "done", since: 20 };
+  agents.track([agent], 100);
+  assert.equal(agents.since(agent), 20);
+  agent.status = "idle";
+  agents.track([agent], 110);
+  assert.equal(agents.since(agent), 20);
+  agent.since = 80;
+  agents.track([agent], 120);
+  assert.equal(agents.since(agent), 80);
+  agent.since = null;
+  agents.track([agent], 130);
+  assert.equal(agents.since(agent), 80);
+});
 
 test("the decision dialog shows follow-ups and replies to the selected revision", async () => {
   const tasks = [];

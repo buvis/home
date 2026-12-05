@@ -89,8 +89,10 @@ export default class Agents extends View {
     let dirty = false;
     for (const a of list) {
       const s = a.status === "done" ? "idle" : a.status;
-      if (this.changed[a.address]?.s === s) continue;
-      this.changed[a.address] = { s, at: now };
+      const previous = this.changed[a.address];
+      const at = a.since ?? (previous?.s === s ? previous.at : now);
+      if (previous?.s === s && previous.at === at) continue;
+      this.changed[a.address] = { s, at };
       dirty = true;
     }
     if (!dirty) return;
