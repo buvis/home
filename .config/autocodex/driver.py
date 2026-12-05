@@ -501,7 +501,12 @@ def run_process(
             )
             returncode = proc.wait()
             stderr.flush()
-            check_permission_stderr(events, stem.with_suffix(".stderr").read_bytes())
+            captured = stem.with_suffix(".stderr").read_bytes()
+            check_permission_stderr(events, captured)
+            if returncode != 0 and not events.error:
+                # An agent that refuses to start (Codex outside a trusted folder) says why on stderr only.
+                last = [line for line in captured.decode(errors="replace").splitlines() if line.strip()]
+                events.error = last[-1].strip() if last else f"exited with code {returncode}"
             return Result(returncode, log, events, stalled)
         finally:
             stop_group(proc, grace)

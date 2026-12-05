@@ -424,6 +424,9 @@ class CodexLoop(loop.Loop):
 
     def _schema_gate(self, ap_dir: Path) -> int | None:
         if self.once and self._launched:
+            if self._result and not self._result.ok:
+                print(f"\nautocodex: the session failed: {self._result.events.error or 'no result'}", file=self.out)
+                return 1
             state = routing._load_json(ap_dir / "state.json") or {}
             next_phase = state.get("next_phase") or "none"
             print(

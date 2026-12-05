@@ -73,6 +73,17 @@ def test_drained_batch_left_by_another_driver_is_archived_and_a_fresh_batch_star
     assert "archived finished batch 00006-old.md" in out.getvalue()
 
 
+def test_once_after_a_failed_session_says_why_instead_of_claiming_progress(harness: tuple) -> None:
+    instance, ap, out = harness
+    instance.once, instance._launched = True, 1
+    events = driver.Events("codex")
+    events.error = "Not inside a trusted directory"
+    instance._result = driver.Result(1, ap / "raw.jsonl", events, False)
+    assert instance._schema_gate(ap) == 1
+    assert "the session failed: Not inside a trusted directory" in out.getvalue()
+    assert "workflow state advanced" not in out.getvalue()
+
+
 def test_false_completion_persists_pause(harness: tuple) -> None:
     instance, ap, _ = harness
     store.init(ap / "state.json", {"phase": "build", "next_phase": "build"})

@@ -212,6 +212,16 @@ def test_nonzero_process_cannot_certify_completion(tmp_path: Path) -> None:
     assert result.returncode == 7
 
 
+def test_agent_that_refuses_to_start_reports_its_stderr_as_the_error(tmp_path: Path) -> None:
+    # Codex outside a trusted folder exits 1 with one stderr line and no events; the loop showed nothing.
+    code = "import sys; sys.stderr.write('Not inside a trusted directory\\n'); sys.exit(1)"
+    result = driver.run_process(
+        [sys.executable, "-c", code], "", tmp_path, dict(os.environ), tmp_path / "run", 30, provider="codex"
+    )
+    assert not result.ok
+    assert result.events.error == "Not inside a trusted directory"
+
+
 def test_stall_timeout_kills_child_group(tmp_path: Path) -> None:
     pid_file = tmp_path / "child.pid"
     code = (
