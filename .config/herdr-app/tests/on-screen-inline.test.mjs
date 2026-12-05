@@ -13,7 +13,9 @@ const ID = "06527425bb6b6721f4a75b6034963dc3";
 const APPROVE = `~/bin/warrant approve ${ID}`;
 const GH = "gh workflow run test.yml --repo buvis/gems --ref feature/bim-naive-timezone";
 // What the menu offers when the person's shell can run `programs`.
-const offered = (screen, programs, cols = 0) => firstRunnable(inlineCommands(screen, cols), new Set(programs));
+const names = (rows) => rows.map((r) => r.path);
+const cmd = (path, row = 0) => ({ cmd: true, path, row });
+const offered = (screen, programs, cols = 0) => names(firstRunnable(inlineCommands(screen, cols), new Set(programs)));
 
 test("a command inside a sentence is offered whole, whatever words come before it", () => {
   // "1. Dispatch CI ... Run gh workflow run test.yml --repo ... ." was not offered (2026-12-05).
@@ -72,8 +74,8 @@ test("rows the agent wrapped are one line again; short rows stay apart", () => {
   // A list item below a full row starts a line of its own.
   const full = "x".repeat(50);
   assert.equal(unwrapRows(`${full} word\n- item ${full}`, 60).length, 2);
-  // The lowest row of the screen comes first.
-  assert.deepEqual(offered("a: ./old.sh --x\nb: ./new.sh --y", ["./old.sh", "./new.sh"]), ["./new.sh --y", "./old.sh --x"]);
+  // The top row comes first.
+  assert.deepEqual(offered("a: ./old.sh --x\nb: ./new.sh --y", ["./old.sh", "./new.sh"]), ["./old.sh --x", "./new.sh --y"]);
 });
 
 test("what the agent cut and what a diff shows are not commands", () => {
@@ -91,10 +93,10 @@ test("a command is offered only when the shell can run its program", async () =>
     return { code: 0, stdout: "./real.sh\n~/bin/warrant\n" };
   };
   const hc = async (args) => ({ code: 0, stdout: args[0] === "get" ? '{"cols":145}' : screen });
-  assert.deepEqual((await inlineOnScreen("t1", "/work", { hc, exec })).commands, [APPROVE, "./real.sh --go"]);
+  assert.deepEqual(names((await inlineOnScreen("t1", "/work", { hc, exec, screen })).commands), ["./real.sh --go", APPROVE]);
   // Paths alone need no login shell: a plain sh checks that each is an executable file.
-  assert.deepEqual(asked, [{ cmd: "sh", programs: ["~/bin/warrant", "./real.sh", "/tmp/a1.txt"], cwd: "/work" }]);
-  assert.deepEqual((await inlineOnScreen("t1", "/work", { hc: async () => ({ code: 1, stdout: "" }), exec })).commands, []);
+  assert.deepEqual(asked, [{ cmd: "sh", programs: ["/tmp/a1.txt", "./real.sh", "~/bin/warrant"], cwd: "/work" }]);
+  assert.deepEqual((await inlineOnScreen("t1", "/work", { hc: async () => ({ code: 1, stdout: "" }), exec, screen: "" })).commands, []);
 });
 
 test("a program by name counts when the person's shell can run it; a shell keyword never does", async () => {
@@ -108,8 +110,9 @@ test("a program by name counts when the person's shell can run it; a shell keywo
       const r = spawnSync(cmd, args, { cwd: options.cwd, env: { HOME: home, SHELL: "/bin/bash", PATH: "/usr/bin:/bin" }, encoding: "utf8" });
       return { code: r.status, stdout: r.stdout };
     };
-    const hc = async () => ({ code: 0, stdout: "Run ls -la --color.\nThen run no-such-program-zz --x.\nTry for --x in y." });
-    assert.deepEqual((await inlineOnScreen("t1", home, { hc, exec })).commands, ["ls -la --color"]);
+    const screen = "Run ls -la --color.\nThen run no-such-program-zz --x.\nTry for --x in y.";
+    const hc = async () => ({ code: 0, stdout: "{}" });
+    assert.deepEqual(names((await inlineOnScreen("t1", home, { hc, exec, screen })).commands), ["ls -la --color"]);
     // By name, the check runs in the person's interactive login shell: rc files add programs.
     assert.deepEqual(calls, ['exec "${SHELL:-/bin/sh}" -lic "$0" "$@"']);
   } finally { rmSync(home, { recursive: true, force: true }); }
@@ -151,7 +154,7 @@ test("the key's menu lists up to 20 rows, a right-click popup nine", () => {
   assert.equal(rowLimit({ via: "key", tab: "pane" }), 20);
   assert.equal(rowLimit({ tab: "pane" }), 9);
   const paths = Array.from({ length: 25 }, (_, i) => ({ dir: false, path: `/p/${i}` }));
-  assert.equal(mergeRows(paths, [APPROVE], { limit: rowLimit({ via: "key" }) }).length, 20);
+  assert.equal(mergeRows(paths, [cmd(APPROVE)], { limit: rowLimit({ via: "key" }) }).length, 20);
 });
 
 // A bare `sh -c` ran the command without the profile: GPG_TTY was unset there, and a
@@ -229,17 +232,17 @@ test("a row from the middle of a wrapped paragraph is not a command on a line of
   assert.deepEqual(mergeRows(rows, [], { wrapped: wrappedRows(screen, 400) }).map((r) => r.path), [PROSE, "git status --short"]);
   // The menu gets the wrapped rows from the same screen read as the commands.
   const hc = async (args) => ({ code: 0, stdout: args[0] === "get" ? JSON.stringify({ cols }) : screen });
-  const found = await inlineOnScreen("t1", "/work", { hc, exec: async () => ({ code: 0, stdout: "" }) });
+  const found = await inlineOnScreen("t1", "/work", { hc, screen, exec: async () => ({ code: 0, stdout: "" }) });
   assert.ok(found.wrapped.has(PROSE));
   const main = readFileSync(fileURLToPath(new URL("../mods/on-screen/main.js", import.meta.url)), "utf8");
   assert.ok(main.includes("paths = mergeRows(paths, commands, { limit, wrapped });"), "the menu does not drop wrapped rows");
 });
 
-test("the menu keeps nine rows and three commands: inline ones first, none twice", () => {
+test("the menu keeps nine rows and three distinct commands in screen order", () => {
   const paths = Array.from({ length: 8 }, (_, i) => ({ dir: false, path: `/p/${i}` }));
-  const rows = [...paths, { cmd: true, path: "git status" }, { cmd: true, path: APPROVE }];
-  const merged = mergeRows(rows, [APPROVE, "./x --y", APPROVE]);
-  assert.deepEqual(merged.filter((r) => r.cmd).map((r) => r.path), [APPROVE, "./x --y", "git status"]);
+  const rows = [...paths, cmd("git status", 1), cmd(APPROVE, 2)];
+  const merged = mergeRows(rows, [cmd(APPROVE, 0), cmd("./x --y", 3), cmd(APPROVE, 4)]);
+  assert.deepEqual(merged.filter((r) => r.cmd).map((r) => r.path), [APPROVE, "git status", "./x --y"]);
   assert.deepEqual(merged.filter((r) => !r.cmd), paths.slice(0, 6));
   assert.equal(merged.length, 9);
   // Nothing inline: a full menu of nine rows comes back as it was.
@@ -264,8 +267,8 @@ test("the picker uses the highlighted command and drops prose copies of the same
   ].join("\r\n");
   const hc = async ([op]) => ({ code: 0, stdout: op === "get" ? '{"cols":160}' : plain });
   const exec = async (prog) => prog === "sh" ? { code: 0, stdout: "~/bin/warrant\ngit\n" } : { code: 124, stdout: paint };
-  const found = await inlineOnScreen("t1", "/work", { hc, exec });
-  assert.deepEqual(found.commands.sort(), [APPROVE, wait, "git status"].sort());
+  const found = await inlineOnScreen("t1", "/work", { hc, exec, screen: plain });
+  assert.deepEqual(names(found.commands), [APPROVE, wait, "git status"]);
 });
 
 test("Execute identifies a silent command before it runs, without changing its arguments", () => {
@@ -285,7 +288,7 @@ test("colored code can wrap, contain punctuation, and use different terminal pal
   const plain = "For the result run printf '%s, %s' before\n  after outside this terminal.";
   for (const fg of ["34", "94", "38;5;123", "38;2;70;90;100"]) {
     const paint = `For the result run \x1b[${fg}mprintf '%s, %s' before\x1b[0m\r\n  \x1b[${fg}mafter\x1b[0m outside this terminal.`;
-    assert.deepEqual(firstRunnable(inlineCommands(plain, 42, paint), new Set(["printf"])), [cmd]);
+    assert.deepEqual(names(firstRunnable(inlineCommands(plain, 42, paint), new Set(["printf"]))), [cmd]);
   }
 });
 
@@ -301,4 +304,20 @@ test("a shell prompt keeps the complete pipeline even when only part is colored"
   const paint = "$ \x1b[32mgit status --short\x1b[0m | wc -l";
   const extra = firstRunnable(inlineCommands(screen, 90, paint), new Set(["git", "wc"]));
   assert.deepEqual(mergeRows([{ cmd: true, path: command }], extra), [{ cmd: true, path: command }]);
+});
+
+test("the first three distinct commands follow the screen across prompts, plain text and inline code", async () => {
+  const screen = "$ printf first\nRun git diff --stat, then `git status`.\n$ printf fourth\n$ printf fifth\n$ printf sixth\n$ printf first";
+  const hc = async ([op]) => ({ code: 0, stdout: op === "get" ? '{"cols":120}' : screen });
+  const exec = async (prog) => ({ code: 0, stdout: prog === "sh" ? "git\n" : "" });
+  const source = readFileSync(new URL("../mods/on-screen/paths.js", import.meta.url), "utf8")
+    .replace('import { exec } from "herdr";', 'const {exec, hc} = globalThis.onScreenTest;');
+  globalThis.onScreenTest = { exec, hc };
+  try {
+    const { pathsOnScreen } = await import("data:text/javascript," + encodeURIComponent(source));
+    const { commands, wrapped } = await inlineOnScreen("t1", "/work", { hc, exec, screen });
+    const standalone = await pathsOnScreen(screen, "/work");
+    assert.deepEqual(mergeRows(standalone, commands, { wrapped }).map((r) => r.path),
+      ["printf first", "git diff --stat", "git status"]);
+  } finally { delete globalThis.onScreenTest; }
 });

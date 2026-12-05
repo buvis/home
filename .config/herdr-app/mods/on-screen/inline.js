@@ -1,4 +1,4 @@
-// Local addition (paths.js stays verbatim upstream): commands written inside a sentence.
+// Local addition: commands written inside a sentence.
 // paths.js finds a command that has a line of its own (a `$ ` prompt, a fence, an indent).
 // Agents also write "1. Approve the commit: ~/bin/warrant approve <id>. It expires ..." and
 // "Run gh workflow run test.yml --repo x." Those lines start with prose, and the screen text
@@ -90,7 +90,7 @@ function sentenceParts(line, highlights) {
   return { parts, quoted, spans };
 }
 
-/** Where a command can start inside a sentence, lowest row first: [{ text, program, part }].
+/** Where a command can start inside a sentence, in reading order: [{ text, program, part }].
  *  The starts of one sentence part share `part`; the shell chooses among them (firstRunnable). */
 export function inlineCommands(text, cols = 0, paint = "") {
   const lines = rowGroups(text, cols), painted = paintedRows(paint), out = [];
@@ -99,7 +99,10 @@ export function inlineCommands(text, cols = 0, paint = "") {
     if (/^\s*```/.test(group[0])) { fenced = !fenced; return true; }
     return fenced || /^\s*[$!] /.test(group[0]);
   });
-  for (let row = lines.length - 1; row >= 0; row--) {
+  let nextRow = 0;
+  for (let row = 0; row < lines.length; row++) {
+    const screenRow = nextRow;
+    nextRow += lines[row].length;
     if (standalone[row] && lines[row].length === 1) continue; // paths.js handles these rows whole.
     const { line, spans: runs } = highlightedLine(lines[row], painted);
     // A numbered diff row (`  12 +text`): its + and - are not options, its text is a file's.
@@ -124,7 +127,7 @@ export function inlineCommands(text, cols = 0, paint = "") {
           const span = line.slice(s, e).trim(), first = span.split(/\s+/)[0];
           if (span.includes(" ") && (NAME.test(first) || PATH.test(first))) {
             const following = line.slice(e).trimStart().match(/^[a-z]+\b/i)?.[0];
-            out.push({ text: span, program: first, part: `${row}:${k}:${n}`, exact: true, following, rows: lines[row] });
+            out.push({ row: screenRow, text: span, program: first, part: `${row}:${k}:${n}`, exact: true, following, rows: lines[row] });
           }
         });
         return;
@@ -135,7 +138,7 @@ export function inlineCommands(text, cols = 0, paint = "") {
         const { word, at, bare } = words[i];
         if (!bare) continue;
         const start = PATH.test(word) ? option > i || words.slice(i + 1).some((w) => DIGIT.test(w.word)) : NAME.test(word) && option > i;
-        if (start) out.push({ text: part.slice(at).trimEnd(), program: word, part: `${row}:${k}` });
+        if (start) out.push({ row: screenRow, text: part.slice(at).trimEnd(), program: word, part: `${row}:${k}` });
       }
     });
   }
@@ -150,27 +153,26 @@ export function firstRunnable(found, runnable) {
   const out = [], done = new Set();
   const exact = found.filter((c) => c.exact && runnable.has(c.program));
   const proseCopies = exact.filter((c) => c.following).map((c) => c.text + " " + c.following);
-  for (const c of [...exact, ...found.filter((c) => !c.exact)]) {
+  for (const c of found) {
     if (done.has(c.part) || !runnable.has(c.program)) continue;
     if (!c.exact && proseCopies.some((prefix) => c.text === prefix || c.text.startsWith(prefix + " "))) continue;
     done.add(c.part);
-    out.push(c.text);
+    out.push({ cmd: true, path: c.text, row: c.row });
   }
   return out;
 }
 
 /** The commands inside sentences on a terminal's screen whose program checks out. */
-export async function inlineOnScreen(terminal, cwd, { hc, exec }) {
-  const [read, got, observation] = await Promise.all([
-    hc(["read", terminal]), hc(["get", terminal, "--json"]).catch(() => null),
+export async function inlineOnScreen(terminal, cwd, { hc, exec, screen }) {
+  const [got, observation] = await Promise.all([
+    hc(["get", terminal, "--json"]).catch(() => null),
     exec("timeout", ["-k", "0.2", "0.35", "hc", "attach", "--observe", terminal], { timeout: 1500 }).catch(() => null),
   ]);
-  if (read.code !== 0) return { commands: [], wrapped: new Set() };
   // The pane's width tells wrapped rows apart. Unknown (0): rows are read as they are.
   let cols = 0;
   try { cols = Number(JSON.parse(got?.stdout ?? "{}").cols) || 0; } catch { cols = 0; }
   const paint = [0, 124].includes(observation?.code) ? observation.stdout : "";
-  const found = inlineCommands(read.stdout, cols, paint);
+  const found = inlineCommands(screen, cols, paint);
   const programs = [...new Set(found.map((c) => c.program))];
   let runnable = new Set();
   if (programs.length) {
@@ -184,7 +186,7 @@ export async function inlineOnScreen(terminal, cwd, { hc, exec }) {
     // Only lines that are one of the programs count: such a shell may print on start.
     runnable = new Set(String(r?.stdout ?? "").split("\n").map((l) => l.trim()).filter(Boolean));
   }
-  const wrapped = wrappedRows(read.stdout, cols);
+  const wrapped = wrappedRows(screen, cols);
   for (const c of found) {
     if (!c.exact || !runnable.has(c.program)) continue;
     // The upstream indented-line finder must not add the whole prose row back.
@@ -242,13 +244,16 @@ export function commandLines(command, width = 24) {
 }
 
 /** The menu's rows with the inline commands added: paths first, then at most `maxCommands`
- *  commands (the inline ones first, none twice), `limit` rows in all. */
+ *  distinct commands in screen order, `limit` rows in all. */
 export function mergeRows(rows, inline, { limit = 9, maxCommands = 3, wrapped = new Set() } = {}) {
   const paths = rows.filter((r) => !r.cmd), commands = [], seen = new Set();
   // paths.js takes an indented row that starts with a program for a command. A row of a
   // wrapped paragraph (`wrapped`, from wrappedRows) is not one.
-  for (const path of [...inline, ...rows.filter((r) => r.cmd && !wrapped.has(r.path)).map((r) => r.path)]) {
-    if (seen.has(path) || commands.length >= maxCommands) continue;
+  const standalone = rows.filter((r) => r.cmd && !wrapped.has(r.path));
+  const ordered = [...inline, ...standalone].sort((a, b) => a.row - b.row);
+  for (const { path } of ordered) {
+    if (commands.length >= maxCommands) break;
+    if (seen.has(path)) continue;
     seen.add(path);
     commands.push({ cmd: true, path });
   }

@@ -14,7 +14,7 @@
 // Local change: opened by the key, the menu lists only what is on screen (and says so when
 // nothing is); Herdr's pane items show on a right-click only.
 //
-// Built on Path menu (Lakris2407/herdr-path-menu, Apache-2.0: paths.js verbatim, this file
+// Built on Path menu (Lakris2407/herdr-path-menu, Apache-2.0: paths.js and this file
 // extended) and Open with (jlopezlira/herdr-kanso: editors.js). Herdr's own items stay below.
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args].
 
@@ -265,10 +265,11 @@ export default class Menu extends View {
           await readConfig();
           // Local change: the key's menu lists more rows than a right-click popup (rowLimit).
           const limit = rowLimit(p);
-          // Local addition: commands written inside a sentence (inline.js). Started first, so it
-          // reads the screen while the paths are read: its shell check takes about 0.4 s.
-          const inline = inlineOnScreen(term, cwd, { hc, exec }).catch(() => ({ commands: [], wrapped: new Set() }));
-          [paths] = await Promise.all([pathsOnScreen(term, cwd, { allow: pathAllowed, limit }).catch(() => []), shared(FOUND) ? null : detectEditors()]);
+          // Both finders need row numbers from the same frame while the terminal is updating.
+          const read = await hc(["read", term]).catch(() => null);
+          const screen = read?.code === 0 ? read.stdout : "";
+          const inline = inlineOnScreen(term, cwd, { hc, exec, screen }).catch(() => ({ commands: [], wrapped: new Set() }));
+          [paths] = await Promise.all([pathsOnScreen(screen, cwd, { allow: pathAllowed, limit }).catch(() => []), shared(FOUND) ? null : detectEditors()]);
           const { commands, wrapped } = await inline;
           paths = mergeRows(paths, commands, { limit, wrapped });
         }

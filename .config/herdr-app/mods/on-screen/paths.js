@@ -3,7 +3,7 @@
 // ``` fence, or an indented line whose first word is a program on PATH (how agents print the
 // commands they hand you). Up to three commands, after the paths; nine rows in all.
 // The menu cannot see the clicked word, so it offers the paths on screen, newest (lowest) first.
-import { exec, hc } from "herdr";
+import { exec } from "herdr";
 
 const START = /^(~\/|\.{1,2}\/|\/[\w.~-]|[\w.-]+\/|[\w-][\w.-]*\.[A-Za-z0-9]{1,8}$)/;
 const URL = /^https?:\/\/[^\s<>"'`]+/i;
@@ -47,7 +47,6 @@ const LOOKUP = 'pick() { awk -F/ \'BEGIN { for (i = 1; i < ARGC; i++) want[ARGV[
   'if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git ls-files --cached --others --exclude-standard | pick "$@"; ' +
   'else find . -maxdepth 6 -type f -not -path "*/.git/*" -not -path "*/node_modules/*" 2>/dev/null | head -100000 | sed "s#^\\./##" | pick "$@"; fi';
 const MAX_NAMES = 12, PER_NAME = 2;
-const MAX_COMMANDS = 3;
 // An indented line counts as a command only with evidence beyond "its first word is a
 // program": many English words are (`what`, `time`, `look`, `file`). It must not end like a
 // sentence, and must start with a tool people are told to run or contain a command marker
@@ -56,7 +55,7 @@ const TOOLS = new Set(["git", "gh", "npm", "npx", "pnpm", "yarn", "bun", "node",
 const MARKER = /(^|\s)--?[A-Za-z]|\/|&&|\|\||\||=|@|<|>|\$/;
 const SENTENCE_END = /[.,;:!?]$/;
 
-// Candidate command lines, lowest row first: [text, firstWord | null]. Null: no PATH check needed.
+// Candidate command lines, in screen order: [text, firstWord | null, physical row]. Null: no PATH check needed.
 function commandCandidates(text) {
   const lines = text.split("\n"), out = [];
   // Per row: "fence" for a ``` line, true inside a fence, false outside.
@@ -72,25 +71,24 @@ function commandCandidates(text) {
     while (/\\\s*$/.test(s) && i + 1 < lines.length) { s = s.replace(/\\\s*$/, " ") + lines[++i].trim(); }
     joined.push([start, s]);
   }
-  for (let j = joined.length - 1; j >= 0; j--) {
-    const [row, line] = joined[j];
+  for (const [row, line] of joined) {
     if (inFence[row] === "fence") continue;
     const prompt = line.match(/^\s*[$!] (\S.*)$/);
-    if (prompt) { out.push([prompt[1].trim(), null]); continue; }
+    if (prompt) { out.push([prompt[1].trim(), null, row]); continue; }
     const body = line.trim();
     if (!body) continue;
     const first = body.split(/\s+/)[0];
-    if (inFence[row] === true) { out.push([body, null]); continue; }
+    if (inFence[row] === true) { out.push([body, null, row]); continue; }
     const indented = /^\s{2,}\S/.test(line);
-    if (indented && first === "sudo") { out.push([body, null]); continue; }
+    if (indented && first === "sudo") { out.push([body, null, row]); continue; }
     // A program by path (`./build`, `~/bin/x`, `/usr/bin/y`) or by name: checked below.
     if (!indented || SENTENCE_END.test(body)) continue;
-    if (/^(\.\/|~\/|\/)/.test(first) || /^[a-z][\w.+-]*$/.test(first) && body.includes(" ") && (TOOLS.has(first) || MARKER.test(body))) out.push([body, first]);
+    if (/^(\.\/|~\/|\/)/.test(first) || /^[a-z][\w.+-]*$/.test(first) && body.includes(" ") && (TOOLS.has(first) || MARKER.test(body))) out.push([body, first, row]);
   }
   return out;
 }
 
-// The commands on screen whose first word checks out, newest first, at most three.
+// The commands on screen whose first word checks out, in screen order. The picker caps the combined list.
 async function commandsOnScreen(text, cwd) {
   const cands = commandCandidates(text);
   const words = [...new Set(cands.map(([, w]) => w).filter(Boolean))];
@@ -108,11 +106,10 @@ async function commandsOnScreen(text, cwd) {
     onPath = new Set((r?.stdout ?? "").split("\n").map((l) => l.trim()).filter((l) => want.has(l)));
   }
   const out = [], seen = new Set();
-  for (const [cmd, w] of cands) {
+  for (const [cmd, w, row] of cands) {
     if (w && !onPath.has(w)) continue;
     if (seen.has(cmd)) continue;
-    seen.add(cmd); out.push({ cmd: true, path: cmd });
-    if (out.length >= MAX_COMMANDS) break;
+    seen.add(cmd); out.push({ cmd: true, path: cmd, row });
   }
   return out;
 }
@@ -128,13 +125,13 @@ async function findByName(names, cwd) {
   return byName;
 }
 
-// Up to `limit` rows: the paths and links, newest first, then up to three commands.
+// Up to `limit` paths and links, newest first, plus standalone commands for the picker.
 // `allow(path)` keeps a found path out of the list when it says no.
-export async function pathsOnScreen(terminal, cwd, { limit = 9, allow = null } = {}) {
-  const read = await hc(["read", terminal]);
-  if (read.code !== 0) return [];
-  const commands = await commandsOnScreen(read.stdout, cwd).catch(() => []);
-  return [...await pathsOnly(read.stdout, cwd, limit - commands.length, allow), ...commands];
+export async function pathsOnScreen(screen, cwd, { limit = 9, allow = null } = {}) {
+  const [paths, commands] = await Promise.all([
+    pathsOnly(screen, cwd, limit, allow), commandsOnScreen(screen, cwd).catch(() => []),
+  ]);
+  return [...paths, ...commands];
 }
 
 async function pathsOnly(text, cwd, limit, allow) {
