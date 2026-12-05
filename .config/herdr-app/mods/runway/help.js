@@ -38,14 +38,19 @@ function section(title, rows, t) {
     .children(rows);
 }
 
-export function renderHelp(t, colors) {
+export function renderHelp(t, colors, close) {
   const { kind, stage, chip: chipColor } = colors;
   const badge = (k, name) => h_flex().gap(4).items_center().px(5).py(1).rounded(3).font_semibold()
     .bg(tint(kind(k))).text_color(kind(k)).child(div().text_size(10).child(name)).child(div().text_size(12).child("00010"));
   const text = (s, c) => div().text_size(11).text_color(c).child(s);
   const working = stage({ kind: "spec", stage: "requirements" });
   return v_flex().id("runway-help").size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(12)
-    .child(div().flex_none().px(16).pt(12).pb(6).text_size(14).font_semibold().child("How to read Runway"))
+    .child(h_flex().flex_none().items_center().pl(16).pr(8).pt(8).pb(6)
+      .child(div().flex_1().text_size(14).font_semibold().child("How to read Runway"))
+      .child(h_flex().id("runway-help-close").size(24).flex_none().items_center().justify_center().rounded(6)
+        .cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Close (Esc)").on_click(() => close())
+        .child(svg("mods/runway/icons/x.svg").size(14).text_color(t.muted))))
     .child(v_flex().id("runway-help-body").flex_1().min_h(0).overflow_y_scrollbar().px(16).pb(14)
       .child(div().text_color(t.muted).child(
         "Each card is one item. Click a card to open its file. Hover any badge or button to see what it does."))

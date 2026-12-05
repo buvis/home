@@ -904,7 +904,8 @@ export default class Runway extends View {
     if (this.picker) return this.renderPicker(theme());
     if (this.help) {
       const t = theme();
-      return renderHelp(t, { kind: (k) => kindColor(k, t), stage: (c) => stageColor(c, t), chip: (c) => chipColor(c, t) });
+      return renderHelp(t, { kind: (k) => kindColor(k, t), stage: (c) => stageColor(c, t), chip: (c) => chipColor(c, t) },
+        () => closeOverlay(props().overlay));
     }
     if (this.countOnly) {
       this.refreshCount(cx);
