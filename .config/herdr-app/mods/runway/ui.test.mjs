@@ -787,6 +787,7 @@ test("the strip counts active Runway items while the panel is closed and orders 
   assert.equal(calls.knownAgents.length, 0);
 
   const strip = Object.assign(new Strip(), {
+    width: 1200,
     git: {root: "/work/app", on: null, repo: "app"}, loc: {cwd: "/work/app/src", on: null}, locKey: key,
     showPr: () => true, prSignals: () => null, checksButton: () => null, folder: () => null, countOf: () => 0,
     prButton: () => globalThis.__kit.div().child("Create PR"), shipButton: () => globalThis.__kit.div().child("Ship"),
@@ -800,4 +801,31 @@ test("the strip counts active Runway items while the panel is closed and orders 
     ["layout.show", {id: "panel"}],
   ]);
   clean();
+});
+
+test("long worktree and PR names leave room for repository actions", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Strip} = await import("../ship-it/main.js");
+  const root = "/work/bugfix-329-config-loader-crashes-when-two-yaml-files-merge-a-mapping-with-numeric-keys";
+  const title = "Preserve numeric keys when merging configurations";
+  const strip = Object.assign(new Strip(), {
+    loc: {cwd: root + "/src", on: null}, locKey: JSON.stringify(["/work/app/src", null]),
+    git: {repo: "gems", root, sub: "/src", worktree: true},
+    pr: {kind: "ok", pr: {number: 330, title, isDraft: true}},
+    panel: () => ({has: () => true, open: () => false}), countOf: () => 4,
+  });
+  const control = (tree, id) => walk(tree).find(n => n.calls.some(([m, a]) => m === "id" && a[0] === id));
+  const tooltip = n => n.calls.find(([m]) => m === "tooltip")?.[1][0];
+  for (const width of [1450, 620]) {
+    strip.width = width;
+    const tree = expand(strip.render(makeCx()));
+    assert.equal(norm(control(tree, "folder")), "gems/src");
+    assert.equal(tooltip(control(tree, "folder")), root + "/src");
+    assert.equal(norm(control(tree, "pr")), "#330 Draft");
+    assert.ok(tooltip(control(tree, "pr")).includes(title));
+    assert.equal(norm(control(tree, "issues")), width === 620 ? "4" : "Issues 4");
+    assert.equal(tooltip(control(tree, "issues")), "Open issues in gems");
+    assert.ok(control(tree, "issues").on.on_click);
+    assert.ok(control(tree, "ship"));
+  }
 });

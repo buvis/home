@@ -47,7 +47,10 @@ since 2026-11-24 by name from the command palette (Ctrl-Q `:`).
 Installed by another session the same evening, not through this ledger:
 ship-it, ship-it-changes, ship-it-file, ship-it-prs, ship-it-review
 (ashrodan/ship-it): a 40px strip under the tabs and panel children
-ship-it-review and ship-it-prs. ship-it-changes held the `changes` slot from
+ship-it-review and ship-it-prs. The strip shows the repo and subfolder plus the PR number and state.
+Hover for the checkout path or PR title. Below 900 px, Runway, Issues and PRs show icons and counts.
+The strip scrolls horizontally if the actions still need more room.
+ship-it-changes held the `changes` slot from
 2026-11-08 to 2026-11-09, when reviewer took it back; its folder was deleted
 2026-11-10 together with the strip's dead `pr-changes` button (it rendered only
 with a `ship-it-changes` block). PR, checks, Review, PRs and Ship are unaffected. No downloads or network calls in its code.

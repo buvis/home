@@ -1,6 +1,6 @@
 // Ship it: a fixed strip under the tab bar that says where the work is (the
 // folder, and what the pull request waits on: checks, threads, review) and takes it from there
-// to shipped. On the right: the PR button (number, state, title) opens the
+// to shipped. On the right: the PR button (number and state) opens the
 // ship-it-review pane, PRs the repo's open pull requests, and Ship merges this one (after a
 // confirm). Checks, threads and the review beside the branch open the review
 // too. It follows the focused pane.
@@ -425,14 +425,13 @@ export default class ShipIt extends View {
 
 
 
-  folder(t, narrow) {
+  folder(t) {
     const g = this.git, path = g ? tilde(g.root) : tilde(this.loc?.cwd);
-    const name = path.split("/").pop() || path;
+    const name = g?.repo || path.split("/").pop() || path;
     const has = this.panel().has("files");
     return this.group("folder", t, h_flex().gap(6).min_w(0).items_center()
       .child(this.icon("folder", t.muted))
-      .child(div().min_w(0).text_color(t.foreground).whitespace_nowrap().text_ellipsis_start().child(narrow ? name : path))
-      .when(Boolean(g?.sub) && !narrow, (e) => e.child(div().flex_none().text_color(t.dim).whitespace_nowrap().child(g.sub)))
+      .child(div().max_w(200).truncate().text_color(t.foreground).child(name + (g?.sub ?? "")))
       .when(Boolean(this.gone), (e) => e.child(div().flex_none().text_color(t.ansi1).whitespace_nowrap().child("folder deleted"))),
       has && !this.gone ? () => this.togglePanel("files") : null,
       this.gone ? `${this.loc?.cwd} no longer exists (a removed worktree?). Close this space or cd elsewhere.` : g ? `${g.root}${g.sub}` : this.loc?.cwd ?? "")
@@ -551,19 +550,21 @@ export default class ShipIt extends View {
   }
 
   // One look for the repo's buttons (PRs, Issues): a bordered pill that fills when its panel is open.
-  repoPill(id, t, { icon, on, tip, click, kids }) {
+  repoPill(id, t, { icon, label, count, on, tip, click }) {
     return h_flex().id(id).h(26).px(9).gap(6).flex_none().items_center().rounded(6)
       .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.background)
-      .when(Boolean(click), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(tip).on_click(click))
+      .tooltip(tip).accessibility_label(tip)
+      .when(Boolean(click), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(click))
       .child(icon?.includes("/") ? svg(icon).size(13).flex_none().text_color(on ? t.accent : t.muted) : this.icon(icon, on ? t.accent : t.muted, 13))
-      .children(kids);
+      .when(this.width >= 900, (e) => e.child(div().font_semibold().text_color(t.foreground).whitespace_nowrap().child(label)))
+      .when(count != null, (e) => e.child(this.badge(t, count)));
   }
 
   // Open PRs; a click toggles the PRs panel.
   repoButton(t) {
     const g = this.git, p = this.panel(), prs = p.has("ship-it-prs") && this.showPrs(), on = prs && p.open("ship-it-prs");
     return this.repoPill("repo", t, { icon: "git-pull-request", on, tip: `Open pull requests in ${g.repo}`, click: prs ? () => { this.togglePanel("ship-it-prs"); this.refreshCounts(this.cx, true); } : null,
-      kids: [div().font_semibold().text_color(t.foreground).whitespace_nowrap().child("PRs"), this.badge(t, prs ? this.countOf("prs") : null)].filter(Boolean) });
+      label: "PRs", count: prs ? this.countOf("prs") : null });
   }
 
   // Open issues; a click toggles the Issues panel.
@@ -572,7 +573,7 @@ export default class ShipIt extends View {
     if (!p.has("ship-it-issues") || !this.showPrs()) return null;
     const on = p.open("ship-it-issues"), g = this.git;
     return this.repoPill("issues", t, { icon: "circle-dot", on, tip: `Open issues in ${g.repo}`, click: () => { this.togglePanel("ship-it-issues"); this.refreshCounts(this.cx, true); },
-      kids: [div().font_semibold().text_color(t.foreground).whitespace_nowrap().child("Issues"), this.badge(t, this.countOf("issues"))].filter(Boolean) });
+      label: "Issues", count: this.countOf("issues") });
   }
 
   runwayButton(t) {
@@ -581,8 +582,7 @@ export default class ShipIt extends View {
     const count = shared("runway.count");
     return this.repoPill("runway", t, { icon: "mods/runway/runway.svg", on: p.open("runway"),
       tip: "Open Runway", click: () => this.togglePanel("runway"),
-      kids: [div().font_semibold().text_color(t.foreground).whitespace_nowrap().child("Runway"),
-        this.badge(t, count?.key === this.locKey ? count?.count : null)].filter(Boolean) });
+      label: "Runway", count: count?.key === this.locKey ? count?.count : null });
   }
 
   // CI on the right, between the changes and PRs buttons: the PR's checks
@@ -598,9 +598,8 @@ export default class ShipIt extends View {
       .children([count("circle-check", c.pass, t.ansi2), count("circle-x", c.fail + c.cancel, t.ansi1), count("circle-dot", c.pending, t.ansi3)].filter(Boolean));
   }
 
-  // The main action on the right: the PR (icon, number, state, the title's
-  // first 30 characters) opens its review; with none, Create opens the host's form.
-  prButton(t, narrow) {
+  // The PR number and state open its review. Hover shows the full title.
+  prButton(t) {
     const p = this.pr;
     // While an agent writes the PR (until it shows, 5 minutes at most) or the web form opens: a spinner, and no second click.
     if (p?.kind === "none" && this.creating?.root === this.git?.root && Date.now() < this.creating.until) return h_flex().id("pr-create").h(26).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.border).bg(t.background)
@@ -614,15 +613,13 @@ export default class ShipIt extends View {
       } });
     if (p?.kind !== "ok") return null;
     const pr = p.pr, look = prLook(pr), color = t[look.color] ?? t.muted;
-    const title = pr.title.length > 30 ? `${pr.title.slice(0, 30).trimEnd()}…` : pr.title;
     const target = shared("ship-it.target"), on = this.panel().open("ship-it-review") && target?.root === this.git?.root && target?.tab !== "checks";
     return h_flex().id("pr").h(26).px(9).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
       .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.background).hover((s) => s.bg(t.hover))
       .tooltip(`#${pr.number} ${pr.title} · open the review`).on_click(() => this.openReview("overview"))
       .child(this.icon(look.icon, color, 13))
       .child(div().flex_none().text_color(t.muted).child(`#${pr.number}`))
-      .child(div().h(18).px(7).flex_none().flex().items_center().rounded(9).bg(color + "22").text_size(10.5).font_semibold().text_color(color).child(look.label))
-      .when(!narrow, (e) => e.child(div().flex_none().text_color(t.foreground).whitespace_nowrap().child(title)));
+      .child(div().h(18).px(7).flex_none().flex().items_center().rounded(9).bg(color + "22").text_size(10.5).font_semibold().text_color(color).child(look.label));
   }
 
   // The PR list needs a GitHub remote.
@@ -649,25 +646,22 @@ export default class ShipIt extends View {
     const loc = location(this.loc);
     if (JSON.stringify([loc.cwd, loc.on]) !== this.locKey) this.refreshGit(cx);
     this.back(cx);
-    const t = theme(), g = this.git, narrow = this.width < 900, p = this.panel(), runway = this.runwayButton(t);
+    const t = theme(), g = this.git, p = this.panel(), runway = this.runwayButton(t), issues = g && this.issuesButton(t);
     // Each is null when there is nothing to show (prButton while the PR loads).
-    const signals = this.showPr() ? this.prSignals(t) : null, prButton = this.showPr() ? this.prButton(t, narrow) : null, checks = this.checksButton(t);
+    const signals = this.showPr() ? this.prSignals(t) : null, prButton = this.showPr() ? this.prButton(t) : null, checks = this.checksButton(t);
     return h_flex().id("ship-it").size_full().px(10).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-      .text_size(12).text_color(t.foreground).overflow_hidden()
+      .text_size(12).text_color(t.foreground).overflow_x_scrollbar()
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } })
-      // Left: the repo and its PRs, the folder when it says more than the name
-      // (a worktree, a subfolder), and what the PR waits on, in what the
-      // buttons leave: the folder's path shortens from its start, so nothing
-      // runs under them. The machine and branch are in Herdr's status bar.
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().items_center()
-        .child(this.loc?.cwd ? this.folder(t, narrow) : div().text_color(t.dim).child(this.first ? "…" : "No folder"))
+      .child(h_flex().flex_none().items_center()
+        .child(this.loc?.cwd ? this.folder(t) : div().text_color(t.dim).child(this.first ? "…" : "No folder"))
         .when(Boolean(g) && p.has("changes"), (e) => e.child(this.workStat(t)))
         .when(Boolean(signals), (e) => e.child(this.sep(t)).child(signals.flex_none())))
+      .child(div().flex_1())
       .when(Boolean(g || runway), (e) => e.child(h_flex().ml(8).gap(6).flex_none().items_center()
         .when(Boolean(checks), (e) => e.child(checks))
         .when(Boolean(runway), (e) => e.child(runway))
-        .when(Boolean(g), (e) => e.when(Boolean(this.issuesButton(t)), (e) => e.child(this.issuesButton(t)))
-          .child(this.repoButton(t)))
+        .when(Boolean(issues), (e) => e.child(issues))
+        .when(Boolean(g), (e) => e.child(this.repoButton(t)))
         .when(Boolean(prButton), (e) => e.child(prButton))
         .when(this.showPr(), (e) => e.child(this.shipButton(t)))));
   }
