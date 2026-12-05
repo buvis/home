@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionStartFor, pickOf, startFor, startLabel, startWord } from "./start.js";
+import { actionStartFor, pickOf, plainStartFor, startFor, startLabel, startWord } from "./start.js";
 
 const PRDS = "docs/dev/project-management/prds";
 
@@ -169,22 +169,16 @@ test("claude_prd_start_sends_run_autopilot_with_bare_file_name", () => {
   assert.deepEqual(custom.run, ["my-claude", "--fast"]);
 });
 
-test("local_codex_prd_start_runs_autocodex_once", () => {
+test("codex_on_a_prd_card_starts_direct_never_the_queue_draining_autocodex", () => {
+  // autocodex takes no PRD and drains the whole backlog: that is Implement, not this card.
   const a = startFor(GAMMA, CODEX, env("00012-gamma.md", null));
-  assert.deepEqual(a.argv, ["autocodex", "--once"]);
-  assert.ok(!a.task);
+  assert.deepEqual(a.argv, ["codex", "--no-daemon"]);
+  assert.equal(a.task, GAMMA_TASK);
   assert.equal(a.name, "00012 Codex");
-  assert.equal(a.gated, true);
+  assert.equal(a.gated, false);
   assert.ok(!a.disabled);
-
-  // agent.run is not used, and specflow does not matter for a PRD.
-  const other = agent("codex", "OpenAI Codex", ["codex-nightly"]);
-  const b = startFor(ALPHA, other, env(null, null, NO_SPECFLOW));
-  assert.deepEqual(b.argv, ["autocodex", "--once"]);
-  assert.ok(!b.task);
-  assert.equal(b.name, "00010 OpenAI Codex");
-  assert.equal(b.gated, true);
-  assert.ok(!b.disabled);
+  // Off the pick too: a direct start does not go through autopilot's selection.
+  assert.ok(!startFor(GAMMA, CODEX, env("00010-alpha.md", null)).disabled);
 
   // A key that only starts with "codex" is another agent: ungated, its own argv, no specflow gate.
   const alt = agent("codex-alt", "Codex (alt)", ["my-codex-alt"]);
@@ -245,8 +239,38 @@ test("other_agent_prd_start_is_ungated_plain_task", () => {
   assert.equal(startFor(done, GEMINI, env(null)).task, plain("PRD", "00015", "Delta", `${PRDS}/done/00015-delta.md`, "review", "Finish"));
 });
 
+test("autopilot_is_off_in_a_checkout_without_git_and_direct_still_starts", () => {
+  // ~/.config/herdr-app has no .git: Codex refused to start there and autopilot cannot commit.
+  const nogit = { ...env("00012-gamma.md"), git: false };
+  const start = startFor(GAMMA, CLAUDE, nogit);
+  assert.equal(start.disabled, true);
+  assert.equal(start.tip, "autopilot needs a git repository; use direct");
+  // It outranks the pick: no PRD here can run under autopilot, the pick included.
+  assert.equal(startFor(GAMMA, CLAUDE, { ...nogit, pick: "00010-alpha.md" }).tip, "autopilot needs a git repository; use direct");
+  assert.equal(plainStartFor(GAMMA, CLAUDE).disabled, false);
+  assert.ok(!startFor(GAMMA, CLAUDE, { ...nogit, git: true }).disabled);
+});
+
+test("direct_start_runs_the_agent_on_this_prd_without_autopilot", () => {
+  const a = plainStartFor(GAMMA, CLAUDE);
+  assert.deepEqual(a.argv, ["claude"]);
+  assert.equal(a.name, "00012 Claude");
+  assert.equal(a.gated, false);
+  assert.ok(!a.disabled);
+  assert.match(a.task, /^Work on PRD 00012 /);
+  assert.doesNotMatch(a.task, /autopilot/);
+});
+
+test("pick_skips_backlog_prds_known_to_be_blocked", () => {
+  const c = { buckets: { wip: [], backlog: ["00010-a.md", "00009-b.md", "00011-c.md"] } };
+  assert.equal(pickOf(c, new Set(["00009-b.md"])), "00010-a.md");
+  assert.equal(pickOf(c, new Set(["00009-b.md", "00010-a.md", "00011-c.md"])), null);
+  // A wip PRD is already chosen: blocked names do not apply to it.
+  assert.equal(pickOf({ buckets: { wip: ["00011-c.md"], backlog: [] } }, new Set(["00011-c.md"])), "00011-c.md");
+});
+
 test("gated_prd_start_is_disabled_off_the_pick", () => {
-  for (const [who, on] of [[CLAUDE, null], [CLAUDE, "vps"], [CODEX, null]]) {
+  for (const [who, on] of [[CLAUDE, null], [CLAUDE, "vps"]]) {
     const a = startFor(GAMMA, who, env("00010-alpha.md", on));
     assert.equal(a.disabled, true, `${who.key}@${on}`);
     assert.equal(a.tip, "autopilot 0.10.0 starts 00010-alpha.md first");

@@ -1,10 +1,84 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {CLAUDE, LANE, LOCAL, LOOP, NO_CLAUDE, PM, REMOTE, SPECS, WITH_CLAUDE, ZED, ZETA, allRepos, cardOf, choose, clean,
-  click, exists, failed, gitCalls, gitWhere, hasSpinner, labelled, mutations, norm, notBubbled, openPanel, press, confirmLane,
-  reloads, runsOf, settle, started, status, unfoldParked, walk, world} from "./housekeeping-harness.mjs";
+  click, controlsOf, exists, failed, gitCalls, gitWhere, hasSpinner, labelled, mutations, norm, notBubbled, openPanel, popup, rowOf, press, confirmLane,
+  reloads, runsOf, settle, started, status, unfoldIdeas, unfoldParked, walk, world} from "./housekeeping-harness.mjs";
 
 // Lane and loop controls; un-park and intake controls are in housekeeping-actions.test.mjs.
+
+test("a card's actions sit last, worktree before the start, each with an icon and a note on what happens", async () => {
+  world({...SPECS, agents: WITH_CLAUDE});
+  const panel = await openPanel();
+  const spec = cardOf(panel.render(), "cross host validation");
+  const order = [LANE, "Move to worktree", "Continue"].map((l) => walk(spec).indexOf(labelled(spec, l)));
+  assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2], `all in view, in use order: ${order}`);
+  assert.ok(walk(spec).indexOf(labelled(spec, LANE)) > walk(spec).findIndex((n) => norm(n) === "cross host validation"),
+    "the actions come after the title");
+  const icon = (l) => walk(labelled(spec, l)).find((n) => n.kind === "svg")?.path;
+  assert.deepEqual([LANE, "Move to worktree", "Continue"].map(icon),
+    ["mods/runway/icons/branch-plus.svg", "mods/runway/icons/move.svg", "mods/runway/icons/play.svg"]);
+  const note = (l) => labelled(spec, l).calls.find(([m]) => m === "tooltip")?.[1][0];
+  assert.match(note(LANE), /^Create a branch and a worktree/);
+  assert.match(note("Move to worktree"), /^Move this item's uncommitted and unpushed work/);
+  assert.match(note("Continue"), /^Pick an agent; it starts in a new tab/);
+  assert.equal(labelled(spec, "⋯"), undefined, "nothing hides behind ⋯");
+  clean();
+});
+
+test("every badge says on hover what it is, and progress is a ring of four segments", async () => {
+  world({...SPECS, agents: WITH_CLAUDE});
+  const panel = await openPanel();
+  const side = cardOf(panel.render(), "side quest");
+  const tip = (n) => n.calls.find(([m]) => m === "tooltip")?.[1][0];
+  const chip = walk(side).find((n) => norm(n) === "feature/specflow-00008" && tip(n));
+  assert.match(tip(chip), /^Branch feature\/specflow-00008, checked out in \/wt\/gamma\. Click to go to its space$/);
+  assert.equal(walk(chip).find((n) => n.kind === "svg")?.path, "mods/runway/icons/git-branch.svg");
+  assert.match(tip(walk(side).find((n) => norm(n).startsWith("Spec") && tip(n))), /^Spec: a specflow item/);
+  // The ring: four segments, the reached ones in the stage color, the rest dim.
+  const ring = walk(side).find((n) => /^\d of 4 \(requirements, design, tasks, implementation\)$/.test(tip(n) ?? ""));
+  const segs = walk(ring).filter((n) => n.kind === "svg");
+  assert.deepEqual(segs.map((s) => s.path), [0, 1, 2, 3].map((i) => `mods/runway/icons/ring-${i}.svg`));
+  assert.match(tip(ring), /^1 of 4/, "a spec in requirements has reached the first step");
+  const colors = segs.map((s) => s.calls.find(([m]) => m === "text_color")[1][0]);
+  assert.notEqual(colors[0], colors[1], "the reached segment is lit");
+  assert.equal(new Set(colors.slice(1)).size, 1, "the other three are the same dim color");
+  assert.equal(walk(side).some((n) => n.calls.some(([m, a]) => m === "id" && String(a[0]).startsWith("bars-"))), false, "no signal bars");
+  clean();
+});
+
+test("? opens a help dialog that explains each badge, chip and button with its own icon", async () => {
+  const calls = world({...SPECS, agents: WITH_CLAUDE}).calls;
+  const panel = await openPanel();
+  await click(walk(panel.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "runway-help-button")));
+  assert.deepEqual(calls.overlay.at(-1), {mod: "runway", kind: "dialog", width: 560, height: 620, props: {help: true}});
+  globalThis.__herdr.props = () => ({help: true, overlay: "o1"});
+  const help = (await openPanel()).render();
+  for (const s of ["waits for 00009", "checked at Build", "feature/x", "Worktree", "Move to worktree", "Un-park", "Build",
+    "Implement", "on hold"]) assert.ok(walk(help).some((n) => norm(n) === s), `help shows ${s}`);
+  const icons = new Set(walk(help).filter((n) => n.kind === "svg").map((n) => n.path.split("/").pop()));
+  for (const f of ["git-branch", "folder", "issue", "pr", "file", "layers", "clock", "branch-plus", "move", "undo", "play", "ring-0"]) {
+    assert.ok(icons.has(`${f}.svg`), `help draws ${f}`);
+  }
+  clean();
+});
+
+test("an item that has its own worktree offers Go to worktree in place of making one", async () => {
+  const calls = world({...SPECS, agents: WITH_CLAUDE}).calls;
+  const panel = await openPanel();
+  // side quest's branch feature/specflow-00008 is checked out in /wt/gamma.
+  const side = cardOf(panel.render(), "side quest");
+  assert.equal(labelled(side, LANE), undefined);
+  assert.equal(labelled(side, "Move to worktree"), undefined);
+  const go = labelled(side, "Go to worktree");
+  assert.equal(walk(go).find((n) => n.kind === "svg")?.path, "mods/runway/icons/go.svg");
+  await click(go, side);
+  notBubbled(calls);
+  // No space shows /wt/gamma yet: one opens there, on this computer.
+  assert.deepEqual(calls.run.at(-1), ["space.new", {folder: "/wt/gamma", machine: ""}]);
+  // A main-checkout item with no worktree keeps Worktree.
+  assert.ok(labelled(cardOf(panel.render(), "cross host validation"), LANE));
+  clean();
+});
 
 test("Create worktree shows on main-checkout backlog PRDs and main specs only", async () => {
   // 00010-alpha.md carries a heading no fixture table knows, so card titles must come from the PRD's # line.
@@ -13,13 +87,14 @@ test("Create worktree shows on main-checkout backlog PRDs and main specs only", 
   world({...SPECS, checkouts, agents: WITH_CLAUDE});
   const panel = await openPanel();
   await unfoldParked(panel);
+  await unfoldIdeas(panel);
   const tree = panel.render();
   assert.doesNotMatch(norm(tree), /Queue alpha/, "the PRD's own heading is the title");
   for (const title of ["Fresh heading", "Queue beta", "cross host validation"]) {
-    assert.ok(labelled(cardOf(tree, title), LANE), `${title} offers ${LANE}`);
+    assert.ok(labelled(await controlsOf(panel, title), LANE), `${title} offers ${LANE}`);
   }
   for (const title of ["Gamma work", "side quest", "Paused thing", "Late idea"]) {
-    assert.equal(labelled(cardOf(tree, title), LANE), undefined, `${title}: no ${LANE}`);
+    assert.equal(labelled(await controlsOf(panel, title), LANE), undefined, `${title}: no ${LANE}`);
   }
   assert.ok(!norm(tree).includes("Old thing"), "the worktree's wip card already done on main is dropped");
   clean();
@@ -64,11 +139,53 @@ test("Run loop appears on the repository header and starts autoclaude in the pri
       method === "id" && args[0].startsWith("repo-")));
     assert.ok(labelled(header, LOOP), "the repository header has the loop");
     await click(labelled(header, LOOP));
+    assert.deepEqual(calls.run, [], "Implement first asks which driver drains the queue");
+    assert.ok(await choose(panel, "Claude"));
     assert.deepEqual(runsOf(calls, "tab.new"),
       [{space: c.space, folder: c.folder, name: "autoclaude", argv: ["autoclaude"]}]);
     assert.ok(calls.run.every(([n]) => n === "space.select" || n === "tab.new"), `only the loop: ${JSON.stringify(calls.run)}`);
     clean();
   }
+});
+
+test("Implement offers both queue drivers and warns when the checkout is off the default branch", async () => {
+  for (const [branch, warned] of [["master", false], ["feature/side", true]]) {
+    const {calls} = world({...LOCAL, checkouts: [{...LOCAL.checkouts[0], branch}, LOCAL.checkouts[1]], agents: WITH_CLAUDE});
+    const panel = await openPanel();
+    await click(labelled(panel.render(), LOOP));
+    const picker = popup(panel);
+    const text = norm(picker);
+    assert.match(text, /Claude autoclaude/);
+    assert.match(text, /Codex autocodex/);
+    assert.equal(text.includes(`builds every backlog PRD on ${branch}, related or not`), warned, `${branch}: ${text}`);
+    assert.ok(await click(rowOf(picker, "Codex")));
+    assert.deepEqual(runsOf(calls, "tab.new").map((t) => t.argv), [["autocodex"]], "Codex drains the queue with autocodex");
+    clean();
+  }
+});
+
+test("ideas start folded and open from their header", async () => {
+  world({...LOCAL, agents: WITH_CLAUDE});
+  const panel = await openPanel();
+  assert.match(norm(panel.render()), /▸ Ideas \(2\)/);
+  assert.doesNotMatch(norm(panel.render()), /Late idea/, "an idea is not work yet: it stays out of view");
+  await unfoldIdeas(panel);
+  assert.match(norm(panel.render()), /▾ Ideas \(2\).*Late idea/);
+  clean();
+});
+
+test("Implement is hidden in a checkout without git", async () => {
+  // Like ~/.config/herdr-app: git finds no repo, the PM tree is found by walking up from the folder.
+  world({...LOCAL, agents: WITH_CLAUDE, intercept: ({command, args}) => {
+    if (command === "git" && args.includes("--show-toplevel")) return status(128, "fatal: not a git repository");
+    if (command === "sh" && args[1]?.includes("while :")) return {code: 0, stdout: "/work/app", stderr: ""};
+    return undefined;
+  }});
+  const panel = await openPanel();
+  const tree = panel.render();
+  assert.match(norm(tree), /Queue alpha/, "the backlog still shows");
+  assert.equal(labelled(tree, LOOP), undefined);
+  clean();
 });
 
 test("Run loop is hidden on the pick card of a local lane worktree", async () => {
@@ -96,6 +213,7 @@ test("Run loop without a space for the checkout opens a new space on this comput
     const panel = await openPanel();
     if (c.scope) await allRepos(panel, c.scope);
     assert.ok(await click(labelled(panel.render(), LOOP)));
+    assert.ok(await choose(panel, "Claude"));
     const spaces = runsOf(calls, "space.new");
     assert.equal(spaces.length, 1, `${c.name}: one new space: ${JSON.stringify(calls.run)}`);
     const {folder, machine, argv} = spaces[0];
@@ -172,6 +290,38 @@ test("Create worktree on a main spec runs git in main and opens a shell", async 
   assertWorktreeAdded(calls, {main: "/work/app", branch: "feature/specflow-00009", path});
   assert.deepEqual(calls.run, [["space.new", {folder: path, machine: ""}]]);
   assert.deepEqual(mutations(calls), [], "a spec lane moves, removes and makes nothing");
+  clean();
+});
+
+// Answers the move's git reads: one unpushed commit and one changed file on master.
+const moveGit = ({command, args}) => {
+  if (command !== "git") return undefined;
+  if (args.includes("symbolic-ref")) return {code: 0, stdout: "master\n", stderr: ""};
+  if (args.includes("@{upstream}")) return {code: 0, stdout: "origin/master\n", stderr: ""};
+  if (args.includes("log")) return {code: 0, stdout: "abc1234 local only\n", stderr: ""};
+  if (args.includes("status")) return {code: 0, stdout: " M src/app.js\n", stderr: ""};
+  if (args.includes("stash") || args.includes("reset")) return {code: 0, stdout: "", stderr: ""};
+  return undefined;
+};
+
+test("Move to worktree shows what moves, and moves it only after Move", async () => {
+  const {calls} = world({...SPECS, agents: WITH_CLAUDE, intercept: moveGit});
+  const panel = await openPanel();
+  const title = "cross host validation";
+  await press(panel, title, "Move to worktree");
+  const form = norm(cardOf(panel.render(), title));
+  assert.match(form, /Moves 1 unpushed commit\(s\) and 1 changed file\(s\) from master/);
+  assert.match(form, /commit abc1234 local only/);
+  assert.match(form, /M src\/app\.js/);
+  assert.deepEqual([...gitCalls(calls, "stash"), ...gitCalls(calls, "reset"), ...gitCalls(calls, "worktree", "add")], [],
+    "nothing changes before Move");
+  await press(panel, title, "Move");
+  const path = "/home/u/git/src/worktrees/app/feature-specflow-00009";
+  const steps = calls.exec.filter((c) => c.command === "git" && ["add", "push", "pop", "reset"].some((w) => c.args.includes(w)))
+    .map((c) => [gitWhere(c), ...c.args.filter((a) => ["add", "push", "pop", "--keep", "origin/master"].includes(a))]);
+  assert.deepEqual(steps, [["/work/app", "add"], ["/work/app", "push"], [path, "pop"], ["/work/app", "--keep", "origin/master"]],
+    "worktree from HEAD, changes stashed in main and popped in the worktree, then master back to its upstream");
+  assert.deepEqual(calls.run, [["space.new", {folder: path, machine: ""}]]);
   clean();
 });
 

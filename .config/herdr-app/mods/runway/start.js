@@ -2,8 +2,10 @@
 
 const SPECFLOW = ["claude", "codex", "kiro"];
 
-export function pickOf(checkout) {
-  const { wip, backlog } = checkout.buckets;
+// `blocked`: backlog names whose eligibility is known to fail (waits for a PRD, held); autopilot skips them.
+export function pickOf(checkout, blocked = new Set()) {
+  const { wip } = checkout.buckets;
+  const backlog = checkout.buckets.backlog.filter((name) => !blocked.has(name));
   const list = wip.length ? wip : backlog;
   return list.length ? [...list].sort()[0] : null;
 }
@@ -56,16 +58,15 @@ export function actionStartFor(action, card, agent, env) {
     ...(off ? { tip: `specflow is not installed for ${agent.name}` } : {}) };
 }
 
+// The agent on this card alone, without a workflow: the popup's "direct" row beside a gated one.
+export function plainStartFor(card, agent) {
+  return { argv: argvOf(agent), task: plainTask(card), name: `${card.number} ${agent.name}`, gated: false, disabled: false };
+}
+
 export function startFor(card, agent, env) {
   const name = `${card.number} ${agent.name}`;
   const key = agent.key;
-  const plain = {
-    argv: argvOf(agent),
-    task: plainTask(card),
-    name,
-    gated: false,
-    disabled: false,
-  };
+  const plain = plainStartFor(card, agent);
 
   if (card.kind === "spec") {
     if (!SPECFLOW.includes(key)) return plain;
@@ -81,17 +82,15 @@ export function startFor(card, agent, env) {
   }
 
   const file = card.file.slice(card.file.lastIndexOf("/") + 1);
-  let start;
-  if (key === "claude") start = { argv: agent.run, task: `/autopilot:run-autopilot ${file}` };
-  else if (key === "codex" && env.on === null) start = { argv: ["autocodex", "--once"] };
-  else return plain;
+  // Only Claude's autopilot takes this PRD. autocodex (and autoclaude) take no PRD: they drain the whole
+  // backlog, which is the repo's Implement, not this card. Other agents get "direct" until autopilot is ported.
+  if (key !== "claude") return plain;
+  const start = { argv: agent.run, task: `/autopilot:run-autopilot ${file}` };
 
+  // Autopilot commits per task and finds its repo through git: a checkout without git cannot run it.
+  // Its "direct" row still works. Autopilot selects its own next PRD, so the pick decides too.
   const off = env.pick !== null && env.pick !== file;
-  return {
-    ...start,
-    name,
-    gated: true,
-    disabled: off,
-    ...(off ? { tip: `autopilot 0.10.0 starts ${env.pick} first` } : {}),
-  };
+  const tip = env.git === false ? "autopilot needs a git repository; use direct"
+    : off ? `autopilot 0.10.0 starts ${env.pick} first` : null;
+  return { ...start, name, gated: true, disabled: Boolean(tip), ...(tip ? { tip } : {}) };
 }

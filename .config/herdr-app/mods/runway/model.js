@@ -16,7 +16,7 @@ export function parseWorktrees(stdout) {
 
 // Listing script output: `@<key>` starts a section; lines before the first one are dropped.
 export function parseListing(stdout) {
-  const out = { backlog: [], wip: [], hold: [], done: [], intake: [], specflow: null };
+  const out = { backlog: [], wip: [], hold: [], done: [], intake: [], discovered: [], specflow: null };
   const spec = [];
   let key = null;
   for (const line of stdout.split("\n")) {
@@ -26,6 +26,7 @@ export function parseListing(stdout) {
     } else if (key === "specflow") spec.push(line);
     else if (BUCKETS.includes(key) && line.endsWith(".md")) out[key].push(line);
     else if (key === "intake" && /^\d{5}-/.test(line)) out.intake.push(line);
+    else if (key === "discovered" && /^\d{5}-/.test(line)) out.discovered.push(line);
   }
   if (out.specflow !== null) out.specflow = spec.join("\n");
   return out;
@@ -98,6 +99,7 @@ export function ownItems(checkouts) {
     .map((name) => ownPrd(checkouts, name)).filter((i) => i.bucket !== "done");
   const ideas = [...new Set(checkouts.flatMap((c) => c.intake))].map((name) => ({
     kind: "idea", name, bucket: null,
+    discovered: checkouts.some((c) => c.discovered?.includes(name)),
     checkout: checkouts.find((c) => c.main && c.intake.includes(name)) ?? checkouts.find((c) => c.intake.includes(name)),
   }));
   return [...prds, ...ideas, ...ownSpecs(checkouts)];
@@ -120,12 +122,76 @@ function prdFields({ name, bucket }, text, state) {
   return { stage: st.phase, detail, next };
 }
 
-function specFields({ phase, state, gates, nextTask, hold }) {
+// A backlog PRD's `eligibility:` command (autopilot runs it and skips the PRD when it fails), read without
+// running it. Checks that only ask whether PRDs are in done/ are decided here; `false` is held by hand;
+// anything else (code checks, scripts, GitHub calls) is a "check" that runs when the person starts the PRD.
+const DONE_PATH = /^docs\/dev\/project-management\/prds\/done\/(\d{5}[^\s/]*)$/;
+const doneHas = (done, name) => (name.endsWith("*") ? done.some((d) => d.startsWith(name.slice(0, -1))) : done.includes(name));
+
+// A file check (`ls X`, `test -f|-e|-d X`, `[ -f X ]`): its paths, or null for any other command.
+function filePart(part) {
+  const words = part.trim().replace(/^\[\s+(.*)\s+\]$/, "test $1").split(/\s+/);
+  const [verb, ...args] = words;
+  const paths = verb === "ls" ? args : verb === "test" && ["-f", "-e", "-d"].includes(args[0]) && args.length === 2 ? args.slice(1) : null;
+  return paths?.length && paths.every((p) => /^[\w./*-]+$/.test(p) && !p.startsWith("/") && !p.includes("..")) ? paths : null;
+}
+
+function donePart(part) {
+  const names = filePart(part)?.map((p) => DONE_PATH.exec(p)?.[1]);
+  return names?.length && names.every(Boolean) ? names : null;
+}
+
+export function conditionOf(fm, done) {
+  const raw = (fm.eligibility ?? "").trim();
+  const command = /^(["']).*\1$/.test(raw) ? raw.slice(1, -1) : raw; // autopilot unquotes the same way
+  if (!command) return null;
+  const bare = command.replace(/(^|\s)#.*$/, "").trim();
+  if (/^(\/usr)?(\/bin\/)?false$/.test(bare)) return { kind: "held", command, label: "held" };
+  const parts = bare.includes("||") ? [bare] : bare.split("&&");
+  const local = parts.map(donePart);
+  const missing = [...new Set(local.flat().filter((n) => n && !doneHas(done, n)).map((n) => n.slice(0, 5)))];
+  // One failing part of an && chain fails the whole command, whatever the other parts say.
+  if (missing.length) return { kind: "waits", command, label: `waits for ${missing.join(", ")}` };
+  if (local.every(Boolean)) return null;
+  // Other file tests and `grep -q` on a file only read the checkout (no network, no agent, no shell):
+  // the reader answers them at load (lookWait). Each look is an argv run in the checkout.
+  const looks = parts.filter((p, i) => !local[i]).map(lookPart);
+  if (looks.every(Boolean)) return { kind: "looks", command, looks: looks.flat() };
+  // Anything else (git, gh, a script) runs only when the person asks: at Build or on the badge.
+  return { kind: "check", command, label: "checked at Build" };
+}
+
+const safePath = (p) => /^[\w./-]+$/.test(p) && !p.startsWith("/") && !p.includes("..");
+const GREP = /^grep\s+(-[qxFEiw]*q[qxFEiw]*)\s+(?:'([^']*)'|"([^"$`\\]*)"|([^\s'"]+))\s+(\S+)$/;
+
+function lookPart(part) {
+  const paths = filePart(part);
+  if (paths) return paths.every(safePath) ? paths.map((p) => ({ argv: ["test", "-e", p], label: p.split("/").pop() })) : null;
+  const g = GREP.exec(part.trim());
+  if (!g || !safePath(g[5])) return null;
+  const pattern = g[2] ?? g[3] ?? g[4];
+  // -e and -- keep a pattern or file that starts with "-" from reading as an option.
+  return [{ argv: ["grep", g[1], "-e", pattern, "--", g[5]], label: `${pattern} in ${g[5].split("/").pop()}` }];
+}
+
+// A looks condition, once each look ran (true: found): waits for the first one missing, or nothing.
+export function lookWait(wait, found) {
+  const missing = wait.looks.filter((_l, i) => !found[i]);
+  return missing.length ? { kind: "waits", command: wait.command, label: `waits for ${missing[0].label}` } : null;
+}
+
+function specFields({ spec, phase, state, gates, nextTask, hold, blockers }) {
   const gate = ["design", "tasks", "implementation"].find((g) => gates[g] !== "open");
   const next = nextTask ? `task ${nextTask.id ?? nextTask.title}` : gate ? `${gate} gate` : "";
   const reason = !hold ? "" : typeof hold === "string" ? hold
     : typeof hold.reason === "string" ? hold.reason : JSON.stringify(hold);
-  return { group: hold ? "parked" : "spec", stage: phase, detail: state === "valid" ? "" : `state ${state}`, next, reason };
+  // specflow's `Depends on:` blockers close the implementation gate; specflow refuses to build past them itself.
+  // Only they carry `spec` (artifact blockers name a file such as design.md); this spec's own entries are its
+  // direct prerequisites, and "Depends on:" marks a broken declaration, not a prerequisite.
+  const refs = [...new Set((blockers ?? []).filter((b) => b.spec === spec && b.reference && b.reference !== "Depends on:")
+    .map((b) => b.reference.replace(/^folder:/, "")))];
+  const wait = refs.length ? { kind: "waits", label: `waits for ${refs.join(", ")}` } : null;
+  return { group: hold ? "parked" : "spec", stage: phase, detail: state === "valid" ? "" : `state ${state}`, next, reason, wait };
 }
 
 // How far along a card is, as 0..4 bars. Null when that is unknown or not meant: ideas, parked, paused.
@@ -141,14 +207,16 @@ export function toCard(item, text, checkout) {
   const { kind, name } = item;
   const path = checkout.path;
   const bare = name.replace(/^\d{5}-/, "");
-  const card = { id: `${kind}:${name}`, kind, number: name.slice(0, 5), group: kind, detail: "", next: "", reason: "", checkout: path };
+  const card = { id: `${kind}:${name}`, kind, number: name.slice(0, 5), group: kind, detail: "", next: "", reason: "", wait: null, checkout: path };
   if (kind === "idea") {
-    return { ...card, title: titleOf(text, bare), stage: "idea", file: `${path}/docs/dev/project-management/intake/new/${name}/idea.md` };
+    return { ...card, title: titleOf(text, bare), stage: item.discovered ? "discovered" : "idea", file: `${path}/docs/dev/project-management/intake/new/${name}/idea.md` };
   }
   if (kind === "spec") {
     return { ...card, ...specFields(item.spec), title: bare.replaceAll("-", " "), file: `${path}/${checkout.specsDir}/${name}/requirements.md` };
   }
-  return { ...card, ...prdFields(item, text, checkout.state), title: titleOf(text, bare.replace(/\.md$/, "")), file: `${path}/${PRDS}/${item.bucket}/${name}` };
+  // Autopilot checks eligibility for backlog PRDs only; a wip PRD is already chosen.
+  const wait = item.bucket === "backlog" ? conditionOf(parseFrontmatter(text), checkout.buckets?.done ?? []) : null;
+  return { ...card, ...prdFields(item, text, checkout.state), wait, title: titleOf(text, bare.replace(/\.md$/, "")), file: `${path}/${PRDS}/${item.bucket}/${name}` };
 }
 
 const CHIP_TYPES = ["branch", "worktree", "lane", "pr", "issue", "ref"];
@@ -232,17 +300,28 @@ export function jumpFor(chip, scope, modifiers) {
 
 export function scanRefs(card, text, ctx) {
   const fm = parseFrontmatter(text);
+  // `own`: the item's own branch or worktree (named in its front matter, carrying its number, or its lane),
+  // never one the text only mentions, such as a branch it waits for.
+  // A chip the text also mentions keeps its place and gets the mark: the first copy is the one kept.
+  const fmBranches = listOf(fm.branch).filter((b) => ctx.branches.includes(b)).map((b) => branchChip(b, ctx.worktrees));
+  const numbered = numberChips(card, ctx), lanes = laneChips(card, ctx);
+  const ownKeys = new Set([...fmBranches, ...numbered, ...lanes].map((c) => `${c.type}\n${c.value}`));
   const chips = [
-    ...listOf(fm.branch).filter((b) => ctx.branches.includes(b)).map((b) => branchChip(b, ctx.worktrees)),
+    ...fmBranches,
     ...listOf(fm.issue).flatMap((i) => itemChips("issue", i)),
     ...listOf(fm.pr).flatMap((i) => itemChips("pr", i)),
     ...proseChips(bodyOf(text), ctx),
-    ...numberChips(card, ctx),
-    ...laneChips(card, ctx),
-  ];
+    ...numbered,
+    ...lanes,
+  ].map((c) => (ownKeys.has(`${c.type}\n${c.value}`) ? { ...c, own: true } : c));
+  // A bare #n says less than "issue n" or "PR n": it yields to a typed chip with the same number.
+  const typed = new Set(chips.filter((c) => c.type === "issue" || c.type === "pr").map((c) => String(c.value)));
   const seen = new Set();
   return chips.filter((c) => {
     const key = `${c.type}\n${c.value}`;
+    if (c.type === "ref" && typed.has(String(c.value))) return false;
+    // No git repo, no forge: a bare number names nothing. A URL chip names its item anywhere.
+    if (ctx.forge === false && c.label === `#${c.value}`) return false;
     return seen.has(key) ? false : seen.add(key);
   }).sort((a, b) => CHIP_TYPES.indexOf(a.type) - CHIP_TYPES.indexOf(b.type));
 }

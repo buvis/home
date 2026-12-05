@@ -11,6 +11,7 @@ const PM = "docs/dev/project-management";
 const SCRIPT = [
   `for b in backlog wip hold done; do echo "@$b"; ls -1 ${PM}/prds/$b 2>/dev/null; done`,
   `echo @intake; ls -1 ${PM}/intake/new 2>/dev/null`,
+  `echo @discovered; for f in ${PM}/intake/new/*/discovery.md; do [ -f "$f" ] && basename "$(dirname "$f")"; done`,
   `if [ -d ${PM} ]; then echo @pm; fi`,
   "echo @specflow; cat .agents/specflow.json 2>/dev/null",
 ].join("\n");
@@ -41,7 +42,7 @@ async function checkout(t, l, on, script) {
     json(l.specflow),
   ]);
   const { backlog, wip, hold, done } = l;
-  return { path: t.path, branch: t.branch, main: t.main, spec: t.spec, buckets: { backlog, wip, hold, done }, intake: l.intake,
+  return { path: t.path, branch: t.branch, main: t.main, spec: t.spec, buckets: { backlog, wip, hold, done }, intake: l.intake, discovered: l.discovered,
     state, wave, specs, specsDir: conf?.specsDir ?? null };
 }
 

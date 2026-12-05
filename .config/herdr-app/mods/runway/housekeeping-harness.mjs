@@ -361,6 +361,10 @@ export function cardOf(tree, title) {
 }
 export const LANE = "Worktree";
 export const LOOP = "Implement";
+// The card with its controls: every action is in view, nothing to open first.
+export async function controlsOf(panel, title) {
+  return cardOf(panel.render(), title);
+}
 export const labelled = (card, label) => walk(card).slice(1).find((n) => norm(n) === label);
 // A control click that is not stopped reaches its card; this run makes that visible in calls.run.
 export const BUBBLED = "test.card-click-bubbled";
@@ -389,12 +393,15 @@ export async function confirmLane(panel, title) {
   if (!norm(card).includes("Branch name")) await press(panel, title, LANE);
   await press(panel, title, "Create");
 }
-export async function unfoldParked(panel) {
-  const header = walk(panel.render()).filter((n) => n.on.on_click && /Parked \(\d+\)/.test(norm(n)))
+async function unfold(panel, label) {
+  const header = walk(panel.render()).filter((n) => n.on.on_click && new RegExp(`^[▸▾] ${label} \\(\\d+\\)$`).test(norm(n)))
     .sort((a, b) => norm(a).length - norm(b).length)[0];
-  assert.ok(header, "Parked group header");
+  assert.ok(header, `${label} group header`);
   await click(header);
 }
+export const unfoldParked = (panel) => unfold(panel, "Parked");
+// Ideas are folded by default too.
+export const unfoldIdeas = (panel) => unfold(panel, "Ideas");
 // Switches the scope chip to All repos, with gita listing `repos`.
 export async function allRepos(panel, repos) {
   const read = globalThis.__herdr.readTextFile;

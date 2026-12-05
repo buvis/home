@@ -110,7 +110,7 @@ function filesOf(checkouts) {
   const files = {};
   for (const c of checkouts) {
     for (const s of ["backlog", "wip", "hold", "done"]) {
-      for (const f of c[s] ?? []) files[`${c.path}/${PM}/prds/${s}/${f}`] = `# ${TITLES[f]}\n\nBody.\n`;
+      for (const f of c[s] ?? []) files[`${c.path}/${PM}/prds/${s}/${f}`] = c.texts?.[f] ?? `# ${TITLES[f]}\n\nBody.\n`;
     }
     for (const f of c.intake ?? []) files[`${c.path}/${PM}/intake/new/${f}/idea.md`] = `# ${TITLES[f]}\n`;
     if (c.state) files[`${c.path}/${PM}/autopilot/state.json`] = JSON.stringify(c.state);
@@ -123,7 +123,9 @@ const DIM = "#111111";
 const MUTED = "#222222";
 
 // `specflowDirs`: folders `test -d` finds; a checkout's `specflow` list is its validate_spec.py status.
-function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs = []}) {
+// `passing`: eligibility commands that `/bin/sh -c` passes; any other fails.
+// `present`: paths `test -e` finds, and "path:pattern" a `grep -q` finds (eligibility looks run at load).
+function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs = [], passing = [], present = []}) {
   const calls = {exec: [], run: [], knownAgents: [], readTextFile: [], overlay: [], notify: []};
   const files = filesOf(checkouts);
   // Reads and git calls answer only on the fixture's machine, so dropped `on` plumbing fails.
@@ -138,8 +140,13 @@ function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs 
     exec: async (command, args = [], options = {}) => {
       calls.exec.push({command, args, options});
       const where = args.includes("-C") ? args[args.indexOf("-C") + 1] : options.cwd;
-      if (command === "test") return {code: specflowDirs.includes(args[1]) ? 0 : 1, stdout: "", stderr: ""};
+      const at = (p) => (String(p).startsWith("/") ? p : `${options.cwd}/${p}`);
+      if (command === "test") return {code: specflowDirs.includes(args[1]) || present.includes(at(args[1])) ? 0 : 1, stdout: "", stderr: ""};
+      if (command === "grep") return {code: present.includes(`${at(args.at(-1))}:${args[args.indexOf("-e") + 1]}`) ? 0 : 1, stdout: "", stderr: ""};
       if (!here(options)) return {code: 255, stdout: "", stderr: `ssh: wrong machine ${options?.on}`};
+      if (command === "/bin/sh" && args[0] === "-c") {
+        return passing.includes(args[1]) ? ok("") : {code: 1, stdout: "", stderr: "no such file"};
+      }
       if (command === "sh" && String(args[1]).includes("HOME")) return ok(on ? "/srv/home" : "/home/u");
       if (command === "sh" && args[1] === 'test -f "$1"') return {code: specflowDirs.length ? 0 : 1, stdout: "", stderr: ""};
       const c = owner(where) ?? checkouts.find((k) => args.some((a) => String(a).includes(k.path)));
@@ -250,7 +257,7 @@ function cardOf(tree, title) {
   return found.sort((a, b) => norm(b).length - norm(a).length)[0];
 }
 // A button: the outermost node inside the popup whose text is the agent name, maybe plus its workflow.
-const buttonRe = (name) => new RegExp(`^${name}( (autopilot|specflow))?$`);
+const buttonRe = (name) => new RegExp(`^${name}( (autopilot|specflow|direct))?$`);
 const buttonOf = (card, name) => walk(card).slice(1).find((n) => buttonRe(name).test(norm(n)));
 const agentButtons = (card) => [CLAUDE, CODEX, PI, KIRO].map((a) => a.name).filter((n) => buttonOf(card, n));
 // Clicks `node`; with `parent` (the card) given, the click bubbles to it unless stopped.
@@ -304,8 +311,8 @@ test("the stage button is the action and opens a popup of installed agents, Clau
   assert.deepEqual(agentButtons(alpha), ["Claude", "Codex", "Pi"], "not installed or no run: no button");
   assert.ok(text.indexOf("Claude") < text.indexOf("Codex") && text.indexOf("Claude") < text.indexOf("Pi"));
   assert.equal(norm(buttonOf(alpha, "Claude")), "Claude autopilot");
-  assert.equal(norm(buttonOf(alpha, "Codex")), "Codex autopilot", "local Codex runs autopilot");
-  assert.equal(norm(buttonOf(alpha, "Pi")), "Pi", "a plain prompt carries no mark");
+  assert.equal(norm(buttonOf(alpha, "Codex")), "Codex direct", "autocodex drains the whole queue: on a PRD card Codex is direct");
+  assert.equal(norm(buttonOf(alpha, "Pi")), "Pi direct", "a plain prompt is marked direct, like the direct rows");
   assert.doesNotMatch(text, /ungated/);
   assert.equal(calls.knownAgents.length, 1, "the panel lists no agents until a popup is asked for");
   assert.equal(calls.knownAgents[0]?.on ?? null, null);
@@ -321,12 +328,7 @@ test("the No sandbox switch starts the chosen agent through run-agent --no-sandb
   assert.equal(norm(switchOf(popup.render())), "No sandbox");
   await click(switchOf(popup.render()));
   const on = popup.render();
-  // Local Codex autopilot is autocodex, which always runs in the sandbox.
   assert.equal(norm(buttonOf(on, "Claude")), "Claude autopilot");
-  const codex = walk(on).slice(1).find((n) => norm(n) === "Codex sandbox only");
-  assert.ok(codex && dimmed(codex), "autocodex cannot leave the sandbox");
-  await click(codex);
-  assert.deepEqual(calls.run, [], "a sandbox-only row starts nothing while the switch is on");
   await click(buttonOf(on, "Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
@@ -363,15 +365,17 @@ test("each agent row shows the agent's icon before its name", async () => {
   clean();
 });
 
-test("off-pick card dims autopilot rows, shows the tip last and starts nothing on click", async () => {
+test("off-pick card dims autopilot rows, shows each tip under its row and starts nothing on click", async () => {
   const calls = world({...LOCAL, agents: AGENTS});
   const panel = await openPanel();
   const beta = await pickAgent(panel, "Queue beta");
   const text = norm(beta);
   const tip = "autopilot 0.10.0 starts 00010-alpha.md first";
-  assert.ok(text.endsWith(`${tip} No sandbox`), `tip after the agents, the switch last: ${text}`);
-  assert.ok(text.indexOf("Pi") < text.indexOf(tip));
-  for (const name of ["Claude", "Codex"]) {
+  // The tip follows the row it explains, so it never reads as a note about another row.
+  assert.ok(text.includes(`Claude autopilot ${tip} Claude direct`), `tip under Claude's autopilot row: ${text}`);
+  assert.ok(!dimmed(buttonOf(beta, "Codex")), "Codex is direct on a card, so the pick does not stop it");
+  assert.ok(text.endsWith("Pi direct No sandbox"), "the switch stays last");
+  for (const name of ["Claude"]) {
     const button = buttonOf(beta, name);
     assert.ok(button, `${name} button shown`);
     assert.ok(dimmed(button), `${name} is dimmed`);
@@ -387,11 +391,12 @@ test("off-pick card dims autopilot rows, shows the tip last and starts nothing o
 test("idea, parked and finished cards get no stage buttons", async () => {
   world({...LOCAL, agents: AGENTS});
   const panel = await openPanel();
-  // Parked is folded: unfold it through its header.
-  const header = walk(panel.render()).filter((n) => n.on.on_click && /Parked \(1\)/.test(norm(n)))
-    .sort((a, b) => norm(a).length - norm(b).length)[0];
-  assert.ok(header, "Parked group header");
-  await click(header);
+  // Parked and Ideas are folded: unfold them through their headers.
+  for (const label of [/^▸ Parked \(1\)$/, /^▸ Ideas \(1\)$/]) {
+    const header = walk(panel.render()).find((n) => n.on.on_click && label.test(norm(n)));
+    assert.ok(header, `${label} group header`);
+    await click(header);
+  }
   const tree = panel.render();
   for (const title of ["Late idea", "Paused thing", "Done thing"]) {
     const card = cardOf(tree, title);
@@ -437,13 +442,78 @@ test("button in a checkout with a space selects it and opens the agent tab there
       task: "/autopilot:run-autopilot 00010-alpha.md"}],
   ]);
   calls.run.length = 0;
-  // Local Codex runs autocodex and sends no task at all.
+  // Codex on a card starts direct on this PRD, never the queue-draining autocodex.
   await click(buttonOf(await pickAgent(panel, "Queue alpha"), "Codex"));
-  assert.deepEqual(calls.run, [
-    ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00010 Codex", argv: ["autocodex", "--once"]}],
-  ]);
-  assert.ok(!("task" in calls.run[1][1]), "task key left out");
+  assert.deepEqual(calls.run[1][1].argv, ["run-agent", "codex", "--no-daemon"]);
+  assert.match(calls.run[1][1].task, /^Work on PRD 00010 /);
+  clean();
+});
+
+test("a waiting PRD folds into Waiting, the next one becomes the pick, and a condition is checked at the click", async () => {
+  const waits = `ls ${PM}/prds/done/00009-*`, check = "python3 tools/ready.py";
+  const fm = (line, title) => `---\neligibility: ${line}\n---\n# ${title}\n`;
+  const [main, wt] = LOCAL.checkouts;
+  const checkouts = [{...main, texts: {"00010-alpha.md": fm(waits, "Queue alpha"), "00011-beta.md": fm(check, "Queue beta")}}, wt];
+  let calls = world({...LOCAL, checkouts, agents: AGENTS});
+  let panel = await openPanel();
+  const folded = panel.render();
+  assert.match(norm(folded), /Waiting \(1\)/);
+  assert.ok(!norm(folded).includes("Queue alpha"), "a waiting PRD stays folded away");
+  const toggle = walk(folded).find((n) => n.on.on_click && norm(n) === "▸ Waiting (1)");
+  await click(toggle);
+  const alpha = cardOf(panel.render(), "Queue alpha");
+  assert.match(norm(alpha), /waits for 00009/);
+  assert.equal(stepOf(alpha), undefined, "no Build on a waiting PRD");
+
+  // autopilot skips 00010, so 00011 is the pick: its gated rows are enabled, each with a direct row below.
+  assert.equal(await pickAgent(panel, "Queue beta"), null, "a failed condition opens no popup");
+  assert.equal(calls.notify.at(-1).title, "Runway: 00011 is not ready");
+  assert.match(calls.notify.at(-1).body, /python3 tools\/ready\.py/);
+  assert.ok(calls.exec.some((e) => e.command === "/bin/sh" && e.args[1] === check && e.options.cwd === "/work/app"));
+  assert.deepEqual(calls.run, [], "nothing starts");
+
+  calls = world({...LOCAL, checkouts, agents: AGENTS, passing: [check]});
+  panel = await openPanel();
+  const beta = await pickAgent(panel, "Queue beta");
+  assert.ok(beta, "a passing condition opens the agent popup");
+  assert.ok(!dimmed(buttonOf(beta, "Claude")), "the pick's autopilot row is enabled");
+  const direct = walk(beta).slice(1).find((n) => norm(n) === "Claude direct");
+  assert.ok(direct, `Claude has a direct row: ${norm(beta)}`);
+  await click(direct);
+  assert.deepEqual(calls.run[1], ["tab.new", {space: "s1", folder: "/work/app", name: "00011 Claude", argv: ["run-agent", "claude"],
+    task: plain("00011", "Queue beta", `${PM}/prds/backlog/00011-beta.md`, "backlog", "Start build")}]);
+  clean();
+});
+
+test("a file or grep condition is answered at load, and a program condition settles when its badge is clicked", async () => {
+  const fm = (line, title) => `---\neligibility: ${line}\n---\n# ${title}\n`;
+  const [main, wt] = LOCAL.checkouts;
+  const script = "python3 tools/ready.py";
+  const checkouts = [{...main, texts: {"00010-alpha.md": fm("test -f src/naive.py && grep -q tz src/naive.py", "Queue alpha"),
+    "00011-beta.md": fm(script, "Queue beta")}}, wt];
+  // The file is missing: alpha waits for it without anything run, and sits folded in Waiting.
+  let calls = world({...LOCAL, checkouts, agents: AGENTS});
+  let panel = await openPanel();
+  assert.match(norm(panel.render()), /Waiting \(1\)/);
+  assert.ok(!calls.exec.some((e) => e.command === "/bin/sh"), "no eligibility program ran at load");
+  await click(walk(panel.render()).find((n) => n.on.on_click && norm(n) === "▸ Waiting (1)"));
+  assert.match(norm(cardOf(panel.render(), "Queue alpha")), /waits for naive\.py/);
+  // Beta runs a script: a quiet pill until clicked; a failed run moves it to Waiting too.
+  const pill = () => walk(cardOf(panel.render(), "Queue beta")).find((n) => n.on.on_click && norm(n) === "checked at Build");
+  assert.ok(pill(), "beta shows the pill");
+  await click(pill());
+  assert.ok(calls.exec.some((e) => e.command === "/bin/sh" && e.args[1] === script), "the click ran the check");
+  assert.deepEqual(calls.run, [], "a badge click starts nothing");
+  assert.match(norm(cardOf(panel.render(), "Queue beta")), /not ready: its check failed/);
+  assert.match(norm(panel.render()), /Waiting \(2\)/);
+  clean();
+
+  // With the file and its text there, alpha has no condition left; a passing check drops beta's pill.
+  calls = world({...LOCAL, checkouts, agents: AGENTS, present: ["/work/app/src/naive.py", "/work/app/src/naive.py:tz"], passing: [script]});
+  panel = await openPanel();
+  assert.doesNotMatch(norm(cardOf(panel.render(), "Queue alpha")), /waits|checked/);
+  await click(pill());
+  assert.doesNotMatch(norm(cardOf(panel.render(), "Queue beta")), /checked at Build|not ready/);
   clean();
 });
 
@@ -467,7 +537,7 @@ test("remote cards list agents on their machine and start there, Codex with a pl
   const calls = world({...REMOTE, agents: () => Promise.resolve([CODEX, CLAUDE])});
   const panel = await openPanel();
   const main = await pickAgent(panel, "Remote thing");
-  assert.equal(norm(buttonOf(main, "Codex")), "Codex", "no autopilot mark: autocodex is local only");
+  assert.equal(norm(buttonOf(main, "Codex")), "Codex direct", "no autopilot mark: autocodex is local only, so it starts direct");
   assert.equal(norm(buttonOf(main, "Claude")), "Claude autopilot");
   await click(buttonOf(main, "Codex"));
   const rel = `${PM}/prds/backlog/00020-remote.md`;
@@ -513,11 +583,12 @@ test("spec card starts specflow only where it is installed, and tells which agen
   const card = await pickAgent(panel, "cross host validation");
   const text = norm(card);
   assert.match(text, /Continue: design gate/);
-  assert.ok(text.endsWith("specflow is not installed for Codex No sandbox"), `tip after the agents, the switch last: ${text}`);
+  assert.ok(text.includes("Codex specflow specflow is not installed for Codex Codex direct"), `tip under its row: ${text}`);
+  assert.ok(text.endsWith("Pi direct No sandbox"), "the switch stays last");
   assert.ok(!dimmed(buttonOf(card, "Claude")), "Claude has specflow");
   assert.ok(dimmed(buttonOf(card, "Codex")), "Codex lacks specflow");
   assert.equal(norm(buttonOf(card, "Claude")), "Claude specflow");
-  assert.equal(norm(buttonOf(card, "Pi")), "Pi");
+  assert.equal(norm(buttonOf(card, "Pi")), "Pi direct");
   await click(buttonOf(card, "Codex"), card);
   assert.deepEqual(calls.run, [], "a start without specflow runs nothing");
   await click(buttonOf(card, "Claude"), card);

@@ -18,12 +18,9 @@ export function planLane(card, repo, home, branch = laneBranch(card), directory 
       return { error: "Only a backlog PRD in the main checkout can move" };
     }
   }
-  const slug = branch.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
-  if (!slug || slug === "." || slug === "..") return { error: "Enter a valid branch name" };
-  const path = `${directory}/${repo.name}/${slug}`;
-  if (repo.branches.includes(branch)) return { error: `Branch ${branch} exists; use its chip` };
-  if (repo.worktrees.some((w) => w.path === path)) return { error: `Worktree ${path} exists` };
-  const plan = { branch, path, main: repo.main };
+  const plan = planMove(repo, branch, directory);
+  if (plan.error) return plan;
+  const { path } = plan;
   if (name) {
     plan.from = card.file;
     plan.to = `${path}/${PRDS}/wip/${name}`;
@@ -82,6 +79,57 @@ export async function openLane(plan, io) {
   }
 }
 
+// Moving work already done in the main checkout to a new worktree. Only the two cases that rewrite
+// nothing shared: changes not committed, and commits not pushed. Pushed commits stay where they are.
+export function planMove(repo, branch, directory) {
+  const slug = branch.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  if (!slug || slug === "." || slug === "..") return { error: "Enter a valid branch name" };
+  const path = `${directory}/${repo.name}/${slug}`;
+  if (repo.branches.includes(branch)) return { error: `Branch ${branch} exists; use its chip` };
+  if (repo.worktrees.some((w) => w.path === path)) return { error: `Worktree ${path} exists` };
+  return { branch, path, main: repo.main };
+}
+
+const outLines = (r) => r.stdout.split("\n").filter((l) => l.trim());
+
+// What a move would take from the main checkout: its unpushed commits and its uncommitted changes.
+export async function inspectMove(main, io) {
+  const head = await io.git(["symbolic-ref", "--quiet", "--short", "HEAD"], main);
+  if (head.code !== 0) throw new Error("The main checkout is not on a branch; nothing changed");
+  const up = await io.git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], main);
+  // Without an upstream nothing tells pushed from unpushed: only uncommitted changes can move.
+  const upstream = up.code === 0 ? up.stdout.trim() : null;
+  const commits = upstream ? outLines(await io.git(["log", "--oneline", `${upstream}..HEAD`], main)) : [];
+  const changes = outLines(await io.git(["status", "--porcelain", "--untracked-files=all"], main));
+  const sha = (await io.git(["rev-parse", "HEAD"], main)).stdout.trim();
+  return { branch: head.stdout.trim(), upstream, commits, changes, sha };
+}
+
+export async function moveLane(plan, seen, io) {
+  if (!seen.commits.length && !seen.changes.length) throw new Error("Nothing to move: no uncommitted changes or unpushed commits");
+  const now = await inspectMove(plan.main, io);
+  if (now.sha !== seen.sha || now.changes.join("\n") !== seen.changes.join("\n")) {
+    throw new Error("The main checkout changed since you looked; nothing moved. Try again.");
+  }
+  const why = (step, r) => r.stderr.split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? `${step} failed`;
+  // The new branch starts at HEAD, so it already holds the unpushed commits.
+  const add = await io.git(["worktree", "add", "-b", plan.branch, plan.path, seen.sha], plan.main);
+  if (add.code !== 0) throw new Error(`Could not create the worktree: ${why("worktree add", add)}; nothing moved`);
+  if (seen.changes.length) {
+    const stash = await io.git(["stash", "push", "--include-untracked", "-m", `runway: move to ${plan.branch}`], plan.main);
+    if (stash.code !== 0) throw new Error(`Created ${plan.path}, but could not stash the changes: ${why("stash", stash)}. The main checkout is unchanged.`);
+    // Worktrees share the stash; both sit on the same commit, so the changes apply cleanly.
+    const pop = await io.git(["stash", "pop"], plan.path);
+    if (pop.code !== 0) throw new Error(`The changes are in the stash (git stash list), not in ${plan.path}: ${why("stash pop", pop)}`);
+  }
+  if (seen.commits.length) {
+    // --keep refuses rather than lose anything; the tree is clean now, so it only moves the branch back.
+    const reset = await io.git(["reset", "--keep", seen.upstream], plan.main);
+    if (reset.code !== 0) throw new Error(`Moved the work to ${plan.path}, but ${seen.branch} still holds the commits: ${why("reset", reset)}`);
+  }
+  return { path: plan.path, branch: plan.branch };
+}
+
 export function actionFor(card, fm, env) {
   if (card.kind === "prd") {
     if (card.group !== "parked") return null;
@@ -95,6 +143,7 @@ export function actionFor(card, fm, env) {
     return { label: "Resume", kind: "agent", task: `/specflow:spec-workflow Resume ${itemName(card)}` };
   }
   if (card.kind === "idea") {
+    if (card.stage === "discovered") return { label: "Create PRD", kind: "agent", task: `/create-prd ${card.number}` };
     return env.specflow
       ? { label: "Spec", kind: "agent", task: `/specflow:spec-workflow Create a spec for ${itemName(card)}` }
       : { label: "Elicit", kind: "agent", task: `/elicit-requirements ${card.number}` };

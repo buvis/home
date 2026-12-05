@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jumpFor, newestVersion, ownItems, parseFrontmatter, parseListing, parseWorktrees, progressOf, scanRefs, titleOf, toCard } from "./model.js";
+import { conditionOf, lookWait, jumpFor, newestVersion, ownItems, parseFrontmatter, parseListing, parseWorktrees, progressOf, scanRefs, titleOf, toCard } from "./model.js";
 
 test("progress_bars_rise_with_the_stage_and_are_absent_when_unknown", () => {
   const prd = (stage, detail = "") => progressOf({ kind: "prd", group: "prd", stage, detail });
@@ -125,9 +125,10 @@ test("parses_listing_script_output", () => {
   const none = parseListing("");
   assert.deepEqual(
     { ...none },
-    { backlog: [], wip: [], hold: [], done: [], intake: [], specflow: null },
+    { backlog: [], wip: [], hold: [], done: [], intake: [], discovered: [], specflow: null },
   );
   assert.equal(parseListing("@backlog\n00040-only.md\n").specflow, null);
+  assert.deepEqual(parseListing("@intake\n00050-a\n00051-b\n@discovered\n00051-b\nnoise\n@specflow\n").discovered, ["00051-b"]);
 
   assertFrontmatterAndTitle();
 });
@@ -227,6 +228,49 @@ test("backlog_prd_shows_backlog_and_next_build", () => {
     file: `/wt/side/${PRDS}/backlog/00010-alpha.md`,
     title: "alpha",
   });
+});
+
+test("eligibility_line_is_read_without_running_it", () => {
+  const done = ["00007-runway.md", "00015-autopilot-workflow-parity-v1.md"];
+  const of = (line) => conditionOf({ eligibility: line }, done);
+  const D = "docs/dev/project-management/prds/done";
+  // Done-folder checks are decided here: met is null, unmet names the PRD it waits for.
+  assert.equal(of(`ls ${D}/00007-*`), null);
+  assert.deepEqual(pick(of(`ls ${D}/00009-*`), ["kind", "label"]), { kind: "waits", label: "waits for 00009" });
+  assert.equal(of(`ls ${D}/00009-* # link-ok: lifecycle output`).label, "waits for 00009");
+  assert.equal(of(`ls ${D}/00007-* ${D}/00020-* ${D}/00021-*`).label, "waits for 00020, 00021");
+  assert.equal(of(`test -f ${D}/00015-autopilot-workflow-parity-v1.md && test -f ${D}/00016-x.md`).label, "waits for 00016");
+  // One unmet done check fails the && chain, whatever the other parts are.
+  assert.equal(of(`test -f ${D}/00020-r.md && command -v ovcaq >/dev/null`).kind, "waits");
+  // A met done check next to a code check still needs the run.
+  assert.deepEqual(pick(of(`test -f ${D}/00015-autopilot-workflow-parity-v1.md && rg -q x y`), ["kind", "label"]),
+    { kind: "check", label: "checked at Build" });
+  // Held by hand: autopilot never picks it.
+  assert.equal(of("/usr/bin/false").kind, "held");
+  // File tests and grep -q only read the checkout: the reader answers them at load, as plain argv (no shell).
+  assert.deepEqual(pick(of("test -f src/a.py && [ -d src/b ]"), ["kind", "looks"]), { kind: "looks", looks: [
+    { argv: ["test", "-e", "src/a.py"], label: "a.py" }, { argv: ["test", "-e", "src/b"], label: "b" }] });
+  assert.deepEqual(of(`"grep -q ready_flag src/app/settings.py"`).looks, [
+    { argv: ["grep", "-q", "-e", "ready_flag", "--", "src/app/settings.py"], label: "ready_flag in settings.py" }]);
+  assert.equal(of("grep -qx 'a b' src/x").looks[0].argv[3], "a b");
+  assert.deepEqual(pick(lookWait(of("test -f src/a.py && test -e src/b"), [true, false]), ["kind", "label"]),
+    { kind: "waits", label: "waits for b" });
+  assert.equal(lookWait(of("test -f src/a.py"), [true]), null);
+  // Outside the checkout, a glob, a grep without -q or with shell syntax: no plain look, it runs at Build.
+  for (const line of ["test -f /etc/x", "test -f ../x", "test -f src/*.py", "grep x src/a.py", "grep -q \"$(id)\" src/a",
+    "grep -q x /etc/passwd", "grep -q x src/a | wc"]) assert.equal(of(line).kind, "check", line);
+  // Scripts and GitHub calls run only at start; quotes come off as autopilot takes them off.
+  for (const line of ["python3 tools/prerequisites --prd 00002", `"gh api --silent 'repos/o/r'"`]) {
+    assert.equal(of(line).kind, "check", line);
+  }
+  assert.equal(of(`"gh api x"`).command, "gh api x");
+  assert.equal(conditionOf({}, done), null);
+
+  // Only backlog PRDs carry it: autopilot checks eligibility there alone.
+  const main = checkout("/repo", "master", true, { buckets: { backlog: ["00010-a.md"], wip: ["00011-b.md"], done } });
+  const text = `---\neligibility: ls ${D}/00009-*\n---\n# A\n`;
+  assert.equal(toCard(prd("00010-a.md", "backlog", main), text, main).wait.label, "waits for 00009");
+  assert.equal(toCard(prd("00011-b.md", "wip", main), text, main).wait, null);
 });
 
 test("wip_prd_in_build_shows_task_progress", () => {
@@ -419,6 +463,11 @@ function assertIdeaOwnershipAndCards() {
   assert.equal(toCard(wt, "# Worktree only idea\n", one).title, "Worktree only idea");
   assert.equal(toCard(wt, "# Worktree only idea\n", one).checkout, "/wt/one");
   assert.equal(toCard({ kind: "idea", name: "00023-big-idea", checkout: two }, "", two).title, "big-idea");
+  const found = { ...two, intake: ["00024-found"], discovered: ["00024-found"] };
+  const mixed = ownItems([found, { ...one, intake: ["00025-raw"], discovered: [] }]);
+  const stageOf = (n) => toCard(mixed.find((i) => i.name === n), "", found).stage;
+  assert.equal(stageOf("00024-found"), "discovered", "an intake item with discovery.md is past elicit");
+  assert.equal(stageOf("00025-raw"), "idea");
 }
 
 test("prd_absent_from_main_is_owned_by_first_checkout", () => {
@@ -485,6 +534,19 @@ test("unfinished_spec_shows_phase_and_next_gate", () => {
   const byTitle = entry("00009-lanes", "implementation", { nextTask: { id: null, title: "Draw lanes" } });
   assert.equal(toCard(specItem(byTitle, main), "", main).next, "task Draw lanes");
   assert.equal(toCard(specItem(entry("00009-lanes", "implementation"), main), "", main).next, "");
+
+  // specflow's dependency blockers name the specs it waits for; other blockers do not.
+  // Real shapes: artifact blockers name a file and carry no `spec`; a prerequisite's own prerequisites
+  // name that spec; "Depends on:" marks a broken declaration.
+  const blocked = entry("00009-lanes", "tasks", { blockers: [
+    { gate: "implementation", spec: "00009-lanes", reference: "00002", reason: "not complete" },
+    { gate: "implementation", spec: "00009-lanes", reference: "folder:login-fix", reason: "not complete" },
+    { gate: "design", reason: "requirements.md is draft", reference: "requirements.md" },
+    { gate: "implementation", reason: "tasks.md is missing", reference: "tasks.md" },
+    { gate: "implementation", spec: "00002-base", reference: "00001", reason: "not complete" },
+    { gate: "implementation", spec: "00009-lanes", reference: "Depends on:", reason: "appears twice" }] });
+  assert.equal(toCard(specItem(blocked, main), "", main).wait.label, "waits for 00002, login-fix");
+  assert.equal(toCard(specItem(impl, main), "", main).wait, null);
 });
 
 test("complete_spec_is_dropped", () => {
@@ -576,7 +638,9 @@ function prdCard(name) {
 }
 
 // Checks the type order, then compares whole chips; order inside a type is free.
-function same(chips, expected) {
+// `own` is checked on its own, in chips_own_only_the_items_branches.
+function same(withOwn, expected) {
+  const chips = withOwn.map(({ own: _own, ...c }) => c);
   const ranks = chips.map((c) => TYPES.indexOf(c.type));
   assert.ok(ranks.every((r) => r >= 0), `unknown chip type in ${JSON.stringify(chips)}`);
   assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), "chips out of type order");
@@ -616,6 +680,11 @@ test("scan_finds_issue_pr_and_url_mentions", () => {
 
   same(scanRefs(card, "issue #7 and PR #8 and #9\n", ctx()), [num("issue", 7), num("pr", 8), num("ref", 9)]);
   same(scanRefs(card, "#3", ctx()), [num("ref", 3)]);
+  // One number is one item on the forge: a bare #7 next to "PR 7" is the same chip.
+  same(scanRefs(card, "#7 here, then PR 7\n", ctx()), [num("pr", 7)]);
+  // A folder that is no git repo has no forge: a bare number names nothing there, a full URL still does.
+  const link = "https://github.com/o/r/pull/3";
+  same(scanRefs(card, `---\nissue: 4\n---\nPR 7, #8, ${link}\n`, { ...ctx(), forge: false }), [num("pr", 3, link)]);
   assert.deepEqual(scanRefs(card, "", ctx()), []);
 });
 
@@ -778,4 +847,13 @@ test("jump_ref_and_url_chips_go_to_browser", () => {
   assert.equal(jumpFor({ type: "ref", value: "33" }, "repo"), "browser");
   assert.equal(jumpFor({ type: "pr", value: "https://github.com/o/r/pull/7" }, "repo"), "browser");
   assert.equal(jumpFor({ type: "issue", value: "https://github.com/o/r/issues/5" }, "repo"), "browser");
+});
+
+test("chips_own_only_the_items_branches", () => {
+  const card = prdCard("00012-gamma.md");
+  const text = "---\nbranch: feature/mine\n---\nNeeds feature/dependency first; see feature/00012-work.\n";
+  const chips = scanRefs(card, text, ctx(["feature/mine", "feature/dependency", "feature/00012-work"]));
+  const owned = Object.fromEntries(chips.map((c) => [c.value, Boolean(c.own)]));
+  // The front matter's branch and the one carrying the number are the item's; a mentioned one is not.
+  assert.deepEqual(owned, { "feature/mine": true, "feature/00012-work": true, "feature/dependency": false });
 });

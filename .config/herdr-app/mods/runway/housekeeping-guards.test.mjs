@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {LANE, LOCAL, PM, SPECS, WITH_CLAUDE, cardOf, clean, labelled, mutations, openPanel,
-  press, confirmLane, runsOf, spec, status, unfoldParked, world} from "./housekeeping-harness.mjs";
+import {LANE, LOCAL, PM, SPECS, WITH_CLAUDE, cardOf, clean, controlsOf, labelled, mutations, openPanel,
+  press, confirmLane, runsOf, spec, status, unfoldIdeas, unfoldParked, world} from "./housekeeping-harness.mjs";
 
 test("a held main spec still offers New worktree beside Resume", async () => {
   world({...SPECS, agents: WITH_CLAUDE, checkouts: [
     {...SPECS.checkouts[0], specflow: [spec("00009-cross-host-validation", "waiting")]}, SPECS.checkouts[1]]});
   const panel = await openPanel();
   await unfoldParked(panel);
-  const card = cardOf(panel.render(), "cross host validation");
+  const card = await controlsOf(panel, "cross host validation");
   assert.ok(labelled(card, "Resume"));
   assert.ok(labelled(card, LANE), "main specs can open lanes even when held");
   clean();
@@ -22,6 +22,7 @@ test("intake uses its checkout's config rather than another checkout's config", 
   for (const checkouts of cases) {
     world({...LOCAL, checkouts, agents: WITH_CLAUDE});
     const panel = await openPanel();
+    await unfoldIdeas(panel);
     const card = cardOf(panel.render(), "Late idea");
     assert.ok(labelled(card, "Elicit"), "this idea's checkout has no specflow config");
     assert.equal(labelled(card, "Spec"), undefined);
@@ -35,6 +36,7 @@ test("a failed specflow config probe keeps every card and falls back to Elicit",
   for (const fail of failures) {
     world({...LOCAL, agents: WITH_CLAUDE, intercept: (e) => (probe(e) ? fail() : undefined)});
     const panel = await openPanel();
+    await unfoldIdeas(panel);
     const tree = panel.render();
     assert.ok(cardOf(tree, "Queue alpha"), "an optional intake hint never hides the queue");
     const idea = cardOf(tree, "Late idea");

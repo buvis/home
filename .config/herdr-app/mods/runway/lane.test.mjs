@@ -500,6 +500,15 @@ test("idea_creates_spec_where_specflow_is_configured", () => {
   }
 });
 
+test("discovered_idea_creates_prd_whether_or_not_specflow_is_configured", () => {
+  for (const env of [SPEC_ON, SPEC_OFF]) {
+    const a = actionFor({ ...ideaCard("00003-revisit"), stage: "discovered" }, {}, env);
+    assert.equal(a.label, "Create PRD");
+    assert.equal(a.kind, "agent");
+    assert.equal(a.task, "/create-prd 00003");
+  }
+});
+
 test("idea_elicits_elsewhere", () => {
   for (const [name, number, fm] of [["00022-late", "00022", {}], ["00023-night-mode", "00023", undefined]]) {
     const a = actionFor(ideaCard(name), fm, SPEC_OFF);

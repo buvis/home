@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {CLAUDE, CODEX, LANE, LOCAL, NO_CLAUDE, PLUGIN, PM, REMOTE, SPECS, WITH_CLAUDE, cardOf, choose, clean, click, exists,
   failed, hasSpinner, labelled, mutations, norm, notBubbled, ok, openPanel, popup, press, reloads, rowOf, runsOf, settle, spec,
-  started, status, unfoldParked, walk, world} from "./housekeeping-harness.mjs";
+  started, status, unfoldParked, unfoldIdeas, walk, world} from "./housekeeping-harness.mjs";
 
 // Un-park, Resume and intake controls (actionFor's result); lane and loop are in housekeeping.test.mjs.
 const UNPARK = "Un-park";
@@ -171,6 +171,7 @@ const IDEAS = [["Late idea", "00022-late"], ["Early idea", "00023-early"]];
 async function startIdeas(fixture, label, taskOf) {
   const {calls} = world({...fixture, agents: WITH_CLAUDE});
   const panel = await openPanel();
+  await unfoldIdeas(panel);
   for (const [title, name] of IDEAS) {
     calls.run.length = 0;
     const card = cardOf(panel.render(), title);
@@ -218,6 +219,7 @@ test("Resume, Elicit and Create spec without a space for main open a new space o
   for (const c of cases) {
     const {calls} = world({...c.fixture, ...NO_SPACE, agents: WITH_CLAUDE});
     const panel = await openPanel();
+    await unfoldIdeas(panel);
     if (c.parked) await unfoldParked(panel);
     await press(panel, c.title, c.label);
     assert.ok(await choose(panel, "Claude"));
@@ -235,6 +237,7 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   const [none, codexOnly] = NO_CLAUDE;
   const {calls} = world({...LOCAL, agents: codexOnly});
   const panel = await openPanel();
+  await unfoldIdeas(panel);
   assert.doesNotMatch(norm(cardOf(panel.render(), "Late idea")), /Needs Claude Code/);
   await press(panel, "Late idea", ELICIT);
   const tree = popup(panel);
@@ -251,6 +254,7 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   // No agent at all: the popup says so and nothing starts.
   const empty = world({...LOCAL, agents: none});
   const bare = await openPanel();
+  await unfoldIdeas(bare);
   await press(bare, "Late idea", ELICIT);
   const nothing = popup(bare);
   assert.match(norm(nothing), /No agents available/);
