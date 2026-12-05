@@ -265,9 +265,12 @@ export default class Menu extends View {
           await readConfig();
           // Local change: the key's menu lists more rows than a right-click popup (rowLimit).
           const limit = rowLimit(p);
+          // Local addition: commands written inside a sentence (inline.js). Started first, so it
+          // reads the screen while the paths are read: its shell check takes about 0.4 s.
+          const inline = inlineOnScreen(term, cwd, { hc, exec }).catch(() => ({ commands: [], wrapped: new Set() }));
           [paths] = await Promise.all([pathsOnScreen(term, cwd, { allow: pathAllowed, limit }).catch(() => []), shared(FOUND) ? null : detectEditors()]);
-          // Local addition: commands written inside a sentence (inline.js).
-          paths = mergeRows(paths, await inlineOnScreen(term, cwd, { hc, exec }).catch(() => []), { limit });
+          const { commands, wrapped } = await inline;
+          paths = mergeRows(paths, commands, { limit, wrapped });
         }
         // Opened by the key, the popup has no fixed size (mod.json names none), so it grows in
         // place and Herdr's mod.open keeps tracking it: the key pressed again closes it. A

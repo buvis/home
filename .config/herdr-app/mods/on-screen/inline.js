@@ -1,50 +1,158 @@
 // Local addition (paths.js stays verbatim upstream): commands written inside a sentence.
 // paths.js finds a command that has a line of its own (a `$ ` prompt, a fence, an indent).
 // Agents also write "1. Approve the commit: ~/bin/warrant approve <id>. It expires ..." and
-// that line starts with prose. Two shapes are found here:
-//   1. a known shape, wherever it stands (warrant approve / wait);
-//   2. after ": ", a program path with arguments, up to the end of the sentence. Its
-//      program must be an executable file, or "Files: /tmp/a and /tmp/b" would count.
+// "Run gh workflow run test.yml --repo x." Those lines start with prose, and the screen text
+// (`hc read`) has no colors, so the code span the agent drew is not marked.
+//
+// There is no list of programs, phrases or lead-in words here. The rule:
+//   1. Rows that the agent wrapped are joined again (unwrapRows).
+//   2. A row is cut into sentence parts at . , ; : ! ? before a space, never inside quotes
+//      or a code span.
+//   3. A part with a code span (`...`, where the terminal shows the backticks): the span
+//      is the command when it has two words or more.
+//   4. Any other part: a command can start at a lowercase word (a program by name) that has
+//      an option (` -x`, ` --x`) after it, or at a path that has an option or an argument
+//      with a digit after it. The command runs to the end of the part.
+//   5. The person's own shell says which start is a program, and the first one wins. A
+//      name: `command -v` in their interactive login shell. A path: an executable file.
+// The option is what tells a command from prose: "run more tests" has a program (more) and
+// no option. Not offered: a part with "…" (the agent cut it), a part whose quote never
+// closes, a numbered diff row.
+// Known limits, by design: a command with no option and no code span is not found
+// (`git status`), and prose after a command in the same part stays on it
+// ("bim --update in your own terminal").
 // No Herdr imports: main.js hands in `hc` and `exec`, and `node --test` runs the rest.
 
-// ponytail: one fixed list. Make it a config.json entry if more shapes turn up.
-const KNOWN = [
-  /(?:~|\/Users\/[\w.-]+|\/home\/[\w.-]+)\/bin\/warrant (?:approve|wait)(?: [0-9a-f]{32})?/g,
-];
-const AFTER_COLON = /:\s+((?:~\/|\.{1,2}\/|\/)\S+(?:[ \t]+\S+)+)/g;
-const SENTENCE_END = /[.!?;,](?=\s|$)/;
-const IS_PROGRAM = 'for p in "$@"; do case "$p" in "~/"*) a="$HOME/${p#"~/"}";; *) a="$p";; esac; ' +
-  'if [ -f "$a" ] && [ -x "$a" ]; then printf "%s\\n" "$p"; fi; done';
+const NAME = /^[a-z][\w.+-]*$/, PATH = /^(?:~\/|\.{1,2}\/|\/)\S+$/, OPTION = /^--?[A-Za-z][\w-]*(?:=\S+)?$/, DIGIT = /\d/;
+const WORDS = /[A-Za-z]/, DIFF_ROW = /^\s*\d+\s+[+-]/;
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s/;
+const BY_NAME = (program) => !PATH.test(program);
+// Prints the programs that can run. By path: an executable file. By name: whatever the shell
+// that runs this finds (`command -v`), except its keywords.
+const IS_PROGRAM = 'for p in "$@"; do case "$p" in "~/"*) a="$HOME/${p#"~/"}";; /*|./*|../*) a="$p";; ' +
+  'if|then|else|elif|fi|case|esac|for|while|until|do|done|in|function|select|time|coproc) continue;; ' +
+  '*) if command -v "$p" >/dev/null 2>&1; then printf "%s\\n" "$p"; fi; continue;; esac; ' +
+  'if [ -f "$a" ] && [ -x "$a" ]; then printf "%s\\n" "$p"; fi; done; exit 0';
 
-/** Commands inside sentences, lowest row first: [{ text, program }]. `program` is the
- *  path to check before the command is offered, or null for a known shape. */
-export function inlineCommands(text) {
-  const lines = String(text ?? "").split("\n"), out = [];
+/** The screen's rows in groups: one group for each line the agent wrote. An agent wraps
+ *  prose at the pane's width (`cols`): a row is wrapped when the next row's first word did
+ *  not fit beside it. Without `cols`, or when no row comes near it, every row is its own line. */
+function rowGroups(text, cols) {
+  const rows = String(text ?? "").split("\n").map((r) => r.trimEnd());
+  // The width the agent wrapped at: its longest row of words (a rule or a box edge can be wider).
+  const width = Math.max(0, ...rows.filter((r) => WORDS.test(r)).map((r) => r.length));
+  if (!cols || width < cols - 8) return rows.map((r) => [r]);
+  const groups = [];
+  for (let i = 0; i < rows.length; i++) {
+    const group = [rows[i]];
+    for (let next = rows[i + 1] ?? ""; WORDS.test(rows[i]) && WORDS.test(next) && !LIST_ITEM.test(next) && rows[i].length + 1 + next.trim().split(/\s+/)[0].length > width; next = rows[i + 1] ?? "") group.push(rows[++i]);
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** The rows as the agent wrote them: the rows of a wrapped line are one line again. */
+// ponytail: word wrap only. A row the terminal cut inside a word gets a space there.
+export const unwrapRows = (text, cols = 0) => rowGroups(text, cols).map(([first, ...rest]) => [first, ...rest.map((r) => r.trim())].join(" "));
+
+/** The rows that are a piece of a wrapped line (trimmed, a `$ ` or `! ` prompt taken off).
+ *  None of them is a command on a line of its own: it is prose from the middle of a
+ *  paragraph ("which documents the hook doctor but does not ship skills/x.py yet. When ..."),
+ *  or a command that was cut. */
+export const wrappedRows = (text, cols = 0) => new Set(rowGroups(text, cols).filter((group) => group.length > 1).flat().map((r) => r.trim().replace(/^[$!] /, "")));
+
+/** A line cut into sentence parts at . , ; : ! ? before a space, but never inside quotes or
+ *  a code span (`...`): { parts: [[from, to]], quoted: [per character], spans: [[from, to]] }.
+ *  A quote that never closes takes the rest of the line with it: not a whole command. */
+function sentenceParts(line) {
+  const parts = [], spans = [], quoted = new Array(line.length).fill(false);
+  let from = 0, quote = "", opened = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      quoted[i] = true;
+      if (ch === quote) { if (ch === "`") spans.push([opened + 1, i]); quote = ""; }
+    } else if (ch === "`" || (ch === "'" || ch === '"') && (i === 0 || /[\s=(]/.test(line[i - 1]))) {
+      // An apostrophe inside a word ("don't") opens nothing.
+      quote = ch; opened = i; quoted[i] = true;
+    } else if (/[.!?;:,]/.test(ch) && (i + 1 === line.length || /\s/.test(line[i + 1]))) {
+      parts.push([from, i]); from = i + 1;
+    }
+  }
+  if (!quote) parts.push([from, line.length]);
+  return { parts, quoted, spans };
+}
+
+/** Where a command can start inside a sentence, lowest row first: [{ text, program, part }].
+ *  The starts of one sentence part share `part`; the shell chooses among them (firstRunnable). */
+export function inlineCommands(text, cols = 0) {
+  const lines = unwrapRows(text, cols), out = [];
   for (let row = lines.length - 1; row >= 0; row--) {
     const line = lines[row];
-    for (const shape of KNOWN) for (const m of line.matchAll(shape)) out.push({ text: m[0], program: null });
-    for (const m of line.matchAll(AFTER_COLON)) {
-      const end = m[1].search(SENTENCE_END);
-      const command = (end < 0 ? m[1] : m[1].slice(0, end)).trim();
-      const [program, ...args] = command.split(/\s+/);
-      if (args.length) out.push({ text: command, program });
-    }
+    // A numbered diff row (`  12 +text`): its + and - are not options, its text is a file's.
+    if (DIFF_ROW.test(line)) continue;
+    const { parts, quoted, spans } = sentenceParts(line);
+    parts.forEach(([a, b], k) => {
+      const part = line.slice(a, b);
+      if (part.includes("…")) return;
+      const code = spans.filter(([s, e]) => s >= a && e <= b);
+      if (code.length) {
+        // The agent's own code span: the span is the command, with an option or without.
+        code.forEach(([s, e], n) => {
+          const span = line.slice(s, e).trim(), first = span.split(/\s+/)[0];
+          if (span.includes(" ") && (NAME.test(first) || PATH.test(first))) out.push({ text: span, program: first, part: `${row}:${k}:${n}` });
+        });
+        return;
+      }
+      const words = [...part.matchAll(/\S+/g)].map((m) => ({ word: m[0], at: m.index, bare: !quoted[a + m.index] }));
+      const option = words.findIndex((w, i) => i > 0 && w.bare && OPTION.test(w.word));
+      for (let i = 0; i < words.length - 1 && (option < 0 || i < option); i++) {
+        const { word, at, bare } = words[i];
+        if (!bare) continue;
+        const start = PATH.test(word) ? option > i || words.slice(i + 1).some((w) => DIGIT.test(w.word)) : NAME.test(word) && option > i;
+        if (start) out.push({ text: part.slice(at).trimEnd(), program: word, part: `${row}:${k}` });
+      }
+    });
+  }
+  return out;
+}
+
+/** One command for each sentence part: its first start whose program can run. */
+// ponytail: the first, even when a prose word before the command is a program too ("which
+// is why bim --version ..."). A later start would drop a real wrapper (`uv run pytest -k x`,
+// `sudo install -m ...`) without a trace; a row that starts with prose is wrong in plain sight.
+export function firstRunnable(found, runnable) {
+  const out = [], done = new Set();
+  for (const c of found) {
+    if (done.has(c.part) || !runnable.has(c.program)) continue;
+    done.add(c.part);
+    out.push(c.text);
   }
   return out;
 }
 
 /** The commands inside sentences on a terminal's screen whose program checks out. */
 export async function inlineOnScreen(terminal, cwd, { hc, exec }) {
-  const read = await hc(["read", terminal]);
-  if (read.code !== 0) return [];
-  const found = inlineCommands(read.stdout);
-  const programs = [...new Set(found.map((c) => c.program).filter(Boolean))];
+  const [read, got] = await Promise.all([hc(["read", terminal]), hc(["get", terminal, "--json"]).catch(() => null)]);
+  if (read.code !== 0) return { commands: [], wrapped: new Set() };
+  // The pane's width tells wrapped rows apart. Unknown (0): rows are read as they are.
+  let cols = 0;
+  try { cols = Number(JSON.parse(got?.stdout ?? "{}").cols) || 0; } catch { cols = 0; }
+  const found = inlineCommands(read.stdout, cols);
+  const programs = [...new Set(found.map((c) => c.program))];
   let runnable = new Set();
   if (programs.length) {
-    const r = await exec("sh", ["-c", IS_PROGRAM, "is-program", ...programs], { cwd: cwd || undefined }).catch(() => null);
-    runnable = new Set(String(r?.stdout ?? "").split("\n").filter(Boolean));
+    // A program by name is checked in the person's own interactive login shell, as paths.js
+    // checks its commands: the rc files add programs (mise), functions and aliases. Paths
+    // need no such shell. The inner shell takes its first argument as $0 ("is-program").
+    const check = programs.some(BY_NAME)
+      ? ["-c", 'exec "${SHELL:-/bin/sh}" -lic "$0" "$@"', IS_PROGRAM, "is-program", ...programs]
+      : ["-c", IS_PROGRAM, "is-program", ...programs];
+    const r = await exec("sh", check, { cwd: cwd || undefined }).catch(() => null);
+    // Only lines that are one of the programs count: such a shell may print on start.
+    runnable = new Set(String(r?.stdout ?? "").split("\n").map((l) => l.trim()).filter(Boolean));
   }
-  return found.filter((c) => !c.program || runnable.has(c.program)).map((c) => c.text);
+  return { commands: firstRunnable(found, runnable), wrapped: wrappedRows(read.stdout, cols) };
 }
 
 /** Whether the menu lists only what is on screen: opened by the key it does. Herdr's pane
@@ -95,9 +203,11 @@ export function commandLines(command, width = 24) {
 
 /** The menu's rows with the inline commands added: paths first, then at most `maxCommands`
  *  commands (the inline ones first, none twice), `limit` rows in all. */
-export function mergeRows(rows, inline, { limit = 9, maxCommands = 3 } = {}) {
+export function mergeRows(rows, inline, { limit = 9, maxCommands = 3, wrapped = new Set() } = {}) {
   const paths = rows.filter((r) => !r.cmd), commands = [], seen = new Set();
-  for (const path of [...inline, ...rows.filter((r) => r.cmd).map((r) => r.path)]) {
+  // paths.js takes an indented row that starts with a program for a command. A row of a
+  // wrapped paragraph (`wrapped`, from wrappedRows) is not one.
+  for (const path of [...inline, ...rows.filter((r) => r.cmd && !wrapped.has(r.path)).map((r) => r.path)]) {
     if (seen.has(path) || commands.length >= maxCommands) continue;
     seen.add(path);
     commands.push({ cmd: true, path });

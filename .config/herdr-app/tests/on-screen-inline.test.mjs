@@ -7,51 +7,110 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandLabel, commandLines, inlineCommands, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowLimit, runInShell } from "../mods/on-screen/inline.js";
+import { commandLabel, commandLines, firstRunnable, inlineCommands, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowLimit, runInShell, unwrapRows, wrappedRows } from "../mods/on-screen/inline.js";
 
 const ID = "06527425bb6b6721f4a75b6034963dc3";
 const APPROVE = `~/bin/warrant approve ${ID}`;
-const texts = (screen) => inlineCommands(screen).map((c) => c.text);
+const GH = "gh workflow run test.yml --repo buvis/gems --ref feature/bim-naive-timezone";
+// What the menu offers when the person's shell can run `programs`.
+const offered = (screen, programs, cols = 0) => firstRunnable(inlineCommands(screen, cols), new Set(programs));
 
-test("an approval command inside a sentence is offered whole, without the sentence around it", () => {
-  // Both shapes see this one; they must agree on the text, so the menu shows one row.
-  assert.deepEqual([...new Set(texts(`1. Approve the commit: ${APPROVE}. It expires in 24 hours.`))], [APPROVE]);
-  assert.deepEqual(texts(`check it with ~/bin/warrant wait ${ID}.`), [`~/bin/warrant wait ${ID}`]);
-  assert.deepEqual(texts("then run /Users/you/bin/warrant approve and type the PIN"), ["/Users/you/bin/warrant approve"]);
+test("a command inside a sentence is offered whole, whatever words come before it", () => {
+  // "1. Dispatch CI ... Run gh workflow run test.yml --repo ... ." was not offered (2026-12-05).
+  assert.deepEqual(offered(`1. Dispatch CI from an account with write access. Run ${GH}.\n2. Review and merge PR #21.`, ["gh"]), [GH]);
+  assert.deepEqual(offered(`1. Approve the commit: ${APPROVE}. It expires in 24 hours.`, ["~/bin/warrant"]), [APPROVE]);
+  assert.deepEqual(offered(`check it with ~/bin/warrant wait ${ID}.`, ["~/bin/warrant"]), [`~/bin/warrant wait ${ID}`]);
+  assert.deepEqual(offered("Then run: ./scripts/build.sh --release, and check the log.", ["./scripts/build.sh"]), ["./scripts/build.sh --release"]);
+  // No lead-in word is needed and none is known: any wording works.
+  for (const line of [`Dispatch it with ${GH}.`, `by running ${GH}`, `Next: ${GH}`, `${GH}, then wait`])
+    assert.deepEqual(offered(line, ["gh"]), [GH], line);
 });
 
-test("after a colon, a program path with arguments is a command up to the end of the sentence", () => {
-  assert.deepEqual(inlineCommands("Then run: ./scripts/build.sh --release, and check the log."), [
-    { text: "./scripts/build.sh --release", program: "./scripts/build.sh" },
-  ]);
-  assert.deepEqual(texts("Run this: ~/bin/tool sync --all"), ["~/bin/tool sync --all"]);
+test("the person's shell decides where a command starts: the first word it can run", () => {
+  // Every lowercase word before the first option is a possible start, in order.
+  assert.deepEqual(inlineCommands("then run npm run test --coverage").map((c) => c.program), ["then", "run", "npm", "run", "test"]);
+  // `test` is a program too, but `npm` comes first: a wrapper is never dropped.
+  assert.deepEqual(offered("then run npm run test --coverage", ["npm", "test"]), ["npm run test --coverage"]);
+  assert.deepEqual(offered("then run npm run test --coverage", []), []);
+  // One command for each part of a sentence.
+  assert.deepEqual(offered("Run git fetch --all, then git status --short.", ["git"]), ["git fetch --all", "git status --short"]);
 });
 
-test("prose, links and a lone path after a colon are not commands", () => {
+test("without an option or a code span it is prose", () => {
   for (const line of [
+    "Run the tests again.",
+    "run more tests in tests/x",
     "Note: this is prose.",
     "See: https://example.com/a for details",
     "The file is: ~/notes/today.md.",
+    "Files: /tmp/a.txt and /tmp/b.txt",
+    "then run /Users/you/bin/warrant approve and type the PIN",
     "git status: clean",
     "",
   ]) assert.deepEqual(inlineCommands(line), [], JSON.stringify(line));
 });
 
-test("the lowest row of the screen comes first", () => {
-  assert.deepEqual(texts("a: ./old.sh --x\nb: ./new.sh --y"), ["./new.sh --y", "./old.sh --x"]);
+test("a code span is the command, with an option or without; quotes keep a command whole", () => {
+  // Where the terminal shows the backticks, the span is exact: no prose before or after it.
+  assert.deepEqual(offered("The last step is switching your shell hook to `sysup --unattended` today.", ["sysup", "last"]), ["sysup --unattended"]);
+  assert.deepEqual(offered("Check with `git status` first.", ["git"]), ["git status"]);
+  assert.deepEqual(inlineCommands("Set `path_archive` in the file."), [], "one word is a name, not a command");
+  // Punctuation inside quotes ends no sentence.
+  const COMMIT = "git commit -m 'docs(autopilot): record the probe, then stop'";
+  assert.deepEqual(offered(`Then run ${COMMIT}.`, ["git"]), [COMMIT]);
+  // An option inside quotes is an argument's text; a quote that never closes is half a command.
+  assert.deepEqual(inlineCommands('command "/x/run.sh -f /y --go"'), []);
+  assert.deepEqual(inlineCommands("Run git commit -m 'fix: first line"), []);
+  // An apostrophe inside a word opens no quote.
+  assert.deepEqual(offered("It doesn't matter: run cargo test --all.", ["cargo"]), ["cargo test --all"]);
 });
 
-test("a command is offered only when its program is an executable file; a known shape needs no check", async () => {
-  const screen = `Files: /tmp/a.txt and /tmp/b.txt\nRun: ./real.sh --go\nApprove: ${APPROVE}`;
+test("rows the agent wrapped are one line again; short rows stay apart", () => {
+  // The first row reaches the pane's width (60 columns) and the next word did not fit.
+  assert.deepEqual(offered("Run gh workflow run test.yml --repo buvis/gems --ref\n   feature/bim-naive-timezone.", ["gh"], 60), [GH]);
+  assert.deepEqual(unwrapRows("a: ./old.sh --x\nb: ./new.sh --y", 145), ["a: ./old.sh --x", "b: ./new.sh --y"]);
+  // A list item below a full row starts a line of its own.
+  const full = "x".repeat(50);
+  assert.equal(unwrapRows(`${full} word\n- item ${full}`, 60).length, 2);
+  // The lowest row of the screen comes first.
+  assert.deepEqual(offered("a: ./old.sh --x\nb: ./new.sh --y", ["./old.sh", "./new.sh"]), ["./new.sh --y", "./old.sh --x"]);
+});
+
+test("what the agent cut and what a diff shows are not commands", () => {
+  assert.deepEqual(inlineCommands("• Ran gh pr view 21 --repo buvis/agent-plugins --json mergedAt,stat…"), []);
+  assert.deepEqual(inlineCommands("      12 +Run npm test --watch to see it."), []);
+  assert.deepEqual(inlineCommands("      12 -  cargo test --all"), []);
+});
+
+test("a command is offered only when the shell can run its program", async () => {
+  const screen = `Files: /tmp/a1.txt and /tmp/b2.txt\nRun: ./real.sh --go\nApprove: ${APPROVE}`;
   const asked = [];
   const exec = async (cmd, args, options) => {
     asked.push({ cmd, programs: args.slice(3), cwd: options.cwd });
-    return { code: 0, stdout: "./real.sh\n" };
+    return { code: 0, stdout: "./real.sh\n~/bin/warrant\n" };
   };
-  const hc = async () => ({ code: 0, stdout: screen });
-  assert.deepEqual(await inlineOnScreen("t1", "/work", { hc, exec }), [APPROVE, "./real.sh --go"]);
-  assert.deepEqual(asked, [{ cmd: "sh", programs: ["~/bin/warrant", "./real.sh", "/tmp/a.txt"], cwd: "/work" }]);
-  assert.deepEqual(await inlineOnScreen("t1", "/work", { hc: async () => ({ code: 1, stdout: "" }), exec }), []);
+  const hc = async (args) => ({ code: 0, stdout: args[0] === "get" ? '{"cols":145}' : screen });
+  assert.deepEqual((await inlineOnScreen("t1", "/work", { hc, exec })).commands, [APPROVE, "./real.sh --go"]);
+  // Paths alone need no login shell: a plain sh checks that each is an executable file.
+  assert.deepEqual(asked, [{ cmd: "sh", programs: ["~/bin/warrant", "./real.sh", "/tmp/a1.txt"], cwd: "/work" }]);
+  assert.deepEqual((await inlineOnScreen("t1", "/work", { hc: async () => ({ code: 1, stdout: "" }), exec })).commands, []);
+});
+
+test("a program by name counts when the person's shell can run it; a shell keyword never does", async () => {
+  const home = mkdtempSync(join(tmpdir(), "on-screen-names-"));
+  try {
+    const calls = [];
+    // The real check, in a real shell with a home of its own (the person's profile stays out).
+    const exec = async (cmd, args, options) => {
+      calls.push(args[1]);
+      const r = spawnSync(cmd, args, { cwd: options.cwd, env: { HOME: home, SHELL: "/bin/bash", PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+      return { code: r.status, stdout: r.stdout };
+    };
+    const hc = async () => ({ code: 0, stdout: "Run ls -la --color.\nThen run no-such-program-zz --x.\nTry for --x in y." });
+    assert.deepEqual((await inlineOnScreen("t1", home, { hc, exec })).commands, ["ls -la --color"]);
+    // By name, the check runs in the person's interactive login shell: rc files add programs.
+    assert.deepEqual(calls, ['exec "${SHELL:-/bin/sh}" -lic "$0" "$@"']);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("opened by the key, the menu lists only what is on screen; a right-click keeps Herdr's pane items", () => {
@@ -149,6 +208,29 @@ test("with rows to show, the key's menu reopens wide; with none it says so in pl
   // The reopened popup names a width and a height and sits at the top, as Herdr's own picker does.
   assert.ok(main.includes('openOverlay({ mod: MOD, kind: "popup", width, height, props: next, ...(next.via === "key" ? { at: "top", offset: 40 } : {}) })'), "the reopened menu lost its size or its place");
   assert.ok(main.includes("WIDE_LEFT = 480, WIDE_RIGHT = 270") && main.includes(".w(wide ? leftW + rightW + 19 : f ? WIDE : NARROW)"), "the wide menu lost its width");
+});
+
+// "which documents the hook doctor but does not ship skills/.../codex_hook_doctor.py yet. When
+// the port adds that script, it" was offered as a command (2026-12-05): paths.js takes an
+// indented row that starts with a program (`which`) and holds a "/" for one.
+test("a row from the middle of a wrapped paragraph is not a command on a line of its own", async () => {
+  const PROSE = "which documents the hook doctor but does not ship skills/use-codex/scripts/codex_hook_doctor.py yet. When the port adds that script, it";
+  const screen = [`  ${PROSE}`, "  runs it.", "", "  git status --short"].join("\n");
+  const cols = PROSE.length + 4;
+  const wrapped = wrappedRows(screen, cols);
+  assert.ok(wrapped.has(PROSE), "the prose row is not known as a piece of a wrapped line");
+  assert.ok(!wrapped.has("git status --short"), "a line of its own counts as wrapped");
+  // What paths.js hands over: both rows as commands. Only the line of its own stays.
+  const rows = [{ cmd: true, path: PROSE }, { cmd: true, path: "git status --short" }];
+  assert.deepEqual(mergeRows(rows, [], { wrapped }).map((r) => r.path), ["git status --short"]);
+  // A pane where no row comes near the width has no wrapped rows: every command stays.
+  assert.deepEqual(mergeRows(rows, [], { wrapped: wrappedRows(screen, 400) }).map((r) => r.path), [PROSE, "git status --short"]);
+  // The menu gets the wrapped rows from the same screen read as the commands.
+  const hc = async (args) => ({ code: 0, stdout: args[0] === "get" ? JSON.stringify({ cols }) : screen });
+  const found = await inlineOnScreen("t1", "/work", { hc, exec: async () => ({ code: 0, stdout: "" }) });
+  assert.ok(found.wrapped.has(PROSE));
+  const main = readFileSync(fileURLToPath(new URL("../mods/on-screen/main.js", import.meta.url)), "utf8");
+  assert.ok(main.includes("paths = mergeRows(paths, commands, { limit, wrapped });"), "the menu does not drop wrapped rows");
 });
 
 test("the menu keeps nine rows and three commands: inline ones first, none twice", () => {
