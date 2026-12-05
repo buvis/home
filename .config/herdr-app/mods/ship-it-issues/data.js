@@ -4,7 +4,7 @@
 // mods/ship-it-review/data.js is a copy (a mod can't import from another
 // mod's folder): edit this one and run scripts/install.sh.
 
-import { exec, spaces, panes, focused, home, appHome, layout, shared, notify, agents, knownAgents, hc, run, window } from "herdr";
+import { exec, spaces, panes, focused, home, appHome, layout, shared, setShared, notify, agents, knownAgents, hc, window } from "herdr";
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 // notify() args that lead back to what is focused now (my-toast's Go to terminal).
 // Capture it before the first await: by the time an error lands, focus may have moved.
@@ -13,31 +13,71 @@ export const backTo = (f = focused()) => f?.terminal || f?.pane ? { action: { na
 // What the agent is asked. One line: hc send submits on Enter.
 const prTask = (branch) => `Create a draft pull request for branch ${branch || "(the current one)"} of this repository. First commit any uncommitted changes, following the repository's commit conventions (sensible separate commits, changelog if it requires one); leave out only what clearly does not belong (secrets, scratch files, build output) and say what you left. Then push the branch. Write the title and the description from the branch's commits and its diff against the base branch: what changed, why, and how it was tested. Follow the repository's pull request template and conventions if it has them. Create it with \`gh pr create --draft\`, then print its URL.`;
 
-// Creates the branch's pull request. On GitHub an agent writes it: one already
-// in this checkout that is free (it knows why the changes were made), else a new
-// one in its own tab. Other hosts, and no agent installed: the host's web form.
-// True when an agent took it, so the caller keeps its spinner until the PR shows.
+const creations = () => shared("ship-it.prCreation") ?? {};
+const creationKey = (root, on, branch) => JSON.stringify([on ?? null, root, branch]);
+
+function isPending(request) {
+  if (!request.terminal) return Date.now() < request.until &&
+    (!request.sourceTab || spaces().some(s => s.tabs.some(t => t.id === request.sourceTab)));
+  const owner = panes().find(p => p.terminal === request.terminal);
+  return Boolean(owner && (Date.now() < request.until || owner.status === "working" || owner.status === "blocked"));
+}
+
+export function creatingPr(root, on, branch) {
+  const request = creations()[creationKey(root, on, branch)];
+  return Boolean(request && isPending(request));
+}
+
 export async function createPr(root, on, branch) {
+  const key = creationKey(root, on, branch);
+  if (creatingPr(root, on, branch)) return;
+  const pending = Object.fromEntries(Object.entries(creations()).filter(([, request]) => isPending(request)));
+  const until = Date.now() + 300000;
+  const request = { until, sourceTab: focused()?.tab ?? null };
+  setShared("ship-it.prCreation", { ...pending, [key]: request });
+  const ownsRequest = entry => entry?.until === until && entry.sourceTab === request.sourceTab;
+  const canDispatch = () => ownsRequest(creations()[key]) && isPending(request);
   const back = backTo();
+  const places = spaces().filter(s => (s.machine ?? null) === (on ?? null));
+  const space = places.find(s => s.active && s.folder === root) ?? places.find(s => s.folder === root) ?? places.find(s => s.active);
+  let terminal;
   try {
     const origin = (await exec("git", ["remote", "get-url", "origin"], { cwd: root, on })).stdout;
+    if (!canDispatch()) return;
     if (/bitbucket\.org|gitlab/.test(origin)) return await webForm(root, on);
+    const current = await prFacts(root, on, "number,state");
+    if (current.kind === "unavailable") throw new Error(current.reason);
+    if (current.kind === "ok" && current.pr.state === "OPEN") return true; // refresh the caller's cached PR
+    if (!canDispatch()) return;
     const task = prTask(branch);
     const machine = (address) => (address.includes("/") ? address.split("/")[0] : null);
     const inRoot = (pane) => { const cwd = panes().find((p) => p.pane === pane)?.cwd; return cwd === root || Boolean(cwd?.startsWith(root + "/")); };
     const free = agents().find((a) => (a.status === "idle" || a.status === "done") && machine(a.address) === (on ?? null) && inRoot(a.pane));
     // --if idle: it may have started a turn since the list was read.
     if (free && (await hc(["send", free.address, "--if", "idle", task])).code === 0) {
+      terminal = free.address;
       notify({ title: `Asked ${free.program?.name ?? "the agent"} to create the pull request`, body: "Click to watch it.", level: "info", timeout: 6000, action: { name: "pane.focus", args: { pane: free.pane } } });
-      return true;
+      return;
     }
     const agent = (await knownAgents({ on })).find((a) => a.installed && a.run?.length);
+    if (!canDispatch()) return;
     if (!agent) return await webForm(root, on);
-    run("tab.new", { folder: root, name: "Create PR", argv: agent.run, task });
-    return true;
+    if (!space) throw new Error("Open the worktree on its machine before creating the pull request.");
+    const args = { space: space.id, folder: root, name: "Create PR", argv: agent.run, task };
+    const launch = await exec("herdr-app", ["do", "tab.new", JSON.stringify(args)]);
+    if (launch.code !== 0) throw new Error((launch.stderr || launch.stdout).trim() || "Could not open the Create PR tab.");
+    const reply = JSON.parse(launch.stdout);
+    if (reply.first_message?.sent === false) throw new Error(reply.first_message.reason || "The agent did not receive the PR request.");
+    if (!reply.terminal) throw new Error("Herdr did not return the PR terminal.");
+    terminal = reply.terminal;
   } catch (e) {
     notify({ title: "Could not create the pull request", body: String(e?.message ?? e).slice(-300) || "Unknown error", level: "error", ...back });
-    return false;
+  } finally {
+    const latest = creations();
+    if (ownsRequest(latest[key])) {
+      const { [key]: previous, ...others } = latest;
+      setShared("ship-it.prCreation", terminal ? { ...others, [key]: { until, terminal } } : others);
+    }
   }
 }
 
