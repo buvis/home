@@ -803,6 +803,44 @@ test("the strip counts active Runway items while the panel is closed and orders 
   clean();
 });
 
+test("the lower strip toggles the active tab's notes outside a repo at narrow widths", async () => {
+  const calls = world({...LOCAL, agents: AGENTS});
+  const {default: Strip} = await import("../ship-it/main.js");
+  const {default: Tabs} = await import("../my-tabs/main.js");
+  const panel = {id: "panel", hidden: true, children: [{id: "panel-body", active: "tab-notes", children: [{id: "tab-notes"}]}]};
+  globalThis.__herdr.layout = () => panel;
+  const strip = Object.assign(new Strip(), {width: 620, locKey: JSON.stringify(["/work/app/src", null])});
+  const notesIcon = tree => walk(tree).find(n => n.path === "mods/tab-notes/notes.svg");
+  const tabs = Object.assign(new Tabs(), {panels: {s1: null}, space: "s1"});
+  assert.equal(notesIcon(expand(tabs.render())), undefined);
+  const notes = () => walk(expand(strip.render(makeCx()))).find(n => n.on.on_click && notesIcon(n));
+  assert.equal(norm(notes()), "");
+  assert.ok(await click(notes()));
+  panel.hidden = false;
+  assert.ok(await click(notes()));
+  assert.deepEqual(calls.run, [
+    ["layout.select", {stack: "panel-body", child: "tab-notes"}],
+    ["layout.show", {id: "panel"}],
+    ["layout.hide", {id: "panel"}],
+  ]);
+});
+
+test("each split pane shows its own full working directory on hover", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Pane} = await import("../my-pane/main.js");
+  const panes = [
+    {pane: "left", tab: "t1", cwd: "/home/u/src", focused: true},
+    {pane: "right", tab: "t1", cwd: "/work/docs", focused: false},
+  ];
+  globalThis.__herdr.panes = () => panes;
+  for (const {pane, cwd} of panes) {
+    globalThis.__herdr.props = () => ({pane});
+    const header = expand(new Pane().render(makeCx()));
+    assert.ok(walk(header).some(n => n.calls.some(([m, a]) => m === "tooltip" && a[0] === cwd)));
+    assert.ok(norm(header).includes(cwd.replace("/home/u", "~")));
+  }
+});
+
 test("long worktree and PR names leave room for repository actions", async () => {
   world({...LOCAL, agents: AGENTS});
   const {default: Strip} = await import("../ship-it/main.js");
@@ -819,8 +857,7 @@ test("long worktree and PR names leave room for repository actions", async () =>
   for (const width of [1450, 620]) {
     strip.width = width;
     const tree = expand(strip.render(makeCx()));
-    assert.equal(norm(control(tree, "folder")), "gems/src");
-    assert.equal(tooltip(control(tree, "folder")), root + "/src");
+    assert.equal(norm(control(tree, "folder")), "gems");
     assert.equal(norm(control(tree, "pr")), "#330 Draft");
     assert.ok(tooltip(control(tree, "pr")).includes(title));
     assert.equal(norm(control(tree, "issues")), width === 620 ? "4" : "Issues 4");

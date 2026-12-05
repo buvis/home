@@ -103,7 +103,6 @@ export default class Tabs extends View {
         .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 }))))
       // Files, Changes and Runway open from the ship-it strip.
       .child(panelButton("projects", "Projects", "mods/bim-projects/projects.svg"))
-      .child(panelButton("tab-notes", "Notes", "mods/tab-notes/notes.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/my-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/my-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

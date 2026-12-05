@@ -67,7 +67,7 @@ export default class Pane extends View {
       .child(div().id(`ph-name-${pane}`).min_w(0).truncate().max_w(260).font_medium().text_color(t.foreground).tooltip(name).child(name))
       // Right-click: the pane menu (my-menu), with Copy path and Copy branch name.
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "my-menu", kind: "popup", width: 200, height: 320, props: { tab: "pane", target: { pane, terminal: p.terminal } } }); })
-      .child(div().min_w(0).truncate().text_color(t.dim).child(folder(p.cwd)))
+      .when(Boolean(p.cwd), el => el.child(div().id(`ph-cwd-${pane}`).min_w(0).truncate().text_color(t.dim).tooltip(p.cwd).child(folder(p.cwd))))
       .when(Boolean(p.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(p.branch)))
       .child(div().flex_1())
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))

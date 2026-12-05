@@ -9,7 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, layout, agents, shared, setShared, spaces, panes, focused, watchFolder, exec, appHome, openOverlay, nextCommand, notify, checking, window } from "herdr";
 import { cleanupPlan, removeCheckout, checkTerminals } from "./cleanup.js";
-import { READ, tilde, location, gitFacts, prFacts, PR_DETAIL, checks, threads, tally, baseRef, prLook, reviewLook, forgeOf, Recent, createPr } from "./data.js";
+import { READ, location, gitFacts, prFacts, PR_DETAIL, checks, threads, tally, baseRef, prLook, reviewLook, forgeOf, Recent, createPr } from "./data.js";
 const COUNT_TTL = 5 * 60 * 1000; // the badges' counts are re-asked at most this often per repo
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 
@@ -426,15 +426,14 @@ export default class ShipIt extends View {
 
 
   folder(t) {
-    const g = this.git, path = g ? tilde(g.root) : tilde(this.loc?.cwd);
-    const name = g?.repo || path.split("/").pop() || path;
+    const g = this.git;
     const has = this.panel().has("files");
     return this.group("folder", t, h_flex().gap(6).min_w(0).items_center()
       .child(this.icon("folder", t.muted))
-      .child(div().max_w(200).truncate().text_color(t.foreground).child(name + (g?.sub ?? "")))
+      .child(div().max_w(200).truncate().text_color(t.foreground).child(g?.repo || "Files"))
       .when(Boolean(this.gone), (e) => e.child(div().flex_none().text_color(t.ansi1).whitespace_nowrap().child("folder deleted"))),
       has && !this.gone ? () => this.togglePanel("files") : null,
-      this.gone ? `${this.loc?.cwd} no longer exists (a removed worktree?). Close this space or cd elsewhere.` : g ? `${g.root}${g.sub}` : this.loc?.cwd ?? "")
+      this.gone ? `${this.loc?.cwd} no longer exists (a removed worktree?). Close this space or cd elsewhere.` : "Files for the focused pane")
       // Right-click: the same Copy path / Copy branch name as the pane header and spaces.
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
@@ -556,7 +555,7 @@ export default class ShipIt extends View {
       .tooltip(tip).accessibility_label(tip)
       .when(Boolean(click), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(click))
       .child(icon?.includes("/") ? svg(icon).size(13).flex_none().text_color(on ? t.accent : t.muted) : this.icon(icon, on ? t.accent : t.muted, 13))
-      .when(this.width >= 900, (e) => e.child(div().font_semibold().text_color(t.foreground).whitespace_nowrap().child(label)))
+      .when(Boolean(label) && this.width >= 900, (e) => e.child(div().font_semibold().text_color(t.foreground).whitespace_nowrap().child(label)))
       .when(count != null, (e) => e.child(this.badge(t, count)));
   }
 
@@ -653,6 +652,10 @@ export default class ShipIt extends View {
       .text_size(12).text_color(t.foreground).overflow_x_scrollbar()
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } })
       .child(h_flex().flex_none().items_center()
+        .when(p.has("tab-notes"), e => e.child(this.repoPill("tab-notes", t, {
+          icon: "mods/tab-notes/notes.svg", tip: "Notes for this tab", on: p.open("tab-notes"),
+          click: () => this.togglePanel("tab-notes"),
+        })))
         .child(this.loc?.cwd ? this.folder(t) : div().text_color(t.dim).child(this.first ? "…" : "No folder"))
         .when(Boolean(g) && p.has("changes"), (e) => e.child(this.workStat(t)))
         .when(Boolean(signals), (e) => e.child(this.sep(t)).child(signals.flex_none())))
