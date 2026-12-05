@@ -27,6 +27,11 @@ tasks:
       - mkdir -p ~/.local/.config/brew
       - brew bundle dump --force --formula --cask --tap --file ~/.local/.config/brew/Brewfile
 
+  # --unattended never prompts or uses sudo (buvis/gems#319). A sysup without
+  # the flag is skipped: a plain run can stall the shell on a sudo prompt.
   sysup:
     every: 1d
-    run: if command -v sysup >/dev/null 2>&1; then sysup; fi
+    run: >-
+      if ! command -v sysup >/dev/null 2>&1; then echo "sysup not installed, skipping";
+      elif sysup --help 2>/dev/null | grep -q -- --unattended; then sysup --unattended;
+      else echo "sysup has no --unattended yet, skipping; upgrade buvis-gems"; fi
