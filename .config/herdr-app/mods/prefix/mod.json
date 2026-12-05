@@ -19,6 +19,8 @@
     { "title": "File picker", "command": "mod.open", "args": { "name": "file-picker" }, "words": "find open file fzf" },
     { "title": "On screen", "command": "mod.open", "args": { "name": "on-screen" }, "words": "paths files" },
     { "title": "Agent switcher", "command": "mod.open", "args": { "name": "attn-next" }, "words": "attention needs you" },
+    { "title": "Agent summary", "command": "mod.open", "args": { "name": "agent-summary" }, "words": "what did agents do recap" },
+    { "title": "Harpoon", "command": "mod.open", "args": { "name": "harpoon" }, "words": "marks jump pane" },
     { "title": "Sudoku", "command": "tab.new", "args": { "name": "Sudoku", "mod": "sudoku" }, "words": "puzzle game" }
   ]
 }

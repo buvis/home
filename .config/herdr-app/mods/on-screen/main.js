@@ -11,6 +11,8 @@
 // focused terminal, so the whole flow works from the keyboard: 1-9 select a path (the first
 // is selected already), Enter opens it, a letter picks an action (config.json: o reveal,
 // z Zed, v Neovim or Vim, ...), Esc closes. Without paths on screen it is Herdr's menu.
+// Local change: opened by the key, the menu lists only what is on screen (and says so when
+// nothing is); Herdr's pane items show on a right-click only.
 //
 // Built on Path menu (Lakris2407/herdr-path-menu, Apache-2.0: paths.js verbatim, this file
 // extended) and Open with (jlopezlira/herdr-kanso: editors.js). Herdr's own items stay below.
@@ -18,8 +20,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, window, home, notify, shared, setShared, focused, readTextFile, appHome } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, hc, window, home, notify, shared, setShared, focused, readTextFile, appHome } from "herdr";
 import { pathsOnScreen } from "./paths.js";
+import { commandLabel, commandLines, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowLimit, runInShell } from "./inline.js";
 import { FOUND, detectEditors, editorsFound, browsersFound, openIn, openPreview, isMarkdown } from "./editors.js";
 
 const MOD = "on-screen";
@@ -30,6 +33,16 @@ const DEFAULT_CONFIG = { paths: { home_only: true, ignore: ["/tmp", "/private/tm
 // popup near 418 px wide, so the two columns fit under that; a right-click popup is reopened
 // at the same width.
 const NARROW = 320, LEFT = 215, RIGHT = 180, WIDE = LEFT + RIGHT + 19;
+// Local change: characters of 12 px JetBrains Mono that fit a line of the actions column.
+const HEAD_CHARS = 22;
+// Local change: with rows to show, the key's menu reopens this wide (props.wide), because a
+// popup that follows its content stays near 418 px and cut every command. Its two columns:
+const WIDE_LEFT = 480, WIDE_RIGHT = 270, WIDE_HEAD_CHARS = 34, KEY_WIDE = WIDE_LEFT + WIDE_RIGHT + 19;
+// Local change: the Tab key as a binding in the menu's own key context. Herdr's Tab focus
+// traversal takes the key before any on_key_down sees it (mods/recall binds its keys the
+// same way). The keymap is the app's, so one install for each loaded version is enough.
+const KEY_CONTEXT = "OnScreenMenu", NEXT_PLACE = "on_screen::next_place";
+let tabBound = false;
 const CONTEXT_HEIGHT = 260;
 const TILES = ["#5b8def", "#22a99a", "#8b7cf6", "#e3814f", "#3fae6a", "#d9649a"];
 
@@ -47,9 +60,14 @@ async function checkout(folder, on) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
+// Local change: a command row drops the folder of its program (commandLabel), so it fits.
+const pick = (f) => [f.cmd ? commandLabel(f.path) : f.url ? f.path.replace(/^https?:\/\//i, "") : f.path.split("/").pop() + (f.dir ? "/" : ""), "pick", f];
+
 function items(p, git) {
   p = p ?? {};
   const tg = p.target ?? {};
+  // Local change: opened by the key, only what is on screen (inline.js, onScreenOnly).
+  if (onScreenOnly(p)) return (p.paths ?? []).map(pick);
   switch (p.tab) {
     case "pane": {
       // A kept sub-agent can go back under its parent, still running.
@@ -59,7 +77,7 @@ function items(p, git) {
       // Once they go to the program, Shift+right-click still opens this menu.
       const toProgram = term?.labels?.["herdr.right-click"] === "program";
       const here = panes().find((x) => x.pane === tg.pane || (tg.terminal && x.terminal === tg.terminal));
-      const found = (p.paths ?? []).map((f) => [f.cmd ? f.path : f.url ? f.path.replace(/^https?:\/\//i, "") : f.path.split("/").pop() + (f.dir ? "/" : ""), "pick", f]);
+      const found = (p.paths ?? []).map(pick);
       return [
         ...found,
         ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
@@ -186,10 +204,13 @@ function leftHeight(list) {
   const onScreen = list.some((it) => it[1] === "pick" && !it[2].cmd) ? 24 : 0;
   return rows + dividers + onScreen + cmds + 12;
 }
-function rightHeight(acts) {
+// Local change: `chars` is the width of a command's line (the key's wide menu fits more), and
+// both sums have + 24 for the heading above the placement row.
+function rightHeight(acts, chars = HEAD_CHARS) {
   const editors = acts.some((a) => a[1] === "editor" || a[1] === "split"), split = acts.some((a) => a[1] === "split");
-  if (acts.some((a) => a[1] === "run-split")) return 50 + 9 + acts.length * 31 + 9 + 12;
-  return 50 + 9 + acts.length * 31 + (editors ? 9 : 0) + (split ? 24 : 0) + 12 + 38;
+  // Local change: + 38 for the placement row, + 17 for each further line of the command.
+  if (acts.some((a) => a[1] === "run-split")) return 50 + 9 + acts.length * 31 + 9 + 12 + 38 + 24 + Math.max(0, commandLines(acts[0][2].path, chars).length - 1) * 17;
+  return 50 + 9 + acts.length * 31 + (editors ? 9 : 0) + (split ? 24 : 0) + 12 + 38 + 24;
 }
 
 // Reopens the menu in place with new props (a popup's size is fixed when it opens). Opened by
@@ -217,6 +238,8 @@ export default class Menu extends View {
     this.destination = "right";
     this.handle = cx.focus_handle();
     this.handle.focus();
+    // Local change: see KEY_CONTEXT. No catch: a refused binding must fail `herdr-app check`.
+    if (!tabBound) { cx.bind_keys([{ keystroke: "tab", action: NEXT_PLACE, context: KEY_CONTEXT }]); tabBound = true; }
     // Opened by the key (mod.open, no props): act on the focused terminal, as a right-click on it would.
     const o = props() ?? {};
     if (!o.tab) {
@@ -230,6 +253,8 @@ export default class Menu extends View {
     // place, two columns wide and sized for them.
     const term = p.tab === "pane" && !p.paths && p.target?.terminal;
     const local = term && !String(term).includes("/");
+    // Local change: false while the key's menu still reads the screen (its status row).
+    this.loaded = !local;
     const needsRoom = p.tab === "pane" && !p.via && !p.paths
       && leftHeight(items(p, null)) > CONTEXT_HEIGHT;
     if (local || needsRoom)
@@ -238,13 +263,26 @@ export default class Menu extends View {
         if (local) {
           const cwd = p.cwd ?? panes().find((x) => x.pane === p.target.pane)?.cwd;
           await readConfig();
-          [paths] = await Promise.all([pathsOnScreen(term, cwd, { allow: pathAllowed }).catch(() => []), shared(FOUND) ? null : detectEditors()]);
+          // Local change: the key's menu lists more rows than a right-click popup (rowLimit).
+          const limit = rowLimit(p);
+          [paths] = await Promise.all([pathsOnScreen(term, cwd, { allow: pathAllowed, limit }).catch(() => []), shared(FOUND) ? null : detectEditors()]);
+          // Local addition: commands written inside a sentence (inline.js).
+          paths = mergeRows(paths, await inlineOnScreen(term, cwd, { hc, exec }).catch(() => []), { limit });
         }
-        if (!paths.length && !needsRoom) return;
         // Opened by the key, the popup has no fixed size (mod.json names none), so it grows in
         // place and Herdr's mod.open keeps tracking it: the key pressed again closes it. A
         // right-click popup comes at Herdr's fixed size, so that one reopens, sized for its rows.
-        if (p.via === "key") { this.paths = paths; cx.notify(); return; }
+        // Local change: the key's menu no longer grows in place. With nothing found it says so
+        // (its status row). With rows it reopens wide, the way Herdr's Terminals bar opens its
+        // picker (at the top, width and height named): a popup that follows its content stays
+        // near 418 px and cut every command. The key pressed again no longer closes it; Esc does.
+        if (p.via === "key") {
+          if (!paths.length) { this.loaded = true; cx.notify(); return; }
+          const next = { ...p, paths, wide: true };
+          reopen(p, next, KEY_WIDE, Math.max(leftHeight(items(next, null)), ...paths.map((path) => rightHeight(actions(path), WIDE_HEAD_CHARS))));
+          return;
+        }
+        if (!paths.length && !needsRoom) return;
         const next = { ...p, paths };
         reopen(p, next, paths.length ? WIDE : NARROW,
           Math.max(leftHeight(items(next, null)), ...paths.map(path => rightHeight(actions(path)))));
@@ -284,9 +322,11 @@ export default class Menu extends View {
       // run-split: a new terminal to the right that runs the command, then your shell, so ssh
       // and logins work and the pane stays. paste-split: the same terminal, the command pasted
       // into it and not run (commands queue in order, so the paste reaches its input).
-      if (a[1] === "run-split") run("terminal.open", { argv: ["sh", "-c", `${a[2].path}\nexec "\${SHELL:-/bin/sh}" -l`], folder, place: "right" });
+      // Local change: the command runs inside your interactive login shell (runInShell), and
+      // the terminal opens where the Right/Below/Tab choice says.
+      if (a[1] === "run-split") run("terminal.open", { argv: runInShell(a[2].path), folder, place: this.destination });
       else if (a[1] === "paste-split") {
-        run("terminal.open", { folder, place: "right" });
+        run("terminal.open", { folder, place: this.destination });
         // The new terminal takes the keyboard a moment later than the open is queued, and a
         // paste queued right behind it is lost. A helper process pastes half a second later;
         // an exec already started outlives this closing copy. The paste goes to the focused
@@ -338,6 +378,12 @@ export default class Menu extends View {
 
   divider(t) { return div().mx(7).my(4).h(1).bg(t.border); }
   heading(text, t) { return div().px(8).pt(4).pb(5).text_size(11).text_color(t.dim).child(text); }
+  // Local change: the one row of the key's menu while it reads the screen, or when nothing is on it.
+  status(t) {
+    return h_flex().h(31).px(8).gap(8).items_center().text_color(t.muted)
+      .when(!this.loaded, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .child(this.loaded ? "Nothing to pick on this screen" : "Reading the screen…");
+  }
 
   render(cx) {
     const t = theme();
@@ -346,6 +392,9 @@ export default class Menu extends View {
     if (this.sel >= n) this.sel = 0;
     const f = paths[this.sel];
     const acts = f ? actions(f) : [];
+    // Local change: reopened wide by the key, the columns use the room (see WIDE_LEFT).
+    const wide = Boolean(p.wide);
+    const leftW = wide ? WIDE_LEFT : LEFT, rightW = wide ? WIDE_RIGHT : RIGHT;
     const left = list.map((it, i) =>
       v_flex()
         // Dividers: before Herdr's pane items, before Close, before Keybinds, before the themes.
@@ -361,8 +410,11 @@ export default class Menu extends View {
                 .on_click((_e, cx) => this.choose(i, cx))));
     return v_flex()
       .id("menu")
+      // Local change: Tab cycles where a preview, an editor or a command's terminal opens.
+      .key_context(KEY_CONTEXT)
+      .on_action(NEXT_PLACE, (_e, cx) => { if (f && !f.url) { this.destination = nextPlace(this.destination); cx.notify(); } })
       .track_focus(this.handle)
-      .w(f ? WIDE : NARROW)
+      .w(wide ? leftW + rightW + 19 : f ? WIDE : NARROW)
       .min_h(0)
       .p(5)
       .bg(t.popover)
@@ -371,6 +423,8 @@ export default class Menu extends View {
         const m = e.modifiers ?? {};
         if (m.platform || m.control || m.alt) return;
         const k = String(e.key).toLowerCase();
+        // Local change: the key's menu can be empty; only Escape does something then.
+        if (!list.length) { if (k === "escape") closeOverlay(p.overlay); return; }
         if (k === "down") { this.at = (this.at + 1) % list.length; if (this.at < n) this.sel = this.at; }
         else if (k === "up") { this.at = (this.at + list.length - 1) % list.length; if (this.at < n) this.sel = this.at; }
         else if (k === "escape") closeOverlay(p.overlay);
@@ -380,21 +434,27 @@ export default class Menu extends View {
         else return;
         cx.notify();
       })
+      // Local change: the key's menu with nothing to list says why.
+      .when(onScreenOnly(p) && !n, (el) => el.child(this.status(t)))
       // Without paths: Herdr's menu, one column.
       .when(!f, (el) => el.children(left))
       // With paths: the list on the left, the selected path's actions on the right.
       .when(f, (el) => el.child(h_flex().items_start()
-        .child(v_flex().w(LEFT).flex_none().when(!paths[0]?.cmd, (el) => el.child(this.heading("On screen", t))).children(left))
+        .child(v_flex().w(leftW).flex_none().when(!paths[0]?.cmd, (el) => el.child(this.heading("On screen", t))).children(left))
         .child(div().w(1).mx(4).self_stretch().bg(t.border))
-        .child(v_flex().w(RIGHT).flex_none().min_w(0)
+        .child(v_flex().w(rightW).flex_none().min_w(0)
           .child(v_flex().id("head").px(8).pt(4).pb(6).tooltip(f.path)
-            .child(div().text_size(14).font_semibold().truncate().child(f.cmd ? f.path : f.url ? f.path.replace(/^https?:\/\//i, "").split("/")[0] : f.path.split("/").pop() + (f.dir ? "/" : "")))
+            // Local change: a command is shown whole, on as many lines as it needs.
+            .when(Boolean(f.cmd), (el) => el.children(commandLines(f.path, wide ? WIDE_HEAD_CHARS : HEAD_CHARS).map((line) => div().text_size(12).font_family("JetBrains Mono").font_semibold().child(line))))
+            .when(!f.cmd, (el) => el.child(div().text_size(14).font_semibold().truncate().child(f.url ? f.path.replace(/^https?:\/\//i, "").split("/")[0] : f.path.split("/").pop() + (f.dir ? "/" : ""))))
             .child(div().text_size(11).text_color(t.dim).truncate().child(f.cmd ? "command" : f.url ? f.path : shortPath(dirname(f.path)))))
           .child(this.divider(t))
-          .when(!f.url && !f.cmd, el => el.child(h_flex().px(6).pb(6).gap(3)
-            .children([["right", "Right"], ["down", "Below"], ["tab", "Tab"]].map(([place, label]) =>
+          // Local change: a command has the placement choice too; the Tab key cycles it, and a
+          // line above the choice says so (a key nobody is told about is forgotten).
+          .when(!f.url, el => el.child(this.heading("Opens · press Tab to switch", t)).child(h_flex().px(6).pb(6).gap(3)
+            .children([["right", "Right"], ["down", "Below"], ["tab", "New tab"]].map(([place, label]) =>
               div().id(`destination-${place}`).flex_1().py(4).rounded(5).text_center().cursor_pointer()
-                .tooltip("Placement for Markdown preview and terminal editors")
+                .tooltip(f.cmd ? "Where the terminal for the command opens (Tab key cycles)" : "Placement for Markdown preview and terminal editors (Tab key cycles)")
                 .when(this.destination === place, el => el.bg(t.selected))
                 .hover(s => s.bg(t.hover)).on_click((_e, cx) => { this.destination = place; cx.notify(); }).child(label)))))
           .children(acts.map((a, i) =>
@@ -403,7 +463,8 @@ export default class Menu extends View {
               .when(a[1] === "split" && acts[i - 1]?.[1] !== "split", (el) => el.child(this.heading(this.destination === "tab" ? "In a new tab" : "In a split", t)))
               .child(this.row(`act-${i}`,
                 a[1] === "editor" || a[1] === "split" ? this.glyph(a[2], t) : svg(menuIcon(a[1], a[2])).size(14).flex_none().text_color(t.muted),
-                a[0], a[3] === "enter" ? "↵" : a[3] ?? "", false, t)
+                // Local change: Run and Paste name where they open, so the choice above is seen to apply to both.
+                placedLabel(a[1], this.destination, a[0]), a[3] === "enter" ? "↵" : a[3] ?? "", false, t)
                 .on_click((_e, cx) => this.act(a, p, cx))))))));
   }
 }

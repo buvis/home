@@ -294,6 +294,14 @@
       },
       "edge": "top",
       "align": "center"
+    },
+    {
+      "id": "keep-awake",
+      "content": {
+        "mod": "jig-keep-awake"
+      },
+      "edge": "top",
+      "align": "start"
     }
   ],
   "titlebar": "none",

@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 const modules = {
   "gpui-kit": "export class View {} export const div = null;",
   "gpui-base": "export const h_flex = null, v_flex = null;",
-  herdr: "export const closeOverlay = null, props = null, run = null, theme = null;",
+  herdr: "export const closeOverlay = null, openOverlay = null, props = null, run = null, theme = null;",
 };
 const hooks = registerHooks({
   resolve(name, context, next) {

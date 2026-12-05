@@ -2,9 +2,12 @@
 // keyboard and shows the shortcuts. "m" opens the mods menu; "r" enters resize mode.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, run, theme } from "herdr";
+import { closeOverlay, openOverlay, props, run, theme } from "herdr";
 
 const open = (name) => ["mod.open", { name }];
+// An action that opens a mod with props, which mod.open cannot pass.
+const OVERLAY = "overlay";
+const KEEP_AWAKE = [OVERLAY, { mod: "jig-keep-awake", kind: "popup", width: 320, height: 236, props: { menu: true } }];
 const BROWSE = ["pane.split", { direction: "right", argv: ["/Users/bob/.config/herdr-app/bin/browse"] }];
 const MODS = "mods";
 const RESIZE = "resize";
@@ -54,12 +57,15 @@ const COLUMNS = [
       [[":"], "palette", ["app.palette"]],
       [["e"], "recall", open("recall")],
       [["o"], "files", open("file-picker")],
-      [["O"], "on-screen", open("on-screen")],
+      [["y", "O"], "on-screen", open("on-screen")],
       [["a"], "attention", open("attn-next")],
+      [["A"], "agent summary", open("agent-summary")],
+      [["g"], "harpoon", open("harpoon")],
     ]],
     ["Other", [
       [["["], "search", ["terminal.search"]],
       [["?", "/"], "help", ["app.help"]],
+      [["K"], "keep awake", KEEP_AWAKE],
       [["m"], "mods …", MODS],
     ]],
   ],
@@ -119,7 +125,8 @@ export default class Prefix extends View {
       return;
     }
     closeOverlay(props().overlay);
-    if (hit) run(hit[0], hit[1] ?? {});
+    if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
+    else if (hit) run(hit[0], hit[1] ?? {});
   }
 
   group(t, title, items) {
