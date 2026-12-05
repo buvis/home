@@ -102,13 +102,14 @@ so errors land in the status bar log (my-toast, see below). data.js exports
 capture it before their first await, so each error's Go leads to the terminal
 the action started from.
 
-## Notification history (updated 2026-11-24)
+## Notification history (updated 2026-12-06)
 
 The buvis layout sets `"toast": "my-toast"` (clone of `toast`) and its status
 block shows `my-status` (clone of `workspace-status`). Every toast enters shared
 `alerts.log`: the newest 50 routine notices, plus all errors and warnings until
-Clear. The Notifications count opens full text (selectable, Copy, Copy all,
-Clear, Go to terminal/pane); `my-status.log` opens it too. The count is red for
+Clear. Each notification count and `my-status.log` open the history ten entries
+at a time. Use the arrows to browse. Copy all includes every page. Each entry
+keeps its full text, Copy action and link to its source pane. The count is red for
 errors, amber for warnings, otherwise muted. Errors and warnings go straight
 to the log instead of popping up, except Herdr's `agent.focus` "needs you"
 toasts, which stay visible and are also logged. Info and success still pop up.

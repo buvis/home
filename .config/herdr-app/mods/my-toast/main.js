@@ -9,19 +9,20 @@ import { props, closeOverlay, run, theme, shared, setShared, focused, panes, spa
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const LOG = "alerts.log";
 const KEEP = 50; // Routine notices only; errors/warnings remain until Clear.
+const PAGE_SIZE = 10;
 const problem = (level) => level === "error" || level === "warning";
 const clock = (date) => [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
 const timestamp = (at) => { const date = new Date(at); return `${date.toLocaleDateString()} ${clock(date)}`; };
-const text = (a) => `[${timestamp(a.at)}] ${a.level}: ${a.title}${where(a) ? ` (from ${where(a)})` : ""}${a.body ? `\n${a.body}` : ""}`;
+const text = (a, origin) => `[${timestamp(a.at)}] ${a.level}: ${a.title}${origin ? ` (from ${origin})` : ""}${a.body ? `\n${a.body}` : ""}`;
 
 // Where a message came from, as pane.focus args ({terminal} or {pane}): what its
 // action names, else what was focused when it was posted. Mods that report after
 // an await capture it first: action {name: "pane.focus", args: {terminal} | {pane}}.
 const pick = (o) => o?.terminal ? { terminal: o.terminal } : o?.pane ? { pane: o.pane } : null;
-const find = (g) => g && panes().find((x) => (g.terminal && x.terminal === g.terminal) || (g.pane && x.pane === g.pane));
+const find = (g, all = panes()) => g && all.find((x) => (g.terminal && x.terminal === g.terminal) || (g.pane && x.pane === g.pane));
 const paneName = (p) => p?.name || p?.title || p?.terminal || p?.pane || null;
 // Older entries did not capture pane names; use their live target when available.
-const where = (a) => a.paneName ? a.where : [a.where, paneName(find(a.target))].filter(Boolean).join(" / ");
+const where = (a, pane) => a.paneName ? a.where : [a.where, paneName(pane)].filter(Boolean).join(" / ");
 function formatTime(at) {
   const date = new Date(at), today = new Date(Date.now());
   today.setHours(0, 0, 0, 0);
@@ -71,39 +72,75 @@ export default class Toast extends View {
     if (at >= 0) setShared(LOG, list.filter((_a, i) => i !== at));
   }
 
+  copyAll(list, allPanes, cx) {
+    return cx.spawn(async cx => {
+      const lines = [];
+      for (let i = 0; i < list.length; i++) {
+        if (i && i % PAGE_SIZE === 0) await cx.sleep(1);
+        const a = list[i];
+        lines.push(text(a, where(a, a.paneName ? null : find(a.target, allPanes))));
+      }
+      cx.write_to_clipboard(lines.join("\n\n"));
+      this.copied = "copy-all";
+      cx.notify();
+    });
+  }
+
   log(t, p) {
     const list = shared(LOG) ?? [];
-    const btn = (id, icon, label, fn) => div().id(id).flex_none().size(26).flex().items_center().justify_center().rounded(4).bg(t.raised)
+    const lastPage = Math.max(0, Math.ceil(list.length / PAGE_SIZE) - 1);
+    const page = Math.min(this.page ?? 0, lastPage);
+    this.page = page;
+    const start = page * PAGE_SIZE;
+    const allPanes = panes();
+    const btn = (id, icon, label, fn, mod = "my-toast") => div().id(id).flex_none().size(26).flex().items_center().justify_center().rounded(4).bg(t.raised)
       .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(fn)
-      .tooltip(label).accessibility_label(label).child(svg(`mods/my-toast/${icon}.svg`).size(14));
-    const copy = (id, value) => btn(id, this.copied === id ? "check" : "copy", this.copied === id ? "Copied" : id === "copy-all" ? "Copy all" : "Copy notification",
-      (_e, cx) => { cx.write_to_clipboard(value); this.copied = id; cx.notify(); });
+      .tooltip(label).accessibility_label(label).child(svg(`mods/${mod}/${icon}.svg`).size(14));
+    const copy = (id, fn) => btn(id, this.copied === id ? "check" : "copy", this.copied === id ? "Copied" : id === "copy-all" ? "Copy all" : "Copy notification",
+      (_e, cx) => fn(cx));
+    const turnPage = (id, icon, label, next) => btn(id, icon, label, (_e, cx) => {
+      this.page = next;
+      this.copied = null;
+      cx.notify();
+    }, "workspace-chrome");
     return v_flex().id("alerts").size_full().bg(t.popover).text_color(t.foreground)
       .child(h_flex().flex_none().px(16).py(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().font_semibold().text_size(14).child(list.length ? `Notifications (${list.length})` : "No notifications"))
-        .when(list.length > 0, (e) => e.child(copy("copy-all", list.map(text).join("\n\n")))
+        .when(lastPage > 0, e => e.child(div().text_size(11).child(`${start + 1}–${Math.min(start + PAGE_SIZE, list.length)}`))
+          .when(page > 0, e => e.child(turnPage("newer", "chevron-left", "Newer notifications", page - 1)))
+          .when(page < lastPage, e => e.child(turnPage("older", "chevron-right", "Older notifications", page + 1))))
+        .when(list.length > 0, (e) => e.child(copy("copy-all", cx => this.copyAll(list, allPanes, cx)))
           .when(list.some(a => a.level === "info" || a.level === "success"), e => e.child(btn("clear-routine", "list-check", "Dismiss info and success", () => {
             setShared(LOG, (shared(LOG) ?? []).filter(a => a.level !== "info" && a.level !== "success"));
           })))
           .child(btn("clear", "trash", "Clear all notifications", () => { setShared(LOG, []); closeOverlay(p.overlay); })))
         .child(btn("close", "x", "Close history", () => closeOverlay(p.overlay))))
       .child(div().flex_none().px(16).py(6).text_size(11).text_color(t.dim).child("Latest 50 routine notices. Errors and warnings stay until dismissed or cleared."))
-      .child(v_flex().id("alerts-list").flex_1().min_h(0).overflow_y_scrollbar().px(16).py(8).gap(12)
-        .children(list.map((a, i) => v_flex().gap(4)
-          .child(h_flex().gap(8).items_center()
-            .child(div().size(8).rounded(4).flex_none().bg(t[DOT[a.level]]))
-            .child(div().flex_1().min_w(0).font_semibold().text_size(13).child(a.title))
-            .child(div().id(`time-${i}`).flex_none().text_size(11).text_color(t.dim).tooltip(timestamp(a.at)).child(formatTime(a.at)))
-            .when(Boolean(a.action?.name), (e) => e.child(btn(`act-${i}`, "external-link", "Open notification action", () => { run(a.action.name, a.action.args ?? {}); closeOverlay(p.overlay); })))
-            .when(Boolean(a.target), (e) => e.child(live(a.target)
-              ? btn(`go-${i}`, "terminal", `Go to ${where(a) || "source pane"}`, () => { go(a.target); closeOverlay(p.overlay); })
-              : div().id(`go-${i}`).flex_none().size(26).flex().items_center().justify_center().disabled(true)
-                .text_color(t.dim).tooltip("Source terminal is no longer available").accessibility_label("Source terminal is no longer available")
-                .child(svg("mods/my-toast/terminal-off.svg").size(14))))
-            .child(copy(`copy-${i}`, text(a)))
-            .child(btn(`dismiss-${i}`, "x", "Dismiss notification", () => this.dismiss(a))))
-          .when(Boolean(where(a)), (e) => e.child(div().text_size(11).text_color(t.dim).child(`from ${where(a)}`)))
-          .when(Boolean(a.body), (e) => e.child(TextView.markdown(`body-${i}`, `~~~~\n${a.body}\n~~~~`).selectable(true))))));
+      .child(v_flex().id(page ? `alerts-list-${page}` : "alerts-list").flex_1().min_h(0).overflow_y_scrollbar().px(16).py(8).gap(12)
+        .children(list.slice(start, start + PAGE_SIZE).map((a, offset) => {
+          const i = start + offset;
+          const pane = find(a.target, allPanes);
+          const origin = where(a, pane);
+          return v_flex().gap(4)
+            .child(h_flex().gap(8).items_center()
+              .child(div().size(8).rounded(4).flex_none().bg(t[DOT[a.level]]))
+              .child(div().flex_1().min_w(0).font_semibold().text_size(13).child(a.title))
+              .child(div().id(`time-${i}`).flex_none().text_size(11).text_color(t.dim).tooltip(timestamp(a.at)).child(formatTime(a.at)))
+              .when(Boolean(a.action?.name), (e) => e.child(btn(`act-${i}`, "external-link", "Open notification action", () => { run(a.action.name, a.action.args ?? {}); closeOverlay(p.overlay); })))
+              .when(Boolean(a.target), (e) => e.child(pane
+                ? btn(`go-${i}`, "terminal", `Go to ${origin || "source pane"}`, () => { go(a.target); closeOverlay(p.overlay); })
+                : div().id(`go-${i}`).flex_none().size(26).flex().items_center().justify_center().disabled(true)
+                  .text_color(t.dim).tooltip("Source terminal is no longer available").accessibility_label("Source terminal is no longer available")
+                  .child(svg("mods/my-toast/terminal-off.svg").size(14))))
+              .child(copy(`copy-${i}`, cx => {
+                cx.write_to_clipboard(text(a, origin));
+                this.copied = `copy-${i}`;
+                cx.notify();
+              }))
+              .child(btn(`dismiss-${i}`, "x", "Dismiss notification", () => this.dismiss(a))))
+            .when(Boolean(origin), (e) => e.child(div().text_size(11).text_color(t.dim).child(`from ${origin}`)))
+            .when(Boolean(a.body), (e) => e.child(TextView.markdown(`body-${i}`, `~~~~\n${a.body}\n~~~~`).selectable(true)));
+        })));
   }
 
   toast(t, p) {

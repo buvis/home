@@ -274,6 +274,34 @@ test("log inspection and mod checks do not generate notifications", () => {
   assert.equal(data.shared["alerts.log"], entries);
   assert.deepEqual(calls, []);
 });
+test("large history renders one page, keeps older entries reachable and copies every page", async () => {
+  const reads = new Set();
+  const entries = Array.from({ length: 510 }, (_, i) => ({
+    level: "error", title: `Notice #${i}.`, get at() { reads.add(i); return i; },
+  }));
+  data.props = { log: true };
+  data.shared["alerts.log"] = entries;
+  const view = start(Toast);
+  let root = view.render();
+  const firstPageSize = find(root, "alerts-list").kids.length;
+  assert.ok(firstPageSize > 0 && firstPageSize < entries.length);
+  assert.equal(reads.size, firstPageSize, "Off-page timestamps must stay unread during render");
+  find(root, "older").events.on_click({}, cx);
+  root = view.render();
+  assert.ok(text(root).includes(`Notice #${firstPageSize}.`));
+  assert.ok(!text(root).includes("Notice #0."));
+  let copied, yields = 0;
+  await find(root, "copy-all").events.on_click({}, {
+    spawn: task => task({ sleep: async () => { yields++; }, write_to_clipboard: s => { copied = s; }, notify() {} }),
+  });
+  assert.ok(yields > 0);
+  assert.deepEqual(copied.split("\n\n").map(line => line.split("error: ")[1]), entries.map(a => a.title));
+  find(root, "newer").events.on_click({}, cx);
+  assert.ok(text(view.render()).includes("Notice #0."));
+  find(view.render(), "older").events.on_click({}, cx);
+  data.shared["alerts.log"] = entries.slice(0, 1);
+  assert.ok(text(view.render()).includes("Notice #0."));
+});
 test("history keeps the captured source and action after focus changes", () => {
   data.panes = [{ pane: "p1", terminal: "t1", tab: "tab1" }];
   data.spaces = [{ id: "s1", name: "Project", tabs: [{ id: "tab1", name: "Task" }] }];
