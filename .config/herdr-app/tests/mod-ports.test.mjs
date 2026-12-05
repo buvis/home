@@ -44,6 +44,10 @@ const modules = {
     export const div = () => globalThis.modPortTest.element("div"), image = div;
     export const svg = path => globalThis.modPortTest.element("svg").asset(path);`,
   "gpui-base": `export const v_flex = () => globalThis.modPortTest.element("column"), h_flex = () => globalThis.modPortTest.element("row");
+    export const ScrollHandle = { new: () => ({
+      viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
+      offset: () => ({ y: 0 }), scroll_to_item() {},
+    }) };
     export const InputState = {}, Input = {}, TextView = { markdown: (_id, text) => v_flex().child(text) };
     export const Textarea = { new: () => v_flex().id("reply-input") };
     export const TextareaState = { new() {
@@ -301,6 +305,32 @@ test("large history renders one page, keeps older entries reachable and copies e
   find(view.render(), "older").events.on_click({}, cx);
   data.shared["alerts.log"] = entries.slice(0, 1);
   assert.ok(text(view.render()).includes("Notice #0."));
+});
+test("scrolling beyond a history page continues at the adjacent notification", () => {
+  data.props = { log: true };
+  data.shared["alerts.log"] = Array.from({ length: 11 }, (_, i) => ({ level: "info", title: `Notice #${i}.`, at: i }));
+  const view = start(Toast);
+  const area = () => walk(view.render()).find(node => node.styles.overflow_y_scrollbar);
+  const wheel = (y, x = 0) => area().events.on_scroll_wheel({ delta: { x, y } }, cx);
+  const [scroll] = area().styles.track_scroll;
+  const landings = [];
+  scroll.scroll_to_item = row => landings.push(row);
+  scroll.offset = () => ({ y: 100 });
+  wheel(-50);
+  assert.ok(text(area()).includes("Notice #0."));
+  scroll.offset = () => ({ y: 600 });
+  wheel(-2, 20);
+  assert.ok(text(area()).includes("Notice #0."));
+  wheel(-5);
+  assert.ok(text(area()).includes("Notice #10."));
+  wheel(-5);
+  assert.ok(text(area()).includes("Notice #10."));
+  scroll.offset = () => ({ y: 0 });
+  wheel(5);
+  assert.ok(text(area()).includes("Notice #9."));
+  wheel(5);
+  assert.ok(text(area()).includes("Notice #0."));
+  assert.deepEqual(landings, [0, 9]);
 });
 test("history keeps the captured source and action after focus changes", () => {
   data.panes = [{ pane: "p1", terminal: "t1", tab: "tab1" }];

@@ -108,7 +108,8 @@ The buvis layout sets `"toast": "my-toast"` (clone of `toast`) and its status
 block shows `my-status` (clone of `workspace-status`). Every toast enters shared
 `alerts.log`: the newest 50 routine notices, plus all errors and warnings until
 Clear. Each notification count and `my-status.log` open the history ten entries
-at a time. Use the arrows to browse. Copy all includes every page. Each entry
+at a time. Scroll past the bottom for older entries or past the top for newer
+entries. The arrows also change pages. Copy all includes every page. Each entry
 keeps its full text, Copy action and link to its source pane. The count is red for
 errors, amber for warnings, otherwise muted. Errors and warnings go straight
 to the log instead of popping up, except Herdr's `agent.focus` "needs you"

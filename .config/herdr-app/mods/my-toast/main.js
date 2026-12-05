@@ -3,7 +3,7 @@
 // my-status opens props {log: true}: full text, copy and source navigation.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared, focused, panes, spaces, checking } from "herdr";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
@@ -47,7 +47,10 @@ const go = (g) => run("pane.focus", g);
 export default class Toast extends View {
   init() {
     const p = props() ?? {};
-    if (p.log) return;
+    if (p.log) {
+      this.scroll = ScrollHandle.new();
+      return;
+    }
     this.src = source(p);
     if (checking() || !p.overlay) return;
     const level = p.level ?? "info";
@@ -98,11 +101,24 @@ export default class Toast extends View {
       .tooltip(label).accessibility_label(label).child(svg(`mods/${mod}/${icon}.svg`).size(14));
     const copy = (id, fn) => btn(id, this.copied === id ? "check" : "copy", this.copied === id ? "Copied" : id === "copy-all" ? "Copy all" : "Copy notification",
       (_e, cx) => fn(cx));
-    const turnPage = (id, icon, label, next) => btn(id, icon, label, (_e, cx) => {
+    const showPage = (next, row, cx) => {
       this.page = next;
       this.copied = null;
+      this.scroll.scroll_to_item(row);
       cx.notify();
-    }, "workspace-chrome");
+    };
+    const turnPage = (id, icon, label, next) => btn(id, icon, label, (_e, cx) => showPage(next, 0, cx), "workspace-chrome");
+    const scrollPage = ({ delta }, cx) => {
+      if (page !== this.page || Math.abs(delta.y) <= Math.abs(delta.x)) return;
+      const height = this.scroll.viewport_size().height;
+      if (!height) return;
+      const y = this.scroll.offset().y;
+      if (delta.y < 0 && page < lastPage && y + height >= this.scroll.content_size().height - 1) {
+        showPage(page + 1, 0, cx);
+      } else if (delta.y > 0 && page > 0 && y <= 1) {
+        showPage(page - 1, PAGE_SIZE - 1, cx);
+      }
+    };
     return v_flex().id("alerts").size_full().bg(t.popover).text_color(t.foreground)
       .child(h_flex().flex_none().px(16).py(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().font_semibold().text_size(14).child(list.length ? `Notifications (${list.length})` : "No notifications"))
@@ -116,7 +132,8 @@ export default class Toast extends View {
           .child(btn("clear", "trash", "Clear all notifications", () => { setShared(LOG, []); closeOverlay(p.overlay); })))
         .child(btn("close", "x", "Close history", () => closeOverlay(p.overlay))))
       .child(div().flex_none().px(16).py(6).text_size(11).text_color(t.dim).child("Latest 50 routine notices. Errors and warnings stay until dismissed or cleared."))
-      .child(v_flex().id(page ? `alerts-list-${page}` : "alerts-list").flex_1().min_h(0).overflow_y_scrollbar().px(16).py(8).gap(12)
+      .child(v_flex().id("alerts-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+        .on_scroll_wheel(scrollPage).px(16).py(8).gap(12)
         .children(list.slice(start, start + PAGE_SIZE).map((a, offset) => {
           const i = start + offset;
           const pane = find(a.target, allPanes);
