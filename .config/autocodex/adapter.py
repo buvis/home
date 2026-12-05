@@ -445,8 +445,10 @@ class CodexLoop(loop.Loop):
                 self._print_pause_help(state, path)
                 return 1
             if state.get("phase") == "done" and state.get("next_phase") == "":
-                print("autocodex: batch already drained", file=self.out)
-                return 0
+                # A batch another driver finished (an interactive run-autopilot session) leaves
+                # its drained state behind; archive it as autocodex archives its own, then go on.
+                self._archive_state(ap_dir)
+                print(f"autocodex: archived finished batch {state.get('prd') or ''}", file=self.out)
         return super()._schema_gate(ap_dir)
 
     def _print_pause_help(self, state: dict, state_path: Path) -> None:
@@ -677,11 +679,14 @@ class CodexLoop(loop.Loop):
         except OSError as error:
             print(f"autocodex: metrics write failed: {error}", file=self.err)
 
-    def _act_done(self, decision: dict, ap_dir: Path) -> int:
+    def _archive_state(self, ap_dir: Path) -> None:
         # Same batch reset as autoclaude; keep every session's raw evidence.
         reports = ap_dir / "reports"
         reports.mkdir(exist_ok=True)
         (ap_dir / "state.json").replace(reports / f"autocodex-{uuid.uuid4().hex}-state-final.json")
+
+    def _act_done(self, decision: dict, ap_dir: Path) -> int:
+        self._archive_state(ap_dir)
         print("autocodex: backlog drained", file=self.out)
         return 0
 

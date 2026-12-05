@@ -57,6 +57,22 @@ def test_unchanged_terminal_state_is_not_completion(harness: tuple) -> None:
     assert decision["signal"] != "done"
 
 
+def test_drained_batch_left_by_another_driver_is_archived_and_a_fresh_batch_starts(
+    harness: tuple,
+) -> None:
+    # An interactive run-autopilot session drains its batch but does not archive it; autocodex
+    # refused every later start ("batch already drained") until someone moved state.json by hand.
+    instance, ap, out = harness
+    store.init(ap / "state.json", {"phase": "done", "next_phase": "", "prd": "00006-old.md"})
+    drained = store.load(ap / "state.json")[0]
+    assert instance._schema_gate(ap) is None, "the gate lets the loop start a fresh batch"
+    assert not (ap / "state.json").exists()
+    archived = list((ap / "reports").glob("autocodex-*-state-final.json"))
+    assert len(archived) == 1
+    assert json.loads(archived[0].read_text()) == drained, "the finished state is kept whole"
+    assert "archived finished batch 00006-old.md" in out.getvalue()
+
+
 def test_false_completion_persists_pause(harness: tuple) -> None:
     instance, ap, _ = harness
     store.init(ap / "state.json", {"phase": "build", "next_phase": "build"})
