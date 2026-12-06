@@ -9,6 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, layout, agents, shared, setShared, spaces, panes, focused, watchFolder, exec, appHome, openOverlay, nextCommand, notify, checking, window } from "herdr";
 import { cleanupPlan, removeCheckout, checkTerminals } from "./cleanup.js";
+import { mergeBlock } from "./blocked.js";
 import { READ, location, gitFacts, prFacts, PR_DETAIL, checks, threads, tally, baseRef, prLook, reviewLook, forgeOf, Recent, createPr, creatingPr } from "./data.js";
 const COUNT_TTL = 5 * 60 * 1000; // the badges' counts are re-asked at most this often per repo
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
@@ -58,7 +59,7 @@ export default class ShipIt extends View {
       if (!this.back(cx)) return;
       // Pending checks move fast; settled ones are polled gently.
       const pending = tally(this.checks).pending > 0;
-      if (pending || (this.tick = (this.tick ?? 0) + 1) % 4 === 0) this.refreshPr(cx);
+      if (pending || this.waitsToMerge() || (this.tick = (this.tick ?? 0) + 1) % 4 === 0) this.refreshPr(cx);
     });
     cx.timer.every(60000, (cx) => { if (this.back(cx)) this.refreshCounts(cx); }); // checks its own 5-minute age limit
     // "ship-it.merge" comes back from the confirm dialog Ship opens.
@@ -254,6 +255,13 @@ export default class ShipIt extends View {
 
   // ---- shipping
 
+  // Local edit: an open PR the forge won't merge yet is polled as fast as pending
+  // checks, so a disabled Ship turns on by itself (a click can no longer re-ask).
+  waitsToMerge() {
+    const pr = this.pr?.pr;
+    return Boolean(pr?.state === "OPEN" && mergeBlock(pr, this.checks));
+  }
+
   // Why Ship can't merge now, or null when it can.
   shipBlock() {
     const p = this.pr;
@@ -263,7 +271,9 @@ export default class ShipIt extends View {
     if (pr.state === "MERGED") return "Already merged";
     if (pr.state === "CLOSED") return "The pull request is closed";
     if (pr.isDraft) return "Draft: mark it ready for review first";
-    if (pr.mergeable === "CONFLICTING" || pr.mergeStateStatus === "DIRTY") return `Conflicts with ${pr.baseRefName}`;
+    // Local edit: also off when branch rules block the merge (required checks, review, behind base).
+    const why = mergeBlock(pr, this.checks);
+    if (why) return why;
     if (this.merging) return "Merging…";
     return null;
   }
@@ -611,12 +621,15 @@ export default class ShipIt extends View {
     if (p?.kind !== "ok") return null;
     const pr = p.pr, look = prLook(pr), color = t[look.color] ?? t.muted;
     const target = shared("ship-it.target"), on = this.panel().open("ship-it-review") && target?.root === this.git?.root && target?.tab !== "checks";
+    // Local edit: an open PR the forge won't merge carries a "!" (red for conflicts) and says why on hover.
+    const why = pr.state === "OPEN" ? mergeBlock(pr, this.checks) : null;
     return h_flex().id("pr").h(26).px(9).gap(6).flex_none().items_center().rounded(6).cursor_pointer()
       .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.background).hover((s) => s.bg(t.hover))
-      .tooltip(`#${pr.number} ${pr.title} · open the review`).on_click(() => this.openReview("overview"))
+      .tooltip(`#${pr.number} ${pr.title} · ${why ?? "open the review"}`).on_click(() => this.openReview("overview"))
       .child(this.icon(look.icon, color, 13))
       .child(div().flex_none().text_color(t.muted).child(`#${pr.number}`))
-      .child(div().h(18).px(7).flex_none().flex().items_center().rounded(9).bg(color + "22").text_size(10.5).font_semibold().text_color(color).child(look.label));
+      .child(div().h(18).px(7).flex_none().flex().items_center().rounded(9).bg(color + "22").text_size(10.5).font_semibold().text_color(color).child(look.label))
+      .when(Boolean(why), (e) => e.child(this.icon("triangle-alert", why.startsWith("Conflicts") ? t.ansi1 : t.ansi3, 13)));
   }
 
   // The PR list needs a GitHub remote.

@@ -870,3 +870,34 @@ test("long worktree and PR names leave room for repository actions", async () =>
     assert.ok(control(tree, "ship"));
   }
 });
+
+test("a PR the forge will not merge turns Ship off and marks the PR button with the reason", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Strip} = await import("../ship-it/main.js");
+  const open = {number: 330, title: "Fix", state: "OPEN", isDraft: false, baseRefName: "master", mergeable: "MERGEABLE"};
+  const strip = Object.assign(new Strip(), {
+    width: 1450, loc: {cwd: "/work/app/src", on: null}, locKey: JSON.stringify(["/work/app/src", null]),
+    git: {repo: "app", root: "/work/app", sub: "/src", worktree: true},
+    checks: [{bucket: "pass"}, {bucket: "pending"}],
+    panel: () => ({has: () => true, open: () => false}), countOf: () => 0,
+  });
+  const control = (tree, id) => walk(tree).find(n => n.calls.some(([m, a]) => m === "id" && a[0] === id));
+  const tooltip = n => n.calls.find(([m]) => m === "tooltip")?.[1][0];
+  const marked = n => walk(n).some(k => k.path === "mods/ship-it/icons/triangle-alert.svg");
+  const render = (mergeStateStatus) => {
+    strip.pr = {kind: "ok", pr: {...open, mergeStateStatus}};
+    return expand(strip.render(makeCx()));
+  };
+
+  const blocked = render("BLOCKED"), why = "Merge blocked: 1 check still running";
+  assert.equal(control(blocked, "ship").on.on_click, undefined, "a blocked Ship takes no click");
+  assert.equal(tooltip(control(blocked, "ship")), why);
+  assert.ok(marked(control(blocked, "pr")));
+  assert.ok(tooltip(control(blocked, "pr")).endsWith(why));
+  assert.equal(strip.waitsToMerge(), true, "polled at the fast rate, so Ship turns on by itself");
+
+  const clean = render("CLEAN");
+  assert.ok(control(clean, "ship").on.on_click);
+  assert.equal(marked(control(clean, "pr")), false);
+  assert.equal(strip.waitsToMerge(), false);
+});

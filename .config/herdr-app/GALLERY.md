@@ -101,6 +101,15 @@ so errors land in the status bar log (my-toast, see below). data.js exports
 `backTo()`; createPr and the error paths in ship-it-review, -prs and -issues
 capture it before their first await, so each error's Go leads to the terminal
 the action started from.
+Local edit 2026-12-05: Ship is off, with the reason as its tooltip, when the
+forge will not merge: conflicts, `BLOCKED` (required checks or review) or
+`BEHIND`. The strip's PR button then carries a warning mark (red for
+conflicts) and the reason in its tooltip. The rule is `mergeBlock` in
+`blocked.js` (ours, not upstream); `UNSTABLE` and `UNKNOWN` do not block.
+While an open PR is blocked the strip asks the forge every 30 s (as for
+pending checks), so Ship turns on by itself. Redo after a merge: the import,
+`waitsToMerge` and its use in the 30 s timer, three lines in `shipBlock` and
+four in `prButton`. Tests: `node --test mods/ship-it/blocked.test.mjs mods/runway/ui.test.mjs`.
 
 ## Notification history (updated 2026-12-06)
 
