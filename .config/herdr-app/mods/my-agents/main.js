@@ -3,7 +3,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking, notify, nextCommand } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, checking, notify, nextCommand } from "herdr";
 import { DecisionDialog, DecisionInbox, decisionsButton, openDecisions } from "./decisions.js";
 
 function find(node, id) {
@@ -56,6 +56,14 @@ function duration(ms) {
 function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+}
+
+function helperChoices() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+  } catch {}
+  return {};
 }
 
 export default class Agents extends View {
@@ -249,18 +257,28 @@ export default class Agents extends View {
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
+    const choices = helperChoices();
+    const defaultFold = layoutOptions().helpers === "folded";
     const withKids = (a, i) => {
       const subs = collapsed ? [] : this.tree(all, a.address);
-      const r = row(a, i, subs);
-      if (this.folded.has(a.address)) return [r];
+      const blocked = subs.some(({ t }) => kidStatus(t, this.listed) === "blocked");
+      const saved = choices[a.address];
+      const folded = !blocked && (typeof saved === "boolean" ? saved : defaultFold);
+      const toggle = (_e, cx) => {
+        cx.stop_propagation();
+        if (blocked) return;
+        localStorage.setItem("helpers.folded", JSON.stringify({ ...helperChoices(), [a.address]: !folded }));
+        cx.notify();
+      };
+      const r = row(a, i, subs, folded, toggle);
+      if (folded) return [r];
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
-    const fold = (a, subs) => {
+    const fold = (a, subs, open, toggle) => {
       const sts = subs.map((s) => kidStatus(s.t, this.listed));
       const top = sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
-      const open = !this.folded.has(a.address);
       return div()
         .id(`fold-${a.address}`)
         .h(18)
@@ -273,11 +291,7 @@ export default class Agents extends View {
         .text_color(open ? t.dim : (t[top] ?? t.dim))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          open ? this.folded.add(a.address) : this.folded.delete(a.address);
-          cx.notify();
-        })
+        .on_click(toggle)
         .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
         .when(!open, (el) => el.child(String(subs.length)));
     };
@@ -296,7 +310,7 @@ export default class Agents extends View {
       return [a.address, [branch, space?.tabs.length > 1 ? tabName : null].filter(Boolean).join(" · ")];
     }));
 
-    const row = (a, i, subs = []) => {
+    const row = (a, i, subs, folded, toggle) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
@@ -352,16 +366,12 @@ export default class Agents extends View {
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
-          .when(subs.length > 0, el => el.on_click((_e, cx) => {
-            cx.stop_propagation();
-            this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
-            cx.notify();
-          })).child(pic)))
+          .when(subs.length > 0, el => el.on_click(toggle)).child(pic)))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().min_w(0).truncate().font_normal().text_color(t.foreground).child(name))
           .when(Boolean(more), el => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).tooltip(more).child(more))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
+        .when(subs.length > 0, el => el.child(fold(a, subs, !folded, toggle)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));

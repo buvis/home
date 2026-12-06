@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test, beforeEach } from "node:test";
 
@@ -26,7 +27,7 @@ function element(kind) {
 }
 const functions = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme",
   "shared", "setShared", "setAgentOrder", "openOverlay", "closeOverlay", "props", "window",
-  "layout", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "home",
+  "layout", "layoutOptions", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "home",
   "nextCommand", "appHome", "checking", "keys", "notify", "knownAgents"];
 globalThis.modPortTest = {
   element,
@@ -44,6 +45,7 @@ const modules = {
     export const div = () => globalThis.modPortTest.element("div"), image = div;
     export const svg = path => globalThis.modPortTest.element("svg").asset(path);`,
   "gpui-base": `export const v_flex = () => globalThis.modPortTest.element("column"), h_flex = () => globalThis.modPortTest.element("row");
+    export const Scrollbar = { horizontal: () => h_flex() };
     export const ScrollHandle = { new: () => ({
       viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
       offset: () => ({ y: 0 }), scroll_to_item() {},
@@ -62,8 +64,8 @@ const hooks = registerHooks({
       : next(name, context);
   },
 });
-const [Agents, Tabs, Folders, Toast, Status, NewMenu] = await Promise.all(
-  ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status", "my-new-menu"]
+const [Agents, Tabs, Folders, Toast, Status, NewMenu, Pane] = await Promise.all(
+  ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status", "my-new-menu", "my-pane"]
     .map(async name => (await import(`../mods/${name}/main.js`)).default),
 );
 hooks.deregister();
@@ -76,7 +78,7 @@ beforeEach(() => {
     setItem: (key, value) => { stored[key] = value; },
     removeItem: key => { delete stored[key]; },
   };
-  data = { props: {}, checking: false, keys: [], agents: [], terminals: [], panes: [], spaces: [], machines: [],
+  data = { props: {}, layoutOptions: {}, checking: false, keys: [], agents: [], terminals: [], panes: [], spaces: [], machines: [],
     focused: {}, shared: {}, settings: { zoom: 1 }, window: { platform: "macos" },
     layout: { id: "sidebar", size: { px: 268 } },
     theme: { done: "green", idle: "grey", dim: "dim", selected: "selected", muted: "muted", blocked: "red", working: "amber", accent: "blue" } };
@@ -104,6 +106,83 @@ const walk = root => root && typeof root === "object"
   ? [root, ...root.kids.flatMap(walk)] : [];
 const find = (root, id) => walk(root).find(node => node.styles.id?.[0] === id);
 const text = root => typeof root === "string" ? root : root?.kids?.map(text).join(" ") ?? "";
+
+test("narrow tab bars keep the active tab and new-tab button reachable", () => {
+  data.spaces = [{ active: true, tabs: [{ id: "tb1" }, { id: "tb2", active: true }] }];
+  const tabs = start(Tabs);
+  const scrolled = [];
+  tabs.scroll = { scroll_to_item: index => scrolled.push(index) };
+  let root = tabs.render();
+  assert.deepEqual(scrolled, [1]);
+  root.events.on_size_change({ width: 250 }, cx);
+  root = tabs.render();
+  assert.equal(find(root, "tab-scroll").kids.length, 2);
+  assert.ok(root.kids.includes(find(root, "tab-new")));
+  const panel = find(root, "panel-projects");
+  assert.equal(text(panel).trim(), "");
+  assert.equal(panel.styles.tooltip[0], "Projects");
+  panel.events.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "layout.show", { id: "panel" }]);
+  root.events.on_size_change({ width: 760 }, cx);
+  assert.match(text(find(tabs.render(), "panel-projects")), /Projects/);
+});
+
+test("a manual helper fold survives reload and yields temporarily to blocked helpers", () => {
+  family("working");
+  data.layoutOptions.helpers = "folded";
+  const click = (view) => find(view.render(), "fold-parent").events.on_click(null, { ...cx, stop_propagation() {} });
+  let view = start(Agents);
+  assert.equal(find(view.render(), "sub-child"), undefined);
+  click(view);
+  view = start(Agents);
+  assert.ok(find(view.render(), "sub-child"));
+  click(view);
+  data.layoutOptions.helpers = "show";
+  data.agents[1].status = "blocked";
+  assert.ok(find(view.render(), "sub-child"));
+  click(view);
+  data.agents[1].status = "working";
+  assert.equal(find(start(Agents).render(), "sub-child"), undefined);
+});
+
+test("both layouts set only the split gap and only the preview opts into program colors", () => {
+  const json = name => JSON.parse(readFileSync(new URL("../" + name, import.meta.url), "utf8"));
+  const node = (root, id) => root.id === id ? root : root.children?.map(child => node(child, id)).find(Boolean);
+  for (const name of ["buvis", "buvis-preview"]) {
+    const layout = json(`layouts/${name}.json`);
+    const options = layout.options;
+    assert.equal(options.helpers.default, "show");
+    assert.equal(options.pane_gaps.default, "8");
+    for (const gap of [0, 4, 8, 12]) assert.deepEqual(options.pane_gaps.set[gap], { main: { content: { pane: { gap } } } });
+    const main = node(layout, "main");
+    const pane = main.content.pane;
+    assert.equal(Boolean(pane.header.program_background), name === "buvis-preview");
+    if (pane.header.program_background) {
+      assert.equal(pane.radius, undefined);
+      assert.equal(pane.corners.outside, main.background);
+    }
+  }
+  const keys = json("keys.json");
+  assert.deepEqual(keys["layout:buvis-preview"], keys["layout:buvis"]);
+});
+
+test("only a lone or zoomed program colors its tab, with readable ink on its header", () => {
+  data.spaces = [{ active: true, tabs: [{ id: "tb1", active: true }] }];
+  const pane = { tab: "tb1", pane: "p1", focused: true, program_background: "#eeeeee" };
+  data.panes = [pane];
+  data.props = { pane: "p1" };
+  const tabs = start(Tabs);
+  const tab = () => find(tabs.render(), "tab-tb1");
+  assert.equal(tab().styles.bg[0], "#eeeeee");
+  assert.equal(tab().styles.text_color[0], "#000000");
+  const header = start(Pane).render();
+  assert.equal(header.styles.bg, undefined);
+  assert.equal(find(header, "ph-name-p1").styles.text_color[0], "#000000");
+  data.panes.push({ tab: "tb1", pane: "p2" });
+  assert.equal(tab().styles.bg[0], data.theme.raised);
+  Object.assign(pane, { zoomed: true, program_background: "#111111" });
+  assert.equal(tab().styles.text_color[0], "#ffffff");
+});
 
 test("unnamed tabs follow the running agent and return to the shell after exit", () => {
   const tab = { id: "tb1", name: "1", named: false };

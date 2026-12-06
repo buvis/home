@@ -1,0 +1,342 @@
+{
+  "id": "root",
+  "cloned_from": {
+    "name": "buvis",
+    "version": "0.1.20"
+  },
+  "options": {
+    "pane_gaps": {
+      "kind": "choice", "label": "Pane gaps", "description": "Space between split panes.", "default": "8",
+      "choices": [
+        { "value": "0", "label": "0 px" }, { "value": "4", "label": "4 px" },
+        { "value": "8", "label": "8 px" }, { "value": "12", "label": "12 px" }
+      ],
+      "set": {
+        "0": { "main": { "content": { "pane": { "gap": 0 } } } },
+        "4": { "main": { "content": { "pane": { "gap": 4 } } } },
+        "8": { "main": { "content": { "pane": { "gap": 8 } } } },
+        "12": { "main": { "content": { "pane": { "gap": 12 } } } }
+      }
+    },
+    "helpers": {
+      "kind": "choice", "label": "Helpers", "default": "show",
+      "description": "How helpers start in the Agents list. Each parent remembers your choice.",
+      "choices": [{ "value": "show", "label": "Show" }, { "value": "folded", "label": "Folded" }]
+    }
+  },
+  "title": "Buvis · Program colors",
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "brand",
+          "type": "block",
+          "content": {
+            "mod": "workspace-chrome"
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-lists",
+          "type": "column",
+          "children": [
+            {
+              "id": "spaces",
+              "type": "block",
+              "content": {
+                "mod": "my-space-folders"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            },
+            {
+              "id": "agents",
+              "type": "block",
+              "content": {
+                "mod": "my-agents"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            }
+          ]
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "workspace-chrome",
+            "props": {
+              "footer": true
+            }
+          },
+          "size": {
+            "px": 69
+          }
+        }
+      ],
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 480,
+      "background": "chrome",
+      "resizable": false
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "my-tabs"
+          },
+          "size": {
+            "px": 42
+          },
+          "window_drag": true
+        },
+        {
+          "id": "ship-it",
+          "type": "block",
+          "content": {
+            "mod": "ship-it"
+          },
+          "size": {
+            "px": 40
+          }
+        },
+        {
+          "id": "runway-count",
+          "type": "block",
+          "content": {
+            "mod": "runway",
+            "props": { "countOnly": true }
+          },
+          "size": { "px": 0 }
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "main",
+              "background": "canvas",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "my-pane"
+                    },
+                    "program_background": true,
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
+                  },
+                  "background": "background",
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "corners": { "radii": [10, 10, 10, 10], "outside": "canvas" },
+                  "gap": 8,
+                  "veil": 0.3,
+                  "lone": true
+                }
+              }
+            },
+            {
+              "id": "panel",
+              "type": "column",
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "filetree"
+                      }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "reviewer"
+                      }
+                    },
+                    {
+                      "id": "ship-it-review",
+                      "type": "block",
+                      "content": {
+                        "mod": "ship-it-review"
+                      }
+                    },
+                    {
+                      "id": "ship-it-prs",
+                      "type": "block",
+                      "content": {
+                        "mod": "ship-it-prs"
+                      }
+                    },
+                    {
+                      "id": "ship-it-issues",
+                      "type": "block",
+                      "content": {
+                        "mod": "ship-it-issues"
+                      }
+                    },
+                    {
+                      "id": "tab-notes",
+                      "type": "block",
+                      "content": {
+                        "mod": "tab-notes"
+                      }
+                    },
+                    {
+                      "id": "projects",
+                      "type": "block",
+                      "content": {
+                        "mod": "bim-projects"
+                      }
+                    },
+                    {
+                      "id": "runway",
+                      "type": "block",
+                      "content": {
+                        "mod": "runway"
+                      }
+                    }
+                  ],
+                  "active": "files"
+                }
+              ],
+              "size": {
+                "px": 368
+              },
+              "min": 280,
+              "max": 900,
+              "hidden": true
+            }
+          ],
+          "padding": 8,
+          "gap": 8
+        },
+        {
+          "id": "status-row",
+          "type": "row",
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "my-status"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "phone-alerts",
+              "type": "block",
+              "content": {
+                "mod": "pager"
+              },
+              "size": {
+                "px": 1
+              },
+              "min": 1
+            }
+          ],
+          "size": {
+            "px": 28
+          },
+          "resizable": false
+        }
+      ],
+      "resizable": false
+    }
+  ],
+  "background": "canvas",
+  "terminal_padding": [
+    14,
+    12
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "floating": [
+    {
+      "id": "nav",
+      "content": {
+        "mod": "nav"
+      },
+      "edge": "bottom",
+      "align": "end"
+    },
+    {
+      "id": "last-pane",
+      "content": {
+        "mod": "last-pane"
+      },
+      "edge": "bottom",
+      "align": "start"
+    },
+    {
+      "id": "reaper",
+      "content": {
+        "mod": "reaper"
+      },
+      "edge": "bottom",
+      "align": "center"
+    },
+    {
+      "id": "muster",
+      "content": {
+        "mod": "muster"
+      },
+      "edge": "top",
+      "align": "center"
+    },
+    {
+      "id": "keep-awake",
+      "content": {
+        "mod": "jig-keep-awake"
+      },
+      "edge": "top",
+      "align": "start"
+    }
+  ],
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "preview": "layouts/buvis-preview.svg",
+  "terminal_menu": "on-screen",
+  "link_handlers": [
+    "folio",
+    "beeline"
+  ],
+  "toast": "my-toast"
+}

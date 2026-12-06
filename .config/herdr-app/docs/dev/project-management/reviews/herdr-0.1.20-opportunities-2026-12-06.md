@@ -23,3 +23,9 @@ Reviewed 2026-12-06 on macOS. Both intervening releases shipped on December 3. C
 - All 359 Node tests in the 36 discovered mod and setup test files passed, zero skipped. Updated the terminal-menu test context to support its existing Tab key binding.
 - Herdr 0.1.20 checked all four changed mods successfully using its in-process fallback after launchd rejected checker submission. The checker reported storage and async task warnings for the popup mods.
 - Inspected a live screenshot of the tab bar and Agents sidebar. The buvis layout reported zero errors. Automated tests exercised agent launch and worktree lookup failures.
+
+## Follow-up on the buvis layout
+
+- **Pane gaps and helpers.** Settings → Look has two layout options. Split gaps default to 8 px and also accept 0, 4 and 12 px. Helpers start expanded by default. A parent remembers its manual fold choice. A blocked descendant temporarily expands the parent, including when a remote helper reports an error.
+- **Compact tabs.** The active tab scrolls into view. The + button sits beside the tab list and stays available when it overflows. At narrow widths Projects and Automations use labeled icons. Tested with the work column at 320 px.
+- **Color preview.** The separate **Buvis · Program colors** layout keeps the personal panels, keys, alert history and pager. Its headers pick readable text on the full-screen program's background. The active tab takes that color when the tab has one pane or a zoomed pane. Checked with Vim beside a shell and then zoomed. Restored the original layout, space, tab and focused pane.

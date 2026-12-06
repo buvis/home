@@ -20,6 +20,26 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
+function programInk(theme, background) {
+  const rgb = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16));
+  const linear = channel => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  const light = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+  const black = (light + 0.05) / 0.05;
+  const white = 1.05 / (light + 0.05);
+  const ink = black >= white ? 0 : 255;
+  const mix = weight => "#" + rgb.map(channel =>
+    Math.round(channel + (ink - channel) * weight).toString(16).padStart(2, "0")
+  ).join("");
+  const foreground = mix(1);
+  return {
+    ...theme, foreground, muted: foreground, dim: mix(0.78), hover: mix(0.12),
+    accent: foreground, working: foreground, blocked: foreground, done: foreground,
+  };
+}
+
 export default class Pane extends View {
   init() { this.hovered = false; }
 
@@ -42,9 +62,11 @@ export default class Pane extends View {
   }
 
   render(cx) {
-    const t = theme();
     const p = this.me();
     if (!p) return div();
+    const base = theme();
+    const background = p.program_background;
+    const t = background ? programInk(base, background) : base;
     const name = paneTitle(p);
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
@@ -55,11 +77,11 @@ export default class Pane extends View {
       .px(10)
       .gap(8)
       .items_center()
-      .bg(p.focused ? t.accent + "33" : t.background)
+      .when(!background, el => el.bg(p.focused ? t.accent + "33" : t.background))
       // 0.55: the layout's veil (0.3) fades the terminal below; the title must stay readable beside it.
-      .opacity(p.focused ? 1 : 0.55)
+      .opacity(p.focused || background ? 1 : 0.55)
       .border_b(1)
-      .border_color(p.focused ? t.accent : t.border)
+      .border_color(p.focused ? base.accent : base.border)
       .text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))

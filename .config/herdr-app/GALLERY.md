@@ -149,6 +149,12 @@ ID to herdr-core for the agent list. Jira workstream queues are in project intak
 
 ## Herdr 0.1.20 (2026-12-06)
 
+Settings → Look offers pane gaps (0, 4, 8 or 12 px) and the initial helper
+fold. A blocked helper opens its parent until the blockage clears. The tab
+bar keeps the active tab and + visible when panel captions collapse to icons.
+Select **Buvis · Program colors** to preview terminal-colored pane headers
+and a matching active tab for a single or zoomed pane. Select **buvis** to return.
+
 The agent launcher creates unnamed tabs. The tab bar follows the program and
 its agent title. Explicit tab names stay fixed. Agent status ages use the
 time reported by core. The worktree picker runs independent Git reads together

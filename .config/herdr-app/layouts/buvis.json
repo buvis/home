@@ -4,6 +4,26 @@
     "name": "my-main",
     "version": "0.1.13"
   },
+  "options": {
+    "pane_gaps": {
+      "kind": "choice", "label": "Pane gaps", "description": "Space between split panes.", "default": "8",
+      "choices": [
+        { "value": "0", "label": "0 px" }, { "value": "4", "label": "4 px" },
+        { "value": "8", "label": "8 px" }, { "value": "12", "label": "12 px" }
+      ],
+      "set": {
+        "0": { "main": { "content": { "pane": { "gap": 0 } } } },
+        "4": { "main": { "content": { "pane": { "gap": 4 } } } },
+        "8": { "main": { "content": { "pane": { "gap": 8 } } } },
+        "12": { "main": { "content": { "pane": { "gap": 12 } } } }
+      }
+    },
+    "helpers": {
+      "kind": "choice", "label": "Helpers", "default": "show",
+      "description": "How helpers start in the Agents list. Each parent remembers your choice.",
+      "choices": [{ "value": "show", "label": "Show" }, { "value": "folded", "label": "Folded" }]
+    }
+  },
   "type": "row",
   "children": [
     {

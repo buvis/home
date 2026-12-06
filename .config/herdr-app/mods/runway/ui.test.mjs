@@ -13,6 +13,8 @@ const HERDR_SOURCE = HERDR.map((n) => `export function ${n}(...a) { return globa
 const KIT_SOURCE = `const k = globalThis.__kit; export const View = k.View; export const div = k.div;
   export const svg = k.svg; export const image = k.image;`;
 const BASE_SOURCE = `const k = globalThis.__kit; export const v_flex = k.v_flex; export const h_flex = k.h_flex;
+  export const Scrollbar = { horizontal: () => h_flex() };
+  export const ScrollHandle = { new: () => ({scroll_to_item() {}}) };
   export const Input = k.Input; export const InputState = k.InputState;`;
 const MODULES = {herdr: HERDR_SOURCE, "gpui-kit": KIT_SOURCE, "gpui-base": BASE_SOURCE};
 registerHooks({
@@ -811,7 +813,9 @@ test("the lower strip toggles the active tab's notes outside a repo at narrow wi
   globalThis.__herdr.layout = () => panel;
   const strip = Object.assign(new Strip(), {width: 620, locKey: JSON.stringify(["/work/app/src", null])});
   const notesIcon = tree => walk(tree).find(n => n.path === "mods/tab-notes/notes.svg");
-  const tabs = Object.assign(new Tabs(), {panels: {s1: null}, space: "s1"});
+  const tabs = new Tabs();
+  tabs.init();
+  Object.assign(tabs, {panels: {s1: null}, space: "s1"});
   assert.equal(notesIcon(expand(tabs.render())), undefined);
   const notes = () => walk(expand(strip.render(makeCx()))).find(n => n.on.on_click && notesIcon(n));
   assert.equal(norm(notes()), "");
