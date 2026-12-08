@@ -24,6 +24,7 @@
 "pipx:pybooklid" = { version = "latest", uvx_args = "--managed-python --python 3.15" }
 "pipx:pynvim" = { version = "latest", uvx_args = "--managed-python --python 3.15" }
 "pipx:ruff" = { version = "latest", uvx_args = "--managed-python --python 3.15" }
+"pipx:visidata" = { version = "latest", uvx_args = "--managed-python --python 3.15" }
 "pipx:yamllint" = { version = "latest", uvx_args = "--managed-python --python 3.15" }
 ast-grep = "latest"
 awscli = { version = "latest", symlink_bins = "true" }
