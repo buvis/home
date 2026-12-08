@@ -1,0 +1,47 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event Notification; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event PostToolUse; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event SessionEnd; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event SessionStart; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ],
+    "Stop": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event Stop; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "command": "if [ -x \"$HOME/.local/bin/moshi-hook\" ]; then \"$HOME/.local/bin/moshi-hook\" copilot-hook --event UserPromptSubmit; fi",
+        "timeoutSec": 10,
+        "type": "command"
+      }
+    ]
+  },
+  "version": 1
+}

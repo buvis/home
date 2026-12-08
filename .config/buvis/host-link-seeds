@@ -1,0 +1,2 @@
+.local/.copilot/settings.json => .config/buvis/seeds/copilot-settings.json
+.local/.copilot/hooks/moshi-hooks.json => .config/buvis/seeds/copilot-moshi-hooks.json

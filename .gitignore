@@ -108,6 +108,12 @@
 .local/share/agents/
 # Machine-local twins of tracked ~/.config files (e.g. shell-hooks/tasks.yaml); never public.
 .local/.config/
+.local/.copilot/
+.local/.kiro/
+.copilot/settings.json
+.copilot/hooks/moshi-hooks.json
+.kiro/settings/mcp.json
+.kiro/settings/permissions.yaml
 .playbooks/.vault-pwd
 .ropeproject
 .ruff_cache

@@ -1,0 +1,4 @@
+.copilot/settings.json => .local/.copilot/settings.json
+.copilot/hooks/moshi-hooks.json => .local/.copilot/hooks/moshi-hooks.json
+.kiro/settings/mcp.json => .local/.kiro/settings/mcp.json
+.kiro/settings/permissions.yaml => .local/.kiro/settings/permissions.yaml
