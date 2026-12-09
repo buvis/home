@@ -440,3 +440,19 @@ start_qwen() {
     --no-log-timestamps 2>&1 |
     gawk '{ print strftime("%H:%M:%S"), $0; fflush() }'
 }
+
+start_gemma() {
+  # Serves the model that passed the gems PRD 00153 bim tx qualification
+  # (2026-12-06) on :8080, with the flags of that run. Homebrew llama-server:
+  # the llama-cpp-head build links the removed openssl@3 and does not start.
+  llama-server \
+    -hf unsloth/gemma-4-31B-it-GGUF:UD-Q4_K_XL \
+    --temp 0.1 \
+    --ctx-size 32768 \
+    --flash-attn on \
+    --cache-type-k q8_0 --cache-type-v q8_0 \
+    --jinja \
+    --port 8080 \
+    --no-log-timestamps 2>&1 |
+    gawk '{ print strftime("%H:%M:%S"), $0; fflush() }'
+}
