@@ -74,6 +74,9 @@ self_test() {
   [[ $out == *"▸ echo G2"* && $out == *$'\nG2'* ]] || { echo "self-test: block run failed: $out" >&2; exit 1; }
   [[ $out == *"log:   $tmp/.local/state/shell-hooks/f.log"* && "$(<"$tmp/.local/state/shell-hooks/e.log")" == *E1*E2* ]] || { echo "self-test: log failed: $out" >&2; exit 1; }
   [[ "$(<"$tmp/.local/state/shell-hooks/f.last")" == *" 4" ]] || { echo "self-test: list run rc not stamped" >&2; exit 1; }
+  printf 'tasks:\n  t: {every: 1d, run: sleep 2}\n' > "$tmp/.config/shell-hooks/tasks.yaml"
+  out="$(PATH="$yq_dir:$PATH" HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_STATE_HOME=$tmp/.local/state python3 -c 'import pty,sys;pty.spawn(sys.argv[1:])' "$0" t 2>&1 </dev/null)"
+  [[ $out == *$'\e]2;⏳ t '* && $out == *$'\e]9;4;3'* && $out != *"⏳ "[0-9]*"s"$'\e[K'* && $out != *$'\r\e[K⏳'* ]] || { echo "self-test: ticker must use title/progress, not the cursor line: $out" >&2; exit 1; }
   rm -rf "$tmp"
   echo "self-test ok"
 }
@@ -113,9 +116,9 @@ if [[ -t 1 ]]; then
   good=$'\e[1;38;2;253;246;227;48;2;133;153;0m'   # #859900
   bad=$'\e[1;38;2;253;246;227;48;2;220;50;47m'    # #dc322f
   warn=$'\e[1;38;2;253;246;227;48;2;203;75;22m'   # #cb4b16
-  off=$'\e[0m' cr=$'\r\e[K'
+  off=$'\e[0m'
 else
-  hl='' good='' bad='' warn='' off='' cr=''
+  hl='' good='' bad='' warn='' off=''
 fi
 # Failure notices go to stderr, so color them by stderr's tty, not stdout's.
 if [[ -t 2 ]]; then
@@ -130,16 +133,19 @@ fail_notice() {
     "$ebad" "$1" "$eoff" "$log" "$ecmd" "$name" "$eoff" >&2
 }
 
-# Run one command: output goes to the terminal and $log; on a tty an elapsed-seconds
-# ticker shows the step is alive, and every output line clears it first.
-# ponytail: a tick can land between the clear and the line, leaving "⏳ Ns" in front of it once
+# Run one command: output goes to the terminal and $log. On a tty an elapsed-seconds
+# ticker shows the step is alive. It never writes at the cursor, so a prompt the task
+# draws on /dev/tty and the user's typing stay intact. It sets the window title (OSC 2)
+# and the terminal's indeterminate progress state (OSC 9;4; ignored where unsupported).
 run_step() {
-  local t0=$SECONDS ticker='' l
-  [[ -n $cr ]] && { while sleep 1; do printf '%s⏳ %ds' "$cr" $((SECONDS - t0)); done & ticker=$!; }
-  bash -c "$1" 2>&1 | tee -a "$log" | while IFS= read -r l || [[ -n $l ]]; do printf '%s%s\n' "$cr" "$l"; done
+  local t0=$SECONDS ticker=''
+  if [[ -t 1 ]]; then
+    { while sleep 1; do printf '\e]2;⏳ %s %ds\a\e]9;4;3\a' "$name" $((SECONDS - t0)); done; } & ticker=$!
+  fi
+  bash -c "$1" 2>&1 | tee -a "$log"
   local rc=${PIPESTATUS[0]}
   [[ -n $ticker ]] && { kill "$ticker"; wait "$ticker"; } 2>/dev/null
-  printf '%s' "$cr"
+  [[ -t 1 ]] && printf '\e]2;\a\e]9;4;0\a'
   return "$rc"
 }
 
