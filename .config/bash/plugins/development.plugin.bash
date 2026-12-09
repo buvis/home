@@ -429,7 +429,9 @@ autocodex() {
 start_qwen() {
   # Serves the promoted default (qualified 2026-08-31) on :8002, matching
   # ~/.pi/agent/models.json provider llamacpp8002. No --alias, ever.
-  "$HOME/.local/share/llama-cpp-head/bin/llama-server" \
+  # Homebrew llama-server since 2026-12-09: the llama-cpp-head build links the
+  # removed openssl@3 and does not start.
+  llama-server \
     -hf unsloth/Qwen3.8-27B-GGUF:UD-Q6_K_XL \
     --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.00 \
     --ctx-size 131072 \
