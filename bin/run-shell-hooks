@@ -74,9 +74,29 @@ self_test() {
   [[ $out == *"▸ echo G2"* && $out == *$'\nG2'* ]] || { echo "self-test: block run failed: $out" >&2; exit 1; }
   [[ $out == *"log:   $tmp/.local/state/shell-hooks/f.log"* && "$(<"$tmp/.local/state/shell-hooks/e.log")" == *E1*E2* ]] || { echo "self-test: log failed: $out" >&2; exit 1; }
   [[ "$(<"$tmp/.local/state/shell-hooks/f.last")" == *" 4" ]] || { echo "self-test: list run rc not stamped" >&2; exit 1; }
-  printf 'tasks:\n  t: {every: 1d, run: sleep 2}\n' > "$tmp/.config/shell-hooks/tasks.yaml"
-  out="$(PATH="$yq_dir:$PATH" HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_STATE_HOME=$tmp/.local/state python3 -c 'import pty,sys;pty.spawn(sys.argv[1:])' "$0" t 2>&1 </dev/null)"
-  [[ $out == *$'\e]2;⏳ t '* && $out == *$'\e]9;4;3'* && $out != *"⏳ "[0-9]*"s"$'\e[K'* && $out != *$'\r\e[K⏳'* ]] || { echo "self-test: ticker must use title/progress, not the cursor line: $out" >&2; exit 1; }
+  # Ticker under a pty: it ticks on silence, and stays quiet once a prompt is up (on
+  # /dev/tty or as a partial line on the pipe) until the answer, sent after 3.5 s.
+  printf 'tasks:\n  t: {every: 1d, run: "sleep 2.5; echo done"}\n  p: {every: 1d, run: "printf Q1: >/dev/tty; read a; echo got=$a"}\n  q: {every: 1d, run: "printf Q2:; read a; echo got=$a"}\n' > "$tmp/.config/shell-hooks/tasks.yaml"
+  for k in t p q; do
+    out="$(PATH="$yq_dir:$PATH" HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_STATE_HOME=$tmp/.local/state python3 -c '
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[1], sys.argv[1:])
+buf, t0, sent = b"", time.time(), False
+while True:
+    if select.select([fd], [], [], 0.2)[0]:
+        try: d = os.read(fd, 4096)
+        except OSError: break
+        if not d: break
+        buf += d
+    if not sent and time.time() - t0 > 3.5: os.write(fd, b"y\n"); sent = True
+sys.stdout.write(buf.decode())' "$0" "$k" 2>&1 </dev/null)"
+    case $k in
+      t) [[ $out == *"⏳ 1s"* && $out == *done* ]] || { echo "self-test: ticker did not tick on silence: $out" >&2; exit 1; } ;;
+      *) l=${out#*Q?:}; l=${l%%got=y*}
+         [[ $out == *got=y* && $l != *⏳* ]] || { echo "self-test: ticker drew over the $k prompt: $out" >&2; exit 1; } ;;
+    esac
+  done
   rm -rf "$tmp"
   echo "self-test ok"
 }
@@ -133,20 +153,41 @@ fail_notice() {
     "$ebad" "$1" "$eoff" "$log" "$ecmd" "$name" "$eoff" >&2
 }
 
-# Run one command: output goes to the terminal and $log. On a tty an elapsed-seconds
-# ticker shows the step is alive. It never writes at the cursor, so a prompt the task
-# draws on /dev/tty and the user's typing stay intact. It sets the window title (OSC 2)
-# and the terminal's indeterminate progress state (OSC 9;4; ignored where unsupported).
+# Run one command: output goes to the terminal and $log. On a tty, one loop both
+# forwards output and, after each silent second, redraws "⏳ Ns" at column 0 (cursor
+# left at column 0, so later text overwrites it). The ticker goes quiet for the rest of
+# the step once the step may be prompting: a partial line waits on the pipe, or someone
+# else wrote to the tty (a prompt on /dev/tty bypasses the pipe; the tty's mtime moves
+# past $mark, which is touched after each of our own writes). Typed input doesn't move it.
 run_step() {
-  local t0=$SECONDS ticker=''
+  local t0=$SECONDS l mid='' quiet='' tty='' mark="$state/.mark"
   if [[ -t 1 ]]; then
-    { while sleep 1; do printf '\e]2;⏳ %s %ds\a\e]9;4;3\a' "$name" $((SECONDS - t0)); done; } & ticker=$!
+    { tty=$(tty 0<&3) || tty=''; } 3>&1
   fi
-  bash -c "$1" 2>&1 | tee -a "$log"
-  local rc=${PIPESTATUS[0]}
-  [[ -n $ticker ]] && { kill "$ticker"; wait "$ticker"; } 2>/dev/null
-  [[ -t 1 ]] && printf '\e]2;\a\e]9;4;0\a'
-  return "$rc"
+  if [[ -z $tty ]]; then
+    bash -c "$1" 2>&1 | tee -a "$log"
+    return "${PIPESTATUS[0]}"
+  fi
+  touch "$mark"
+  bash -c "$1" 2>&1 | tee -a "$log" | while :; do
+    if IFS= read -r -t 1 l; then
+      if [[ -n $mid ]]; then printf '%s\n' "$l"; else printf '\r\e[K%s\n' "$l"; fi
+      mid='' quiet=''; touch "$mark"
+    elif (( $? <= 128 )); then                        # EOF
+      if [[ -n $l ]]; then [[ -n $mid ]] || printf '\r\e[K'; printf '%s\n' "$l"
+      elif [[ -n $mid ]]; then printf '\n'
+      elif [[ -z $quiet ]]; then printf '\r\e[K'; fi  # wipe the last tick, never a prompt
+      break
+    elif [[ -n $l ]]; then                            # partial line, likely a prompt: show it, stop ticking
+      [[ -n $mid ]] || printf '\r\e[K'; printf '%s' "$l"
+      mid=1 quiet=1
+    elif [[ -z $quiet && $tty -nt $mark ]]; then
+      quiet=1                                         # foreign write to the tty, likely a prompt
+    elif [[ -z $quiet ]]; then
+      printf '\e[K⏳ %ds\r' $((SECONDS - t0)); touch "$mark"
+    fi
+  done
+  return "${PIPESTATUS[0]}"
 }
 
 # bar <color> <text>: heavy 60-column rule; header and completion line share it.
