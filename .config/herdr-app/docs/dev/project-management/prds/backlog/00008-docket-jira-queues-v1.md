@@ -100,7 +100,7 @@ Read-only calls to Jira Cloud REST v3 with `fetch`. No helper program, no downlo
 #### Feature: Jira button and Ctrl-Q entry
 - **Description**: Open the panel.
 - **Inputs**: `my-tabs` button row, `MOD_ITEMS`, `palette`.
-- **Outputs**: a Jira button beside Projects and Notes; Ctrl-Q `m` then `j`.
+- **Outputs**: a Jira button beside Projects; Ctrl-Q `m` then `j`.
 - **Behavior**: The button is a `panelButton("docket", "Jira", "mods/docket/docket.svg")`; `"docket"` joins the `enabled` list so the per-space panel memory restores it. `layouts/buvis.json` gets a `docket` block (`{"mod": "docket"}`) in `panel-body`. `MOD_ITEMS` gets `[["j"], "jira", open("docket")]` and `palette` gets `{ "title": "Jira", "command": "mod.open", "args": { "name": "docket" }, "words": "jira tickets queue" }`. (Premise: `mods/my-tabs` is the layout's tab bar and `j` is unused in `MOD_ITEMS`; re-check both at execution, and skip and report if either fails. The idea's wording "beside Runway" is wrong: the Runway button sits in the ship-it strip, not in `my-tabs`.)
 
 ## Structural Decomposition
@@ -140,7 +140,7 @@ GALLERY.md
 - **Exports**: `loadConfig(read)`, `createClient({ config, fetch, now })`, `JiraError`.
 - **Location**: `mods/docket/jira.js`
 - New symbols: `loadConfig`, `createClient`, `JiraError`, `filterId`, `jira.test.mjs`, `config_missing_token_names_the_file`, `config_missing_site_names_jira_json`, `config_invalid_json_is_not_ok`, `call_sends_basic_auth`, `call_401_says_token_expired_and_names_file`, `call_429_backs_off_60_then_120_then_resets_on_success`, `call_during_backoff_sends_no_request`, `search_uses_filter_jql_and_page_token`, `search_next_is_null_on_last_page`, `search_reads_status_category_and_assignee`
-- New symbols: `nextPageToken`, `status.statusCategory.key`, `codeBlock`, `hardBreak`
+- New symbols: `nextPageToken`, `status.statusCategory.key`, `indeterminate`, `codeBlock`, `hardBreak`
 
 ### Module: docket queues
 - **Maps to capability**: Queue panel
@@ -198,7 +198,7 @@ GALLERY.md
 **Goal**: Reach the panel from the tab bar and Ctrl-Q.
 
 **Tasks**:
-- [ ] Wire `mods/my-tabs/main.js`, `layouts/buvis.json`, `mods/prefix/main.js`, `mods/prefix/mod.json` (depends on: Phase 1) - Acceptance: `node --test mods/prefix/palette.test.mjs` passes and `herdr-app check mods/my-tabs` exits 0. Premise: `rg -c "panelButton\(" mods/my-tabs/main.js` is 3 (the definition plus two buttons) and `rg -c '"j"' mods/prefix/main.js` finds no existing `j` key in `MOD_ITEMS`; if not, skip and report. Read each file again just before editing (other sessions edit this home).
+- [ ] Wire `mods/my-tabs/main.js`, `layouts/buvis.json`, `mods/prefix/main.js`, `mods/prefix/mod.json` (depends on: Phase 1) - Acceptance: `node --test mods/prefix/palette.test.mjs` passes and `herdr-app check mods/my-tabs` exits 0. Premise: `rg -c 'panelButton\("' mods/my-tabs/main.js` is 1 (the Projects button) and `rg -c '\[\["j"\]' mods/prefix/main.js` finds nothing; if not, skip and report. Read each file again just before editing (other sessions edit this home).
 - [ ] Extend `tests/window-hidden.test.mjs` to cover `docket` (depends on: Phase 1) - Acceptance: `node --test tests/window-hidden.test.mjs` passes. Premise: `rg -c "LOADED" tests/window-hidden.test.mjs` is at least 1; the test edit only adds `docket` to its lists.
 - [ ] Document in `AGENTS.local.md` (config file locations, the `my-tabs` button, the Ctrl-Q entry) and `GALLERY.md` (Docket is own code, not a gallery mod) (depends on: Phase 1) - Acceptance: `rg -c "jira-cloud-token" AGENTS.local.md` is at least 1 and `rg -c "Docket" GALLERY.md` is at least 1.
 
