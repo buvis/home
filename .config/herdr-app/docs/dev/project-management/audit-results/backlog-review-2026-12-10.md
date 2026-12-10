@@ -1,6 +1,6 @@
 # Backlog review - home/.config/herdr-app - 2026-12-10
 
-Verdict: NO-GO (13 Blocking open)
+Verdict: GO (0 Blocking open in `backlog/`, after the decision walk of 2026-12-10). 00008 is the only PRD in `backlog/`. 00009 to 00014 are on HOLD for attended builds, with 11 Blocking findings to fix before those builds (the HOLD closes the attended-phase finding).
 
 Mode: report-only (steps 1-7). No PRD was edited. Reviewed tree: the clone at
 `~/git/src/github.com/buvis/home/.config/herdr-app` (HEAD `cea82a4a`, clean).
@@ -10,13 +10,13 @@ The live home `~/.config/herdr-app` was read for context only.
 
 | # | PRD | template | lines | subsystems | depends on | verdict |
 |---|---|---|---|---|---|---|
-| 00008 | docket-jira-queues-v1 | standard | 223 | new `mods/docket`, `my-tabs`, `prefix`, layout | none stated; inferred: 00009-00011 (lib, roster, kit) | FIX |
-| 00009 | shared-mod-lib-v1 (A) | standard | 291 | `lib/`, `bin/sync-lib`, `tests/harness`, runway, ship-it family, 3 own mods, 13 test loaders | 00007 (`eligibility`) | HOLD (attended) + split |
-| 00010 | roster-agent-popup-v1 (B) | standard | 226 | new `mods/roster`, lib, runway, issues, PRs | 00009 | HOLD (attended) |
-| 00011 | mod-ui-kit-v1 (C1) | standard | 220 | lib kit, 5 panels, PRD 00008 text | 00010 | HOLD (attended) |
-| 00012 | panel-status-signals-v1 (C2) | standard | 239 | lib status + `ListPanel`, PRs, issues | 00011 | HOLD (attended) |
-| 00013 | clone-mods-shared-lib-v1 (D) | standard | 164 | `bin/local-edits.mjs`, 2 clones | 00012 | HOLD (attended) |
-| 00014 | gallery-mods-shared-lib-v1 (E) | standard | 214 | 6 gallery/fork mods, `bin/hmod-merge.test.ts` | 00013 | HOLD (attended) |
+| 00008 | docket-jira-queues-v1 | standard | 223 | new `mods/docket`, `my-tabs`, `prefix`, layout | none stated; inferred: 00009-00011 (lib, roster, kit) | READY (fixed 2026-12-10) |
+| 00009 | shared-mod-lib-v1 (A) | standard | 291 | `lib/`, `bin/sync-lib`, `tests/harness`, runway, ship-it family, 3 own mods, 13 test loaders | 00007 (`eligibility`) | HOLD (attended), moved to `hold/`; split candidate |
+| 00010 | roster-agent-popup-v1 (B) | standard | 226 | new `mods/roster`, lib, runway, issues, PRs | 00009 | HOLD (attended), moved to `hold/` |
+| 00011 | mod-ui-kit-v1 (C1) | standard | 220 | lib kit, 5 panels, PRD 00008 text | 00010 | HOLD (attended), moved to `hold/` |
+| 00012 | panel-status-signals-v1 (C2) | standard | 239 | lib status + `ListPanel`, PRs, issues | 00011 | HOLD (attended), moved to `hold/` |
+| 00013 | clone-mods-shared-lib-v1 (D) | standard | 164 | `bin/local-edits.mjs`, 2 clones | 00012 | HOLD (attended), moved to `hold/` |
+| 00014 | gallery-mods-shared-lib-v1 (E) | standard | 214 | 6 gallery/fork mods, `bin/hmod-merge.test.ts` | 00013 | HOLD (attended), moved to `hold/` |
 
 All seven use the `standard.md` headings in order. Frontmatter keys are all recognized.
 No stray file in `backlog/`. Numbers are unique across `prds/`, `intake/` and `discovery/`
@@ -116,3 +116,22 @@ Applied 2026-12-10 by a fix pass. Scope: Blocking findings that need no author d
 - [00010] `rosterHeight(choices)` and the `tips` prop: deferred. The PRD is on HOLD.
 - [00012] `SKIPPED` unresolved: deferred. The PRD is on HOLD.
 - The 7 other Blocking findings need the author and were not touched.
+
+### Decision walk 2026-12-10
+
+The user made these decisions. An apply pass made the edits. Checks after the edits: `ground_prd.py` on `backlog/` gives 0 `missing` and 0 `unresolved` (108 `declared-new`, 96 `ok`); `check_links.py` gives no row in 00008, and the rows of the held PRDs are the same as before, at their `hold/` paths.
+
+- H1, HOLD for attended builds: applied. `git mv` moved 00009, 00010, 00011, 00012, 00013 and 00014 from `prds/backlog/` to `prds/hold/`; their text is unchanged. Reason: each PRD ends with an attended phase (a click list for the user, screenshots of the live window), which an unattended loop cannot run.
+- H2, 00008 "Start an agent" uses the Issues pattern: applied. Each row gets one `Solve` button (id `ticket-send-to-agent-<key>`) that opens Runway's agent popup with the reply key `docket.pick`; `takePick` starts the picked agent on the row that asked. The rules are copied from `mods/ship-it-issues/main.js` and cited by line (:19, :27, :83-97, :103, :227, :237-253): an answer is used once, only while it is fresh (5 s) and only while its row is still listed; "No sandbox" maps to `run-agent --no-sandbox`. New panel test `panel_solve_opens_runway_agent_popup_and_starts_the_chosen_agent_once` is in the task Acceptance and the tree. It follows the Issues test at `mods/runway/ui.test.mjs:710` and keeps the PRD's `panel_` prefix, so the `panel_` filter selects it. A second `- New symbols:` line in Module: docket panel names `docket.pick` and the test. The PRD had no open question on the agent choice; this closes the Blocking finding "[00008] B contract".
+
+To do before an attended build (findings not fixed):
+
+- [00009] The citation of PRD 00007 on line 10 points at a file that git deleted. The `eligibility:` check reads `prds/done/`, which is not tracked in git.
+- [00010, 00011] The text would remove the shipped PR fix actions (`FIX_ACTIONS`, `fixMode`, `startFix`). This is a goal reversal. Design how a fix action starts before the build.
+- [00011] The Runway citations are stale. `mods/runway/help.js` holds `tint` and `ringOf`.
+- [00014] `mods/worktreeinclude` is not tracked in git. Its merge task needs a person.
+- The six items that the fix pass deferred above (00009: three, 00010: two, 00012: one) also stay open.
+
+Note for a later build:
+
+- Docket (00008) copies the Issues Solve popup. When 00011 is built, Docket must migrate to the kit. So 00008 does not wait for 00011, and the reshape "gate 00008 after 00011" is not applied.
