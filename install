@@ -356,6 +356,20 @@ else
   fi
 fi
 
+# Install Herdr app (macOS only; the app keeps itself and herdr-core current)
+if [ "$OS" = "macos" ]; then
+  if command -v herdr-app >/dev/null 2>&1 || [ -d /Applications/Herdr.app ] || [ -d "$HOME/Applications/Herdr.app" ]; then
+    info "Herdr app already installed, skipping"
+  else
+    info "Installing Herdr app..."
+    if curl -fsSL https://releases.herdr.dev/app/install.sh | sh; then
+      info "Herdr app installed"
+    else
+      info "warning: Herdr app installation failed, continuing"
+    fi
+  fi
+fi
+
 # Private configs (cellar)
 CELLAR="$HOME/git/src/github.com/buvis/cellar"
 if [ -d "$CELLAR" ]; then

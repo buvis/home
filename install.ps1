@@ -245,6 +245,22 @@ try {
     info "Continuing with dotfiles setup"
 }
 
+# Install Herdr app
+$herdrDir = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
+if ((Get-Command herdr-app -ErrorAction SilentlyContinue) -or (Test-Path $herdrDir)) {
+    info "Herdr app already installed, skipping"
+} else {
+    info "Installing Herdr app..."
+    try {
+        powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
+        if ($LASTEXITCODE -ne 0) { throw "installer exited with $LASTEXITCODE" }
+        info "Herdr app installed"
+    } catch {
+        info "warning: Herdr app installation failed: $_"
+        info "Continuing with dotfiles setup"
+    }
+}
+
 # Private configs (cellar)
 $Cellar = Join-Path $HOME "git/src/github.com/buvis/cellar"
 if (Test-Path $Cellar) {
