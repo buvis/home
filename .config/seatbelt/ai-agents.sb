@@ -96,6 +96,16 @@
 (deny file-read* (literal (string-append (param "_HOME") "/.zhistory")))
 (deny file-read* (subpath (string-append (param "_HOME") "/.zsh")))
 
+;; -- Machine-local secrets --
+;; run-agent reads claude-setup-token before the sandbox starts; agents read
+;; nothing here. One exception: notify.py --send (warrant pings, autopilot
+;; alerts) runs inside the sandbox and signs in to ntfy with ntfy-credentials.
+(deny file-read*
+  (require-all
+    (subpath (string-append (param "_HOME") "/.local/secrets"))
+    (require-not (literal (string-append (param "_HOME") "/.local/secrets/ntfy-credentials")))
+  ))
+
 ;; -- macOS Sensitive Data --
 ;; Allowed to enable macOS Security framework (Keychain) for tool authentication (e.g., Claude login)
 (allow file-read* (subpath (string-append (param "_HOME") "/Library/Keychains")))
