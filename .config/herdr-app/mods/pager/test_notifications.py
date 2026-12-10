@@ -1,7 +1,6 @@
 """Verify presence probes and phone delivery without real notifications."""
 
 import base64
-import json
 import subprocess
 import unittest
 import urllib.error
@@ -46,18 +45,13 @@ class NotificationTests(unittest.TestCase):
         ):
             self.assertFalse(notifications.screensaver_active())
 
-    def test_phone_delivery_reads_only_herdr_config(self) -> None:
-        config = {
-            "url": "https://ntfy.example/",
-            "topic": "test",
-            "credentials": "user:pass",
-        }
+    def test_phone_delivery_signs_in_with_the_one_credentials_file(self) -> None:
         with (
             patch.object(
                 notifications.Path,
                 "read_text",
                 autospec=True,
-                return_value=json.dumps(config),
+                return_value="user:pass\n",
             ) as read,
             patch.dict(notifications.os.environ, {}, clear=True),
             patch.object(
@@ -66,9 +60,14 @@ class NotificationTests(unittest.TestCase):
         ):
             send.return_value.__enter__.return_value.status = 200
             self.assertTrue(notifications.send_ntfy("Title", "Message"))
-            read.assert_called_once_with(notifications.CONFIG_PATH, encoding="utf-8")
+            read.assert_called_once_with(
+                notifications.CREDENTIALS_PATH, encoding="utf-8"
+            )
             request = send.call_args.args[0]
-            self.assertEqual(request.full_url, "https://ntfy.example/test")
+            self.assertEqual(
+                request.full_url,
+                f"{notifications.NTFY_URL}/{notifications.NTFY_TOPIC}",
+            )
             self.assertEqual(request.data, b"Message")
             self.assertEqual(request.get_header("Authorization"), "Basic dXNlcjpwYXNz")
             self.assertEqual(request.get_header("User-agent"), "herdr-pager/1.0")
@@ -79,9 +78,7 @@ class NotificationTests(unittest.TestCase):
                 notifications.Path,
                 "read_text",
                 autospec=True,
-                return_value=json.dumps(
-                    {"url": "https://old.example", "topic": "old", "credentials": ""}
-                ),
+                return_value="",
             ),
             patch.dict(
                 notifications.os.environ,
@@ -95,7 +92,7 @@ class NotificationTests(unittest.TestCase):
             self.assertTrue(notifications.send_ntfy("Title", "Message"))
             self.assertEqual(send.call_args.args[0].full_url, "https://new.example/new")
 
-    def test_missing_private_config_does_not_send(self) -> None:
+    def test_missing_credentials_file_does_not_send(self) -> None:
         with (
             patch.object(
                 notifications.Path,
@@ -110,30 +107,13 @@ class NotificationTests(unittest.TestCase):
             self.assertFalse(notifications.send_ntfy("Title", "Message"))
             send.assert_not_called()
 
-    def test_invalid_private_config_does_not_send(self) -> None:
-        with (
-            patch.object(
-                notifications.Path,
-                "read_text",
-                autospec=True,
-                return_value='{"url": null}',
-            ),
-            patch.object(
-                notifications.urllib.request, "urlopen", autospec=True
-            ) as send,
-        ):
-            self.assertFalse(notifications.send_ntfy("Title", "Message"))
-            send.assert_not_called()
-
     def test_network_failure_returns_false(self) -> None:
         with (
             patch.object(
                 notifications.Path,
                 "read_text",
                 autospec=True,
-                return_value=json.dumps(
-                    {"url": "https://ntfy.example", "topic": "test", "credentials": ""}
-                ),
+                return_value="",
             ),
             patch.dict(notifications.os.environ, {}, clear=True),
             patch.object(

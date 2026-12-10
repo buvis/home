@@ -12,21 +12,19 @@ use the existing bounded retries in `main.js`.
 them as JSON without notifying (`"channel": "desktop"` means present). The
 `reaper` mod uses it, so both mods agree on when you are away.
 
-## Private configuration
+## Credentials
 
-The mod reads `~/.local/.config/herdr-app/pager.local.json` directly. Only
-`~/.local` is carried to a new machine; nothing in `.config` (dotfiles) holds
-or links to it. Keep the file mode `0600` and never put it in dotfiles. Its string fields are:
+The mod reads `~/.local/secrets/ntfy-credentials`: one line, HTTP Basic
+credentials in `username:password` form. sysup and `~/.claude/hooks/notify.py`
+read the same file, so a new password goes in one place. Only `~/.local` is
+carried to a new machine. Keep the file mode `0600` and never put it in
+dotfiles. An empty file is supported for servers that deliberately allow
+anonymous publishing.
 
-- `url`: ntfy server URL.
-- `topic`: notification topic.
-- `credentials`: HTTP Basic credentials in `username:password` form; an empty
-  string is supported for servers that deliberately allow anonymous publishing.
-
-`NTFY_URL` and `NTFY_TOPIC` environment variables override the destination.
-Missing or invalid private configuration fails phone delivery without logging
-the configuration or falling back to Claude files. Desktop delivery does not
-need this file.
+The server and topic are constants in `notifications.py`. `NTFY_URL` and
+`NTFY_TOPIC` environment variables override them. A missing credentials file
+fails phone delivery without logging or falling back to Claude files. Desktop
+delivery does not need the file.
 
 ## Machine dependencies
 

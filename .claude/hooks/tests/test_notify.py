@@ -1,7 +1,6 @@
 """Tests for hooks/notify.py."""
 
 import base64
-import json
 import os
 import tempfile
 import unittest
@@ -25,7 +24,7 @@ class TestProjectName(unittest.TestCase):
 class TestBuildEventStrings(unittest.TestCase):
     def test_stop_event(self) -> None:
         ev, title, msg = notify.build_event_strings(
-            {"hook_event_name": "Stop", "cwd": "/x/proj"}
+            {"hook_event_name": "Stop", "cwd": "/x/proj"},
         )
         self.assertEqual(ev, "Stop")
         self.assertEqual(title, "Claude [proj]: done")
@@ -33,7 +32,7 @@ class TestBuildEventStrings(unittest.TestCase):
 
     def test_notification_with_message(self) -> None:
         ev, title, msg = notify.build_event_strings(
-            {"hook_event_name": "Notification", "cwd": "/x/proj", "message": "hi"}
+            {"hook_event_name": "Notification", "cwd": "/x/proj", "message": "hi"},
         )
         self.assertEqual(ev, "Notification")
         self.assertEqual(title, "Claude [proj]: waiting")
@@ -41,13 +40,13 @@ class TestBuildEventStrings(unittest.TestCase):
 
     def test_notification_default_message(self) -> None:
         _, _, msg = notify.build_event_strings(
-            {"hook_event_name": "Notification", "cwd": "/x/proj"}
+            {"hook_event_name": "Notification", "cwd": "/x/proj"},
         )
         self.assertEqual(msg, "Awaiting input")
 
     def test_unknown_event(self) -> None:
         ev, title, msg = notify.build_event_strings(
-            {"hook_event_name": "Custom", "cwd": "/x/proj"}
+            {"hook_event_name": "Custom", "cwd": "/x/proj"},
         )
         self.assertEqual(ev, "Custom")
         self.assertEqual(title, "Claude [proj]: Custom")
@@ -62,10 +61,7 @@ class TestBuildEventStrings(unittest.TestCase):
 
 class TestParseIdleSeconds(unittest.TestCase):
     def test_parses_hidIdleTime(self) -> None:
-        out = (
-            '  | |   "HIDIdleTime" = 7500000000\n'
-            '  | |   "HIDPointerAccel" = 0\n'
-        )
+        out = '  | |   "HIDIdleTime" = 7500000000\n  | |   "HIDPointerAccel" = 0\n'
         self.assertEqual(notify.parse_idle_seconds(out), 7)
 
     def test_no_match_returns_zero(self) -> None:
@@ -115,7 +111,11 @@ class TestShouldNotify(unittest.TestCase):
 class TestBuildNtfyRequest(unittest.TestCase):
     def test_url_and_headers(self) -> None:
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com", "topic", "T", "M", "user:pw"
+            "https://ntfy.example.com",
+            "topic",
+            "T",
+            "M",
+            "user:pw",
         )
         self.assertEqual(req.full_url, "https://ntfy.example.com/topic")
         self.assertEqual(req.method, "POST")
@@ -130,13 +130,21 @@ class TestBuildNtfyRequest(unittest.TestCase):
 
     def test_strips_trailing_slash(self) -> None:
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com/", "topic", "T", "M", ""
+            "https://ntfy.example.com/",
+            "topic",
+            "T",
+            "M",
+            "",
         )
         self.assertEqual(req.full_url, "https://ntfy.example.com/topic")
 
     def test_no_auth_when_creds_empty(self) -> None:
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com", "topic", "T", "M", ""
+            "https://ntfy.example.com",
+            "topic",
+            "T",
+            "M",
+            "",
         )
         self.assertNotIn("Authorization", req.headers)
 
@@ -146,7 +154,11 @@ class TestBuildNtfyRequest(unittest.TestCase):
         # emoji title crashes urlopen with UnicodeEncodeError. The header
         # must be latin-1-encodable (RFC 2047 encoded-word for non-latin-1).
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com", "topic", "autopilot ✅ repo", "M", ""
+            "https://ntfy.example.com",
+            "topic",
+            "autopilot ✅ repo",
+            "M",
+            "",
         )
         title = req.headers["Title"]
         title.encode("latin-1")  # must not raise
@@ -154,7 +166,11 @@ class TestBuildNtfyRequest(unittest.TestCase):
 
     def test_plain_ascii_title_unchanged(self) -> None:
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com", "topic", "plain title", "M", ""
+            "https://ntfy.example.com",
+            "topic",
+            "plain title",
+            "M",
+            "",
         )
         self.assertEqual(req.headers["Title"], "plain title")
 
@@ -167,7 +183,11 @@ class TestBuildNtfyRequest(unittest.TestCase):
         # an uncaught exception.
         value = "Claude [evil\r\nX-Agoge-Injected: yes]: waiting"
         req = notify.build_ntfy_request(
-            "https://ntfy.example.com", "topic", value, "M", ""
+            "https://ntfy.example.com",
+            "topic",
+            value,
+            "M",
+            "",
         )
         title = req.headers["Title"]
         title.encode("latin-1")  # must not raise
@@ -179,24 +199,8 @@ class TestBuildNtfyRequest(unittest.TestCase):
 
 
 class TestSendNtfy(unittest.TestCase):
-    # read_pager_config is patched away so these stay hermetic: the machine's
-    # real pager config would satisfy the destination and carry credentials.
-    def test_skips_when_url_unset(self) -> None:
-        with patch.dict("os.environ", {"NTFY_URL": "", "NTFY_TOPIC": "t"}, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
-                with patch("notify.urllib.request.urlopen") as urlopen:
-                    with patch("notify.log_line"):
-                        notify.send_ntfy("title", "msg")
-                    urlopen.assert_not_called()
-
-    def test_skips_when_topic_unset(self) -> None:
-        with patch.dict("os.environ", {"NTFY_URL": "https://x", "NTFY_TOPIC": ""}, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
-                with patch("notify.urllib.request.urlopen") as urlopen:
-                    with patch("notify.log_line"):
-                        notify.send_ntfy("title", "msg")
-                    urlopen.assert_not_called()
-
+    # read_credentials is patched away so these stay hermetic: the machine's
+    # real credentials file would sign the request.
     def test_posts_when_configured(self) -> None:
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         resp = MagicMock()
@@ -204,8 +208,10 @@ class TestSendNtfy(unittest.TestCase):
         resp.__enter__ = lambda s: s
         resp.__exit__ = lambda *a: None
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
-                with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
+            with patch("notify.read_credentials", return_value=""):
+                with patch(
+                    "notify.urllib.request.urlopen", return_value=resp
+                ) as urlopen:
                     with patch("notify.log_line"):
                         result = notify.send_ntfy("T", "M")
                     urlopen.assert_called_once()
@@ -217,7 +223,7 @@ class TestSendNtfy(unittest.TestCase):
     def test_returns_false_on_url_error(self) -> None:
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
+            with patch("notify.read_credentials", return_value=""):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=notify.urllib.error.URLError("unreachable"),
@@ -232,11 +238,15 @@ class TestSendNtfy(unittest.TestCase):
     def test_returns_false_on_http_error(self) -> None:
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
+            with patch("notify.read_credentials", return_value=""):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=notify.urllib.error.HTTPError(
-                        "https://ntfy.x/topic", 500, "Internal Server Error", None, None
+                        "https://ntfy.x/topic",
+                        500,
+                        "Internal Server Error",
+                        None,
+                        None,
                     ),
                 ):
                     with patch("notify.log_line"):
@@ -252,7 +262,7 @@ class TestSendNtfy(unittest.TestCase):
         # send_ntfy - the widened except clause is the fix under test.
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_pager_config", return_value={}):
+            with patch("notify.read_credentials", return_value=""):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=ValueError("Invalid header value"),
@@ -265,13 +275,15 @@ class TestSendNtfy(unittest.TestCase):
         self.assertIs(result, False)
 
 
-class TestPagerConfig(unittest.TestCase):
-    """The Herdr pager's private file is the one ntfy store; no .ntfy-secret
-    and no settings.json env block. Regression (2026-07-12): autoclaude's
-    loop-exit `--send` runs outside any agent session, so the destination
-    must not depend on the session env."""
+class TestCredentialsFile(unittest.TestCase):
+    """~/.local/secrets/ntfy-credentials is the one ntfy credential, shared
+    with the Herdr pager and sysup; no .ntfy-secret, no settings.json env
+    block, no pager JSON. Regression (2026-07-12): autoclaude's loop-exit
+    `--send` runs outside any agent session, so the destination must not
+    depend on the session env."""
 
     NO_ENV = {"NTFY_URL": "", "NTFY_TOPIC": ""}
+    MISSING = Path("/nonexistent/ntfy-credentials")
 
     @staticmethod
     def _response() -> MagicMock:
@@ -282,72 +294,55 @@ class TestPagerConfig(unittest.TestCase):
         return resp
 
     @staticmethod
-    def _write(td: str, payload: str) -> Path:
-        path = Path(td) / "pager.local.json"
-        path.write_text(payload, encoding="utf-8")
+    def _write(td: str) -> Path:
+        path = Path(td) / "ntfy-credentials"
+        path.write_text("u:p\n", encoding="utf-8")
         return path
 
-    def test_reads_only_string_fields(self) -> None:
+    def test_reads_the_credential_without_its_newline(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            path = self._write(
-                td,
-                json.dumps(
-                    {"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p", "n": 1}
-                ),
-            )
-            with patch("notify.PAGER_CONFIG_PATH", path):
-                self.assertEqual(
-                    notify.read_pager_config(),
-                    {"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p"},
-                )
+            with patch("notify.CREDENTIALS_PATH", self._write(td)):
+                self.assertEqual(notify.read_credentials(), "u:p")
 
-    def test_missing_file_is_empty(self) -> None:
-        with patch("notify.PAGER_CONFIG_PATH", Path("/nonexistent/pager.local.json")):
-            self.assertEqual(notify.read_pager_config(), {})
+    def test_unreadable_file_is_none(self) -> None:
+        with patch("notify.CREDENTIALS_PATH", self.MISSING):
+            self.assertIsNone(notify.read_credentials())
 
-    def test_malformed_or_non_object_json_is_empty(self) -> None:
-        for payload in ("{nope", "[]"):
-            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as td:
-                with patch("notify.PAGER_CONFIG_PATH", self._write(td, payload)):
-                    self.assertEqual(notify.read_pager_config(), {})
-
-    def test_send_ntfy_authenticates_from_pager_config(self) -> None:
+    def test_send_ntfy_signs_in_at_the_default_destination(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            path = self._write(
-                td,
-                json.dumps({"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p"}),
-            )
             resp = self._response()
             with patch.dict("os.environ", self.NO_ENV, clear=False):
-                with patch("notify.PAGER_CONFIG_PATH", path):
-                    with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
+                with patch("notify.CREDENTIALS_PATH", self._write(td)):
+                    with patch(
+                        "notify.urllib.request.urlopen", return_value=resp
+                    ) as urlopen:
                         with patch("notify.log_line"):
                             notify.send_ntfy("T", "M")
                         urlopen.assert_called_once()
                         req = urlopen.call_args[0][0]
-                        self.assertEqual(req.full_url, "https://ntfy.s/tp")
+                        self.assertEqual(
+                            req.full_url, f"{notify.NTFY_URL}/{notify.NTFY_TOPIC}"
+                        )
                         self.assertEqual(req.headers["Authorization"], "Basic dTpw")
 
-    def test_send_ntfy_skips_without_pager_config(self) -> None:
+    def test_send_ntfy_skips_without_credentials_file(self) -> None:
         with patch.dict("os.environ", self.NO_ENV, clear=False):
-            with patch("notify.PAGER_CONFIG_PATH", Path("/nonexistent/pager.local.json")):
+            with patch("notify.CREDENTIALS_PATH", self.MISSING):
                 with patch("notify.urllib.request.urlopen") as urlopen:
                     with patch("notify.log_line"):
                         result = notify.send_ntfy("T", "M")
                     urlopen.assert_not_called()
         self.assertIs(result, False)
 
-    def test_env_overrides_pager_destination(self) -> None:
+    def test_env_overrides_the_destination(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            path = self._write(
-                td,
-                json.dumps({"url": "https://ntfy.s", "topic": "tp", "credentials": ""}),
-            )
             resp = self._response()
             env = {"NTFY_URL": "https://ntfy.env", "NTFY_TOPIC": "et"}
             with patch.dict("os.environ", env, clear=False):
-                with patch("notify.PAGER_CONFIG_PATH", path):
-                    with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
+                with patch("notify.CREDENTIALS_PATH", self._write(td)):
+                    with patch(
+                        "notify.urllib.request.urlopen", return_value=resp
+                    ) as urlopen:
                         with patch("notify.log_line"):
                             notify.send_ntfy("T", "M")
                         req = urlopen.call_args[0][0]
@@ -443,7 +438,8 @@ class TestDispatch(unittest.TestCase):
                 with patch("notify.lid_closed", return_value=False):
                     with patch("notify.send_ntfy") as send:
                         with patch(
-                            "notify.show_desktop_notification", return_value=True
+                            "notify.show_desktop_notification",
+                            return_value=True,
                         ) as show:
                             result = notify.dispatch("T", "M")
         self.assertTrue(result)
@@ -478,7 +474,9 @@ class TestAutopilotLoopActive(unittest.TestCase):
 
     def test_true_when_pid_alive(self) -> None:
         # Our own PID is guaranteed alive — os.kill(pid, 0) succeeds.
-        with patch.dict("os.environ", {"_AUTOPILOT_LOOP": str(os.getpid())}, clear=True):
+        with patch.dict(
+            "os.environ", {"_AUTOPILOT_LOOP": str(os.getpid())}, clear=True
+        ):
             self.assertTrue(notify.autopilot_loop_active())
 
     def test_false_when_pid_dead(self) -> None:
@@ -530,7 +528,10 @@ class TestCountAgentAncestors(unittest.TestCase):
 
 class TestDispatchedByAgent(unittest.TestCase):
     def test_process_inspection_denied_returns_false(self) -> None:
-        with patch("notify.subprocess.run", side_effect=PermissionError(1, "Operation not permitted", "ps")):
+        with patch(
+            "notify.subprocess.run",
+            side_effect=PermissionError(1, "Operation not permitted", "ps"),
+        ):
             self.assertFalse(notify.dispatched_by_agent())
 
 
