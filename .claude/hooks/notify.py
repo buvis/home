@@ -1,8 +1,8 @@
-"""Notification helpers for Herdr and explicit --send callers.
+"""Notification helpers for explicit --send callers (warrant, autoclaude).
 
 Agent hook entry points are inert, including cached registrations in live
-sessions. Herdr imports the sender and presence helpers; explicit --send
-callers retain presence-based delivery.
+sessions. Explicit --send callers retain presence-based delivery; the ntfy
+destination and credentials come from the Herdr pager's private config.
 """
 
 import base64
@@ -24,8 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import log_path
 
 ICON_PATH = Path.home() / ".claude" / "hooks" / "claude-icon.png"
-SECRET_PATH = Path.home() / ".claude" / "hooks" / ".ntfy-secret"
-SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
+PAGER_CONFIG_PATH = (
+    Path.home() / ".local" / ".config" / "herdr-app" / "pager.local.json"
+)
 PYBOOKLID = (
     Path.home() / ".local" / "share" / "uv" / "tools" / "pybooklid" / "bin" / "python"
 )
@@ -296,11 +297,19 @@ def should_notify(idle_sec: int, screensaver: bool, lid: bool) -> bool:
     return idle_sec > IDLE_THRESHOLD_SEC or screensaver or lid
 
 
-def read_credentials() -> str:
+def read_pager_config() -> dict[str, str]:
+    """ntfy url, topic and credentials from the Herdr pager's private file.
+
+    The pager owns the one credential store (mode 0600, never in dotfiles).
+    Returns {} when it is missing or malformed. Never log its contents.
+    """
     try:
-        return SECRET_PATH.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+        config = json.loads(PAGER_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(config, dict):
+        return {}
+    return {k: v for k, v in config.items() if isinstance(v, str)}
 
 
 def _header_safe(value: str) -> str:
@@ -340,30 +349,18 @@ def build_ntfy_request(
     )
 
 
-def _settings_env(name: str) -> str:
-    """Env-block value from settings.json, or "".
-
-    The settings.json env block is injected only into Claude sessions, so a
-    wrapper-level `--send` (autoclaude firing its loop-exit alert) runs with
-    NTFY_URL/NTFY_TOPIC absent from os.environ — the 2026-07-12 loop death
-    went unannounced because of exactly that.
-    """
-    try:
-        env = json.loads(SETTINGS_PATH.read_text(encoding="utf-8")).get("env", {})
-    except (OSError, ValueError, AttributeError):
-        return ""
-    value = env.get(name, "")
-    return value if isinstance(value, str) else ""
-
-
 def send_ntfy(title: str, msg: str) -> bool:
-    url = os.environ.get("NTFY_URL", "") or _settings_env("NTFY_URL")
-    topic = os.environ.get("NTFY_TOPIC", "") or _settings_env("NTFY_TOPIC")
+    # The pager config, not the session env, is the source: a wrapper-level
+    # `--send` (autoclaude's loop-exit alert) runs outside any agent session,
+    # and the 2026-07-12 loop death went unannounced when the destination
+    # lived only in the session env. NTFY_URL/NTFY_TOPIC still override it.
+    config = read_pager_config()
+    url = os.environ.get("NTFY_URL", "") or config.get("url", "")
+    topic = os.environ.get("NTFY_TOPIC", "") or config.get("topic", "")
     if not url or not topic:
-        log_line(f"[{now_local()}] Skipped ntfy: NTFY_URL or NTFY_TOPIC unset")
+        log_line(f"[{now_local()}] Skipped ntfy: no url or topic in pager config")
         return False
-    creds = read_credentials()
-    req = build_ntfy_request(url, topic, title, msg, creds)
+    req = build_ntfy_request(url, topic, title, msg, config.get("credentials", ""))
     try:
         with urllib.request.urlopen(req, timeout=NTFY_TIMEOUT_SEC) as resp:
             code = resp.status

@@ -59,7 +59,6 @@
 !.codex/rules/
 !.codex/hooks
 .codex/hooks/*
-!.codex/hooks/notify.py
 !.codex/hooks/moshi_hook.py
 !.codex/hooks/herdr_revive.py
 !.codex/hooks/_common.py

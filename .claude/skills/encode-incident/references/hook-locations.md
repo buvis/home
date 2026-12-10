@@ -84,10 +84,9 @@ unattended sessions; under `WARDEN_UNATTENDED=1` it degrades to deny.
 ls ~/.codex/hooks
 ```
 
-Codex's own copies. Machine-local and gitignored **except** `notify.py`, a
-buvis-tracked symlink to `~/.claude/hooks/notify.py`. A guard that must hold on
-both hosts needs a decision here too; one that only makes sense inside Claude
-does not.
+Codex's own copies. Machine-local and gitignored, except the few files the
+home `.gitignore` re-includes by name. A guard that must hold on both hosts
+needs a decision here too; one that only makes sense inside Claude does not.
 
 ## 6. `autopilot loop` wrapper breakers
 

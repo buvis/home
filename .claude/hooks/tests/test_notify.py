@@ -179,11 +179,11 @@ class TestBuildNtfyRequest(unittest.TestCase):
 
 
 class TestSendNtfy(unittest.TestCase):
-    # SETTINGS_PATH is patched away so these stay hermetic: the machine's
-    # real settings.json carries an env block that would satisfy the fallback.
+    # read_pager_config is patched away so these stay hermetic: the machine's
+    # real pager config would satisfy the destination and carry credentials.
     def test_skips_when_url_unset(self) -> None:
         with patch.dict("os.environ", {"NTFY_URL": "", "NTFY_TOPIC": "t"}, clear=False):
-            with patch("notify.SETTINGS_PATH", Path("/nonexistent/settings.json")):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch("notify.urllib.request.urlopen") as urlopen:
                     with patch("notify.log_line"):
                         notify.send_ntfy("title", "msg")
@@ -191,7 +191,7 @@ class TestSendNtfy(unittest.TestCase):
 
     def test_skips_when_topic_unset(self) -> None:
         with patch.dict("os.environ", {"NTFY_URL": "https://x", "NTFY_TOPIC": ""}, clear=False):
-            with patch("notify.SETTINGS_PATH", Path("/nonexistent/settings.json")):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch("notify.urllib.request.urlopen") as urlopen:
                     with patch("notify.log_line"):
                         notify.send_ntfy("title", "msg")
@@ -204,7 +204,7 @@ class TestSendNtfy(unittest.TestCase):
         resp.__enter__ = lambda s: s
         resp.__exit__ = lambda *a: None
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_credentials", return_value=""):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
                     with patch("notify.log_line"):
                         result = notify.send_ntfy("T", "M")
@@ -217,7 +217,7 @@ class TestSendNtfy(unittest.TestCase):
     def test_returns_false_on_url_error(self) -> None:
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_credentials", return_value=""):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=notify.urllib.error.URLError("unreachable"),
@@ -232,7 +232,7 @@ class TestSendNtfy(unittest.TestCase):
     def test_returns_false_on_http_error(self) -> None:
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_credentials", return_value=""):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=notify.urllib.error.HTTPError(
@@ -252,7 +252,7 @@ class TestSendNtfy(unittest.TestCase):
         # send_ntfy - the widened except clause is the fix under test.
         env = {"NTFY_URL": "https://ntfy.x", "NTFY_TOPIC": "topic"}
         with patch.dict("os.environ", env, clear=False):
-            with patch("notify.read_credentials", return_value=""):
+            with patch("notify.read_pager_config", return_value={}):
                 with patch(
                     "notify.urllib.request.urlopen",
                     side_effect=ValueError("Invalid header value"),
@@ -265,10 +265,13 @@ class TestSendNtfy(unittest.TestCase):
         self.assertIs(result, False)
 
 
-class TestSettingsEnvFallback(unittest.TestCase):
-    """Regression (2026-07-12): autoclaude's loop-exit `--send` runs outside a
-    Claude session, where the settings.json env block is not injected, so the
-    death alert was skipped with "NTFY_URL or NTFY_TOPIC unset"."""
+class TestPagerConfig(unittest.TestCase):
+    """The Herdr pager's private file is the one ntfy store; no .ntfy-secret
+    and no settings.json env block. Regression (2026-07-12): autoclaude's
+    loop-exit `--send` runs outside any agent session, so the destination
+    must not depend on the session env."""
+
+    NO_ENV = {"NTFY_URL": "", "NTFY_TOPIC": ""}
 
     @staticmethod
     def _response() -> MagicMock:
@@ -278,63 +281,77 @@ class TestSettingsEnvFallback(unittest.TestCase):
         resp.__exit__ = lambda *a: None
         return resp
 
-    def test_settings_env_reads_env_block(self) -> None:
+    @staticmethod
+    def _write(td: str, payload: str) -> Path:
+        path = Path(td) / "pager.local.json"
+        path.write_text(payload, encoding="utf-8")
+        return path
+
+    def test_reads_only_string_fields(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            settings = Path(td) / "settings.json"
-            settings.write_text(
-                json.dumps({"env": {"NTFY_URL": "https://ntfy.s", "NTFY_TOPIC": "tp"}}),
-                encoding="utf-8",
+            path = self._write(
+                td,
+                json.dumps(
+                    {"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p", "n": 1}
+                ),
             )
-            with patch("notify.SETTINGS_PATH", settings):
-                self.assertEqual(notify._settings_env("NTFY_URL"), "https://ntfy.s")
-                self.assertEqual(notify._settings_env("NTFY_TOPIC"), "tp")
+            with patch("notify.PAGER_CONFIG_PATH", path):
+                self.assertEqual(
+                    notify.read_pager_config(),
+                    {"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p"},
+                )
 
-    def test_settings_env_missing_file(self) -> None:
-        with patch("notify.SETTINGS_PATH", Path("/nonexistent/settings.json")):
-            self.assertEqual(notify._settings_env("NTFY_URL"), "")
+    def test_missing_file_is_empty(self) -> None:
+        with patch("notify.PAGER_CONFIG_PATH", Path("/nonexistent/pager.local.json")):
+            self.assertEqual(notify.read_pager_config(), {})
 
-    def test_settings_env_malformed_json(self) -> None:
+    def test_malformed_or_non_object_json_is_empty(self) -> None:
+        for payload in ("{nope", "[]"):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as td:
+                with patch("notify.PAGER_CONFIG_PATH", self._write(td, payload)):
+                    self.assertEqual(notify.read_pager_config(), {})
+
+    def test_send_ntfy_authenticates_from_pager_config(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            settings = Path(td) / "settings.json"
-            settings.write_text("{nope", encoding="utf-8")
-            with patch("notify.SETTINGS_PATH", settings):
-                self.assertEqual(notify._settings_env("NTFY_URL"), "")
-
-    def test_send_ntfy_falls_back_to_settings(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            settings = Path(td) / "settings.json"
-            settings.write_text(
-                json.dumps({"env": {"NTFY_URL": "https://ntfy.s", "NTFY_TOPIC": "tp"}}),
-                encoding="utf-8",
+            path = self._write(
+                td,
+                json.dumps({"url": "https://ntfy.s", "topic": "tp", "credentials": "u:p"}),
             )
             resp = self._response()
-            with patch.dict("os.environ", {"NTFY_URL": "", "NTFY_TOPIC": ""}, clear=False):
-                with patch("notify.SETTINGS_PATH", settings):
-                    with patch("notify.read_credentials", return_value=""):
-                        with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
-                            with patch("notify.log_line"):
-                                notify.send_ntfy("T", "M")
-                            urlopen.assert_called_once()
-                            req = urlopen.call_args[0][0]
-                            self.assertEqual(req.full_url, "https://ntfy.s/tp")
+            with patch.dict("os.environ", self.NO_ENV, clear=False):
+                with patch("notify.PAGER_CONFIG_PATH", path):
+                    with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
+                        with patch("notify.log_line"):
+                            notify.send_ntfy("T", "M")
+                        urlopen.assert_called_once()
+                        req = urlopen.call_args[0][0]
+                        self.assertEqual(req.full_url, "https://ntfy.s/tp")
+                        self.assertEqual(req.headers["Authorization"], "Basic dTpw")
 
-    def test_env_wins_over_settings(self) -> None:
+    def test_send_ntfy_skips_without_pager_config(self) -> None:
+        with patch.dict("os.environ", self.NO_ENV, clear=False):
+            with patch("notify.PAGER_CONFIG_PATH", Path("/nonexistent/pager.local.json")):
+                with patch("notify.urllib.request.urlopen") as urlopen:
+                    with patch("notify.log_line"):
+                        result = notify.send_ntfy("T", "M")
+                    urlopen.assert_not_called()
+        self.assertIs(result, False)
+
+    def test_env_overrides_pager_destination(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            settings = Path(td) / "settings.json"
-            settings.write_text(
-                json.dumps({"env": {"NTFY_URL": "https://ntfy.settings", "NTFY_TOPIC": "st"}}),
-                encoding="utf-8",
+            path = self._write(
+                td,
+                json.dumps({"url": "https://ntfy.s", "topic": "tp", "credentials": ""}),
             )
             resp = self._response()
             env = {"NTFY_URL": "https://ntfy.env", "NTFY_TOPIC": "et"}
             with patch.dict("os.environ", env, clear=False):
-                with patch("notify.SETTINGS_PATH", settings):
-                    with patch("notify.read_credentials", return_value=""):
-                        with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
-                            with patch("notify.log_line"):
-                                notify.send_ntfy("T", "M")
-                            req = urlopen.call_args[0][0]
-                            self.assertEqual(req.full_url, "https://ntfy.env/et")
+                with patch("notify.PAGER_CONFIG_PATH", path):
+                    with patch("notify.urllib.request.urlopen", return_value=resp) as urlopen:
+                        with patch("notify.log_line"):
+                            notify.send_ntfy("T", "M")
+                        req = urlopen.call_args[0][0]
+                        self.assertEqual(req.full_url, "https://ntfy.env/et")
 
 
 class TestShowDesktopNotification(unittest.TestCase):
