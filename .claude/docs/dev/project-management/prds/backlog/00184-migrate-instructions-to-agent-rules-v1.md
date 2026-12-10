@@ -109,8 +109,8 @@ colleagues who add `agent-rules` to their `sources.d`.
 
 #### Feature: Repoint the remaining references
 - **Description**: Code and tests that name the deleted files.
-- **Inputs**: `hooks/tests/test_check_skill_triggers.py`.
-- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match.
+- **Inputs**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`.
+- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match. `test_agents_md_fits_the_codex_default_limit` in `hooks/tests/test_agents_md_size.py` reads `~/.agents/hosts/codex/AGENTS.md` instead of `~/.claude/AGENTS.md` and keeps `CODEX_DEFAULT_LIMIT` at 32768, with the docstring and failure message updated to match.
 - **Behavior**: After the edit, `rg -n "\.claude/AGENTS\.md|@AGENTS\.md" ~/.claude/hooks ~/.claude/skills ~/.agents ~/.config/bash` finds nothing outside `docs/dev/`. The installed autopilot plugin's `skills/run-autopilot/SKILL.md` still cites `~/.claude/AGENTS.md § Toolchain`; it belongs to `buvis/agent-plugins`, so record it in the report as a follow-up there and do not edit the plugin cache.
 
 ## Structural Decomposition
@@ -128,6 +128,7 @@ colleagues who add `agent-rules` to their `sources.d`.
 └── tests/test_budget.py
 docs/dev/tmp/00184/check_lossless.py             # scratch, gitignored
 hooks/tests/test_check_skill_triggers.py         # repointed test
+hooks/tests/test_agents_md_size.py               # repointed test
 ~/.config/buvis/buvis-braid.yaml                 # + agent-rules source
 ~/.claude/AGENTS.md                              # deleted
 ~/.claude/CLAUDE.md                              # deleted
@@ -148,7 +149,7 @@ hooks/tests/test_check_skill_triggers.py         # repointed test
 ### Module: host cut-over
 - **Maps to capability**: Host cut-over
 - **Responsibility**: Swap hand-kept files for braid output, verify, roll back on failure.
-- **Location**: `hooks/tests/test_check_skill_triggers.py`, `~/.config/buvis/buvis-braid.yaml`
+- **Location**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/.config/buvis/buvis-braid.yaml`
 - **Exports**: none
 
 ## Dependency Graph
@@ -187,7 +188,7 @@ No dependencies - built first.
 **Goal**: Nothing points at the deleted files.
 
 **Tasks**:
-- [ ] Repoint `hooks/tests/test_check_skill_triggers.py` and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
+- [ ] Repoint `hooks/tests/test_check_skill_triggers.py` and `hooks/tests/test_agents_md_size.py`, and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; `uv run --with pytest pytest hooks/tests/test_agents_md_size.py` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
 
 **Exit Criteria**: Full gate green: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests`.
 
