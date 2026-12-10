@@ -36,7 +36,7 @@ colleagues who add `agent-rules` to their `sources.d`.
 ### Success Metrics
 
 - `braid --check` exits 0.
-- `wc -c < ~/.agents/hosts/codex/AGENTS.md` is at most 16384 (half the Codex default, leaving room for a project `AGENTS.md`; gems' own is 14106 bytes).
+- `wc -c < ~/.agents/hosts/codex/AGENTS.md` is at most 24576 (three quarters of the Codex default of 32768, which stays the outer bound; it leaves 8192 bytes for a project `AGENTS.md`, and gems' own is 14106 bytes).
 - `python3 docs/dev/tmp/00184/check_lossless.py` exits 0: no source line was lost.
 - `~/.codex/AGENTS.md`, `~/.copilot/copilot-instructions.md`, `~/.pi/agent/AGENTS.md` resolve to `~/.agents/hosts/<host>/AGENTS.md`, and `~/.claude/rules/<name>.md` resolves into `~/.agents/rules/` or `~/.agents/hosts/claude/rules/` for every rule in the mapping.
 
@@ -47,14 +47,14 @@ colleagues who add `agent-rules` to their `sources.d`.
 #### Feature: Local repository
 - **Description**: A new git repo at `~/git/src/github.com/buvis/agent-rules`, default branch `master`, no remote (the user creates `buvis/agent-rules` on GitHub and pushes).
 - **Inputs**: none.
-- **Outputs**: `README.md` (what the repo is, the layout `rules/<name>/RULE.md`, `rules/<name>/references/`, `hosts/<host>/rules/<name>/`, the 16384-byte budget, "edit here, then `braid` and `braid --check`"), `LICENSE` (copy `~/git/src/github.com/buvis/agent-skills/LICENSE` verbatim), `.gitignore` (`__pycache__/`, `.pytest_cache/`), `tests/test_budget.py`.
+- **Outputs**: `README.md` (what the repo is, the layout `rules/<name>/RULE.md`, `rules/<name>/references/`, `hosts/<host>/rules/<name>/`, the budget of 24576 bytes, "edit here, then `braid` and `braid --check`"), `LICENSE` (copy `~/git/src/github.com/buvis/agent-skills/LICENSE` verbatim), `.gitignore` (`__pycache__/`, `.pytest_cache/`), `tests/test_budget.py`.
 - **Behavior**: Premise: the directory does not exist. Re-check; if it exists, skip the PRD and report.
 
 #### Feature: Budget test
 - **Description**: `tests/test_budget.py` guards the always-on size and the shared-rule format.
 - **Inputs**: `rules/*/RULE.md`, `hosts/codex/rules/*/RULE.md`.
 - **Outputs**: pytest results via `uv run --with pytest pytest`.
-- **Behavior**: `test_codex_always_on_fits_the_budget`: the header line plus every shared and codex `RULE.md` (trailing whitespace stripped, joined by one blank line, as braid renders them) is at most 16384 bytes. `test_shared_rules_carry_no_frontmatter`: no `rules/*/RULE.md` starts with `---`. `test_every_reference_pointer_resolves`: every `~/.agents/rules/<name>/references/<file>` or `~/.agents/hosts/<host>/rules/<name>/references/<file>` path named in any `RULE.md` exists in this repo at `rules/<name>/references/<file>` or `hosts/<host>/rules/<name>/references/<file>`.
+- **Behavior**: `test_codex_always_on_fits_the_budget`: the header line plus every shared and codex `RULE.md` (trailing whitespace stripped, joined by one blank line, as braid renders them) is at most 24576 bytes. `test_shared_rules_carry_no_frontmatter`: no `rules/*/RULE.md` starts with `---`. `test_every_reference_pointer_resolves`: every `~/.agents/rules/<name>/references/<file>` or `~/.agents/hosts/<host>/rules/<name>/references/<file>` path named in any `RULE.md` exists in this repo at `rules/<name>/references/<file>` or `hosts/<host>/rules/<name>/references/<file>`.
 
 ### Capability: Content migration
 
@@ -73,7 +73,7 @@ colleagues who add `agent-rules` to their `sources.d`.
 - **Description**: `RULE.md` keeps the rules; detail moves to `references/`.
 - **Inputs**: Mapped source text.
 - **Outputs**: `RULE.md` plus zero or more `references/<topic>.md` per rule.
-- **Behavior**: Keep in `RULE.md` every imperative instruction line, unless the budget needs the room: when the two conflict, `test_codex_always_on_fits_the_budget` wins over keeping every imperative line. Move whole sections to `references/`, never single lines. These sections may move, named by their `~/.claude/AGENTS.md` headings: from `## Changelog`, the how-to detail (the subsections `### How to write the entry` and `### Self-check before committing`); all of `## Coding style`; from `## Final report and decisions`, the decision-format part (the bullet `Prepare each material decision in the same way` with its sub-bullets); all of `## AI application design`. A moved section still maps to its rule under the mapping rule: its text goes verbatim to that rule's `references/<topic>.md`, and `RULE.md` keeps the rule's `# ` title and, in place of the moved text, one pointer line `Read ~/.agents/rules/<name>/references/<topic>.md when <one-clause trigger>.` (host rules: `~/.agents/hosts/claude/rules/<name>/references/<topic>.md`). Moved text is not reworded. Stop slimming once `test_codex_always_on_fits_the_budget` passes; do not move more than needed.
+- **Behavior**: Keep in `RULE.md` every imperative instruction line, unless the budget needs the room: when the two conflict, `test_codex_always_on_fits_the_budget` wins over keeping every imperative line. Move whole sections to `references/`, never single lines. These sections may move, named by their `~/.claude/AGENTS.md` headings: from `## Changelog`, the how-to detail (the subsections `### How to write the entry` and `### Self-check before committing`); all of `## Coding style`; from `## Final report and decisions`, the decision-format part (the bullet `Prepare each material decision in the same way` with its sub-bullets); all of `## AI application design`; all of `## Workflow`; all of `## Dotfiles repo`. Expected starting point, estimated 2026-12-10 from the live `~/.claude/AGENTS.md`: with all six parts moved, the Codex always-on text is about 23970 bytes (about 24005 with the `This file (` rewrite below), under the 24576 budget. A moved section still maps to its rule under the mapping rule: its text goes verbatim to that rule's `references/<topic>.md`, and `RULE.md` keeps the rule's `# ` title and, in place of the moved text, one pointer line `Read ~/.agents/rules/<name>/references/<topic>.md when <one-clause trigger>.` (host rules: `~/.agents/hosts/claude/rules/<name>/references/<topic>.md`). Moved text is not reworded. Stop slimming once `test_codex_always_on_fits_the_budget` passes; do not move more than needed.
 
 #### Feature: Self-references rewritten
 - **Description**: Text that names the old files is updated.
@@ -176,7 +176,7 @@ No dependencies - built first.
 **Goal**: Every host reads braid's output.
 
 **Tasks**:
-- [ ] Re-check the cut-over premises, delete the hand-kept files and links, append the source line, run `braid` and `braid --check`, roll back on failure (depends on: Phase 0) - Acceptance: `braid --check` exits 0; `readlink ~/.codex/AGENTS.md` names `.agents/hosts/codex/AGENTS.md`; `test ! -e ~/.claude/AGENTS.md && test ! -e ~/.kiro/steering/AGENTS.md`; `wc -c < ~/.agents/hosts/codex/AGENTS.md` prints at most 16384.
+- [ ] Re-check the cut-over premises, delete the hand-kept files and links, append the source line, run `braid` and `braid --check`, roll back on failure (depends on: Phase 0) - Acceptance: `braid --check` exits 0; `readlink ~/.codex/AGENTS.md` names `.agents/hosts/codex/AGENTS.md`; `test ! -e ~/.claude/AGENTS.md && test ! -e ~/.kiro/steering/AGENTS.md`; `wc -c < ~/.agents/hosts/codex/AGENTS.md` prints at most 24576.
 
 **Exit Criteria**: Success Metrics 1, 2 and 4 hold.
 
@@ -191,7 +191,7 @@ No dependencies - built first.
 ## Test Strategy
 
 ### Critical Scenarios
-- **Happy path**: migration, cut-over, `braid --check` exit 0, Codex file under 16384 bytes.
+- **Happy path**: migration, cut-over, `braid --check` exit 0, Codex file under 24576 bytes.
 - **Edge case**: a source line exists only in a reference after slimming → lossless check still passes.
 - **Error case**: `braid --check` drifts after cut-over → every deleted path restored from buvis `HEAD`, links re-created, report filed.
 - **Error case**: a host path is a real file, not a link → premise fails, host side untouched.
@@ -200,5 +200,5 @@ No dependencies - built first.
 
 - **Slimming changes meaning**: moved text is verbatim and the lossless check proves every line survives; only the listed self-reference lines are reworded.
 - **The running session loses its instructions mid-task**: the delete-and-compose task has no session boundary, and failure restores from buvis `HEAD`.
-- **Codex may count the global file and the project file against one 32768-byte budget** (not confirmed in Codex docs): the 16384 target leaves room for a project `AGENTS.md` of the same size.
+- **Codex may count the global file and the project file against one 32768-byte budget** (not confirmed in Codex docs): the 24576 target leaves 8192 bytes for a project `AGENTS.md` inside that outer bound.
 - **Public repo exposure**: discovery 00182 decision 3 accepts personal-setup rules in public; nothing secret is in the sources (`~/.claude/AGENTS.md` and `~/.claude/rules/` are already in the public buvis/home repo).
