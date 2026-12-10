@@ -33,7 +33,8 @@ class NotificationTests(unittest.TestCase):
             run.return_value.returncode = 0
             self.assertTrue(notifications.screensaver_active())
             self.assertEqual(
-                run.call_args.args[0], ["pgrep", "-q", "ScreenSaverEngine"]
+                run.call_args.args[0],
+                ["pgrep", "-q", "ScreenSaverEngine"],
             )
 
     def test_missing_screensaver_tool_preserves_false_fallback(self) -> None:
@@ -55,13 +56,16 @@ class NotificationTests(unittest.TestCase):
             ) as read,
             patch.dict(notifications.os.environ, {}, clear=True),
             patch.object(
-                notifications.urllib.request, "urlopen", autospec=True
+                notifications.urllib.request,
+                "urlopen",
+                autospec=True,
             ) as send,
         ):
             send.return_value.__enter__.return_value.status = 200
             self.assertTrue(notifications.send_ntfy("Title", "Message"))
             read.assert_called_once_with(
-                notifications.CREDENTIALS_PATH, encoding="utf-8"
+                notifications.CREDENTIALS_PATH,
+                encoding="utf-8",
             )
             request = send.call_args.args[0]
             self.assertEqual(
@@ -85,7 +89,9 @@ class NotificationTests(unittest.TestCase):
                 {"NTFY_URL": "https://new.example", "NTFY_TOPIC": "new"},
             ),
             patch.object(
-                notifications.urllib.request, "urlopen", autospec=True
+                notifications.urllib.request,
+                "urlopen",
+                autospec=True,
             ) as send,
         ):
             send.return_value.__enter__.return_value.status = 200
@@ -101,7 +107,9 @@ class NotificationTests(unittest.TestCase):
                 side_effect=FileNotFoundError,
             ),
             patch.object(
-                notifications.urllib.request, "urlopen", autospec=True
+                notifications.urllib.request,
+                "urlopen",
+                autospec=True,
             ) as send,
         ):
             self.assertFalse(notifications.send_ntfy("Title", "Message"))
@@ -128,7 +136,11 @@ class NotificationTests(unittest.TestCase):
     def test_unicode_and_newlines_are_safe_in_titles(self) -> None:
         title = "Finished ✅\r\nHeader: injected"
         request = notifications.build_ntfy_request(
-            "https://ntfy.example", "test", title, "M", ""
+            "https://ntfy.example",
+            "test",
+            title,
+            "M",
+            "",
         )
         expected = base64.b64encode(title.encode()).decode()
         self.assertEqual(request.get_header("Title"), f"=?UTF-8?B?{expected}?=")

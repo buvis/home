@@ -210,7 +210,8 @@ class TestSendNtfy(unittest.TestCase):
         with patch.dict("os.environ", env, clear=False):
             with patch("notify.read_credentials", return_value=""):
                 with patch(
-                    "notify.urllib.request.urlopen", return_value=resp
+                    "notify.urllib.request.urlopen",
+                    return_value=resp,
                 ) as urlopen:
                     with patch("notify.log_line"):
                         result = notify.send_ntfy("T", "M")
@@ -314,14 +315,16 @@ class TestCredentialsFile(unittest.TestCase):
             with patch.dict("os.environ", self.NO_ENV, clear=False):
                 with patch("notify.CREDENTIALS_PATH", self._write(td)):
                     with patch(
-                        "notify.urllib.request.urlopen", return_value=resp
+                        "notify.urllib.request.urlopen",
+                        return_value=resp,
                     ) as urlopen:
                         with patch("notify.log_line"):
                             notify.send_ntfy("T", "M")
                         urlopen.assert_called_once()
                         req = urlopen.call_args[0][0]
                         self.assertEqual(
-                            req.full_url, f"{notify.NTFY_URL}/{notify.NTFY_TOPIC}"
+                            req.full_url,
+                            f"{notify.NTFY_URL}/{notify.NTFY_TOPIC}",
                         )
                         self.assertEqual(req.headers["Authorization"], "Basic dTpw")
 
@@ -341,7 +344,8 @@ class TestCredentialsFile(unittest.TestCase):
             with patch.dict("os.environ", env, clear=False):
                 with patch("notify.CREDENTIALS_PATH", self._write(td)):
                     with patch(
-                        "notify.urllib.request.urlopen", return_value=resp
+                        "notify.urllib.request.urlopen",
+                        return_value=resp,
                     ) as urlopen:
                         with patch("notify.log_line"):
                             notify.send_ntfy("T", "M")
@@ -475,7 +479,9 @@ class TestAutopilotLoopActive(unittest.TestCase):
     def test_true_when_pid_alive(self) -> None:
         # Our own PID is guaranteed alive — os.kill(pid, 0) succeeds.
         with patch.dict(
-            "os.environ", {"_AUTOPILOT_LOOP": str(os.getpid())}, clear=True
+            "os.environ",
+            {"_AUTOPILOT_LOOP": str(os.getpid())},
+            clear=True,
         ):
             self.assertTrue(notify.autopilot_loop_active())
 

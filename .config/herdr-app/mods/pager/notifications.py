@@ -72,7 +72,11 @@ def _header_safe(value: str) -> str:
 
 
 def build_ntfy_request(
-    url: str, topic: str, title: str, msg: str, creds: str
+    url: str,
+    topic: str,
+    title: str,
+    msg: str,
+    creds: str,
 ) -> urllib.request.Request:
     headers = {
         "Title": _header_safe(title),
