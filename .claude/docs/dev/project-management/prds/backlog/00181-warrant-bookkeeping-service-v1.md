@@ -11,7 +11,7 @@ Source: [Discovery 00161](../../discovery/00161-auto-approve-bounded-warrant-req
 
 PRD review (2026-10-17, before build) added the documented request form: `warrant request` defaults cwd to the agent's project dir and both instruction files teach a bare `commit -m`, so without a documented, test-bound form the shipped seeds stay dormant. Backlog review (2026-10-19, user decision): PRD 00177 lands first, so this service reuses its settle pass and owns the rule that a claimed request is never settled.
 
-Lane (backlog review 2026-10-19): hand-built in an attended session like PRDs 00163 and 00166. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because every deploy target sits outside the sandbox write allowlist. Implementation edits staged copies under `docs/dev/tmp/00181-stage/`; every path below is relative to `~/.claude` unless it starts with `~/`. `AGENTS.md` and `rules/memory.md` sit inside the project and are edited in place. Deploy is a human warrant act (Phase 2).
+Lane (backlog review 2026-10-19): hand-built in an attended session like PRDs 00163 and 00166. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because every deploy target sits outside the sandbox write allowlist. Implementation edits staged copies under `docs/dev/tmp/00181-stage/`; every path below is relative to `~/.claude` unless it starts with `~/`. `AGENTS.md` and `rules/memory.md` sit inside the project and are edited in place. Deploy is a human warrant act (Phase 2). Order (backlog review 2026-12-10): run it before PRD 00184, which moves `AGENTS.md` into buvis/agent-rules and repoints this PRD's binding test.
 
 ## Overview
 

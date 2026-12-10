@@ -11,7 +11,7 @@ Source: [Discovery 00182](../../discovery/00182-layer-agent-rules-across-hosts.m
 
 Before launching: `export _AUTOPILOT_WRITE_SCOPE_EXTRA="$HOME/.config/bash:$HOME/.codex:$HOME/.local/bin:$HOME/.config/buvis:$HOME/.agents:$HOME/.copilot:$HOME/.pi:$HOME/.kiro:$HOME/git/src/github.com/buvis/agent-rules"`.
 
-Lane (backlog review 2026-12-10): the user runs this PRD attended and alone, as the only PRD of its run, like PRD 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it. The buvis commit that records the deleted files is denied by the Seatbelt profile and goes through `~/bin/warrant request`, so the user is present to approve it with the PIN. The cut-over replaces `~/.claude/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`, so the instruction files change under the running session; every later session, the fresh review session included, loads the braid output. Preserve all required review lenses and the fresh-session build-to-review handoff.
+Lane (backlog review 2026-12-10): the user runs this PRD attended and alone, as the only PRD of its run, like PRD 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it. The buvis commit that records the deleted files is denied by the Seatbelt profile and goes through `~/bin/warrant request`, so the user is present to approve it with the PIN. The cut-over replaces `~/.claude/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`, so the instruction files change under the running session; every later session, the fresh review session included, loads the braid output. Order (backlog review 2026-12-10): run it after PRD 00181, which adds the warrant request lines to `## Dotfiles repo` and `rules/memory.md` and binds them with a test; this PRD moves those lines verbatim and repoints that test. Premise: `ls docs/dev/project-management/prds/done/00181-*` succeeds; if not, stop and report. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
 ## Overview
 
@@ -103,9 +103,9 @@ colleagues who add `agent-rules` to their `sources.d`.
 
 #### Feature: Repoint the remaining references
 - **Description**: Code and tests that name the deleted files.
-- **Inputs**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`.
-- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match. `test_agents_md_fits_the_codex_default_limit` in `hooks/tests/test_agents_md_size.py` reads `~/.agents/hosts/codex/AGENTS.md` instead of `~/.claude/AGENTS.md` and keeps `CODEX_DEFAULT_LIMIT` at 32768, with the docstring and failure message updated to match.
-- **Behavior**: After the edit, `rg -n "\.claude/AGENTS\.md|@AGENTS\.md" ~/.claude/hooks ~/.claude/skills ~/.agents ~/.config/bash` finds nothing outside `docs/dev/`. The installed autopilot plugin's `skills/run-autopilot/SKILL.md` still cites `~/.claude/AGENTS.md § Toolchain`; it belongs to `buvis/agent-plugins`, so record it in the report as a follow-up there and do not edit the plugin cache.
+- **Inputs**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/bin/tests/test_warrant.py` (its `auto_documented_form` test from PRD 00181 reads the fenced warrant request lines from `~/.claude/AGENTS.md` `## Dotfiles repo` and `rules/memory.md`).
+- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match. `test_agents_md_fits_the_codex_default_limit` in `hooks/tests/test_agents_md_size.py` reads `~/.agents/hosts/codex/AGENTS.md` instead of `~/.claude/AGENTS.md` and keeps `CODEX_DEFAULT_LIMIT` at 32768, with the docstring and failure message updated to match. The `auto_documented_form` test in `~/bin/tests/test_warrant.py` reads the `## Dotfiles repo` lines from the agent-rules file that now holds them verbatim (`RULE.md` or the `references/<topic>.md` the slimming step wrote) instead of `~/.claude/AGENTS.md`; its `rules/memory.md` input still resolves through the braid link.
+- **Behavior**: After the edit, `rg -n "\.claude/AGENTS\.md|@AGENTS\.md" ~/.claude/hooks ~/.claude/skills ~/.agents ~/.config/bash` and `rg -n "AGENTS\.md" ~/bin/tests` find nothing outside `docs/dev/`. The installed autopilot plugin's `skills/run-autopilot/SKILL.md` still cites `~/.claude/AGENTS.md § Toolchain`; it belongs to `buvis/agent-plugins`, so record it in the report as a follow-up there and do not edit the plugin cache.
 
 ## Structural Decomposition
 
@@ -124,6 +124,7 @@ docs/dev/tmp/00184/inventory.json                # scratch, gitignored
 docs/dev/tmp/00184/check_lossless.py             # scratch, gitignored
 hooks/tests/test_check_skill_triggers.py         # repointed test
 hooks/tests/test_agents_md_size.py               # repointed test
+~/bin/tests/test_warrant.py                      # repointed test (PRD 00181 binding test)
 ~/.config/buvis/buvis-braid.yaml                 # + agent-rules source
 ~/.claude/AGENTS.md                              # deleted
 ~/.claude/CLAUDE.md                              # deleted
@@ -144,7 +145,7 @@ hooks/tests/test_agents_md_size.py               # repointed test
 ### Module: host cut-over
 - **Maps to capability**: Host cut-over
 - **Responsibility**: Swap hand-kept files for braid output, verify, roll back on failure.
-- **Location**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/.config/buvis/buvis-braid.yaml`
+- **Location**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/bin/tests/test_warrant.py`, `~/.config/buvis/buvis-braid.yaml`
 - **Exports**: none
 
 ## Dependency Graph
@@ -184,7 +185,7 @@ No dependencies - built first.
 **Goal**: Nothing points at the deleted files.
 
 **Tasks**:
-- [ ] Repoint `hooks/tests/test_check_skill_triggers.py` and `hooks/tests/test_agents_md_size.py`, and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; `uv run --with pytest pytest hooks/tests/test_agents_md_size.py` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
+- [ ] Repoint `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py` and `~/bin/tests/test_warrant.py`, and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; `uv run --with pytest pytest hooks/tests/test_agents_md_size.py` passes; `uv run --with pytest pytest ~/bin/tests/test_warrant.py -k auto_documented_form` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
 
 **Exit Criteria**: Full gate green: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests`.
 
