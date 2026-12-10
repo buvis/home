@@ -9,7 +9,7 @@ from pathlib import Path
 
 CREDENTIALS_PATH = Path.home() / ".local/secrets/ntfy-credentials"
 NTFY_URL = "https://ntfy.buvis.net"
-NTFY_TOPIC = "claude"
+NTFY_TOPIC = "herdr"
 IDLE_THRESHOLD_SEC = 300
 LID_CLOSED_BELOW = 70
 NTFY_TIMEOUT_SEC = 3

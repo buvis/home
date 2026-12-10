@@ -1,7 +1,7 @@
 # Personal sysup entries, deep-merged over the bundled default.yaml.
 
-# Push alerts go to ntfy, the same server and topic as the Herdr pager's
-# alerts. No environment sets NTFY_URL and NTFY_TOPIC, so they are here. The server
+# Push alerts go to ntfy, the same server as the Herdr pager's alerts (the pager
+# has its own topic, herdr). No environment sets NTFY_URL and NTFY_TOPIC, so they are here. The server
 # refuses anonymous posts (HTTP 403, 2026-11-16), so sysup signs in with the
 # user:password in credentials_file. It is a secret: it lives under
 # ~/.local/secrets, never in dotfiles. Without it, sysup still shows attention,
