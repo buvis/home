@@ -1,14 +1,15 @@
 """Herdr-owned presence probes and ntfy delivery; no agent-hook dependencies."""
 
 import base64
-import json
 import os
 import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-CONFIG_PATH = Path.home() / ".local/.config/herdr-app/pager.local.json"
+CREDENTIALS_PATH = Path.home() / ".local/secrets/ntfy-credentials"
+NTFY_URL = "https://ntfy.buvis.net"
+NTFY_TOPIC = "herdr"
 IDLE_THRESHOLD_SEC = 300
 LID_CLOSED_BELOW = 70
 NTFY_TIMEOUT_SEC = 3
@@ -58,16 +59,6 @@ def should_notify(idle_sec: int, screensaver: bool, lid: bool) -> bool:
     return idle_sec > IDLE_THRESHOLD_SEC or screensaver or lid
 
 
-def read_config() -> dict[str, str]:
-    """Read private per-machine settings. Never log their contents."""
-    config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    if not isinstance(config, dict) or any(
-        not isinstance(config.get(key), str) for key in ("url", "topic", "credentials")
-    ):
-        raise ValueError("Invalid pager configuration")
-    return config
-
-
 def _header_safe(value: str) -> str:
     """Encode Unicode and newline-bearing ntfy titles as RFC 2047 words."""
     if "\r" not in value and "\n" not in value:
@@ -81,7 +72,11 @@ def _header_safe(value: str) -> str:
 
 
 def build_ntfy_request(
-    url: str, topic: str, title: str, msg: str, creds: str
+    url: str,
+    topic: str,
+    title: str,
+    msg: str,
+    creds: str,
 ) -> urllib.request.Request:
     headers = {
         "Title": _header_safe(title),
@@ -101,12 +96,11 @@ def build_ntfy_request(
 
 def send_ntfy(title: str, msg: str) -> bool:
     try:
-        config = read_config()
-        url = os.environ.get("NTFY_URL", "") or config["url"]
-        topic = os.environ.get("NTFY_TOPIC", "") or config["topic"]
-        if not url or not topic:
-            return False
-        request = build_ntfy_request(url, topic, title, msg, config["credentials"])
+        # The machine's one ntfy credential, shared with sysup. Never log it.
+        credentials = CREDENTIALS_PATH.read_text(encoding="utf-8").strip()
+        url = os.environ.get("NTFY_URL", "") or NTFY_URL
+        topic = os.environ.get("NTFY_TOPIC", "") or NTFY_TOPIC
+        request = build_ntfy_request(url, topic, title, msg, credentials)
         with urllib.request.urlopen(request, timeout=NTFY_TIMEOUT_SEC) as response:
             return 200 <= response.status < 300
     except (urllib.error.URLError, OSError, ValueError):

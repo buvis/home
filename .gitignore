@@ -17,7 +17,6 @@
 !.claude/agents/
 !.claude/agents/**
 !.claude/hooks/
-.claude/hooks/.ntfy-secret
 .claude/hooks/notify.log
 .claude/hooks/.trigger-index-cache.json
 # Auto-deployed by the context-mode plugin (not our hook); plugin redeploys it on update
@@ -59,7 +58,6 @@
 !.codex/rules/
 !.codex/hooks
 .codex/hooks/*
-!.codex/hooks/notify.py
 !.codex/hooks/moshi_hook.py
 !.codex/hooks/herdr_revive.py
 !.codex/hooks/_common.py

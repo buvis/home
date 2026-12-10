@@ -1,12 +1,11 @@
-"""Notification helpers for Herdr and explicit --send callers.
+"""Notification helpers for explicit --send callers (warrant, autoclaude).
 
 Agent hook entry points are inert, including cached registrations in live
-sessions. Herdr imports the sender and presence helpers; explicit --send
-callers retain presence-based delivery.
+sessions. Explicit --send callers retain presence-based delivery; the ntfy
+credential is the machine's one file, which the Herdr pager and sysup also read.
 """
 
 import base64
-import json
 import os
 import shutil
 import subprocess
@@ -24,8 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import log_path
 
 ICON_PATH = Path.home() / ".claude" / "hooks" / "claude-icon.png"
-SECRET_PATH = Path.home() / ".claude" / "hooks" / ".ntfy-secret"
-SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
+CREDENTIALS_PATH = Path.home() / ".local" / "secrets" / "ntfy-credentials"
+NTFY_URL = "https://ntfy.buvis.net"
+NTFY_TOPIC = "claude"
 PYBOOKLID = (
     Path.home() / ".local" / "share" / "uv" / "tools" / "pybooklid" / "bin" / "python"
 )
@@ -296,11 +296,13 @@ def should_notify(idle_sec: int, screensaver: bool, lid: bool) -> bool:
     return idle_sec > IDLE_THRESHOLD_SEC or screensaver or lid
 
 
-def read_credentials() -> str:
+def read_credentials() -> str | None:
+    """The machine's one ntfy credential (user:password), mode 0600, never in
+    dotfiles. None when the file is unreadable. Never log its contents."""
     try:
-        return SECRET_PATH.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+        return CREDENTIALS_PATH.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
 
 
 def _header_safe(value: str) -> str:
@@ -319,7 +321,11 @@ def _header_safe(value: str) -> str:
 
 
 def build_ntfy_request(
-    url: str, topic: str, title: str, msg: str, creds: str
+    url: str,
+    topic: str,
+    title: str,
+    msg: str,
+    creds: str,
 ) -> urllib.request.Request:
     full_url = f"{url.rstrip('/')}/{topic}"
     # Override urllib's default `Python-urllib/*` UA — Cloudflare blocks it
@@ -340,29 +346,17 @@ def build_ntfy_request(
     )
 
 
-def _settings_env(name: str) -> str:
-    """Env-block value from settings.json, or "".
-
-    The settings.json env block is injected only into Claude sessions, so a
-    wrapper-level `--send` (autoclaude firing its loop-exit alert) runs with
-    NTFY_URL/NTFY_TOPIC absent from os.environ — the 2026-07-12 loop death
-    went unannounced because of exactly that.
-    """
-    try:
-        env = json.loads(SETTINGS_PATH.read_text(encoding="utf-8")).get("env", {})
-    except (OSError, ValueError, AttributeError):
-        return ""
-    value = env.get(name, "")
-    return value if isinstance(value, str) else ""
-
-
 def send_ntfy(title: str, msg: str) -> bool:
-    url = os.environ.get("NTFY_URL", "") or _settings_env("NTFY_URL")
-    topic = os.environ.get("NTFY_TOPIC", "") or _settings_env("NTFY_TOPIC")
-    if not url or not topic:
-        log_line(f"[{now_local()}] Skipped ntfy: NTFY_URL or NTFY_TOPIC unset")
-        return False
+    # The destination is a constant, not the session env: a wrapper-level
+    # `--send` (autoclaude's loop-exit alert) runs outside any agent session,
+    # and the 2026-07-12 loop death went unannounced when the destination
+    # lived only in the session env. NTFY_URL/NTFY_TOPIC still override it.
     creds = read_credentials()
+    if creds is None:
+        log_line(f"[{now_local()}] Skipped ntfy: cannot read {CREDENTIALS_PATH}")
+        return False
+    url = os.environ.get("NTFY_URL", "") or NTFY_URL
+    topic = os.environ.get("NTFY_TOPIC", "") or NTFY_TOPIC
     req = build_ntfy_request(url, topic, title, msg, creds)
     try:
         with urllib.request.urlopen(req, timeout=NTFY_TIMEOUT_SEC) as resp:
@@ -371,12 +365,12 @@ def send_ntfy(title: str, msg: str) -> bool:
         return True
     except urllib.error.HTTPError as exc:
         log_line(
-            f"[{now_local()}] ERROR: Failed to send notification (exit code: HTTP {exc.code})"
+            f"[{now_local()}] ERROR: Failed to send notification (exit code: HTTP {exc.code})",
         )
         return False
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         log_line(
-            f"[{now_local()}] ERROR: Failed to send notification (exit code: {type(exc).__name__})"
+            f"[{now_local()}] ERROR: Failed to send notification (exit code: {type(exc).__name__})",
         )
         return False
 
@@ -384,7 +378,7 @@ def send_ntfy(title: str, msg: str) -> bool:
 def show_desktop_notification(title: str, msg: str) -> bool:
     if shutil.which("terminal-notifier") is None:
         log_line(
-            f"[{now_local()}] Skipped: user present, terminal-notifier not available"
+            f"[{now_local()}] Skipped: user present, terminal-notifier not available",
         )
         return False
     base = [
@@ -410,7 +404,9 @@ def show_desktop_notification(title: str, msg: str) -> bool:
             # (exit 5, "Failed to move attachment file into data store");
             # a text-only banner still delivers.
             proc = subprocess.run(
-                base, capture_output=True, timeout=PRESENCE_TIMEOUT_SEC
+                base,
+                capture_output=True,
+                timeout=PRESENCE_TIMEOUT_SEC,
             )
     except (FileNotFoundError, subprocess.SubprocessError):
         log_line(f"[{now_local()}] ERROR: terminal-notifier failed")
