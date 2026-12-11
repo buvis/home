@@ -46,6 +46,42 @@ and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
 `my-menu`, `my-new-menu` and `runway` open `my-worktree`. Keep this chain when
 you rename or replace one of them.
 
+## Worktree plans
+
+Decided by the person 2026-12-11: the plan of open work lives in the worktree,
+not in a tab note, so that every tab, every agent and the phone see it.
+
+- The file is `docs/dev/project-management/plans/next-<branch>.md` in the
+  checkout (`/` in the branch becomes `-`; no branch: `next.md`). It is a
+  Markdown list of steps. A step is done when its box is ticked (`- [x]`) or
+  it has `DONE <date>`. `>>>` starts the line of the current step; without
+  `>>>`, the first open step is the current one. The rule for agents is in
+  `~/.claude/AGENTS.md`, "Worktree plan".
+- `mods/tab-notes` (the Notes panel) shows the plan of the focused pane's
+  checkout: PRD counts, how many commits came after the plan last changed,
+  and one row for each step. The person asked for this on 2026-12-11: a box
+  to tick, an arrow at the current step, numbers for the order, and an edit
+  of one step at a time (pencil: text, Up, Down, Delete), so the structure
+  cannot break. The field below adds a step. `Text` opens the whole file for
+  headings and notes. Each change commits the plan file alone
+  (`docs(plan): update worktree plan`, with `--no-verify`, because a
+  pre-commit run stashes the tree under working agents). No commit on a
+  detached HEAD or when the checkout changed its branch. Outside a project, a
+  tab keeps its note in `tab-notes/`.
+- `mods/pager` adds "Current step: ..." to the "agent finished" page. When
+  commits came after the plan last changed, it first asks the agent
+  (`hc send`) to update the plan: once per HEAD and checkout, and at most
+  twice in a row while the plan stays unchanged. The asked agent's next finish
+  pages. If it starts no new turn, its finish pages after 5 minutes. The
+  switch is Settings > Look > Plan reminders (`plan_reminders` in
+  `layouts/buvis.json`).
+- `mods/tab-notes/plan.js` is copied byte for byte to `mods/pager/plan.js`,
+  because a mod cannot import from another mod's folder. Edit the first, then
+  copy it. `mods/tab-notes/plan.test.mjs` compares them.
+- Agent's note, 2026-12-11. A save of a mod file reloads the mod while the
+  person uses it, possibly with the panel's editor open. Leaving an edit
+  never removes a file (`mods/tab-notes/save.test.mjs`); keep that.
+
 ## Keys
 
 - `keys.json` is edited, so Herdr adds no new default keys. Add them by hand.
@@ -180,5 +216,6 @@ panel in each space you touched.
 Run from this folder with `node --test <file>`:
 `tests/*.test.mjs`, `mods/my-worktree/remove.test.mjs`,
 `mods/prefix/*.test.mjs`, `mods/folio/*.test.mjs`, `mods/beeline/link.test.mjs`,
-`mods/tab-notes/colors.test.mjs`, `mods/runway/*.test.mjs`. They load the real
+`mods/tab-notes/*.test.mjs`, `mods/pager/step.test.mjs`,
+`mods/runway/*.test.mjs`. They load the real
 mod code against stand-ins for `herdr`, `gpui-kit` and `gpui-base`.

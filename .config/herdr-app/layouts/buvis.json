@@ -22,6 +22,10 @@
       "kind": "choice", "label": "Helpers", "default": "show",
       "description": "How helpers start in the Agents list. Each parent remembers your choice.",
       "choices": [{ "value": "show", "label": "Show" }, { "value": "folded", "label": "Folded" }]
+    },
+    "plan_reminders": {
+      "kind": "switch", "label": "Plan reminders", "default": true,
+      "description": "When an agent finishes while you are away and its worktree plan is older than its commits, ask the agent to update the plan."
     }
   },
   "type": "row",

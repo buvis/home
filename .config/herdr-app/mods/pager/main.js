@@ -1,16 +1,55 @@
 import { View, div } from "gpui-kit";
-import { agents, terminals, exec, theme, appHome } from "herdr";
+import { agents, terminals, panes, exec, theme, appHome, readTextFile, layoutOptions, notify } from "herdr";
+import { locate, state, current, nudge } from "./plan.js";
 const STORAGE = "episodes-v1";
+const NUDGED = "plan-nudged-v2";
 const RETRY_MS = 30000;
 const MAX_ATTEMPTS = 3;
+// An agent that answers each plan reminder with other commits is asked this often in a row,
+// then its finishes page again. A change of the plan starts the count again.
+const MAX_REMINDERS = 2;
+// How long a finish waits for the agent to start on the reminder before it pages after all.
+const REMINDER_WAIT_MS = 5 * 60000;
+const reason = (e) => String(e?.message || e || "") || "No reason given";
 
 export default class Pager extends View {
   init() {
     try { this.episodes = JSON.parse(localStorage.getItem(STORAGE) || "{}"); }
     catch { this.episodes = {}; }
     if (!this.episodes || typeof this.episodes !== "object" || Array.isArray(this.episodes)) this.episodes = {};
+    // Checkout root -> { head, asked }: the HEAD its agent was last asked about, and how often in a row.
+    try { this.nudged = JSON.parse(localStorage.getItem(NUDGED) || "{}"); }
+    catch { this.nudged = {}; }
+    if (!this.nudged || typeof this.nudged !== "object" || Array.isArray(this.nudged)) this.nudged = {};
     this.pending = new Set();
     this.started = false;
+  }
+
+  // The current step of the worktree plan where the agent finished, for its page (see
+  // mods/tab-notes). When commits came after the plan last changed, the agent is asked to update
+  // the plan first and this returns true: no page now, its next finish pages with the fresh step.
+  // One request per HEAD and checkout, so an agent that answers "still correct" is not asked again.
+  async step(terminal) {
+    const cwd = panes().find(p => p.terminal === terminal.address)?.cwd ?? terminal.cwd;
+    const plan = await locate(cwd, terminal.address.includes("/") ? terminal.address.split("/")[0] : null);
+    const text = plan && await readTextFile(plan.file, { on: plan.on }).catch(() => null);
+    if (!text) return null;
+    const now = await state(plan), before = this.nudged[plan.root];
+    if (now && !now.stale && before) {
+      // The plan changed: the count of reminders starts again.
+      delete this.nudged[plan.root];
+      localStorage.setItem(NUDGED, JSON.stringify(this.nudged));
+    } else if (now?.stale && now.head && before?.head !== now.head && (before?.asked ?? 0) < MAX_REMINDERS && layoutOptions().plan_reminders !== false) {
+      // Recorded before the send: two agents that finish together in one checkout get one reminder.
+      this.nudged[plan.root] = { head: now.head, asked: (before?.asked ?? 0) + 1 };
+      localStorage.setItem(NUDGED, JSON.stringify(this.nudged));
+      // hc waits up to 60 seconds for a draft that the person is typing there.
+      const failed = await exec("hc", ["send", terminal.address, nudge(plan)], { timeout: 70000 })
+        .then(r => (r.code === 0 ? null : (r.stderr || r.stdout).trim() || `hc send ended with code ${r.code}`), reason);
+      if (!failed) return true;
+      notify({ title: "Plan reminder not sent", body: `${terminal.address}: ${failed}`, level: "warning", action: { name: "pane.focus", args: { terminal: terminal.address } } });
+    }
+    return current(text)?.slice(0, 200) ?? null;
   }
 
   save() {
@@ -52,7 +91,7 @@ export default class Pager extends View {
       if (blocked || done) {
         // Preserve successful alerts from the former two-channel implementation.
         episode.delivery ??= { attempts: 0, sent: Boolean(episode.sent || episode.desktop?.sent), next: 0 };
-        this.deliver(key, episode.delivery, message, cx, blocked);
+        this.deliver(key, episode.delivery, message, cx, blocked, blocked ? null : terminal);
       }
     }
     // Keep absent terminals briefly: an empty snapshot on reconnect must not resend alerts.
@@ -65,7 +104,7 @@ export default class Pager extends View {
     if (dirty) this.save();
   }
 
-  deliver(key, episode, message, cx, blocked) {
+  deliver(key, episode, message, cx, blocked, finished) {
     if (episode.sent || episode.attempts >= MAX_ATTEMPTS || Date.now() < episode.next || this.pending.has(key)) return;
     this.pending.add(key);
     episode.attempts += 1;
@@ -74,8 +113,24 @@ export default class Pager extends View {
     cx.spawn(async cx => {
       let ok = false;
       try {
+        // A plan that cannot be read never holds back the page.
+        const step = finished ? await this.step(finished).catch(e => {
+          notify({ title: "Plan step not read for a page", body: `${finished.address}: ${reason(e)}`, level: "warning" });
+          return null;
+        }) : null;
+        if (step === true) {
+          // The agent was asked to update its plan, and its next finish pages with the fresh step.
+          // This finish is not paged yet and not lost: if the agent starts no new turn (a usage
+          // limit, a hang), it pages after the wait.
+          episode.attempts -= 1;
+          episode.next = Date.now() + REMINDER_WAIT_MS;
+          this.pending.delete(key);
+          this.save();
+          cx.notify();
+          return;
+        }
         const title = blocked ? "Herdr: agent needs you" : "Herdr: agent finished";
-        const result = await exec("python3", ["-B", `${appHome()}/mods/pager/sender.py`, title, message]);
+        const result = await exec("python3", ["-B", `${appHome()}/mods/pager/sender.py`, title, step ? `${message}\nCurrent step: ${step}` : message]);
         ok = result.code === 0;
         try { episode.lastDelivery = JSON.parse(result.stdout); } catch { /* No diagnostic on a failed launch. */ }
       } catch { /* Show a failure without logging credentials or process output. */ }

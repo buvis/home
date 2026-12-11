@@ -1,0 +1,194 @@
+// The worktree plan: where its file is, what its lines mean, and how fresh it is.
+// mods/pager/plan.js is a byte-for-byte copy, because a mod cannot import from another mod's
+// folder. Edit this file, then copy it there: node --test mods/tab-notes/plan.test.mjs compares them.
+import { exec } from "herdr";
+
+export const PM = "docs/dev/project-management";
+// A line: its indent, `>>>`, a list marker or heading marks, a checkbox, and the text.
+const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?([^]*)$/;
+// A step is marked done with `DONE <date>`, or with DONE at the end of its line. The word inside
+// a sentence ("mark the PRD DONE in the tracker") finishes nothing.
+const DONE = /\bDONE(?: \d{4}-\d{2}-\d{2}\b|[.!]?\s*$)/;
+const STAMP = /\s*\bDONE(?: \d{4}-\d{2}-\d{2}\b[^]*|[.!]?\s*)$/;
+const unmark = (line) => line.replace(/^(\s*)>>>(\s*)/, (_m, before, after) => before + after.slice(1));
+const mark = (line) => line.replace(/^\s*/, "$&>>> ");
+const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+
+// feature/x -> <root>/docs/dev/project-management/plans/next-feature-x.md; no branch -> next.md.
+export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-${branch.replaceAll("/", "-")}` : ""}.md`;
+
+// One line -> its parts; `prefix + text` is the line. `>>>` starts the line of the current step.
+// One space after it belongs to the mark, and more spaces are indent: `>>>    1. x` is as deep
+// as `   1. x`.
+function shape(line) {
+  if (!line.trim()) return { blank: true };
+  const [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
+  const head = tag[0] === "#", marker = head ? "" : tag.trim();
+  const own = /x/i.test(box) || (!head && DONE.test(text));
+  return { indent: lead.length + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
+    prefix: lead + arrow + tag + box, here: Boolean(arrow), current: Boolean(arrow), own, done: own };
+}
+
+// The line after the last line of the block of row i: the row and the lines indented below it.
+function end(rows, i) {
+  let last = i + 1;
+  for (let j = i + 1; j < rows.length; j++) {
+    if (rows[j].blank) continue;
+    if (rows[j].indent <= rows[i].indent) break;
+    last = j + 1;
+  }
+  return last;
+}
+
+// One row for each line. A step is a list line: `own` says its box is ticked or it has DONE,
+// `label` is its written number, or its place in the list for a bullet. `here` marks the current
+// step: the `>>>` line, else the first open step. Lines below a step share its `current` and `done`.
+export function parse(text) {
+  const rows = text.split("\n").map(shape), above = [];
+  let top = 0;
+  for (const row of rows) {
+    if (row.blank) continue;
+    while (above.length && above.at(-1).indent >= row.indent) above.pop();
+    const parent = above.at(-1);
+    if (row.head) top = 0;
+    row.kids = 0;
+    if (row.step) {
+      const place = parent ? ++parent.kids : ++top;
+      row.label = /\d/.test(row.marker) ? row.marker : `${place}.`;
+    }
+    row.current ||= Boolean(parent?.current);
+    row.done ||= Boolean(parent?.done);
+    above.push(row);
+  }
+  if (!rows.some((r) => r.here)) {
+    const at = rows.findIndex((r) => r.step && !r.done);
+    if (at >= 0) {
+      rows[at].here = true;
+      for (let i = at; i < end(rows, at); i++) if (!rows[i].blank) rows[i].current = true;
+    }
+  }
+  return rows;
+}
+
+// The current step as one line (`3. Drain the backlog`), or null when no step is open.
+export function current(text) {
+  const row = parse(text).find((r) => r.here);
+  return row ? (row.step ? `${row.label} ${row.text}` : row.text).trim() : null;
+}
+
+// The functions below change one step and return the new text. `i` is the index of its line.
+
+// Ticks a step (its box, else `DONE <date>`) or opens it again. A tick on the current step moves
+// `>>>` to the next open step of the same list; none there: no `>>>` stays, and the first open
+// step is the current one.
+export function toggle(text, i, date) {
+  const lines = text.split("\n"), rows = parse(text), me = rows[i];
+  if (!me?.step) return text;
+  if (me.own) {
+    lines[i] = me.prefix.replace(/\[[xX]\]/, "[ ]") + me.text.replace(STAMP, "");
+    return lines.join("\n");
+  }
+  lines[i] = unmark(me.box ? me.prefix.replace("[ ]", "[x]") + me.text : `${lines[i].trimEnd()} DONE ${date}.`);
+  for (let j = end(rows, i); me.here && j < rows.length; j++) {
+    const row = rows[j];
+    if (row.blank || row.indent > me.indent) continue;
+    if (row.indent < me.indent) break;
+    if (!row.step || row.done) continue;
+    lines[j] = mark(unmark(lines[j]));
+    break;
+  }
+  return lines.join("\n");
+}
+
+// Makes a step the current one: `>>>` stands before it and nowhere else.
+export function point(text, i) {
+  if (!parse(text)[i]?.step) return text;
+  return text.split("\n").map((line, j) => (j === i ? mark(unmark(line)) : unmark(line))).join("\n");
+}
+
+// New text for one line. Its indent, `>>>`, marker and box stay as they are.
+export function retitle(text, i, body) {
+  const lines = text.split("\n"), me = parse(text)[i], clean = oneLine(body);
+  if (!me || me.blank || !clean) return text;
+  lines[i] = me.prefix + clean;
+  return lines.join("\n");
+}
+
+// A new open step after the last step of the outer list, written like that step. No list: `- [ ]`.
+export function add(text, body) {
+  const clean = oneLine(body), lines = text.split("\n"), rows = parse(text);
+  if (!clean) return text;
+  const depth = Math.min(...rows.filter((r) => r.step).map((r) => r.indent));
+  const at = rows.findLastIndex((r) => r.step && r.indent === depth), last = rows[at];
+  if (!last) return `${text.trimEnd()}${text.trim() ? "\n" : ""}- [ ] ${clean}\n`;
+  const marker = last.marker.replace(/\d+/, (n) => Number(n) + 1);
+  lines.splice(end(rows, at), 0, `${" ".repeat(depth)}${marker} ${last.box ? "[ ] " : ""}${clean}`);
+  return lines.join("\n");
+}
+
+// Removes a line and the lines indented below it.
+export function remove(text, i) {
+  const lines = text.split("\n"), rows = parse(text);
+  if (!rows[i] || rows[i].blank) return text;
+  lines.splice(i, end(rows, i) - i);
+  return lines.join("\n");
+}
+
+// Moves a step, with the lines below it, before the step above it (by < 0) or after the step
+// below it. Written numbers stay in their places: the two steps trade them.
+export function shift(text, i, by) {
+  const lines = text.split("\n"), rows = parse(text), me = rows[i];
+  if (!me?.step) return text;
+  let j = by < 0 ? i - 1 : end(rows, i);
+  if (by < 0) while (j >= 0 && (rows[j].blank || rows[j].indent > me.indent)) j--;
+  else while (j < rows.length && rows[j].blank) j++;
+  if (!rows[j]?.step || rows[j].indent !== me.indent) return text;
+  const [a, b] = by < 0 ? [j, i] : [i, j];
+  const upper = lines.slice(a, end(rows, a)), gap = lines.slice(end(rows, a), b), lower = lines.slice(b, end(rows, b));
+  if (/\d/.test(rows[a].marker) && /\d/.test(rows[b].marker)) {
+    upper[0] = rows[a].prefix.replace(rows[a].marker, rows[b].marker) + rows[a].text;
+    lower[0] = rows[b].prefix.replace(rows[b].marker, rows[a].marker) + rows[b].text;
+  }
+  lines.splice(a, end(rows, b) - a, ...lower, ...gap, ...upper);
+  return lines.join("\n");
+}
+
+const sh = (script, args, cwd, on) =>
+  exec("sh", ["-c", script, "sh", ...args], { cwd, on }).then((r) => (r.code === 0 ? r.stdout : null), () => null);
+
+// The git checkout that holds $PWD, with its branch on a second line. Outside git: the nearest
+// folder with the project-management tree (a subtree of the bare dotfiles repo, like this home).
+const WHERE = `t=$(git rev-parse --show-toplevel 2>/dev/null) && { printf '%s\\n%s' "$t" "$(git branch --show-current)"; exit 0; }
+d=$PWD; while :; do [ -d "$d/${PM}" ] && { printf %s "$d"; exit 0; }; [ "$d" = / ] && exit 1; d=$(dirname "$d"); done`;
+
+// The plan of the checkout that holds cwd: { root, branch, git, on, file }. Null outside a project.
+export async function locate(cwd, on = null) {
+  const out = cwd ? await sh(WHERE, [], cwd, on) : null;
+  if (!out) return null;
+  const [root, branch] = out.split("\n");
+  return { root, branch: branch || null, git: out.includes("\n"), on, file: planPath(root, branch) };
+}
+
+// Reads only: no index refresh, so a run never blocks a commit of an agent in the same checkout.
+const STATE = `export GIT_OPTIONAL_LOCKS=0
+for b in backlog wip hold done; do ls -1 ${PM}/prds/$b 2>/dev/null | wc -l; done
+c=$(git log -1 --format=%H -- "$1" 2>/dev/null)
+if [ -n "$c" ]; then git rev-list --count "$c"..HEAD; else echo 0; fi
+git status --porcelain -- "$1" 2>/dev/null | wc -l
+git rev-parse HEAD 2>/dev/null || true`;
+
+// { prds, behind, dirty, head, stale }: PRD files per folder, commits since the plan last changed,
+// whether the plan has uncommitted edits, and HEAD. Stale: commits came after a plan nobody is editing.
+export async function state(plan) {
+  const out = await sh(STATE, [plan.file], plan.root, plan.on);
+  if (out === null) return null;
+  const [backlog, wip, hold, done, behind, dirty, head] = out.split("\n").map((s) => s.trim());
+  const count = (s) => Number(s) || 0;
+  const info = { prds: { backlog: count(backlog), wip: count(wip), hold: count(hold), done: count(done) },
+    behind: count(behind), dirty: count(dirty) > 0, head: head || null };
+  return { ...info, stale: info.behind > 0 && !info.dirty };
+}
+
+// What an agent is told when commits came after the plan last changed.
+export const nudge = (plan) =>
+  `The worktree plan ${plan.file} is older than HEAD. Update it as the "Worktree plan" rule in AGENTS.md says: tick finished steps, move >>> to the current step, list the PRDs again, add follow-ups. Then commit it. If the plan is still correct, say so and change nothing.`;
