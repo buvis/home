@@ -1,29 +1,32 @@
 ---
-eligibility: test -f "$HOME/.config/buvis/buvis-braid.yaml" && ls "$HOME"/.local/share/mise/installs/pipx-buvis-gems/latest/lib/python*/site-packages/braid/domain/rules.py
+eligibility: /usr/bin/false
 design: skip
 default_model: opus
-model_tier_rationale: generative prose at volume (slimming 20 instruction files into RULE.md plus references) and destructive blast radius (replaces every host's instruction file)
+model_tier_rationale: generative prose at volume (slimming every mapped instruction section and rule file into RULE.md plus references) and destructive blast radius (replaces every host's instruction file)
 ---
 
 # Migrate global instructions into buvis/agent-rules
 
-Source: [Discovery 00182](../../discovery/00182-layer-agent-rules-across-hosts.md) (phase 3). Runs after buvis/gems PRD 00116 (rules kind) is released and installed, and after PRD 00183 moved the source list into `~/.config/buvis/buvis-braid.yaml`; the `eligibility` check holds it until both are true.
+Source: [Discovery 00182](../../discovery/00182-layer-agent-rules-across-hosts.md) (phase 3). Runs after buvis/gems PRD 00116 (rules kind) is released and installed, and after PRD 00183 moved the source list into `~/.config/buvis/buvis-braid.yaml`; the user starts it only when both are true (Lane below).
 
 Before launching: `export _AUTOPILOT_WRITE_SCOPE_EXTRA="$HOME/.config/bash:$HOME/.codex:$HOME/.local/bin:$HOME/.config/buvis:$HOME/.agents:$HOME/.copilot:$HOME/.pi:$HOME/.kiro:$HOME/git/src/github.com/buvis/agent-rules"`.
+
+Lane (backlog review 2026-12-10): the user runs this PRD attended and alone, as the only PRD of its run, like PRD 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it. The buvis commit that records the deleted files is denied by the Seatbelt profile and goes through `~/bin/warrant request`, so the user is present to approve it with the PIN. The cut-over replaces `~/.claude/AGENTS.md`, `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`, so the instruction files change under the running session; every later session, the fresh review session included, loads the braid output. Order (backlog review 2026-12-10): run it after PRD 00181, which adds the warrant request lines to `## Dotfiles repo` and `rules/memory.md` and binds them with a test; this PRD moves those lines verbatim and repoints that test. Premise: `ls docs/dev/project-management/prds/done/00181-*` succeeds; if not, stop and report. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
 ## Overview
 
 ### Problem Statement
 
 Global instructions live in two hand-kept places: `~/.claude/AGENTS.md`
-(15159 bytes, read by Claude through the `@AGENTS.md` import in
+(read by Claude through the `@AGENTS.md` import in
 `~/.claude/CLAUDE.md`, and by Codex, Copilot CLI, Pi and Kiro through
-hand-made links) and twelve files in `~/.claude/rules/` (23987 bytes, read by
-Claude only). The other hosts never see the rules. Discovery 00182 moves all of
+hand-made links) and the files in `~/.claude/rules/` (read by Claude only;
+most of them are one-line `Moved ...` pointers into `AGENTS.md`). The other
+hosts never see the rules. Discovery 00182 moves all of
 it into a new public repo `buvis/agent-rules`, composed by braid into every
 host. The always-on part must stay small: Codex reads at most 32768 bytes of
-instruction files by default (`project_doc_max_bytes`), and the sources total
-39146 bytes today.
+instruction files by default (`project_doc_max_bytes`), and the sources
+together exceed that; Phase 0 records their sizes in the inventory.
 
 ### Target Users
 
@@ -33,7 +36,7 @@ colleagues who add `agent-rules` to their `sources.d`.
 ### Success Metrics
 
 - `braid --check` exits 0.
-- `wc -c < ~/.agents/hosts/codex/AGENTS.md` is at most 16384 (half the Codex default, leaving room for a project `AGENTS.md`; gems' own is 14106 bytes).
+- `wc -c < ~/.agents/hosts/codex/AGENTS.md` is at most 24576 (three quarters of the Codex default of 32768, which stays the outer bound; it leaves 8192 bytes for a project `AGENTS.md`, and gems' own is 14106 bytes).
 - `python3 docs/dev/tmp/00184/check_lossless.py` exits 0: no source line was lost.
 - `~/.codex/AGENTS.md`, `~/.copilot/copilot-instructions.md`, `~/.pi/agent/AGENTS.md` resolve to `~/.agents/hosts/<host>/AGENTS.md`, and `~/.claude/rules/<name>.md` resolves into `~/.agents/rules/` or `~/.agents/hosts/claude/rules/` for every rule in the mapping.
 
@@ -44,62 +47,53 @@ colleagues who add `agent-rules` to their `sources.d`.
 #### Feature: Local repository
 - **Description**: A new git repo at `~/git/src/github.com/buvis/agent-rules`, default branch `master`, no remote (the user creates `buvis/agent-rules` on GitHub and pushes).
 - **Inputs**: none.
-- **Outputs**: `README.md` (what the repo is, the layout `rules/<name>/RULE.md`, `rules/<name>/references/`, `hosts/<host>/rules/<name>/`, the 16384-byte budget, "edit here, then `braid` and `braid --check`"), `LICENSE` (copy `~/git/src/github.com/buvis/agent-skills/LICENSE` verbatim), `.gitignore` (`__pycache__/`, `.pytest_cache/`), `tests/test_budget.py`.
+- **Outputs**: `README.md` (what the repo is, the layout `rules/<name>/RULE.md`, `rules/<name>/references/`, `hosts/<host>/rules/<name>/`, the budget of 24576 bytes, "edit here, then `braid` and `braid --check`"), `LICENSE` (copy `~/git/src/github.com/buvis/agent-skills/LICENSE` verbatim), `.gitignore` (`__pycache__/`, `.pytest_cache/`), `tests/test_budget.py`.
 - **Behavior**: Premise: the directory does not exist. Re-check; if it exists, skip the PRD and report.
 
 #### Feature: Budget test
 - **Description**: `tests/test_budget.py` guards the always-on size and the shared-rule format.
 - **Inputs**: `rules/*/RULE.md`, `hosts/codex/rules/*/RULE.md`.
 - **Outputs**: pytest results via `uv run --with pytest pytest`.
-- **Behavior**: `test_codex_always_on_fits_the_budget`: the header line plus every shared and codex `RULE.md` (trailing whitespace stripped, joined by one blank line, as braid renders them) is at most 16384 bytes. `test_shared_rules_carry_no_frontmatter`: no `rules/*/RULE.md` starts with `---`. `test_every_reference_pointer_resolves`: every `~/.agents/rules/<name>/references/<file>` or `~/.agents/hosts/<host>/rules/<name>/references/<file>` path named in any `RULE.md` exists in this repo at `rules/<name>/references/<file>` or `hosts/<host>/rules/<name>/references/<file>`.
+- **Behavior**: `test_codex_always_on_fits_the_budget`: the header line plus every shared and codex `RULE.md` (trailing whitespace stripped, joined by one blank line, as braid renders them) is at most 24576 bytes. `test_shared_rules_carry_no_frontmatter`: no `rules/*/RULE.md` starts with `---`. `test_every_reference_pointer_resolves`: every `~/.agents/rules/<name>/references/<file>` or `~/.agents/hosts/<host>/rules/<name>/references/<file>` path named in any `RULE.md` exists in this repo at `rules/<name>/references/<file>` or `hosts/<host>/rules/<name>/references/<file>`.
 
 ### Capability: Content migration
 
 #### Feature: Rule mapping
-- **Description**: Each source becomes one rule. The mapping is fixed:
-
-| Source | Rule path in agent-rules |
-|---|---|
-| `~/.claude/AGENTS.md` lines before `## Workflow` (title, three intro bullets, `## Autonomy`) | `rules/autonomy/` |
-| `~/.claude/AGENTS.md` `## Workflow` | `rules/workflow/` |
-| `~/.claude/AGENTS.md` `## Compaction` | `hosts/claude/rules/compaction/` |
-| `~/.claude/AGENTS.md` `## Planning` | `rules/planning/` |
-| `~/.claude/AGENTS.md` `## Handing work to the user` | `rules/user-handoffs/` |
-| `~/.claude/AGENTS.md` `## Toolchain` | `rules/toolchain/` |
-| `~/.claude/AGENTS.md` `## Conventions` | `rules/conventions/` |
-| `~/.claude/AGENTS.md` `## Dotfiles repo` | `rules/dotfiles-repo/` |
-| `~/.claude/rules/{ai-app-design,changelog,coding-style,communication,development-workflow,operating-principles,testing,working-documents,writing}.md` | `rules/<same name>/` |
-| `~/.claude/rules/{claude-tooling,tools,memory}.md` | `hosts/claude/rules/<same name>/` |
-
-- **Inputs**: The thirteen source files.
-- **Outputs**: 20 rule directories.
+- **Description**: Each source becomes one rule. The mapping is a rule, not a fixed table, because the sources change between authoring and run:
+  - One shared rule per second-level (`## `) section of `~/.claude/AGENTS.md`, at `rules/<name>/`, where `<name>` is the heading in kebab-case (lowercase; each run of characters other than letters and digits becomes one `-`; no leading or trailing `-`). Example: `## Autonomy — standing authorization` becomes `rules/autonomy-standing-authorization/`. A `## ` line inside a fenced code block is not a heading (the `## [Unreleased]` example in `## Changelog`). The lines before the first `## ` heading (the title and the intro bullets) join the first section's rule.
+  - `~/.claude/rules/claude-environment.md` maps to `hosts/claude/rules/claude-environment/`.
+  - Every `~/.claude/rules/*.md` file that is only a `Moved ...` pointer into `~/.claude/AGENTS.md` is dropped: no rule, and its text is not migrated.
+  - Every other `~/.claude/rules/*.md` file maps to `hosts/claude/rules/<file stem>/`, as before (Claude-only rules).
+  - At run start, Phase 0 generates the inventory from disk: `docs/dev/tmp/00184/inventory.json`, a JSON array with one row `{ "source", "bytes", "rule" }` per section or file above, where `rule` is the target path in agent-rules or `null` for a dropped pointer. The lossless check and the Phase 0 acceptance test against that inventory.
+- **Inputs**: `~/.claude/AGENTS.md` and every `~/.claude/rules/*.md`, as they are on disk at run start.
+- **Outputs**: `docs/dev/tmp/00184/inventory.json`; one rule directory per inventory row whose `rule` is not `null`.
 - **Behavior**: `claude-tooling` keeps its `paths:` frontmatter in `RULE.md` (Claude host rule, passed through unchanged). Every other `RULE.md` starts with a `# ` title.
 
 #### Feature: Slim always-on text
 - **Description**: `RULE.md` keeps the rules; detail moves to `references/`.
 - **Inputs**: Mapped source text.
 - **Outputs**: `RULE.md` plus zero or more `references/<topic>.md` per rule.
-- **Behavior**: Keep in `RULE.md` every imperative instruction line. Move verbatim to a reference: dated incident notes and rationale (`(2026-...: ...)` asides, `Rationale:` and `**Why:**` passages), worked examples, tables longer than five rows, and multi-step procedures. Replace each moved block with one pointer line `Read ~/.agents/rules/<name>/references/<topic>.md when <one-clause trigger>.` (host rules: `~/.agents/hosts/claude/rules/<name>/references/<topic>.md`). Moved text is not reworded. Stop slimming once `test_codex_always_on_fits_the_budget` passes; do not move more than needed.
+- **Behavior**: Keep in `RULE.md` every imperative instruction line, unless the budget needs the room: when the two conflict, `test_codex_always_on_fits_the_budget` wins over keeping every imperative line. Move whole sections to `references/`, never single lines. These sections may move, named by their `~/.claude/AGENTS.md` headings: from `## Changelog`, the how-to detail (the subsections `### How to write the entry` and `### Self-check before committing`); all of `## Coding style`; from `## Final report and decisions`, the decision-format part (the bullet `Prepare each material decision in the same way` with its sub-bullets); all of `## AI application design`; all of `## Workflow`; all of `## Dotfiles repo`. Expected starting point, estimated 2026-12-10 from the live `~/.claude/AGENTS.md`: with all six parts moved, the Codex always-on text is about 23970 bytes (about 24005 with the `This file (` rewrite below), under the 24576 budget. A moved section still maps to its rule under the mapping rule: its text goes verbatim to that rule's `references/<topic>.md`, and `RULE.md` keeps the rule's `# ` title and, in place of the moved text, one pointer line `Read ~/.agents/rules/<name>/references/<topic>.md when <one-clause trigger>.` (host rules: `~/.agents/hosts/claude/rules/<name>/references/<topic>.md`). Moved text is not reworded. Stop slimming once `test_codex_always_on_fits_the_budget` passes; do not move more than needed.
 
 #### Feature: Self-references rewritten
 - **Description**: Text that names the old files is updated.
 - **Inputs**: Lines matching `AGENTS\.md|CLAUDE\.md` in the sources.
 - **Outputs**: Rewritten lines, the only lines allowed to change.
-- **Behavior**: In `autonomy`, the intro bullet starting `This file (` becomes `Always-on agent instructions come from ~/git/src/github.com/buvis/agent-rules plus the sources listed in ~/.config/buvis/buvis-braid.yaml (shared) and ~/.local/.config/buvis/buvis-braid.yaml (company or machine-local), composed by braid. Edit the rule source, then run braid and braid --check. Never edit ~/.claude/rules/*.md, ~/.kiro/steering/*.md or the generated ~/.agents/hosts/<host>/AGENTS.md. Custom agent prompts must preserve this shared authority.` (paths in backticks). In `communication`, `` Apply `~/.claude/AGENTS.md`'s standing authorization `` becomes `` Apply the `autonomy` rule's standing authorization ``. In `memory`, the first bullet's `live under ~/.claude/ (rules/, AGENTS.md) and MUST be committed to the buvis dotfiles bare repo` becomes `live in ~/git/src/github.com/buvis/agent-rules; commit there, then run braid --check`, its three sub-bullets about `git --git-dir=~/.buvis` staging stay, scoped by a new lead-in `Other ~/.claude config (settings, hooks) still goes to buvis:`, and the sub-bullet starting `` `~/.claude/CLAUDE.md` is only an `@AGENTS.md` pointer `` is deleted. Any other line matching the pattern: replace the old path with the rule name that now holds the text, and list each such line in the report.
+- **Behavior**: In `autonomy-standing-authorization`, the intro bullet starting `This file (` becomes `Always-on agent instructions come from ~/git/src/github.com/buvis/agent-rules plus the sources listed in ~/.config/buvis/buvis-braid.yaml (shared) and ~/.local/.config/buvis/buvis-braid.yaml (company or machine-local), composed by braid. Edit the rule source, then run braid and braid --check. Never edit ~/.claude/rules/*.md, ~/.kiro/steering/*.md or the generated ~/.agents/hosts/<host>/AGENTS.md. Custom agent prompts must preserve this shared authority.` (paths in backticks). In `memory`, the first bullet's `live under ~/.claude/ (rules/, AGENTS.md) and MUST be committed to the buvis dotfiles bare repo` becomes `live in ~/git/src/github.com/buvis/agent-rules; commit there, then run braid --check`, its three sub-bullets about `git --git-dir=~/.buvis` staging stay, scoped by a new lead-in `Other ~/.claude config (settings, hooks) still goes to buvis:`, and the sub-bullet starting `` `~/.claude/CLAUDE.md` is only an `@AGENTS.md` pointer `` is deleted. Any other line matching the pattern: replace the old path with the rule name that now holds the text, and list each such line in the report.
 
 #### Feature: Lossless check
 - **Description**: A scratch script proves nothing was dropped.
-- **Inputs**: The thirteen live source files, the agent-rules tree.
+- **Inputs**: `docs/dev/tmp/00184/inventory.json`, the live sources it lists, the agent-rules tree.
 - **Outputs**: `docs/dev/tmp/00184/check_lossless.py`, exit 0 or a list of missing lines.
-- **Behavior**: Every non-blank source line, stripped, must appear stripped as a line in some `RULE.md` or `references/*.md`, except lines matching `AGENTS\.md|CLAUDE\.md` (rewritten above) and `## ` section headings of `~/.claude/AGENTS.md` (they become rule titles).
+- **Behavior**: For every inventory row whose `rule` is not `null`, every non-blank source line, stripped, must appear stripped as a line in some `RULE.md` or `references/*.md`, except lines matching `AGENTS\.md|CLAUDE\.md` (rewritten above) and `## ` section headings of `~/.claude/AGENTS.md` (they become rule titles).
 
 ### Capability: Host cut-over
 
 #### Feature: Retire the hand-kept files and links
 - **Description**: Remove what braid now owns.
-- **Inputs**: `~/.codex/AGENTS.md`, `~/.copilot/copilot-instructions.md`, `~/.pi/agent/AGENTS.md`, `~/.kiro/steering/AGENTS.md`, `~/.claude/AGENTS.md`, `~/.claude/CLAUDE.md`, the twelve `~/.claude/rules/*.md`.
+- **Inputs**: `~/.codex/AGENTS.md`, `~/.copilot/copilot-instructions.md`, `~/.pi/agent/AGENTS.md`, `~/.kiro/steering/AGENTS.md`, `~/.claude/AGENTS.md`, `~/.claude/CLAUDE.md`, every `~/.claude/rules/*.md` in the Phase 0 inventory.
 - **Outputs**: Paths gone; buvis records the deletions of the tracked ones (`.codex/AGENTS.md`, `.claude/AGENTS.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md`) by explicit `:(top)` pathspecs.
-- **Behavior**: Premise: each of the four host paths is a symlink whose target resolves to `~/.claude/AGENTS.md`; `~/.claude/CLAUDE.md` holds only the `@AGENTS.md` import and the pointer comment; `~/.claude/rules/` holds exactly the twelve mapped files; `git --git-dir=$HOME/.buvis --work-tree=$HOME diff HEAD --quiet` holds for every tracked source (a live edit since migration would be lost; on failure re-run the migration task for the changed file first); and `check_lossless.py` and `uv run --with pytest pytest` in agent-rules both pass, re-run immediately before the deletion. Re-check every premise first; if any fails, change nothing on the host side and report. Claude Code loads `~/.claude/rules/*.md` natively, so no `CLAUDE.md` replaces the deleted one.
+- **Behavior**: Premise: each of the four host paths is a symlink whose target resolves to `~/.claude/AGENTS.md`; `~/.claude/CLAUDE.md` holds only the `@AGENTS.md` import and the pointer comment; `~/.claude/rules/` holds exactly the files in the Phase 0 inventory; `git --git-dir=$HOME/.buvis --work-tree=$HOME diff HEAD --quiet` holds for every tracked source (a live edit since migration would be lost; on failure re-run the migration task for the changed file first); and `check_lossless.py` and `uv run --with pytest pytest` in agent-rules both pass, re-run immediately before the deletion. Re-check every premise first; if any fails, change nothing on the host side and report. Claude Code loads `~/.claude/rules/*.md` natively, so no `CLAUDE.md` replaces the deleted one.
 
 #### Feature: Compose and verify
 - **Description**: braid takes over.
@@ -109,9 +103,9 @@ colleagues who add `agent-rules` to their `sources.d`.
 
 #### Feature: Repoint the remaining references
 - **Description**: Code and tests that name the deleted files.
-- **Inputs**: `hooks/tests/test_check_skill_triggers.py`.
-- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match.
-- **Behavior**: After the edit, `rg -n "\.claude/AGENTS\.md|@AGENTS\.md" ~/.claude/hooks ~/.claude/skills ~/.agents ~/.config/bash` finds nothing outside `docs/dev/`. The installed autopilot plugin's `skills/run-autopilot/SKILL.md` still cites `~/.claude/AGENTS.md § Toolchain`; it belongs to `buvis/agent-plugins`, so record it in the report as a follow-up there and do not edit the plugin cache.
+- **Inputs**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/bin/tests/test_warrant.py` (its `auto_documented_form` test from PRD 00181 reads the fenced warrant request lines from `~/.claude/AGENTS.md` `## Dotfiles repo` and `rules/memory.md`).
+- **Outputs**: `test_tracked_claude_file_resolves_from_an_unrelated_cwd` reads `Path.home() / ".claude" / "settings.json"` (buvis-tracked) instead of `AGENTS.md`, with the skip message updated to match. `test_agents_md_fits_the_codex_default_limit` in `hooks/tests/test_agents_md_size.py` reads `~/.agents/hosts/codex/AGENTS.md` instead of `~/.claude/AGENTS.md` and keeps `CODEX_DEFAULT_LIMIT` at 32768, with the docstring and failure message updated to match. The `auto_documented_form` test in `~/bin/tests/test_warrant.py` reads the `## Dotfiles repo` lines from the agent-rules file that now holds them verbatim (`RULE.md` or the `references/<topic>.md` the slimming step wrote) instead of `~/.claude/AGENTS.md`; its `rules/memory.md` input still resolves through the braid link.
+- **Behavior**: After the edit, `rg -n "\.claude/AGENTS\.md|@AGENTS\.md" ~/.claude/hooks ~/.claude/skills ~/.agents ~/.config/bash` and `rg -n "AGENTS\.md" ~/bin/tests` find nothing outside `docs/dev/`. The installed autopilot plugin's `skills/run-autopilot/SKILL.md` still cites `~/.claude/AGENTS.md § Toolchain`; it belongs to `buvis/agent-plugins`, so record it in the report as a follow-up there and do not edit the plugin cache.
 
 ## Structural Decomposition
 
@@ -122,16 +116,19 @@ colleagues who add `agent-rules` to their `sources.d`.
 ├── README.md
 ├── LICENSE
 ├── .gitignore
-├── rules/<name>/RULE.md                         # 16 shared rules (mapping table)
+├── rules/<name>/RULE.md                         # one shared rule per AGENTS.md `## ` section (mapping rule)
 ├── rules/<name>/references/<topic>.md           # moved detail
-├── hosts/claude/rules/<name>/RULE.md            # compaction, claude-tooling, tools, memory
+├── hosts/claude/rules/<name>/RULE.md            # claude-environment and the other non-pointer rules/*.md
 └── tests/test_budget.py
+docs/dev/tmp/00184/inventory.json                # scratch, gitignored
 docs/dev/tmp/00184/check_lossless.py             # scratch, gitignored
 hooks/tests/test_check_skill_triggers.py         # repointed test
+hooks/tests/test_agents_md_size.py               # repointed test
+~/bin/tests/test_warrant.py                      # repointed test (PRD 00181 binding test)
 ~/.config/buvis/buvis-braid.yaml                 # + agent-rules source
 ~/.claude/AGENTS.md                              # deleted
 ~/.claude/CLAUDE.md                              # deleted
-~/.claude/rules/<name>.md                        # 12 real files deleted, then braid links
+~/.claude/rules/<name>.md                        # inventory files deleted, then braid links
 ~/.codex/AGENTS.md                               # hand link deleted, then braid link
 ~/.copilot/copilot-instructions.md               # hand link deleted, then braid link
 ~/.pi/agent/AGENTS.md                            # hand link deleted, then braid link
@@ -143,12 +140,12 @@ hooks/tests/test_check_skill_triggers.py         # repointed test
 - **Responsibility**: Hold the rules and guard their size.
 - **Location**: `~/git/src/github.com/buvis/agent-rules/`
 - **Exports**: rule directories; `tests/test_budget.py`
-- New symbols: `test_codex_always_on_fits_the_budget`, `test_shared_rules_carry_no_frontmatter`, `test_every_reference_pointer_resolves`, `check_lossless.py`
+- New symbols: `test_codex_always_on_fits_the_budget`, `test_shared_rules_carry_no_frontmatter`, `test_every_reference_pointer_resolves`, `check_lossless.py`, `inventory.json`
 
 ### Module: host cut-over
 - **Maps to capability**: Host cut-over
 - **Responsibility**: Swap hand-kept files for braid output, verify, roll back on failure.
-- **Location**: `hooks/tests/test_check_skill_triggers.py`, `~/.config/buvis/buvis-braid.yaml`
+- **Location**: `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py`, `~/bin/tests/test_warrant.py`, `~/.config/buvis/buvis-braid.yaml`
 - **Exports**: none
 
 ## Dependency Graph
@@ -156,7 +153,7 @@ hooks/tests/test_check_skill_triggers.py         # repointed test
 ### Foundation Layer (Phase 0)
 No dependencies - built first.
 
-- **agent-rules**: repo, content, budget test, lossless check.
+- **agent-rules**: inventory, repo, content, budget test, lossless check.
 
 ### Core Layer (Phase 1)
 - **host cut-over**: Depends on [agent-rules]
@@ -170,8 +167,9 @@ No dependencies - built first.
 **Goal**: agent-rules holds every instruction, within budget, with nothing lost.
 
 **Tasks**:
+- [ ] Generate `docs/dev/tmp/00184/inventory.json` from disk per the mapping rule (no deps) - Acceptance: `jq length docs/dev/tmp/00184/inventory.json` equals the count of `## ` headings outside fenced code blocks in `~/.claude/AGENTS.md` plus the count of `~/.claude/rules/*.md` files, and every `Moved ...` pointer file has `"rule": null`.
 - [ ] Create the repo, `README.md`, `LICENSE`, `.gitignore`, `tests/test_budget.py` (no deps) - Acceptance: `git -C ~/git/src/github.com/buvis/agent-rules rev-parse --abbrev-ref HEAD` prints `master`.
-- [ ] Migrate and slim the content per the mapping, rewrite self-references, write `docs/dev/tmp/00184/check_lossless.py`, commit in agent-rules as `feat(rules): migrate global instructions from ~/.claude` (depends on: first task) - Acceptance: `uv run --with pytest pytest` in agent-rules passes; `python3 docs/dev/tmp/00184/check_lossless.py` exits 0; `ls ~/git/src/github.com/buvis/agent-rules/rules ~/git/src/github.com/buvis/agent-rules/hosts/claude/rules` lists exactly the 20 mapped names.
+- [ ] Migrate and slim the content per the mapping, rewrite self-references, write `docs/dev/tmp/00184/check_lossless.py`, commit in agent-rules as `feat(rules): migrate global instructions from ~/.claude` (depends on: first two tasks) - Acceptance: `uv run --with pytest pytest` in agent-rules passes; `python3 docs/dev/tmp/00184/check_lossless.py` exits 0; `ls ~/git/src/github.com/buvis/agent-rules/rules ~/git/src/github.com/buvis/agent-rules/hosts/claude/rules` lists exactly the rule names of the inventory rows whose `rule` is not `null`.
 
 **Exit Criteria**: The repo passes its own tests and the lossless check.
 
@@ -179,7 +177,7 @@ No dependencies - built first.
 **Goal**: Every host reads braid's output.
 
 **Tasks**:
-- [ ] Re-check the cut-over premises, delete the hand-kept files and links, append the source line, run `braid` and `braid --check`, roll back on failure (depends on: Phase 0) - Acceptance: `braid --check` exits 0; `readlink ~/.codex/AGENTS.md` names `.agents/hosts/codex/AGENTS.md`; `test ! -e ~/.claude/AGENTS.md && test ! -e ~/.kiro/steering/AGENTS.md`; `wc -c < ~/.agents/hosts/codex/AGENTS.md` prints at most 16384.
+- [ ] Re-check the cut-over premises, delete the hand-kept files and links, append the source line, run `braid` and `braid --check`, roll back on failure (depends on: Phase 0) - Acceptance: `braid --check` exits 0; `readlink ~/.codex/AGENTS.md` names `.agents/hosts/codex/AGENTS.md`; `test ! -e ~/.claude/AGENTS.md && test ! -e ~/.kiro/steering/AGENTS.md`; `wc -c < ~/.agents/hosts/codex/AGENTS.md` prints at most 24576.
 
 **Exit Criteria**: Success Metrics 1, 2 and 4 hold.
 
@@ -187,14 +185,14 @@ No dependencies - built first.
 **Goal**: Nothing points at the deleted files.
 
 **Tasks**:
-- [ ] Repoint `hooks/tests/test_check_skill_triggers.py` and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
+- [ ] Repoint `hooks/tests/test_check_skill_triggers.py`, `hooks/tests/test_agents_md_size.py` and `~/bin/tests/test_warrant.py`, and run the reference sweep (depends on: Phase 1) - Acceptance: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests/test_check_skill_triggers.py -k tracked_claude_file` passes; `uv run --with pytest pytest hooks/tests/test_agents_md_size.py` passes; `uv run --with pytest pytest ~/bin/tests/test_warrant.py -k auto_documented_form` passes; the `rg` sweep in the feature finds nothing; the report names the agent-plugins follow-up.
 
 **Exit Criteria**: Full gate green: `uv run --with pytest --with tree-sitter-language-pack pytest hooks/tests`.
 
 ## Test Strategy
 
 ### Critical Scenarios
-- **Happy path**: migration, cut-over, `braid --check` exit 0, Codex file under 16384 bytes.
+- **Happy path**: migration, cut-over, `braid --check` exit 0, Codex file under 24576 bytes.
 - **Edge case**: a source line exists only in a reference after slimming → lossless check still passes.
 - **Error case**: `braid --check` drifts after cut-over → every deleted path restored from buvis `HEAD`, links re-created, report filed.
 - **Error case**: a host path is a real file, not a link → premise fails, host side untouched.
@@ -203,5 +201,5 @@ No dependencies - built first.
 
 - **Slimming changes meaning**: moved text is verbatim and the lossless check proves every line survives; only the listed self-reference lines are reworded.
 - **The running session loses its instructions mid-task**: the delete-and-compose task has no session boundary, and failure restores from buvis `HEAD`.
-- **Codex may count the global file and the project file against one 32768-byte budget** (not confirmed in Codex docs): the 16384 target leaves room for a project `AGENTS.md` of the same size.
+- **Codex may count the global file and the project file against one 32768-byte budget** (not confirmed in Codex docs): the 24576 target leaves 8192 bytes for a project `AGENTS.md` inside that outer bound.
 - **Public repo exposure**: discovery 00182 decision 3 accepts personal-setup rules in public; nothing secret is in the sources (`~/.claude/AGENTS.md` and `~/.claude/rules/` are already in the public buvis/home repo).

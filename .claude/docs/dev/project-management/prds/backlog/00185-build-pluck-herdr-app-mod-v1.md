@@ -1,6 +1,7 @@
 ---
 default_model: opus
 model_tier_rationale: invented predicates (session ownership, path and URL recognition, ranking), invented mod contracts, and writes outside ~/.claude
+eligibility: /usr/bin/false
 ---
 
 # Build Pluck as a herdr-app mod
@@ -8,6 +9,8 @@ model_tier_rationale: invented predicates (session ownership, path and URL recog
 Source: herdr-plugins PRD 00001 and the desktop part of herdr-plugins intake 00002 (its phone half is discovery 00186). herdr-plugins was retired on 2026-11-09; its full history is the git bundle `~/.local/share/archive/herdr-plugins.bundle`, and the code this PRD ports is copied to `~/.claude/docs/dev/project-management/discovery/00185-pluck-reference/`. Also: and the user's decisions of 2026-11-08: JavaScript mod in herdr-app, the Python core retired, mods versioned in buvis, commands plus more kinds, a pi session reporter.
 
 Before launching: `export _AUTOPILOT_WRITE_SCOPE_EXTRA="$HOME/.config/herdr-app:$HOME/.pi/agent/extensions"` (the write-scope fence denies these roots otherwise). The run-agent Seatbelt profile also denies writes under `~/.config/herdr-app` and `~/.pi` to a session whose project root is elsewhere (an `EPERM` was observed 2026-11-08), so launch the build from a session whose project root is `~/.config/herdr-app`, and file the `~/.pi/agent/extensions/pluck-session.ts` write and every buvis `add`/`commit` through `~/bin/warrant request`.
+
+Lane (backlog review 2026-12-10): hand-built in an attended session like PRDs 00165 and 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because the loop runs with project root `~/.claude`, where the Seatbelt profile denies the mod writes. The user starts the build from a session whose project root is `~/.config/herdr-app`. The deploy of `~/.pi/agent/extensions/pluck-session.ts` and the buvis commits are the user's warrant acts: the session files each one with `~/bin/warrant request --no-wait` and reports the request ids, and the user approves them with the PIN. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
 ## Overview
 
