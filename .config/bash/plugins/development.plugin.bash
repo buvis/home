@@ -427,16 +427,22 @@ autocodex() {
 }
 
 start_qwen() {
-  # Serves the promoted default (qualified 2026-08-31) on :8002, matching
-  # ~/.pi/agent/models.json provider llamacpp8002. No --alias, ever.
+  # Serves the Pi coding model on :8002, matching ~/.pi/agent/models.json
+  # provider llamacpp8002. No --alias, ever. Qwen4-35B-A3B since 2026-12-12:
+  # 16/16 on the Pi coding trial, ~6x faster than Qwen3.8-27B, and it coexists
+  # with start_gemma (Qwen3.8 + Gemma crashed Gemma). It FAILS bim tx
+  # qualification: use start_gemma for bim tx. per_layer_token_embd on CPU plus
+  # lazy mmap keeps resident memory near 25 GB.
   # Homebrew llama-server since 2026-12-09: the llama-cpp-head build links the
   # removed openssl@3 and does not start.
   llama-server \
-    -hf unsloth/Qwen3.8-27B-GGUF:UD-Q6_K_XL \
+    -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
     --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.00 \
     --ctx-size 131072 \
     --flash-attn on \
     --cache-type-k q8_0 --cache-type-v q8_0 \
+    --load-mode mmap --lazy-mode on \
+    -ot per_layer_token_embd=CPU \
     --jinja \
     --port 8002 \
     --no-log-timestamps 2>&1 |

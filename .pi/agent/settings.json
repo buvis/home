@@ -3,5 +3,5 @@
   "lastChangelogVersion": "1.5.2",
   "theme": "dark",
   "defaultProvider": "llamacpp8002",
-  "defaultModel": "unsloth/Qwen3.8-27B-GGUF:UD-Q6_K_XL"
+  "defaultModel": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL"
 }
