@@ -66,6 +66,7 @@ git-lfs = "latest"
 groovy = "latest"
 "npm:pyright" = "latest"
 lua-language-server = "latest"
+kind = "latest"
 
 [settings]
 experimental = true
