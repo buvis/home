@@ -13,10 +13,11 @@ doc:
     redo_on_low_confidence: true
     low_confidence_threshold: 0.70
   classifier:
-    # llama-server from `start_qwen` (development.plugin.bash); it serves one
-    # model and ignores the model names, so primary/fallback stay at defaults.
+    # llama-server from `start_gemma` (development.plugin.bash), the same model
+    # bim tx uses; it serves one model and ignores the model names, so
+    # primary/fallback stay at defaults. start_qwen (:8002) is the Pi coder.
     backend: llamacpp
-    endpoint: http://localhost:8002
+    endpoint: http://localhost:8080
     triage_threshold: 0.85
     max_retries: 2
   zettel:
