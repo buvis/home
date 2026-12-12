@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
+import { locate, state, parse, outline, unpointed, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -440,9 +440,9 @@ export default class Notes extends View {
               (cx) => this.copy(key, content(text, i), cx))))
             .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
               (cx) => this.rewrite(i, cx))))))
-        // A pointer on a sub-step is shown by the arrow of its step: as Markdown, `>>>` would be a quote.
+        // A pointer on a sub-step is shown by the arrow of its step.
         .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
-          .child(TextView.markdown(`${key}-d`, r.details.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/gm, "$1")).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));
+          .child(TextView.markdown(`${key}-d`, unpointed(r.details)).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));
     });
     // The tab's note from before plans stays readable until the person moves it into the plan.
     const old = this.old ? [div().flex_none().px(14).pt(this.text ? 14 : 2).pb(4).text_size(11).text_color(t.dim).child("Old note of this tab, not in the plan:"), ...draw(this.old, "notes-old", false)] : [];

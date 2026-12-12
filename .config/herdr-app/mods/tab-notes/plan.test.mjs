@@ -18,7 +18,7 @@ const hooks = registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planTest.exec(...a);")}`, shortCircuit: true }
     : next(name, context)),
 });
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -163,6 +163,32 @@ test("a tick on a step that holds the pointer in a sub-step moves the pointer to
   const nested = "1. a\n   >>> - [ ] a1\n2. b";
   assert.deepEqual(outline(nested).map((r) => Boolean(r.here)), [true, false], "the step with the pointer inside is the current one");
   assert.equal(toggle(nested, 0, "2026-12-12"), "1. a DONE 2026-12-12.\n   - [ ] a1\n>>> 2. b");
+});
+
+// An agent wrote `1. >>> text` on 2026-12-12 (gems, feature/bim-source-links): the rule said that
+// `>>>` starts the current step. The panel drew the mark as three quotes, one inside the other.
+test("a pointer behind the marker of a step is the pointer too, and is not part of its text", () => {
+  const rows = parse("1. first DONE 2026-12-11.\n2. >>> close 256\n3. Implement 257");
+  assert.deepEqual(rows.map((r) => [r.here, r.text]), [[false, "first DONE 2026-12-11."], [true, "close 256"], [false, "Implement 257"]]);
+  assert.equal(current("1. a\n2. >>> close 256"), "2. close 256");
+  assert.equal(parse("- [ ] a\n- [ ] >>> b")[1].text, "b");
+  assert.equal(content("1. >>> close 256\n   Run the review.", 0), "close 256\n\nRun the review.");
+  assert.deepEqual([parse("# >>> title")[0].text, parse("# >>> title")[0].here], [">>> title", false], "a heading is not a step");
+});
+
+test("a tick and a move of the pointer take >>> away from behind the marker, and a new text keeps it", () => {
+  assert.equal(toggle("1. >>> close 256\n2. Implement 257", 0, "2026-12-12"), "1. close 256 DONE 2026-12-12.\n>>> 2. Implement 257");
+  assert.equal(toggle("- [ ] >>> a\n- [ ] b", 0, "2026-12-12"), "- [x] a\n>>> - [ ] b");
+  assert.equal(point("1. >>> a\n2. b", 1), "1. a\n>>> 2. b");
+  assert.equal(retitle("1. >>> a", 0, "a2"), "1. >>> a2");
+});
+
+test("a move of the pointer leaves text that starts with >>> in the details of a step", () => {
+  assert.equal(point("1. a\n   >>> print(1)\n2. b", 2), "1. a\n   >>> print(1)\n>>> 2. b");
+});
+
+test("details are shown without the pointer of a sub-step, because Markdown draws >>> as quotes", () => {
+  assert.equal(unpointed(">>> - [ ] a1\n- >>> a2\n1. [ ] >>> a3\ntext > more"), "- [ ] a1\n- a2\n1. [ ] a3\ntext > more");
 });
 
 test("the word DONE inside a sentence finishes nothing; DONE with a date or at the end of the line does", () => {

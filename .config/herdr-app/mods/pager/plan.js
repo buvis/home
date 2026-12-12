@@ -4,13 +4,20 @@
 import { exec } from "herdr";
 
 export const PM = "docs/dev/project-management";
-// A line: its indent, `>>>`, a list marker or heading marks, a checkbox, and the text.
-const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?([^]*)$/;
+// A line: its indent, `>>>`, a list marker or heading marks, a checkbox, `>>>` again, and the text.
+const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?(>>>\s*)?([^]*)$/;
+// `>>>` behind the marker of a step, with the part of the line before it.
+const BEHIND = /^(\s*(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
 // A step is marked done with `DONE <date>`, or with DONE at the end of its line. The word inside
 // a sentence ("mark the PRD DONE in the tracker") finishes nothing.
 const DONE = /\bDONE(?: \d{4}-\d{2}-\d{2}\b|[.!]?\s*$)/;
 const STAMP = /\s*\bDONE(?: \d{4}-\d{2}-\d{2}\b[^]*|[.!]?\s*)$/;
-const unmark = (line) => line.replace(/^(\s*)>>>(\s*)/, (_m, before, after) => before + after.slice(1));
+// Takes the pointer off a line. Text that starts with `>>>` is not a pointer and stays.
+const unmark = (line) => (shape(line).here
+  ? line.replace(/^(\s*)>>>(\s*)/, (_m, before, after) => before + after.slice(1)).replace(BEHIND, "$1") : line);
+// Details as Markdown for the overview, without the pointer of a sub-step: Markdown draws `>>>`
+// as three quotes, one inside the other.
+export const unpointed = (details) => details.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/gm, "$1").replace(new RegExp(BEHIND.source, "gm"), "$1");
 const mark = (line) => line.replace(/^\s*/, "$&>>> ");
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 
@@ -19,16 +26,20 @@ export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-
 
 // One line -> its parts; `prefix + text` is the line. `>>>` starts the line of the current step.
 // One space after it belongs to the mark, and more spaces are indent: `>>>    1. x` is as deep
-// as `   1. x`.
+// as `   1. x`. Agents also write `1. >>> x` (seen 2026-12-12), which keeps the list a list in
+// Markdown: that is the pointer too. The panel writes `>>> 1. x`.
 function shape(line) {
   if (!line.trim()) return { blank: true };
-  let [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
+  let [, lead, arrow = "", tag = "", box = "", late = "", text] = PARTS.exec(line);
   // Indented text that starts with `>>>` is text (a Python prompt in the details of a step).
-  if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box] = [arrow + tag + box + text, "", "", ""];
+  if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box, late] = [arrow + tag + box + late + text, "", "", "", ""];
   const head = tag[0] === "#", marker = head ? "" : tag.trim();
+  // Only a step holds the pointer behind its marker.
+  if (late && !marker) [text, late] = [late + text, ""];
   const own = /x/i.test(box) || (!head && DONE.test(text));
+  const here = Boolean(arrow || late);
   return { indent: lead.length + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
-    prefix: lead + arrow + tag + box, here: Boolean(arrow), current: Boolean(arrow), own, done: own };
+    prefix: lead + arrow + tag + box + late, here, current: here, own, done: own };
 }
 
 // The line after the last line of the block of row i: the row and the lines indented below it.
