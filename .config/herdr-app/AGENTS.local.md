@@ -61,17 +61,20 @@ led to agents that were still at work.
   longest. The project in front comes first. A project is completed before
   the next one starts. The header has no count for it (the person did not
   use the "N need you" chip, 2026-12-11).
-- The funnel (`my-space-folders.filter`) shows only what needs you (decided
-  2026-12-11): agents at work, idle or waiting do not show, nor a space
-  without an agent that needs you. The space and the agent in front stay.
+- The funnel (`my-space-folders.filter`) hides what is busy: agents at work
+  or waiting do not show, nor a space without an agent that shows. Idle
+  agents show, because they can take new work (asked 2026-12-12; the rule of
+  2026-12-11 hid them too). The space and the agent in front stay.
 - A right-click on an agent (its row, or its marks on the row of a space)
   pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
   the funnel on. A pin moves nothing to the top.
-- The search box in the header (`my-space-folders.search` puts the keyboard
-  there) shows only what has all typed words. A space matches by its name,
-  repo, branch, machine and folder. An agent matches by its names and by its
-  state as a word: `idle`, `working`, `blocked`, `done`, `waiting`, `pinned`.
-  Enter goes to the first row. Escape empties the box.
+- The search box in the header shows only what has all typed words. Ctrl-Q
+  `/` puts the keyboard there (asked 2026-12-12; the help stays on Ctrl-Q
+  `?`): the popup shows the sidebar when it is hidden, and the command
+  `my-space-folders.search` unfolds it from the rail. A space matches by its
+  name, repo, branch, machine and folder. An agent matches by its names and
+  by its state as a word: `idle`, `working`, `blocked`, `done`, `waiting`,
+  `pinned`. Enter goes to the first row. Escape empties the box.
 - A kept helper that finished and is not looked at makes its parent "need
   you", as a blocked helper does. The walk then goes to the pane of that
   helper.

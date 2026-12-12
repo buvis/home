@@ -5,8 +5,8 @@
 //
 // Agents show here too, in place of a second list: a space's one agent on the
 // space's own row, several as rows under it, each with its helpers. The header
-// has a search (only what has the typed words shows) and a filter (only the
-// agents that need you show; a right-click pins an agent, and it stays).
+// has a search (only what has the typed words shows) and a filter (agents at
+// work or waiting do not show; a right-click pins an agent, and it stays).
 // "attend" goes to the next agent that needs you (agents.js has the order); an
 // agent can be marked as waiting for something else, with a note.
 //
@@ -336,8 +336,7 @@ export default class Spaces extends View {
 
         if (c === "filter") this.toggleFilter();
 
-        // Again in a moment, as the dialogs do: the palette that sent this takes the keyboard back as it closes.
-        if (c === "search" && !narrow()) { this.search.focus(); cx.timer.after(300, () => this.search.focus()); }
+        if (c === "search") this.focusSearch(cx);
 
         if (c === "decisions") openDecisions();
         cx.notify();
@@ -700,7 +699,7 @@ export default class Spaces extends View {
   }
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
-  // spaces). With the filter on, only the agents that need you show (stays in
+  // spaces). With the filter on, agents at work or waiting go (stays in
   // agents.js). The search keeps what has every typed word: a space by its own
   // words (`hit`: its name, repo, branch, machine, folder), with all its
   // agents; an agent by its own words and its space's. A space with no agent
@@ -769,6 +768,18 @@ export default class Spaces extends View {
     this.typed = "";
     this.search.set_value("");
     this.search.blur();
+  }
+
+  // The search box takes the keyboard. The rail has no box: the sidebar unfolds
+  // first, to the width that its button (workspace-chrome) unfolds it to.
+  focusSearch(cx) {
+    if (narrow()) run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
+    this.search.focus();
+    // Again, twice. Soon: a sidebar that unfolds draws its box a frame later, and
+    // the call above is lost there (measured 2026-12-12; a shown or a hidden
+    // sidebar keeps it). Later, as the dialogs do: the popup that sent this may
+    // take the keyboard back as it closes.
+    for (const ms of [60, 300]) cx.timer.after(ms, () => this.search.focus());
   }
 
   // Pinned, an agent stays in view with the filter on. On its terminal (Herdr's own pin).
@@ -1580,7 +1591,7 @@ export default class Spaces extends View {
     const filter = h_flex().id("agents-filter").h(26).px(6).gap(3).flex_none().items_center().rounded(6).cursor_pointer()
       .when(this.hideBusy, el => el.text_color(t.accent))
       .hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(this.hideBusy ? `Only what needs you shows: ${this.hidden} ${this.hidden === 1 ? "agent is" : "agents are"} not shown. Click to show all.` : "Show only what needs you")
+      .tooltip(this.hideBusy ? `${this.hidden} ${this.hidden === 1 ? "agent is" : "agents are"} at work or waiting and not shown. Click to show all.` : "Hide the agents that are at work or waiting")
       .on_click((_e, cx) => { this.toggleFilter(); cx.notify(); })
       .child(svg("mods/my-space-folders/filter.svg").size(14))
       .when(this.hideBusy && this.hidden > 0, el => el.child(String(this.hidden)));

@@ -86,6 +86,18 @@ test("Ctrl-Q punctuation opens the rename dialog for each target", () => {
   }
 });
 
+test("Ctrl-Q / shows the sidebar, then puts the keyboard in its search box, and ? still opens the help", () => {
+  props = { overlay: "prefix" };
+  for (const [character, commands] of [
+    ["/", [["layout.show", { id: "sidebar" }], ["my-space-folders.search", {}]]],
+    ["?", [["app.help", {}]]],
+  ]) {
+    calls = [];
+    new Prefix().key({ key: "/", key_char: character }, { stop_propagation() {} });
+    assert.deepEqual(calls, [["close", "prefix"], ...commands]);
+  }
+});
+
 test("the pane header prefers a custom name and falls back when cleared", () => {
   props = { pane: "clicked" };
   const header = new Header();

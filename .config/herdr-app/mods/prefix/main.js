@@ -9,13 +9,17 @@ const open = (name) => ["mod.open", { name }];
 const OVERLAY = "overlay";
 const KEEP_AWAKE = [OVERLAY, { mod: "jig-keep-awake", kind: "popup", width: 320, height: 236, props: { menu: true } }];
 const BROWSE = ["pane.split", { direction: "right", argv: ["/Users/bob/.config/herdr-app/bin/browse"] }];
+// Commands in a row: the sidebar shows when it is hidden, then its search box
+// takes the keyboard (the box unfolds the sidebar from its rail itself).
+const SIDEBAR_SEARCH = [["layout.show", { id: "sidebar" }], ["my-space-folders.search"]];
 const MODS = "mods";
 const RESIZE = "resize";
 const DIRECTIONS = { h: "left", j: "down", k: "up", l: "right" };
 const RESIZE_KEYS = new Map(Object.entries(DIRECTIONS).flatMap(([key, direction]) =>
   [[key, direction], [direction, direction]]));
 
-// ponytail: edit here, no config file. item = [keys (first is shown first), label, action]
+// ponytail: edit here, no config file. item = [keys (first is shown first), label, action];
+// an action is one command, [name, args], or a list of them.
 const COLUMNS = [
   [
     ["Tabs", [
@@ -30,6 +34,7 @@ const COLUMNS = [
       [[")"], "next", ["space.next"]],
       [["("], "previous", ["space.prev"]],
       [["@"], "rename", ["space.rename"]],
+      [["/"], "search", SIDEBAR_SEARCH],
     ]],
   ],
   [
@@ -64,7 +69,7 @@ const COLUMNS = [
     ]],
     ["Other", [
       [["["], "search", ["terminal.search"]],
-      [["?", "/"], "help", ["app.help"]],
+      [["?"], "help", ["app.help"]],
       [["K"], "keep awake", KEEP_AWAKE],
       [["m"], "mods …", MODS],
     ]],
@@ -126,7 +131,7 @@ export default class Prefix extends View {
     }
     closeOverlay(props().overlay);
     if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
-    else if (hit) run(hit[0], hit[1] ?? {});
+    else if (hit) for (const [name, args] of Array.isArray(hit[0]) ? hit : [hit]) run(name, args ?? {});
   }
 
   group(t, title, items) {

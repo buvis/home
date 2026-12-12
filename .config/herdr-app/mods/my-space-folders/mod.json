@@ -3,7 +3,7 @@
   "title": "Space folders",
   "palette": [
     { "title": "Next agent that needs you", "command": "my-space-folders.attend", "words": "agents attention waiting oldest done blocked" },
-    { "title": "Show only what needs you, or all", "command": "my-space-folders.filter", "words": "agents filter busy working idle spaces hide" },
+    { "title": "Hide agents at work or waiting, or show all", "command": "my-space-folders.filter", "words": "agents filter funnel busy working idle spaces" },
     { "title": "Search spaces and agents", "command": "my-space-folders.search", "words": "sidebar find filter" },
     { "title": "Decisions", "command": "my-space-folders.decisions", "words": "agent questions decision inbox replies" }
   ],

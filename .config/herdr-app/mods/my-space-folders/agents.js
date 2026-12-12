@@ -66,10 +66,12 @@ export function agentLabel(a, crowded = false) {
 // Not while it waits for something else: that is the point of the mark.
 export const needsYou = (a) => !a.waiting && (a.status === "blocked" || a.status === "done" || Boolean(a.stuck));
 
-// With the filter on, only these agents show: one that needs you, the one in
-// front (or with a helper in front, `held`: the helper's row hangs under it),
-// and one you pinned. Agents at work, idle or waiting are left out.
-export const stays = (a) => needsYou(a) || Boolean(a.held || a.focused || a.pinned);
+// With the filter on, an agent goes only when it is at work or waits for
+// something else. An idle one shows: it can take new work (the person,
+// 2026-12-12; the rule of the day before hid it). Always in view: one that
+// needs you, the one in front (or with a helper in front, `held`: the helper's
+// row hangs under it), and one you pinned.
+export const stays = (a) => needsYou(a) || (a.status !== "working" && !a.waiting) || Boolean(a.held || a.focused || a.pinned);
 
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.
 export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));

@@ -80,19 +80,22 @@ test("agents that share a named tab go by what each says of its work", () => {
   assert.equal(agentLabel({ ...a, title: "/repo" }, true), "review-backlogs");
 });
 
-test("with the filter on, an agent shows when it needs you, is in front, has a helper in front, or is pinned", () => {
+test("with the filter on, an agent shows when it needs you, is idle, is in front, has a helper in front, or is pinned", () => {
   assert.equal(stays(agent("d", "done", 1)), true);
   assert.equal(stays(agent("b", "blocked", 1)), true);
   assert.equal(stays(agent("s", "working", 1, "p", { stuck: true })), true);
-  assert.equal(stays(agent("f", "idle", 1, "p", { focused: true })), true);
+  // Idle, it can take new work. So can one in a state that is not "at work".
+  assert.equal(stays(agent("i", "idle", 1)), true);
+  assert.equal(stays(agent("u", "unknown", 1)), true);
+  assert.equal(stays(agent("f", "working", 1, "p", { focused: true })), true);
   assert.equal(stays(agent("h", "working", 1, "p", { held: true })), true);
-  assert.equal(stays(agent("p", "idle", 1, "p", { pinned: true })), true);
+  assert.equal(stays(agent("p", "working", 1, "p", { pinned: true })), true);
 });
 
-test("with the filter on, agents at work, idle agents and agents that wait for something else do not show", () => {
+test("with the filter on, agents at work and agents that wait for something else do not show", () => {
   assert.equal(stays(agent("w", "working", 1)), false);
-  assert.equal(stays(agent("i", "idle", 1)), false);
   assert.equal(stays(agent("parked", "done", 1, "p", { waiting: "PR 252" })), false);
+  assert.equal(stays(agent("parked", "idle", 1, "p", { waiting: "PR 252" })), false);
 });
 
 test("the search wants every typed word, in any order and case", () => {
