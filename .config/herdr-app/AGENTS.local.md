@@ -33,8 +33,8 @@ shipped mod.
 
 | Clone | Of | Why it exists |
 |---|---|---|
-| `my-space-folders` | `spaces` | Spaces in folders; the `spaces` slot of the layout |
-| `my-agents` | `agents` | Branch labels, hold-in-Done, agent titles |
+| `my-space-folders` | `spaces` | Spaces in folders, with their agents: the one list of the sidebar (see "The sidebar") |
+| `my-agents` | `agents` | Runs unseen (`inbox` prop, 0 px block): only the decision inbox and its dialog. Its agents list is not shown |
 | `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab |
 | `my-pane` | `pane` | Pane header: unfocused headers fade, right-click opens `my-menu` |
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
@@ -45,6 +45,41 @@ Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
 and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
 `my-menu`, `my-new-menu` and `runway` open `my-worktree`. Keep this chain when
 you rename or replace one of them.
+
+## The sidebar
+
+One list since 2026-12-11. The person asked for it: two half-height lists
+left no room, the priority list jumped between projects, and the spaces list
+led to agents that were still at work.
+
+- `my-space-folders` shows the agents in the spaces tree. The one agent of a
+  space is on the row of the space. More agents get a row each. A row has the
+  name that the tab bar gives its tab.
+- The order rules are in `mods/my-space-folders/agents.js`. Their tests are in
+  `tests/sidebar-agents.test.mjs`.
+- Alt-Shift-Down (`my-space-folders.attend`) goes to the agent that waited
+  longest. The project in front comes first. A project is completed before
+  the next one starts. The header has no count for it (the person did not
+  use the "N need you" chip, 2026-12-11).
+- The funnel (`my-space-folders.filter`) shows only what needs you (decided
+  2026-12-11): agents at work, idle or waiting do not show, nor a space
+  without an agent that needs you. The space and the agent in front stay.
+- A right-click on an agent (its row, or its marks on the row of a space)
+  pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
+  the funnel on. A pin moves nothing to the top.
+- The search box in the header (`my-space-folders.search` puts the keyboard
+  there) shows only what has all typed words. A space matches by its name,
+  repo, branch, machine and folder. An agent matches by its names and by its
+  state as a word: `idle`, `working`, `blocked`, `done`, `waiting`, `pinned`.
+  Enter goes to the first row. Escape empties the box.
+- A kept helper that finished and is not looked at makes its parent "need
+  you", as a blocked helper does. The walk then goes to the pane of that
+  helper.
+- The hourglass on a row marks an agent that waits for something else. The
+  mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
+  count as "needs you". The mark goes when the agent works again.
+- Do not show the `my-agents` list beside it: the two mods would each set the
+  agent order. The priority sort and the "Pinned" group stayed in `my-agents`.
 
 ## Worktree plans
 

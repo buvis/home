@@ -34,7 +34,7 @@ globalThis.modPortTest = {
   call(name, ...args) {
     if (name === "shared") return data.shared[args[0]];
     if (name === "setShared") { data.shared[args[0]] = args[1]; return; }
-    if (name === "exec" && data.exec) return data.exec(...args);
+    if ((name === "exec" || name === "hc") && data[name]) return data[name](...args);
     if (name in data) return data[name];
     calls.push([name, ...args]);
   },
@@ -50,7 +50,14 @@ const modules = {
       viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
       offset: () => ({ y: 0 }), scroll_to_item() {},
     }) };
-    export const InputState = {}, Input = {}, TextView = { markdown: (_id, text) => v_flex().child(text) };
+    export const TextView = { markdown: (_id, text) => v_flex().child(text) };
+    export const Input = { new: () => globalThis.modPortTest.element("input") };
+    export const InputState = { new(given = {}) {
+      let text = given.value ?? "";
+      const on = {};
+      return { value: () => text, set_value: value => { text = value; }, on: (name, fn) => { on[name] = fn; }, focus() {}, blur() {},
+        fire: (name, cx) => on[name]?.({}, cx) };
+    } };
     export const Textarea = { new: () => v_flex().id("reply-input") };
     export const TextareaState = { new() {
       let text = "";
@@ -593,4 +600,340 @@ test("login toast keeps copy action without dismissing or navigating", () => {
   assert.equal(copied, "hc machine login vps");
   assert.equal(stopped, true);
   assert.deepEqual(calls, []);
+});
+
+// The one-list sidebar: agents show in the spaces tree (tests/sidebar-agents.test.mjs has the order rules).
+const agent = (address, space, tab, status, since) => ({ address, pane: `p-${address}`, space, tab, tab_name: tab, status, since });
+function sidebar(list, more = {}) {
+  data.spaces = [
+    { id: "s1", name: "alpha", active: true, tabs: [{ id: "tb1", named: true }] },
+    { id: "s2", name: "beta", tabs: [{ id: "tb2", named: true }, { id: "tb3", named: true }] },
+    { id: "s3", name: "gamma", tabs: [{ id: "tb4", named: true }] },
+  ];
+  Object.assign(data, { agents: list }, more);
+  const view = start(Folders);
+  return { view, root: view.render() };
+}
+test("a space's one agent shows on the space's row, several get rows of their own, in the order agent.next walks", () => {
+  const { root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
+  assert.ok(find(find(root, "space-s1"), "state-t1"));
+  assert.equal(find(root, "agent-t1"), undefined);
+  assert.ok(find(root, "agent-t2"));
+  assert.ok(find(root, "agent-t3"));
+  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t2", "t3"]);
+});
+test("the walk goes to the agent that has waited longest, and the header does not count the agents that need you", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 50), agent("t4", "s3", "tb4", "done", 20)]);
+  assert.equal(find(root, "agents-attend"), undefined);
+  view.attend();
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { pane: "p-t4" }]);
+});
+const kin = (...kids) => ({ terminals: kids.map(([address, status]) => ({ address, parent: "t2", state: "live", status })) });
+test("a kept helper that finished unseen makes its parent need you: since that helper finished, and the walk goes to it", () => {
+  // Of its helpers that need you, the finished ones come first (a look ends that), the longest wait first.
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("h1", "s2", "tb2", "blocked", 10), agent("h2", "s2", "tb2", "done", 30), agent("h3", "s2", "tb2", "done", 20)],
+    kin(["h1", "blocked"], ["h2", "done"], ["h3", "done"]));
+  // Not since the parent began its work: that would put it before agents that waited longer.
+  assert.equal(view.ag.list.find(a => a.address === "t2").at, 20);
+  view.attend();
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h3" }]);
+});
+test("the walk goes to a finished helper in another pane while you look at its parent", () => {
+  const { view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), focused: true }, agent("h1", "s2", "tb3", "done", 30)], kin(["h1", "done"]));
+  view.attend();
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h1" }]);
+});
+test("on a helper that stays blocked, with nothing else in need, the walk says that no other agent needs you", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), { ...agent("h1", "s2", "tb3", "blocked", 30), focused: true }],
+    { ...kin(["h1", "blocked"]), focused: { terminal: "h1" } });
+  view.attend();
+  assert.equal(calls.findLast(([name]) => name === "notify")?.[1].title, "No other agent needs you");
+  assert.ok(!calls.some(([name]) => name === "run"));
+});
+test("the filter keeps an agent at work while its helper's pane is in front, a helper that is no agent too", () => {
+  stored["hide.busy"] = "1";
+  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2)], {
+    terminals: [{ address: "h1", parent: "t2", state: "live", status: "idle" }],
+    focused: { terminal: "h1" },
+  });
+  assert.ok(find(find(root, "space-s2"), "state-t2"));
+  assert.ok(find(root, "sub-h1"));
+});
+for (const state of ["working", "idle"]) {
+  test(`the filter shows only what needs you: not an agent that is ${state}, nor a space without an agent that needs you`, () => {
+    stored["hide.busy"] = "1";
+    const { root } = sidebar([
+      { ...agent("t1", "s1", "tb1", state, 1), focused: true },
+      agent("t2", "s2", "tb2", state, 2), agent("t3", "s2", "tb3", "done", 3),
+      agent("t4", "s3", "tb4", state, 4),
+    ]);
+    // The agent you look at stays, whatever it does.
+    assert.ok(find(find(root, "space-s1"), "state-t1"));
+    // A space with an agent that needs you stays, without the rows of its other agents.
+    assert.equal(find(root, "agent-t2"), undefined);
+    assert.ok(find(root, "agent-t3"));
+    assert.equal(find(root, "space-s3"), undefined);
+    assert.equal(text(find(root, "agents-filter")).trim(), "2");
+    // agent.next and agent.prev go to the agents that show first.
+    assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t3"]);
+  });
+}
+test("the filter takes away a space with no agents and a folder whose spaces all went, but not the space in front nor a folder with no spaces", () => {
+  stored["hide.busy"] = "1";
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder" }, { id: "f2", name: "New" }], of: { s2: "f1" } } };
+  const { view, root } = sidebar([]);
+  assert.ok(find(root, "space-s1"));
+  assert.equal(find(root, "space-s2"), undefined);
+  assert.equal(find(root, "folder-f1"), undefined);
+  // A folder made with the filter on must show, or nothing can go in it.
+  assert.ok(find(root, "folder-f2"));
+  // The search wants a match: a folder with no spaces has none.
+  assert.equal(find(type(view, "alpha"), "folder-f2"), undefined);
+});
+test("the filter and the search together: a space the search finds shows only when an agent in it needs you", () => {
+  stored["hide.busy"] = "1";
+  const { view } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t4", "s3", "tb4", "done", 4)]);
+  assert.equal(find(type(view, "beta"), "space-s2"), undefined);
+  assert.ok(find(type(view, "gamma"), "space-s3"));
+});
+test("a right-click pins an agent, and a pinned agent stays in view with the filter on", () => {
+  stored["hide.busy"] = "1";
+  let stopped = 0;
+  const click = { stop_propagation() { stopped++; } };
+  const { view, root } = sidebar([{ ...agent("t2", "s2", "tb2", "idle", 2), pinned: true }, agent("t3", "s2", "tb3", "idle", 3), agent("t4", "s3", "tb4", "idle", 4)]);
+  assert.ok(find(find(root, "agent-t2"), "pin-t2"));
+  assert.equal(find(root, "agent-t3"), undefined);
+  find(root, "agent-t2").events.on_mouse_down({}, click);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "terminal.pin", { terminal: "t2", pinned: false }]);
+  // A space's one agent has no row of its own: its marks on the space's row take the click.
+  view.toggleFilter();
+  find(view.render(), "marks-t4").events.on_mouse_down({}, click);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "terminal.pin", { terminal: "t4", pinned: true }]);
+  // Neither click reaches the space's row: its menu does not open.
+  assert.equal(stopped, 2);
+});
+test("a right-click on a space's git counts is the space's, not its agent's pin", () => {
+  const { view } = sidebar([agent("t4", "s3", "tb4", "idle", 4)]);
+  data.spaces[2].folder = "/repo";
+  view.git = { '[null,"/repo"]': { name: "gamma", repo: "r", linked: false, ahead: 2, behind: 0 } };
+  const row = find(view.render(), "space-s3");
+  assert.match(text(row), /↑2/);
+  assert.doesNotMatch(text(find(row, "marks-t4")), /↑2/);
+});
+const type = (view, words) => { view.search.set_value(words); view.search.fire("change", cx); return view.render(); };
+const three = () => sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
+test("the search shows a space that has the typed words with all its agents, and nothing else", () => {
+  const { view, root } = three();
+  assert.ok(find(root, "agents-search"));
+  const found = type(view, "BETA");
+  assert.ok(find(found, "agent-t2"));
+  assert.ok(find(found, "agent-t3"));
+  assert.equal(find(found, "space-s1"), undefined);
+  assert.equal(find(found, "space-s3"), undefined);
+  assert.equal(text(find(type(view, "nowhere"), "agents-none")), "No matches");
+});
+test("the search shows an agent that has the typed words, in its space, without the space's other agents", () => {
+  const { view } = three();
+  // Every word counts, the space's and the agent's together; a state is a word too.
+  for (const words of ["tb3", "beta tb3", "blocked"]) {
+    calls.length = 0;
+    const found = type(view, words);
+    assert.ok(find(found, "space-s2"), words);
+    assert.ok(find(found, "agent-t3"), words);
+    assert.equal(find(found, "agent-t2"), undefined, words);
+    assert.equal(find(found, "space-s1"), undefined, words);
+    assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t3"], words);
+  }
+});
+test("the search looks into a folded folder, finds spaces by their folder's name, and takes away a folder without a match", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Parked", folded: true }], of: { s2: "f1" } } };
+  const { view, root } = three();
+  assert.equal(find(root, "space-s2"), undefined);
+  for (const words of ["beta", "parked"]) {
+    const found = type(view, words);
+    assert.ok(find(found, "folder-f1"), words);
+    assert.ok(find(found, "space-s2"), words);
+  }
+  assert.equal(find(type(view, "alpha"), "folder-f1"), undefined);
+});
+test("the search finds a worktree under its checkout, and Enter goes to the worktree, not to the checkout that stays above it", () => {
+  const { view } = three();
+  data.spaces[0].folder = "/repo";
+  data.spaces[2].folder = "/tree";
+  view.git = { '[null,"/repo"]': { name: "repo", repo: "r", linked: false }, '[null,"/tree"]': { name: "repo", repo: "r", linked: true } };
+  const found = type(view, "gamma");
+  assert.ok(find(found, "space-s1"));
+  assert.ok(find(found, "space-s3"));
+  assert.equal(find(found, "space-s2"), undefined);
+  view.search.fire("submit", cx);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "space.select", { id: "s3" }]);
+});
+test("the filter and the search take away another machine with nothing left to show, find its spaces by the folder that takes it in, and a search does not fold", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Clients", match: "vm" }], of: {} } };
+  data.exec = () => Promise.resolve({ code: 0 });
+  const { view } = three();
+  data.spaces.push({ id: "vm/s9", name: "delta", machine: "vm", tabs: [{ id: "tb9", named: true }] });
+  view.shown.add("vm/s9");
+  const found = type(view, "clients");
+  assert.ok(find(found, "folder-f1"));
+  assert.ok(find(found, "space-vm/s9"));
+  // Every head shows open in a search: a click on one must not fold what the search then hides.
+  find(found, "folder-f1").events.on_click();
+  find(found, "machine-vm").events.on_click({}, cx);
+  assert.ok(!data.shared["space-folders"][""].list[0].folded);
+  assert.ok(!view.folded.has("vm"));
+  assert.equal(find(type(view, "alpha"), "machine-vm"), undefined);
+  // The filter: no agent on that machine needs you, so it goes, and the folder that held only it.
+  view.clearSearch();
+  assert.ok(find(view.render(), "machine-vm"));
+  view.toggleFilter();
+  const quiet = view.render();
+  assert.equal(find(quiet, "machine-vm"), undefined);
+  assert.equal(find(quiet, "folder-f1"), undefined);
+});
+test("Enter in an empty search box goes nowhere", () => {
+  const { view } = three();
+  view.search.fire("submit", cx);
+  assert.ok(!calls.some(([name]) => name === "run"));
+});
+test("Enter in the search goes to the space it found, or to the agent it found", () => {
+  const { view } = three();
+  type(view, "gamma");
+  view.search.fire("submit", cx);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "space.select", { id: "s3" }]);
+  type(view, "tb3");
+  view.search.fire("submit", cx);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { pane: "p-t3" }]);
+});
+test("Escape and the box's cross empty the search, and the rail, which has no box, shows all spaces", () => {
+  const { view } = three();
+  const keys = { stop_propagation() {}, notify() {} };
+  find(type(view, "beta"), "agents-search").events.on_key_down({ key: "escape" }, keys);
+  assert.ok(find(view.render(), "space-s1"));
+  find(type(view, "beta"), "agents-search-clear").events.on_click({}, cx);
+  assert.ok(find(view.render(), "space-s1"));
+  type(view, "beta");
+  data.layout = { id: "sidebar", size: { px: 44 } };
+  assert.ok(find(view.render(), "space-s1"));
+});
+test("the filter keeps the space in front, without its agent at work that you do not look at", () => {
+  stored["hide.busy"] = "1";
+  const { root } = sidebar([agent("t1", "s1", "tb1", "working", 1)]);
+  assert.ok(find(root, "space-s1"));
+  assert.equal(find(root, "state-t1"), undefined);
+});
+test("the filter keeps an agent at work whose kept helper is in front, with the helper's row", () => {
+  stored["hide.busy"] = "1";
+  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), { ...agent("h1", "s2", "tb2", "idle", 3), focused: true }], {
+    terminals: [{ address: "h1", parent: "t2", state: "live", status: "idle" }],
+  });
+  assert.ok(find(find(root, "space-s2"), "state-t2"));
+  assert.ok(find(root, "sub-h1"));
+});
+test("with the filter on, a folded folder and the rail do not report work, and a row that went has no pointer on it", () => {
+  stored["hide.busy"] = "1";
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder", folded: true }], of: { s2: "f1" } } };
+  // Pinned, the agent at work keeps its space, and so its folder, in view.
+  const { view } = sidebar([{ ...agent("t1", "s1", "tb1", "working", 1), focused: true }, { ...agent("t2", "s2", "tb2", "working", 2), pinned: true }]);
+  for (const space of data.spaces.slice(0, 2)) space.status = "working";
+  view.hovered = "t2";
+  const head = find(view.render(), "folder-f1");
+  assert.ok(head);
+  assert.ok(!walk(head).some(node => node.styles.asset?.[0] === "mods/workspace-chrome/spinner.svg"));
+  assert.equal(view.hovered, null);
+  data.layout = { id: "sidebar", size: { px: 44 } };
+  assert.notEqual(find(view.render(), "space-s1").kids.at(-1).styles.text_color[0], "amber");
+});
+test("the filter keeps an agent at work whose helper is blocked", () => {
+  stored["hide.busy"] = "1";
+  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "idle", 3)], {
+    terminals: [{ address: "h1", parent: "t2", state: "live", status: "blocked" }],
+  });
+  assert.ok(find(root, "agent-t2"));
+});
+test("an agent that waits for something else shows its note and does not count, until it works again", () => {
+  const labels = [];
+  const waiting = agent("t2", "s2", "tb2", "done", 2);
+  const { view, root } = sidebar([waiting], {
+    terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
+    hc: (args) => { labels.push(args); return Promise.resolve({ code: 0 }); },
+  });
+  view.attend();
+  assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
+  assert.match(text(find(root, "space-s2")), /PR 252/);
+  assert.deepEqual(labels, []);
+  waiting.status = "working";
+  view.render();
+  view.render();
+  assert.deepEqual(labels, [["label", "t2", "buvis.waiting="]]);
+  // The mark is still there (the removal failed): the next turn of work tries again.
+  waiting.status = "done";
+  view.render();
+  waiting.status = "working";
+  view.render();
+  assert.equal(labels.length, 2);
+});
+test("a space let go on another space's agent row lands as on that space, not out of its folder", () => {
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
+  const drops = [];
+  view.drop = (...args) => drops.push(args);
+  view.pressed = 0;
+  const row = find(root, "agent-t3");
+  row.events.on_mouse_move({}, cx);
+  assert.equal(view.over, 1);
+  row.events.on_mouse_up({}, cx);
+  assert.equal(drops.length, 1);
+  assert.equal(drops[0][0], 0);
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "space.move", { id: "s1", index: 2 }]);
+  assert.equal(view.pressed, null);
+});
+test("with only the agent in front in need, the walk says that no other agent needs you", () => {
+  const { view } = sidebar([{ ...agent("t1", "s1", "tb1", "blocked", 1), focused: true }]);
+  view.attend();
+  assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
+});
+test("the pointer on an agent offers to make it wait, but not while it works", () => {
+  const { view } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t4", "s3", "tb4", "done", 3)]);
+  view.hovered = "t1";
+  assert.equal(find(view.render(), "wait-t1"), undefined);
+  view.hovered = "t4";
+  find(view.render(), "wait-t4").events.on_click({}, { stop_propagation() {} });
+  assert.deepEqual(calls.findLast(([name]) => name === "openOverlay")[1].props, { wait: "t4" });
+});
+test("the spaces list shows the decision count and opens the inbox dialog", () => {
+  data.shared["decisions.pending"] = 2;
+  const button = find(sidebar([]).root, "agent-decisions");
+  assert.equal(text(button), "Decisions (2)");
+  button.events.on_click();
+  const opened = calls.find(([name]) => name === "openOverlay")?.[1];
+  assert.equal(opened.mod, "my-agents");
+  assert.equal(opened.props.decisions, true);
+});
+test("the unseen inbox copy of the agents mod keeps the decision count and publishes no agent order", async () => {
+  const tasks = [];
+  const context = { ...cx, spawn: (task) => tasks.push(task) };
+  data.props = { inbox: true };
+  data.exec = () => ({ code: 0, stdout: '[{"id":"request","revision":1}]', stderr: "" });
+  // The count of the last run does not show until this run has read the inbox.
+  data.shared["decisions.pending"] = 5;
+  const view = new Agents();
+  view.init({}, context);
+  assert.equal(data.shared["decisions.pending"], 0);
+  await tasks.shift()(context);
+  assert.equal(data.shared["decisions.pending"], 1);
+  view.render(context);
+  assert.ok(!calls.some(([name]) => name === "setAgentOrder"));
+});
+test("both layouts show one list: the agents block is the unseen decision inbox, and a key goes to what needs you", () => {
+  const json = name => JSON.parse(readFileSync(new URL("../" + name, import.meta.url), "utf8"));
+  const node = (root, id) => root.id === id ? root : root.children?.map(child => node(child, id)).find(Boolean);
+  for (const name of ["buvis", "buvis-preview"]) {
+    const block = node(json(`layouts/${name}.json`), "agents");
+    assert.deepEqual(block.content, { mod: "my-agents", props: { inbox: true } });
+    assert.deepEqual(block.size, { px: 0 });
+    assert.equal(json("keys.json")[`layout:${name}`]["alt-shift-down"], "my-space-folders.attend");
+  }
+  // The walk and the search box have no button: the palette reaches them.
+  const palette = json("mods/my-space-folders/mod.json").palette.map(entry => entry.command);
+  for (const command of ["attend", "search", "filter"]) assert.ok(palette.includes(`my-space-folders.${command}`), command);
 });

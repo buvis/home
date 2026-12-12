@@ -1,6 +1,12 @@
 {
   "place": "none",
   "title": "Space folders",
+  "palette": [
+    { "title": "Next agent that needs you", "command": "my-space-folders.attend", "words": "agents attention waiting oldest done blocked" },
+    { "title": "Show only what needs you, or all", "command": "my-space-folders.filter", "words": "agents filter busy working idle spaces hide" },
+    { "title": "Search spaces and agents", "command": "my-space-folders.search", "words": "sidebar find filter" },
+    { "title": "Decisions", "command": "my-space-folders.decisions", "words": "agent questions decision inbox replies" }
+  ],
   "cloned_from": {
     "name": "spaces",
     "version": "0.1.10"

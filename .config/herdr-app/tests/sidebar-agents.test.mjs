@@ -1,0 +1,112 @@
+// Rules of the one-list sidebar: which agent comes next, which agents the
+// filter keeps, and what the search finds.
+// Run: node --test tests/sidebar-agents.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { agentLabel, agentText, attend, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+
+const agent = (address, status, at, project = "p", more = {}) => ({ address, status, at, project, waiting: null, ...more });
+const order = (list, here) => queue(list, here).map((a) => a.address);
+
+test("the walk takes the agent that has waited longest first", () => {
+  const list = [agent("new", "done", 300, "a"), agent("old", "blocked", 100, "b"), agent("mid", "done", 200, "c")];
+  assert.deepEqual(order(list), ["old", "mid", "new"]);
+});
+
+test("the walk finishes a project before it leaves it", () => {
+  const list = [agent("a1", "done", 100, "a"), agent("b1", "done", 150, "b"), agent("a2", "done", 400, "a")];
+  assert.deepEqual(order(list), ["a1", "a2", "b1"]);
+});
+
+test("the walk starts in the project you are in", () => {
+  const list = [agent("a1", "done", 100, "a"), agent("b1", "done", 900, "b")];
+  assert.deepEqual(order(list, "b"), ["b1", "a1"]);
+});
+
+test("the walk leaves out agents at work, idle agents and agents that wait for something else", () => {
+  const list = [agent("w", "working", 1), agent("i", "idle", 2), agent("parked", "done", 3, "p", { waiting: "PR 252" }), agent("d", "done", 4)];
+  assert.deepEqual(order(list), ["d"]);
+});
+
+test("an agent at work that is stuck on a helper needs you", () => {
+  assert.equal(needsYou(agent("a", "working", 1, "p", { stuck: true })), true);
+});
+
+test("an agent with an unknown time counts as the longest wait", () => {
+  assert.deepEqual(order([agent("known", "done", 100, "a"), agent("unknown", "done", 0, "b")]), ["unknown", "known"]);
+});
+
+test("a still-blocked agent comes again only after the rest of the round", () => {
+  const list = [agent("stuck", "blocked", 100, "a"), agent("b", "blocked", 200, "b"), agent("c", "blocked", 300, "c")];
+  const passed = new Set();
+  const go = () => {
+    const next = attend(list, null, passed);
+    for (const a of list) a.focused = a === next;
+
+    return next.address;
+  };
+  assert.deepEqual([go(), go(), go(), go()], ["stuck", "b", "c", "stuck"]);
+});
+
+test("an agent that worked since you were on it comes in its turn, not after the round", () => {
+  const a = agent("a", "working", 50, "a", { focused: true }), b = agent("b", "done", 100, "b"), c = agent("c", "done", 400, "c");
+  const list = [a, b, c], passed = new Set();
+  assert.equal(attend(list, null, passed).address, "b");
+  Object.assign(a, { focused: false, status: "done", at: 300 });
+  Object.assign(b, { focused: true, status: "idle" });
+  assert.equal(attend(list, null, passed).address, "a");
+});
+
+test("the walk never offers the agent you are looking at", () => {
+  const list = [agent("here", "blocked", 100, "a", { focused: true }), agent("other", "done", 200, "b")];
+  assert.equal(attend(list, "a", new Set()).address, "other");
+  assert.equal(attend([list[0]], "a", new Set()), null);
+});
+
+test("an agent's row is called what the tab bar calls its tab", () => {
+  const claude = { name: "Claude Code", key: "claude" };
+  const a = { tab_name: "1", tab_index: 1, named: false, title: "✳ Explain Herdr automation", program: claude };
+  assert.equal(agentLabel(a), "Explain Herdr automation");
+  assert.equal(agentLabel({ ...a, title: "~/git/src" }), "Claude Code");
+  assert.equal(agentLabel({ ...a, named: true, tab_name: "fix login" }), "fix login");
+  // The tab bar does not read a pane's name: alone in its tab, the agent does not go by it.
+  assert.equal(agentLabel({ ...a, pane_name: "left" }), "Explain Herdr automation");
+});
+
+test("agents that share a named tab go by what each says of its work", () => {
+  const a = { tab_name: "review-backlogs", named: true, title: "✳ PRD 00040", program: { name: "Claude Code", key: "claude" } };
+  assert.equal(agentLabel(a, true), "PRD 00040");
+  assert.equal(agentLabel({ ...a, pane_name: "left" }, true), "left");
+  assert.equal(agentLabel({ ...a, title: "/repo" }, true), "review-backlogs");
+});
+
+test("with the filter on, an agent shows when it needs you, is in front, has a helper in front, or is pinned", () => {
+  assert.equal(stays(agent("d", "done", 1)), true);
+  assert.equal(stays(agent("b", "blocked", 1)), true);
+  assert.equal(stays(agent("s", "working", 1, "p", { stuck: true })), true);
+  assert.equal(stays(agent("f", "idle", 1, "p", { focused: true })), true);
+  assert.equal(stays(agent("h", "working", 1, "p", { held: true })), true);
+  assert.equal(stays(agent("p", "idle", 1, "p", { pinned: true })), true);
+});
+
+test("with the filter on, agents at work, idle agents and agents that wait for something else do not show", () => {
+  assert.equal(stays(agent("w", "working", 1)), false);
+  assert.equal(stays(agent("i", "idle", 1)), false);
+  assert.equal(stays(agent("parked", "done", 1, "p", { waiting: "PR 252" })), false);
+});
+
+test("the search wants every typed word, in any order and case", () => {
+  assert.equal(matches("Claude herdr", "herdr-app Claude Code idle"), true);
+  assert.equal(matches("herdr codex", "herdr-app Claude Code idle"), false);
+  assert.equal(matches("  ", "anything"), true);
+});
+
+test("the search finds an agent by its names and by its state as a word", () => {
+  const a = { named: true, tab_name: "fix login", title: "✳ PRD 00040", program: { name: "Claude Code" }, status: "blocked" };
+  for (const word of ["login", "00040", "claude", "blocked"]) assert.equal(matches(word, agentText(a)), true, word);
+  assert.equal(matches("waiting", agentText(a)), false);
+  assert.equal(matches("waiting 252", agentText({ ...a, status: "done", waiting: "PR 252" })), true);
+  assert.equal(matches("pinned", agentText({ ...a, pinned: true })), true);
+  // An unnamed tab is called by its place: not a word to find its agent by.
+  assert.equal(matches("7", agentText({ ...a, named: false, tab_name: "7", title: "x", program: null })), false);
+});

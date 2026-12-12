@@ -64,14 +64,17 @@
               "id": "agents",
               "type": "block",
               "content": {
-                "mod": "my-agents"
+                "mod": "my-agents",
+                "props": {
+                  "inbox": true
+                }
               },
               "size": {
-                "weight": 1
-              },
-              "min": 90
+                "px": 0
+              }
             }
-          ]
+          ],
+          "resizable": false
         },
         {
           "id": "sidebar-footer",

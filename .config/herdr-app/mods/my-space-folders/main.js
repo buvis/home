@@ -1,7 +1,14 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
+// its first terminal is in now, only where unusual: branch, ahead/behind. Click to
 // switch, right-click for its menu, drag to reorder.
+//
+// Agents show here too, in place of a second list: a space's one agent on the
+// space's own row, several as rows under it, each with its helpers. The header
+// has a search (only what has the typed words shows) and a filter (only the
+// agents that need you show; a right-click pins an agent, and it stays).
+// "attend" goes to the next agent that needs you (agents.js has the order); an
+// agent can be marked as waiting for something else, with a note.
 //
 // Folders (Herdr's own spaces mod, cloned): spaces dragged onto a folder's
 // header go in it, dropped on a space they join its folder, dropped below the
@@ -13,7 +20,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, nextCommand, appHome, checking } from "herdr";
+import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, home, nextCommand, notify, appHome, checking } from "herdr";
+import { WAITING, NO_NOTE, agentLabel, agentText, attend as nextAgent, duration, helperStatus, helpers, matches, needsYou, stays, urgent } from "./agents.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
 // spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
@@ -179,13 +187,61 @@ const lastPart = (p) => {
   return part === "~" ? "" : part;
 };
 
+// A program's icon from the app's table: a one-color glyph or a picture.
+function programIcon(p, size, color) {
+
+  if (!p?.icon) return null;
+
+  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+}
+
+const waitingFor = (a) => (a.waiting === NO_NOTE ? "waiting" : a.waiting);
+
+// Each agent's own choice to fold its helpers, kept across restarts.
+function helperChoices() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
+
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+  } catch { }
+
+  return {};
+}
+
+// The decision inbox's dialog is my-agents'; its poller (the layout's unseen
+// "agents" block) keeps the count in shared "decisions.pending".
+const openDecisions = () => openOverlay({ mod: "my-agents", kind: "dialog", width: 660, height: 480, props: { decisions: true } });
+
+// A dialog's button and its labelled input: the folder's dialog and the wait's.
+const dialogButton = (t, key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
+  .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
+  .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
+const dialogField = (t, label, input, hint, extra = null) => v_flex().gap(6)
+  .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
+  .child(h_flex().gap(8)
+    .child(div().flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
+      .child(Input.new(input).w_full().text_size(13).text_color(t.foreground)))
+    .when(Boolean(extra), (el) => el.child(extra)))
+  .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint)));
+
 export default class Spaces extends View {
   init(_props, cx) {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { folderMenu, edit, machine = null, fresh = false, overlay } = props() ?? {};
+    const { folderMenu, edit, wait, machine = null, fresh = false, overlay } = props() ?? {};
 
 
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
+
+    // The dialog that marks an agent as waiting for something else.
+    if (wait) {
+      this.waitFor = { address: wait, overlay };
+      this.note = InputState.new({ value: "", placeholder: "e.g. the review of PR 252" });
+      this.note.on("submit", () => this.saveWait());
+      this.note.focus();
+      cx.timer.after(300, () => this.note.focus());
+
+      return;
+    }
 
     if (edit) {
       const f = folders(machine).list.find((x) => x.id === edit) ?? { name: NEW_FOLDER };
@@ -243,7 +299,21 @@ export default class Spaces extends View {
       this.folded = new Set(Array.isArray(folded) ? folded : []);
     } catch { this.folded = new Set(); }
     this.seen = [];
+    this.ag = null; // the agents at the last render (see agentState)
+    this.order = []; // their addresses as the list shows them, for agent.next and agent.prev
+    this.hovered = null; // the agent whose row the pointer is on
+    this.passed = new Set(); // agents gone to in this round of "next that needs you"
+    this.clearing = new Set(); // waiting marks on their way off
+    this.hidden = 0; // agents that the filter leaves out
+    this.hideBusy = localStorage.getItem("hide.busy") === "1";
+    this.typed = ""; // the search box's text
+    this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
+    this.search = InputState.new({ placeholder: "Search" });
+    this.search.on("change", (_e, cx) => { this.typed = this.search.value(); cx.notify(); });
+    this.search.on("submit", (_e, cx) => { this.go(); cx.notify(); });
     if (checking()) return;
+    // "5h" turns "6h" with nothing else changing.
+    cx.timer.every(60000, (cx) => { if (window()?.visible !== false) cx.notify(); });
     this.refreshMachines(cx);
     // No machine or folder reads while the window is hidden (minimized, covered, on another Space).
     cx.timer.every(15000, cx => { if (window()?.visible !== false) this.refreshMachines(cx); });
@@ -261,6 +331,15 @@ export default class Spaces extends View {
         const c = String(await nextCommand()).split(".").pop();
 
         if (c === "next" || c === "prev") this.step(c === "next" ? 1 : -1);
+
+        if (c === "attend") this.attend();
+
+        if (c === "filter") this.toggleFilter();
+
+        // Again in a moment, as the dialogs do: the palette that sent this takes the keyboard back as it closes.
+        if (c === "search" && !narrow()) { this.search.focus(); cx.timer.after(300, () => this.search.focus()); }
+
+        if (c === "decisions") openDecisions();
         cx.notify();
       }
     });
@@ -562,6 +641,346 @@ export default class Spaces extends View {
     openOverlay({ mod: "my-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
+  // ---- agents ----
+
+  // The agents the list shows, each with what agents.js asks for (see there),
+  // and by space. A kept helper (one with a pane) is in agents() too: it shows
+  // under its parent, not as an agent of its own. `rows`: ordered()'s, for the
+  // repo each space is in.
+  agentState(rows) {
+    const all = terminals(), raw = agents();
+    const listed = new Map(raw.map((a) => [a.address, a.status]));
+    const since = new Map(raw.map((a) => [a.address, a.since ?? 0]));
+    // In front: an agent, or a helper's pane whose program is no agent.
+    const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
+    const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
+    const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
+    const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
+    const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
+    const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
+    const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
+      const mine = kids.get(a.address), own = a.status === "blocked" || a.status === "done";
+      // Its helpers with a pane that need you (only such a helper is "done": finished,
+      // not looked at). The finished ones first, a look ends that; then the longest wait.
+      const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
+        .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
+      // The helper's pane the walk goes to, when the agent needs you only through it.
+      const ask = own ? null : asks[0] ?? null;
+
+      return {
+        ...a,
+        named: tabs.get(a.tab)?.named ?? true,
+        // Work again ends the wait (the mark comes off below).
+        waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
+        // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
+        // Needing you only through a helper: since that helper did, not since its own work began.
+        at: ask ? since.get(ask) : a.since ?? 0,
+        project: project.get(a.space) ?? a.space,
+        helpers: mine,
+        stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
+        ask,
+        // "In front" for the walk: the pane it would go to.
+        facing: ask ? front.has(ask) : a.focused,
+        held: mine.some((h) => front.has(h.t.address)),
+      };
+    });
+    const bySpace = new Map();
+    for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
+    // Each mark is taken off once in a turn of work: a failed try is not made
+    // again on every render, but the next turn of work tries again.
+    for (const address of this.clearing) if (!notes.get(address) || listed.get(address) !== "working") this.clearing.delete(address);
+    for (const a of raw) {
+
+      if (a.status !== "working" || !notes.get(a.address) || this.clearing.has(a.address)) continue;
+      this.clearing.add(a.address);
+      this.wait(a.address, "");
+    }
+
+    return { list, bySpace, listed, project };
+  }
+
+  // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
+  // spaces). With the filter on, only the agents that need you show (stays in
+  // agents.js). The search keeps what has every typed word: a space by its own
+  // words (`hit`: its name, repo, branch, machine, folder), with all its
+  // agents; an agent by its own words and its space's. A space with no agent
+  // left to show goes, but not one the search hits, nor, with the filter on,
+  // any but the one in front. A checkout stays while a worktree of it shows.
+  sift(rows) {
+    this.ag = this.agentState(rows);
+    const query = this.query, ps = panes();
+    const quiet = this.hideBusy ? this.ag.list.filter((a) => !stays(a)) : [];
+    this.hidden = quiet.length;
+    this.ag.out = new Set(quiet.map((a) => a.address));
+    let folder = "", main = null;
+    const housing = new Map(); // another machine -> the name of the folder here that takes it in
+    const out = rows.map((r) => {
+      const mine = this.ag.bySpace.get(r.w.id) ?? [], m = r.w.machine;
+
+      // A worktree is in its checkout's folder (see foldered).
+      if (query && !r.tree) { const f = folders(m ?? null); folder = f.list.find((x) => x.id === folderOf(r.w, f, ps))?.name ?? ""; }
+
+      if (query && m && !housing.has(m)) housing.set(m, folders(null).list.find((x) => x.id === machineFolder(m, rows.filter((k) => k.w.machine === m), ps))?.name ?? "");
+      const words = [r.w.name, r.g?.name, r.g?.branch, m, folder, housing.get(m)].filter(Boolean).join(" ");
+      const hit = matches(query, words);
+      for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) this.ag.out.add(a.address);
+
+      return { ...r, hit, gone: !this.showing(mine).length && !(hit && (r.w.active || !this.hideBusy)) };
+    });
+    for (const r of out) {
+
+      if (!r.tree) main = r;
+
+      else if (!r.gone && main) main.gone = false;
+    }
+
+    return out;
+  }
+
+  // The agents of a space that show: all of them, less those the filter and the search leave out.
+  showing(mine) {
+    return mine.filter((a) => !this.ag.out.has(a.address));
+  }
+
+  // With the filter or a search on, a folder or a machine whose spaces all went
+  // goes too. One with no spaces stays under the filter (a new folder must
+  // show, to put spaces in); a search has no match in it.
+  // ponytail: with the filter on, a folder that went is no place to drop a space; switch the filter off to sort spaces.
+  bare(rows) {
+    return rows.length ? Boolean(this.hideBusy || this.query) && rows.every((r) => r.gone) : Boolean(this.query);
+  }
+
+  // Enter in the search: to the first space it found, or to the first agent it
+  // found when the space's own words do not match. Not to a checkout that only
+  // stays above its worktree.
+  go() {
+    const shows = (s) => this.showing(this.ag?.bySpace.get(s.id) ?? []);
+    const first = this.query && this.seen.find((s) => s.shown && (s.hit || shows(s).length));
+
+    if (!first) return;
+    this.search.blur();
+
+    if (first.hit) run("space.select", { id: first.id });
+
+    else run("pane.focus", { pane: shows(first)[0].pane });
+  }
+
+  clearSearch() {
+    this.typed = "";
+    this.search.set_value("");
+    this.search.blur();
+  }
+
+  // Pinned, an agent stays in view with the filter on. On its terminal (Herdr's own pin).
+  pin(a) {
+    run("terminal.pin", { terminal: a.address, pinned: !a.pinned });
+  }
+
+  // The header's funnel and "my-space-folders.filter"; the caller redraws.
+  toggleFilter() {
+    this.hideBusy = !this.hideBusy;
+    localStorage.setItem("hide.busy", this.hideBusy ? "1" : "0");
+  }
+
+  // To the agent that has needed you longest, the project in front first
+  // (queue in agents.js): "my-space-folders.attend".
+  attend() {
+
+    if (!this.ag) return;
+    const front = spaces().find((s) => s.active);
+    const next = nextAgent(this.ag.list, this.ag.project.get(front?.id) ?? front?.id ?? null, this.passed);
+
+    // To its helper's pane when that is what needs you: looking at it there ends its "done".
+    if (next) run("pane.focus", next.ask ? { terminal: next.ask } : { pane: next.pane });
+    else notify({ title: "No other agent needs you" });
+  }
+
+  // Marks an agent as waiting for something else (`note`), or ends that (""):
+  // a label on its terminal, so it stays through restarts and goes with it.
+  wait(address, note) {
+
+    if (checking()) return Promise.resolve();
+
+    return hc(["label", address, `${WAITING}=${note}`])
+      .then((r) => { if (r.code !== 0) throw new Error(r.stderr.trim()); })
+      .catch((e) => notify({ title: "Could not change the waiting mark", body: e?.message || "hc label failed.", level: "error",
+        action: { name: "pane.focus", args: { terminal: address } } }));
+  }
+
+  saveWait() {
+    const { address, overlay } = this.waitFor;
+    this.wait(address, this.note.value().trim() || NO_NOTE).finally(() => closeOverlay(overlay));
+  }
+
+  waitView(t) {
+    const { address, overlay } = this.waitFor, a = agents().find((x) => x.address === address);
+
+    return v_flex().id("agent-wait").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
+      .child(div().text_size(15).font_semibold().child(a ? `${a.space_name} · ${a.tab_name} waits` : "The agent waits"))
+      .child(dialogField(t, "Waiting for", this.note, "Until it works again, it does not count as needing you and the walk passes it."))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(dialogButton(t, "wait-cancel", "Cancel", false, () => closeOverlay(overlay)))
+        .child(dialogButton(t, "wait-save", "Wait", true, () => this.saveWait())));
+  }
+
+  hover(address, over, cx) {
+
+    if (over) this.hovered = address;
+
+    else if (this.hovered === address) this.hovered = null;
+    cx.notify();
+  }
+
+  // An agent's helpers fold by its own saved choice, else the layout's; never
+  // while one of them needs you (`stuck`).
+  tucked(a) {
+
+    if (!a.helpers.length || a.stuck) return false;
+    const saved = helperChoices()[a.address];
+
+    return typeof saved === "boolean" ? saved : layoutOptions().helpers === "folded";
+  }
+
+  // The fold chevron; folded, the count too, colored by the most urgent helper.
+  helperFold(a, t) {
+    const open = !this.tucked(a);
+    const top = urgent(a.helpers.map((h) => helperStatus(h.t, this.ag.listed)));
+
+    return div().id(`fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4).text_size(11)
+      .text_color(open ? t.dim : (t[top] ?? t.dim)).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+
+        if (a.stuck) return;
+        localStorage.setItem("helpers.folded", JSON.stringify({ ...helperChoices(), [a.address]: open }));
+        cx.notify();
+      })
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
+      .when(!open, (el) => el.child(String(a.helpers.length)));
+  }
+
+  // An agent's state: the one busy ring at work, "!" when blocked, a dot when
+  // it finished, a ring when idle.
+  mark(a, t) {
+
+    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+
+    if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+
+    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+
+    return div().size(7).mx(3).flex_none().rounded(4).bg(t[a.status] ?? t.dim);
+  }
+
+  // What ends an agent's row: its helpers' fold, how long it has needed you
+  // (under the pointer, the button that makes it wait), its state. A waiting
+  // agent shows the hourglass in place of its state: a click ends the wait.
+  agentEnd(a, t, inline = false) {
+    const wait = div().id(`wait-${a.address}`).flex_none().p(2).rounded(4).cursor_pointer()
+      .text_color(a.waiting ? t.muted : t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(a.waiting ? `Waiting${a.waiting === NO_NOTE ? "" : `: ${a.waiting}`}. Click to end the wait.` : "Wait for something else")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+
+        if (a.waiting) this.wait(a.address, "");
+
+        else openOverlay({ mod: "my-space-folders", kind: "dialog", width: 420, props: { wait: a.address } });
+      })
+      .child(svg("mods/my-space-folders/hourglass.svg").size(13));
+    const age = needsYou(a) && a.at ? div().flex_none().text_size(11).text_color(t.dim).child(duration(Date.now() - a.at)) : null;
+    // On a space's own row the state goes to the agent: the row goes to the space.
+    const state = !inline ? this.mark(a, t) : div().id(`state-${a.address}`).flex_none().cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => run("pane.focus", { pane: a.pane })).child(this.mark(a, t));
+
+    // An agent at work gets no button: work ends a wait at once.
+    return [
+      a.pinned ? div().id(`pin-${a.address}`).flex_none().text_color(t.dim).tooltip("Pinned: it stays in view with the filter on. Right-click to unpin.")
+        .child(svg("mods/workspace-chrome/pin.svg").size(11)) : null,
+      a.helpers.length ? this.helperFold(a, t) : null,
+      a.waiting || (this.hovered === a.address && a.status !== "working") ? wait : age,
+      a.waiting ? null : state,
+    ].filter(Boolean);
+  }
+
+  // Under a space's row: its agents when it has several (one shows on the
+  // space's own row), and each agent's helpers.
+  agentRows({ w, i, tree, folder, nested }, t, mine) {
+    // In line with the space's name: past its avatar, or a worktree's branch mark.
+    const inset = indent(folder, nested) + (tree ? 44 : 27);
+    // A space dragged onto these rows lands as on their space's own row, not out of its folder.
+    const owned = (el) => el.on_mouse_move((_e, cx) => this.dragOver(i, w, cx)).on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx));
+
+    return this.showing(mine).flatMap((a) => [
+      ...(mine.length > 1 ? [owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t))] : []),
+      ...(this.tucked(a) ? [] : a.helpers.map((h) => owned(this.helperRow(h, inset, t)))),
+    ]);
+  }
+
+  // A pressed space over space `w` (place `i`), or over its agents' rows: where it would land.
+  dragOver(i, w, cx) {
+    const source = spaces()[this.pressed];
+    const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
+
+    if (this.pressed !== null && (this.over !== over || this.overFolder !== null)) {
+      this.over = over;
+      this.overFolder = null;
+      cx.notify();
+    }
+  }
+
+  // The button let go on space `w`, or on its agents' rows.
+  dragEnd(i, w, folder, cx) {
+    const from = this.pressed;
+    const over = this.over;
+    this.pressed = null;
+    this.over = null;
+    // Dropped on a space: it goes to that place, and into that space's folder.
+
+    if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
+
+    else if (from === i) run("space.select", { id: w.id });
+    cx.notify();
+  }
+
+  // Called as the tab bar calls its tab (agentLabel); `crowded`: its tab holds
+  // more of the space's agents.
+  agentRow(a, inset, crowded, t) {
+    const pic = programIcon(a.program, 14, t.foreground);
+    const label = agentLabel(a, crowded), tab = a.named && a.tab_name !== label ? a.tab_name : "";
+    const more = a.waiting ? waitingFor(a) : a.pane_name && a.pane_name !== label ? a.pane_name : "";
+
+    return h_flex().id(`agent-${a.address}`).h(26).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5).cursor_pointer()
+      .when(a.focused, (el) => el.bg(t.hover))
+      .hover((s) => s.bg(t.hover))
+      .on_hover((over, cx) => this.hover(a.address, over, cx))
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
+      .when(Boolean(pic), (el) => el.child(pic))
+      .child(div().flex_1().min_w(0).truncate().text_color(a.focused ? t.foreground : t.muted).tooltip(tab ? `${tab} · ${label}` : label).child(label))
+      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).truncate().text_size(11).text_color(t.dim).tooltip(more).child(more)))
+      .children(this.agentEnd(a, t));
+  }
+
+  // A helper: a click goes to its pane when it has one, else peeks at it.
+  helperRow({ t: k, lines }, inset, t) {
+    const pic = programIcon(k.program, 14, t.foreground);
+
+    return h_flex().id(`sub-${k.address}`).h(26).flex_none().pl(inset).pr(8).gap(0).items_center().rounded(8).text_size(12.5).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => run(this.ag.listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .children(lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
+      .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(this.mark({ status: helperStatus(k, this.ag.listed) }, t));
+  }
+
   // ---- folders ----
 
   // Each machine's file, read again; a newer copy here (a save on its way) wins.
@@ -740,10 +1159,14 @@ export default class Spaces extends View {
   // Every space goes in `seen` in this order, folded away (`hidden`) or not,
   // for the keys that step through the list.
   foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [] } = {}) {
-    const draw = (r, away) => {
-      seen.push({ id: r.w.id, shown: !away, folder: r.folder });
+    const draw = (r, folded) => {
+      const away = folded || r.gone, mine = this.ag.bySpace.get(r.w.id) ?? [];
+      seen.push({ id: r.w.id, shown: !away, folder: r.folder, hit: r.hit });
+      // agent.next and agent.prev go to the agents that show first; Herdr adds the rest after them.
 
-      return away ? [] : [collapsed ? this.compact(r, t) : this.row(r, t)];
+      if (!away) this.order.push(...this.showing(mine).map((a) => a.address));
+
+      return away ? [] : collapsed ? [this.compact(r, t)] : [this.row(r, t, mine), ...this.agentRows(r, t, mine)];
     };
     const f = folders(machine), { list } = f, ps = panes();
     let parent = null;
@@ -759,10 +1182,11 @@ export default class Spaces extends View {
         const inside = placed.filter((r) => r.folder === f.id);
         const visitors = guests.filter((g) => g.folder === f.id);
         const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
-        const away = hidden || f.folded;
+        // A search looks into a folded folder.
+        const open = this.query ? { ...f, folded: false } : f, away = hidden || open.folded;
 
         return [
-          ...(hidden ? [] : [this.folderHead(f, n, machine, counted, t, collapsed, nested)]),
+          ...(hidden || this.bare(counted) ? [] : [this.folderHead(open, n, machine, counted, t, collapsed, nested)]),
           ...inside.flatMap((r) => draw(r, away)),
           ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
         ];
@@ -800,7 +1224,8 @@ export default class Spaces extends View {
         this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null;
         cx.notify();
       })
-      .on_click(() => this.toggleFolder(machine, f.id))
+      // In a search every folder shows open: a fold would change nothing in view.
+      .on_click(() => { if (!this.query) this.toggleFolder(machine, f.id); })
       .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 210, height: 160, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar: a filled 18px tile in the folder's color, its mark in white.
     const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : t.dim)
@@ -812,8 +1237,8 @@ export default class Spaces extends View {
     return head
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
-      // Folded, it still says when something in it is running or needs you.
-      .when(f.folded && status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+      // Folded, it still says when something in it is running (not with the filter on) or needs you.
+      .when(f.folded && status === "working" && !this.hideBusy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
       .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
@@ -842,16 +1267,7 @@ export default class Spaces extends View {
 
   editView(t) {
     const { machine, overlay } = this.editing;
-    const button = (key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
-      .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
-    const field = (label, input, hint, extra = null) => v_flex().gap(6)
-      .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
-      .child(h_flex().gap(8)
-        .child(div().flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Input.new(input).w_full().text_size(13).text_color(t.foreground)))
-        .when(Boolean(extra), (el) => el.child(extra)))
-      .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint)));
+    const button = (...args) => dialogButton(t, ...args), field = (...args) => dialogField(t, ...args);
 
     return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
 
@@ -920,10 +1336,13 @@ export default class Spaces extends View {
   machineSection(m, mine, t, collapsed, { nested = false, guests = [], hidden = false, seen = [] } = {}) {
     const machine = this.machines.find(k => k.name === m);
     const connected = !m || machine?.state === "connected";
-    const folded = this.folded.has(m);
+    // A search looks into a folded machine.
+    const folded = this.folded.has(m) && !this.query;
     const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().pl(collapsed ? 2 : nested ? 26 : 8).pr(collapsed ? 2 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
       .cursor_pointer().hover(s => s.bg(t.hover))
       .on_click((_e, cx) => {
+
+        if (this.query) return;
         folded ? this.folded.delete(m) : this.folded.add(m);
         localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
         cx.notify();
@@ -944,14 +1363,14 @@ export default class Spaces extends View {
     const body = mine.length || guests.length ? this.foldered(mine, m, t, collapsed, { guests, nested, hidden: hidden || folded, seen })
       : [this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : empty];
 
-    return hidden ? [] : [head, ...(folded ? [] : body)];
+    return hidden || this.bare([...mine, ...guests.flatMap((g) => g.rows)]) ? [] : [head, ...(folded ? [] : body)];
   }
 
   // The rows, under a header per machine once one isn't this computer. A
   // machine a folder here takes in shows in that folder instead. `seen`
   // collects the spaces in this order (see foldered).
   grouped(t, collapsed, seen = []) {
-    const rows = this.ordered(), ps = panes();
+    const rows = this.sift(this.ordered()), ps = panes();
     // Decluttered: only show a machine header when that machine has spaces here.
     const remote = [...new Set(rows.map(r => r.w.machine).filter(Boolean))].sort();
     const guests = remote.map((m) => {
@@ -984,17 +1403,13 @@ export default class Spaces extends View {
     const repo = tree || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
 
-    return h_flex()
-      .flex_1()
-      .min_w(0)
-      .gap(5)
-      .justify_end()
-      .items_center()
-      .text_size(11.5)
-      .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+    // Two parts of the row (see row): the words give way first, the counts keep their room.
+    return {
+      where,
+      counts: g.ahead > 0 || g.behind > 0 ? h_flex().flex_none().gap(5).items_center().text_size(11.5)
+        .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
+        .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`))) : null,
+    };
   }
 
   // The folder-derived avatar: a folder's own icon (.herdr/icon.svg|png) first,
@@ -1035,11 +1450,19 @@ export default class Spaces extends View {
     return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(label);
   }
 
-  row({ w, i, g, tree, folder, nested }, t) {
+  row({ w, i, g, tree, folder, nested }, t, mine = []) {
     const on = w.active;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    // Its one agent shows on this row; several get rows of their own (see agentRows).
+    const only = mine.length === 1 ? this.showing(mine)[0] ?? null : null;
+    const git = g ? this.gitTail(g, tree, w.name, t) : null;
+    // What a waiting agent waits for says more than the branch.
+    const words = only?.waiting ? waitingFor(only) : git?.where ?? "";
+    const counts = only?.waiting ? null : git?.counts ?? null, marks = only ? this.agentEnd(only, t, true) : [];
+    // Under its checkout a worktree's "feature-" says nothing, and the row is short.
+    const label = tree ? w.name.replace(/^(feature|bugfix|hotfix|release|support)-/, "") : w.name;
 
     return v_flex()
       .relative()
@@ -1062,41 +1485,35 @@ export default class Spaces extends View {
         this.pressed = i;
         this.over = i;
       })
-      .on_mouse_move((_e, cx) => {
-        const source = spaces()[this.pressed];
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
-
-        if (this.pressed !== null && (this.over !== over || this.overFolder !== null)) {
-          this.over = over;
-          this.overFolder = null;
-          cx.notify();
-        }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.pressed;
-        const over = this.over;
-        this.pressed = null;
-        this.over = null;
-        // Dropped on a space: it goes to that place, and into that space's folder.
-
-        if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
-
-        else if (from === i) run("space.select", { id: w.id });
-        cx.notify();
-      })
+      .on_mouse_move((_e, cx) => this.dragOver(i, w, cx))
+      .on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx))
       .on_mouse_down("right", () => this.menu(w))
+      .when(Boolean(only), (el) => el.on_hover((over, cx) => this.hover(only.address, over, cx)))
       .child(
         h_flex()
           .gap(9)
           .items_center()
-          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
+          .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
           .when(!tree, el => el.child(this.avatar(w, g, t, fill)))
-          .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+          // The name takes the room that what ends the row (git counts, the agent's
+          // state) leaves; the words between them get only what the name leaves.
+          .child(div().min_w(0).truncate().text_color(t.foreground)
+            .when(!words, (el) => el.flex_1())
+            .when(label !== w.name, (el) => el.tooltip(w.name)).child(label))
+          .when(Boolean(words), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim)
+            .when(Boolean(only?.waiting), (note) => note.tooltip(words)).child(words)))
+          // A right-click on its one agent's marks pins the agent, as on an agent's row;
+          // elsewhere (the git counts too: they are the space's), the space's menu.
+          .when(Boolean(counts) || marks.length > 0, (el) => el.child(h_flex().flex_none().gap(6).items_center()
+            .when(Boolean(counts), (end) => end.child(counts))
+            .when(marks.length > 0, (end) => end.child(h_flex().id(`marks-${only.address}`).flex_none().gap(6).items_center().children(marks)
+              .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(only); }))))),
       );
   }
 
   compact({ w, i }, t) {
+    // With the filter on, work is not news.
+    const status = this.hideBusy && w.status === "working" ? null : w.status;
 
     return h_flex()
       .id(`space-${w.id}`)
@@ -1108,7 +1525,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+      .child(div().text_color(tone(t, status)).child(glyph(status)));
   }
 
   render() {
@@ -1119,6 +1536,9 @@ export default class Spaces extends View {
 
 
     if (this.editing) return this.editView(t);
+
+
+    if (this.waitFor) return this.waitView(t);
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
@@ -1139,15 +1559,43 @@ export default class Spaces extends View {
     const leaving = Boolean(dragged && folderOf(dragged, folders(dragged.machine ?? null), panes()));
     const button = (id, icon, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
       .hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
-    const seen = [], rows = this.grouped(t, collapsed, seen);
+    const seen = [];
+    this.order = [];
+    this.query = collapsed ? "" : this.typed.trim();
+    const rows = this.grouped(t, collapsed, seen);
     this.seen = seen;
+    setAgentOrder(this.order);
+    // A row that went while the pointer was on it (the filter, a fold) gets no leave.
+
+    if (this.hovered && !this.order.includes(this.hovered)) this.hovered = null;
+    const pending = shared("decisions.pending") ?? 0;
+    // Escape empties the search and gives the keyboard back; Enter goes to the first row (go).
+    const search = h_flex().id("agents-search").flex_1().min_w(0).h(22).px(6).gap(5).items_center().rounded(6).bg(t.canvas ?? t.background)
+      .border_1().border_color(this.query ? t.accent : t.input ?? t.border).cursor_text()
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.clearSearch(); cx.stop_propagation(); cx.notify(); } })
+      .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.dim))
+      .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground))
+      .when(Boolean(this.typed), el => el.child(div().id("agents-search-clear").flex_none().px(2).text_size(13).cursor_pointer()
+        .hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.clearSearch(); cx.notify(); }).child("×")));
+    const filter = h_flex().id("agents-filter").h(26).px(6).gap(3).flex_none().items_center().rounded(6).cursor_pointer()
+      .when(this.hideBusy, el => el.text_color(t.accent))
+      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(this.hideBusy ? `Only what needs you shows: ${this.hidden} ${this.hidden === 1 ? "agent is" : "agents are"} not shown. Click to show all.` : "Show only what needs you")
+      .on_click((_e, cx) => { this.toggleFilter(); cx.notify(); })
+      .child(svg("mods/my-space-folders/filter.svg").size(14))
+      .when(this.hideBusy && this.hidden > 0, el => el.child(String(this.hidden)));
 
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child("Spaces"))
+      .child(h_flex().h(31).pl(16).pr(10).gap(8).items_center().text_size(11.5).text_color(t.dim)
+        .when(!collapsed, el => el.child(search))
         .child(h_flex().gap(2)
+          .when(!collapsed, el => el.child(filter))
           .when(!collapsed, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .child(button("space-new", "plus", () => newSpaceIn(null, null)))))
+      .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())
+        .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
+          .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)
+          .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
@@ -1157,6 +1605,7 @@ export default class Spaces extends View {
           cx.notify();
         })
         .children(rows)
+        .when(!rows.length && Boolean(this.query), el => el.child(div().id("agents-none").px(8).py(6).text_size(12).text_color(t.dim).child("No matches")))
         .when(leaving && !collapsed, el => el.child(div().id("folder-out").mt(6).h(34).flex_none().flex().items_center().justify_center()
           .rounded(8).border_1().border_dashed().border_color(this.overFolder === "out" ? t.accent : t.border)
           .text_size(12).text_color(this.overFolder === "out" ? t.foreground : t.dim)

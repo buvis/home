@@ -84,10 +84,15 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     if (checking()) return;
-    this.inbox.start(cx, (_current, added) => {
+    // Shared state outlasts a restart: no count from the last run until this one has read the inbox.
+    setShared("decisions.pending", 0);
+    this.inbox.start(cx, (current, added) => {
+      // my-space-folders shows the count while this copy runs unseen (props.inbox).
+      setShared("decisions.pending", current.length);
       if (added.length) notify({ title: added.length === 1 ? "Decision requested" : `${added.length} decisions requested`, body: added[0].title });
     });
     cx.spawn(async () => { for (;;) if (await nextCommand() === "decisions") openDecisions(); });
+    if (props()?.inbox) return;
     cx.timer.every(30000, (cx) => cx.notify());
   }
 
@@ -231,6 +236,8 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.decisions) return this.decisions.render();
+    // The layout's unseen block: the spaces list shows the agents, this only runs the decision inbox.
+    if (props()?.inbox) return div();
     const collapsed = narrow();
     const decisions = this.inbox.requests.length;
     const sort = sortOf();
