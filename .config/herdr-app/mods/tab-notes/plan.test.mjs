@@ -18,7 +18,7 @@ const hooks = registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planTest.exec(...a);")}`, shortCircuit: true }
     : next(name, context)),
 });
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -103,6 +103,66 @@ test("a step that is opened again leaves a pointer that stands before it, and a 
   assert.equal(toggle(">>> 1. a\n2. b\n3. c DONE.", 2, "2026-12-12"), ">>> 1. a\n2. b\n3. c");
   const inside = "1. a DONE.\n   - [x] a1\n>>> 2. b";
   assert.equal(toggle(inside, 1, "2026-12-12"), "1. a DONE.\n   - [ ] a1\n>>> 2. b");
+});
+
+// The person, 2026-12-11: the lines below a step can be the prompt for its session. The overview
+// hides them, an edit changes them as one text, and one button copies the whole step.
+const PROMPTS = `1. Review PRD 256 DONE 2026-12-11.
+   Read the review record first.
+>>> 2. Start PRD 257
+   Run /autopilot:run-autopilot 00257.
+
+   Constraints:
+   - no loop
+     - not even a short one
+   - commit through warrant
+3. Ship`;
+
+test("the details of a step are the lines below it, without their indent", () => {
+  assert.equal(details(PROMPTS, 2), "Run /autopilot:run-autopilot 00257.\n\nConstraints:\n- no loop\n  - not even a short one\n- commit through warrant");
+  assert.equal(details(PROMPTS, 9), "", "a step without lines below it");
+});
+
+test("the overview shows each step once, and its details are not rows", () => {
+  const rows = outline(PROMPTS);
+  assert.deepEqual(rows.map((r) => [r.line, r.label, r.text]), [[0, "1.", "Review PRD 256 DONE 2026-12-11."], [2, "2.", "Start PRD 257"], [9, "3.", "Ship"]]);
+  assert.deepEqual(rows.map((r) => [Boolean(r.done), Boolean(r.here)]), [[true, false], [false, true], [false, false]]);
+  assert.equal(rows[0].details, "Read the review record first.");
+  const mixed = outline("# Now\nfree text\n\n- a\n  more");
+  assert.deepEqual(mixed.map((r) => r.blank ? "" : r.text), ["Now", "free text", "", "a"], "lines outside a step stay rows");
+});
+
+test("new details go below their step, and no line of them becomes a step of the plan", () => {
+  const body = "Do this:\n1. first\n2. second\n\n>>> import this\n# not a heading of the plan";
+  const next = redetail(PROMPTS, 9, body);
+  assert.equal(details(next, 9), body, "the text comes back as it was typed");
+  assert.deepEqual(outline(next).map((r) => r.label), ["1.", "2.", "3."]);
+  assert.equal(current(next), "2. Start PRD 257", "a >>> in the details moves no pointer");
+  assert.ok(next.endsWith("3. Ship\n   Do this:\n   1. first\n   2. second\n\n   >>> import this\n   # not a heading of the plan"));
+  assert.equal(redetail("- [ ] a\n- [ ] b", 0, "x"), "- [ ] a\n  x\n- [ ] b", "under the text of a bullet");
+});
+
+test("changed details keep the indent that the step used, and empty details remove the lines", () => {
+  assert.equal(redetail("1. a\n      deep\n2. b", 0, "one\n  two\n\n\n"), "1. a\n      one\n        two\n2. b");
+  assert.equal(redetail(PROMPTS, 2, "  \n"), PROMPTS.replace(/\n   Run[^]*warrant/, ""));
+  assert.equal(redetail(PROMPTS, 3, "x"), PROMPTS, "only a step has details");
+});
+
+test("a step is copied as its text without the marks, then its details", () => {
+  assert.equal(content(PROMPTS, 0), "Review PRD 256\n\nRead the review record first.");
+  assert.equal(content(PROMPTS, 9), "Ship");
+  assert.equal(content("- [x] a\n  b", 0), "a\n\nb");
+});
+
+test("a heading inside the details of a step does not start the count of the bullets again", () => {
+  const labels = outline("- a\n  # Context\n  text\n- b\n- c").map((r) => r.label);
+  assert.deepEqual(labels, ["1.", "2.", "3."]);
+});
+
+test("a tick on a step that holds the pointer in a sub-step moves the pointer to the next step", () => {
+  const nested = "1. a\n   >>> - [ ] a1\n2. b";
+  assert.deepEqual(outline(nested).map((r) => Boolean(r.here)), [true, false], "the step with the pointer inside is the current one");
+  assert.equal(toggle(nested, 0, "2026-12-12"), "1. a DONE 2026-12-12.\n   - [ ] a1\n>>> 2. b");
 });
 
 test("the word DONE inside a sentence finishes nothing; DONE with a date or at the end of the line does", () => {

@@ -31,7 +31,7 @@ globalThis.saveTest = {
 };
 const modules = {
   "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }; export const EditorState = { new: (o) => globalThis.saveTest.editor(o) };",
+  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null; export const EditorState = { new: (o) => globalThis.saveTest.editor(o) };",
   herdr: `const t = globalThis.saveTest;
     export const exec = (...a) => t.exec(...a), readTextFile = (...a) => t.readTextFile(...a), writeTextFile = (...a) => t.writeTextFile(...a), notify = (...a) => t.notify(...a);
     export const theme = () => ({}), settings = () => ({}), appHome = () => "/nowhere", focused = () => null, window = () => null;
@@ -236,4 +236,80 @@ test("leaving survives an editor that died in a reload", async () => {
   await settle();
   assert.equal(read(plan.file), ">>> 1. a\n");
   assert.equal(view.editor, null);
+});
+
+// The person, 2026-12-11: the lines below a step can be the prompt for its session, so the edit
+// of a step holds long text. What follows keeps that text when something else happens meanwhile.
+const field = (value) => ({ value: () => value, release() {} });
+const step = (line, title, more, had) => ({ line, input: field(title), body: field(more), had });
+
+test("the edit of a step writes its text and its details, and details that were not touched stay byte for byte", async () => {
+  const { view, cx, settle, git, plan } = await showing("- [ ] a\n  old, with a hard break  \n- [ ] b\n");
+  view.draft = step(0, "a2", "old, with a hard break  ", "old, with a hard break  ");
+  view.settle(cx);
+  await settle();
+  assert.equal(read(plan.file), "- [ ] a2\n  old, with a hard break  \n- [ ] b\n");
+  view.draft = step(0, "a2", "Run the review.\n\n- no loop\n", "old, with a hard break  ");
+  view.settle(cx);
+  await settle();
+  assert.equal(read(plan.file), "- [ ] a2\n  Run the review.\n\n  - no loop\n- [ ] b\n");
+  assert.equal(git("status", "--porcelain").trim(), "");
+  assert.deepEqual(alerts, []);
+});
+
+test("an edit of a step lands on the newer plan of an agent, at the line of that step", async () => {
+  const { view, cx, settle, plan } = await showing("- [ ] a\n- [ ] b\n");
+  writeFileSync(plan.file, "- [x] done by the agent\n- [ ] a\n- [ ] b\n- [ ] follow-up\n");
+  view.draft = step(0, "a", "the prompt", "");
+  view.settle(cx);
+  await settle();
+  assert.equal(read(plan.file), "- [x] done by the agent\n- [ ] a\n  the prompt\n- [ ] b\n- [ ] follow-up\n");
+  assert.equal(view.text, read(plan.file));
+  assert.deepEqual(alerts, []);
+});
+
+test("an edit of a step that the agent changed too is not written, and the typed text goes to the alert log", async () => {
+  const { view, cx, settle, plan } = await showing("- [ ] a\n");
+  writeFileSync(plan.file, "- [x] a\n");
+  view.draft = step(0, "a", "a long prompt", "");
+  view.settle(cx);
+  await settle();
+  assert.equal(read(plan.file), "- [x] a\n");
+  assert.deepEqual(alerts.map((a) => [a.level, a.body.includes("a long prompt")]), [["warning", true], ["error", false]]);
+});
+
+test("the person looks at another tab with a step in its edit: the typed text is written", async () => {
+  const { view, cx, settle, plan } = await showing("- [ ] a\n");
+  view.draft = step(0, "a", "typed so far", "");
+  view.resolve({ tab: { id: "tab2", name: "2" }, cwd: realpathSync(tmpdir()), branch: null, on: null }, cx);
+  await settle();
+  assert.equal(read(plan.file), "- [ ] a\n  typed so far\n");
+  assert.equal(view.draft, null);
+  assert.equal(view.at.tab, "tab2");
+});
+
+test("the panel closes with a step in its edit: the typed text is written, and fields that read empty change nothing", async () => {
+  const { view, plan } = await showing("- [ ] a\n  the prompt\n");
+  view.draft = step(0, "a", "the prompt, longer", "the prompt");
+  await view.close();
+  assert.equal(read(plan.file), "- [ ] a\n  the prompt, longer\n");
+  view.text = read(plan.file);
+  view.draft = step(0, "", "", "the prompt, longer"); // fields that died in a reload of the mod
+  await view.close();
+  assert.equal(read(plan.file), "- [ ] a\n  the prompt, longer\n");
+  view.draft = { line: 0, input: { value() { throw new Error("released"); } } };
+  await view.close();
+  assert.equal(read(plan.file), "- [ ] a\n  the prompt, longer\n");
+});
+
+test("the file changes under an open edit: the edit follows its line, or ends with the typed text in the alert log", async () => {
+  const { view, cx, plan } = await showing("- [ ] a\n- [ ] b\n");
+  view.draft = step(1, "b", "typed", "");
+  writeFileSync(plan.file, "- [ ] new first\n- [ ] a\n- [ ] b\n");
+  await view.load(cx);
+  assert.equal(view.draft.line, 2);
+  writeFileSync(plan.file, "- [ ] new first\n- [ ] a\n- [x] b\n");
+  await view.load(cx);
+  assert.equal(view.draft, null);
+  assert.deepEqual(alerts.map((a) => [a.level, a.body]), [["warning", "b\n\ntyped"]]);
 });

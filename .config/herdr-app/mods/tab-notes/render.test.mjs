@@ -20,8 +20,8 @@ globalThis.renderTest = { el };
 const modules = {
   "gpui-kit": "const { el } = globalThis.renderTest; export class View {} export const div = el, svg = el;",
   "gpui-base": `const { el } = globalThis.renderTest;
-    export const v_flex = el, h_flex = el, Editor = { new: el }, Input = { new: el }, TextView = { markdown: el };
-    export const InputState = { new: () => ({ on() {} }) }, EditorState = { new: () => ({ on() {} }) };`,
+    export const v_flex = el, h_flex = el, Editor = { new: el }, Input = { new: el }, Textarea = { new: el }, TextView = { markdown: el };
+    export const InputState = { new: () => ({ on() {} }) }, TextareaState = null, EditorState = { new: () => ({ on() {} }) };`,
   herdr: `export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => "/home";
     export const spaces = () => [{ active: true, machine: null, tabs: [{ id: "tab1", name: "1", active: true }] }], machines = () => [];
     export const panes = () => [{ pane: "p1", tab: "tab1", terminal: "t1", cwd: "/repo", branch: "master", status: "idle" }];
@@ -45,8 +45,11 @@ test("the panel draws every state of a plan, and every builder it calls is in th
   view.render(cx); // no plan yet: the hint and the Add field
   Object.assign(view, { text: TEXT, old: "- old note", info: { prds: { backlog: 2, done: 1 }, behind: 2, stale: true, dirty: true } });
   view.render(cx); // rows, chips and their buttons
-  view.draft = { line: 2, input: {} };
-  view.render(cx); // a step in its edit
+  view.open.add("current step");
+  view.copied = "notes-row-2";
+  view.render(cx); // a step shows its details, and its text was copied a moment ago
+  view.draft = { line: 2, input: {}, body: {} };
+  view.render(cx); // a step in its edit, with its details
   view.draft = { line: 6, input: {} };
   view.render(cx); // a note line in its edit
   Object.assign(view, { draft: null, busy: "Saving", jobs: 1 });
@@ -57,5 +60,5 @@ test("the panel draws every state of a plan, and every builder it calls is in th
   const types = readFileSync(new URL("../../gpui-kit.d.ts", import.meta.url), "utf8");
   const missing = [...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types));
   assert.deepEqual(missing, []);
-  for (const name of ["on_click", "tooltip", "on_key_down", "raw_html", "border_l"]) assert.ok(used.has(name), `${name} was drawn`);
+  for (const name of ["on_click", "tooltip", "on_key_down", "raw_html", "border_l", "ml"]) assert.ok(used.has(name), `${name} was drawn`);
 });

@@ -22,7 +22,9 @@ export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-
 // as `   1. x`.
 function shape(line) {
   if (!line.trim()) return { blank: true };
-  const [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
+  let [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
+  // Indented text that starts with `>>>` is text (a Python prompt in the details of a step).
+  if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box] = [arrow + tag + box + text, "", "", ""];
   const head = tag[0] === "#", marker = head ? "" : tag.trim();
   const own = /x/i.test(box) || (!head && DONE.test(text));
   return { indent: lead.length + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
@@ -50,7 +52,7 @@ export function parse(text) {
     if (row.blank) continue;
     while (above.length && above.at(-1).indent >= row.indent) above.pop();
     const parent = above.at(-1);
-    if (row.head) top = 0;
+    if (row.head && !parent) top = 0;
     row.kids = 0;
     if (row.step) {
       const place = parent ? ++parent.kids : ++top;
@@ -90,8 +92,11 @@ export function toggle(text, i, date) {
     // Not inside a finished step: its sub-steps stay finished with it.
     return !now[i].done && now.findLastIndex((r) => r.here) > i ? point(open, i) : open;
   }
+  // The pointer can stand on a sub-step: the step is the current one then, and its tick takes `>>>` along.
+  const stop = end(rows, i), mine = rows.slice(i, stop).some((r) => r.here);
+  for (let j = i + 1; j < stop; j++) if (rows[j].here) lines[j] = unmark(lines[j]);
   lines[i] = unmark(me.box ? me.prefix.replace("[ ]", "[x]") + me.text : `${lines[i].trimEnd()} DONE ${date}.`);
-  for (let j = end(rows, i); me.here && j < rows.length; j++) {
+  for (let j = stop; mine && j < rows.length; j++) {
     const row = rows[j];
     if (row.blank || row.indent > me.indent) continue;
     if (row.indent < me.indent) break;
@@ -126,6 +131,57 @@ export function add(text, body) {
   const marker = last.marker.replace(/\d+/, (n) => Number(n) + 1);
   lines.splice(end(rows, at), 0, `${" ".repeat(depth)}${marker} ${last.box ? "[ ] " : ""}${clean}`);
   return lines.join("\n");
+}
+
+// The lines below row i that belong to it, and the indent that they share.
+function below(lines, rows, i) {
+  const block = lines.slice(i + 1, end(rows, i));
+  const pads = block.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)[0]);
+  return { block, pad: pads.reduce((a, b) => (b.length < a.length ? b : a), pads[0] ?? "") };
+}
+
+// The details of a step: the lines indented below it, without that indent. They hold what the
+// step needs, such as the prompt for its session.
+export function details(text, i) {
+  const rows = parse(text);
+  if (!rows[i] || rows[i].blank) return "";
+  const { block, pad } = below(text.split("\n"), rows, i);
+  return block.map((l) => l.slice(pad.length)).join("\n");
+}
+
+// New details for a step. Each line goes below the step, indented like the old details, else
+// under the text of the step: no line of the details can become a step of the outer list.
+export function redetail(text, i, body) {
+  const lines = text.split("\n"), rows = parse(text), me = rows[i];
+  if (!me?.step) return text;
+  const { block, pad } = below(lines, rows, i), under = pad || " ".repeat(me.indent + me.marker.length + 1);
+  const fresh = body.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  lines.splice(i + 1, block.length, ...(fresh ? fresh.split("\n").map((l) => (l.trim() ? under + l.trimEnd() : "")) : []));
+  return lines.join("\n");
+}
+
+// A step as text to paste into a session: its line without the marks, then its details.
+export function content(text, i) {
+  const me = parse(text)[i];
+  if (!me || me.blank) return "";
+  return [me.text.replace(STAMP, "").trim(), details(text, i)].filter(Boolean).join("\n\n");
+}
+
+// The plan as an overview: the rows outside the steps, and each step once, with `line` (its
+// index in the text) and its `details`. A step that holds the pointer in a sub-step is current.
+export function outline(text) {
+  const lines = text.split("\n"), rows = parse(text), out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = { ...rows[i], line: i };
+    out.push(row);
+    if (!row.step) continue;
+    const stop = end(rows, i), { block, pad } = below(lines, rows, i);
+    row.details = block.map((l) => l.slice(pad.length)).join("\n");
+    row.here ||= rows.slice(i + 1, stop).some((r) => r.here);
+    row.current ||= row.here;
+    i = stop - 1;
+  }
+  return out;
 }
 
 // Removes a line and the lines indented below it.

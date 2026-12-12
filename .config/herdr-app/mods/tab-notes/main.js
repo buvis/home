@@ -4,10 +4,10 @@
 // its tab is gone; only judged on machines that are ready and have listed spaces this session, so a
 // failed first read never wipes a machine's notes).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Input, InputState, TextView } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, nudge, toggle, point, retitle, add, remove, shift } from "./plan.js";
+import { locate, state, parse, outline, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -60,12 +60,22 @@ async function put(at, text, base) {
   }
 }
 
-const ARROW = "mods/workspace-chrome/chevron-right.svg", CHECK = "mods/workspace-chrome/check.svg", PEN = "mods/workspace-chrome/square-pen.svg";
-const ring = (t) => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
+const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
+const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
+const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash");
+const ring = (t) => svg(shipped("spinner")).size(12).flex_none().text_color(t.working).spin(900);
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
+// An icon to click: `tool` has a frame (an edit, the header), `glyph` has none (the end of a row).
+const tool = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
+  .border_color(tint(c, "80")).bg(tint(c, "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
+  .tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(13).flex_none().text_color(c));
+const glyph = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
+  .hover((s) => s.bg(tint(c, "33"))).tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(12).flex_none().text_color(c));
+// The same line in a newer text of the file: the nearest one, or -1.
+const find = (text, line, at) => text.split("\n").reduce((best, l, j) => (l === line && (best < 0 || Math.abs(j - at) < Math.abs(best - at)) ? j : best), -1);
 
 export default class Notes extends View {
   init() {
@@ -76,7 +86,9 @@ export default class Notes extends View {
     this.editor = null;       // set while the person edits the whole text
     this.dirty = false;       // the person typed in the editor
     this.restored = false;    // the editor holds an edit that could not be written
-    this.draft = null;        // { line, input }: the one line the person edits
+    this.draft = null;        // { line, input, body? }: the one line the person edits, a step with its details
+    this.open = new Set();    // the steps that show their details, by their text
+    this.copied = null;       // the row whose text went to the clipboard a moment ago
     this.adder = InputState.new({ placeholder: "Add a step" });
     this.adder.on("submit", (_e, cx) => this.append(cx));
     this.info = null;         // state() of a plan
@@ -106,7 +118,8 @@ export default class Notes extends View {
         ? { file: plan.file, plan, tab: here.tab.id, label: named ? plan.branch : [folder, plan.branch].filter(Boolean).join(" · ") }
         : { file: tabFile(here.tab.id), tab: here.tab.id, label: here.tab.name };
       const same = at?.file === this.at?.file;
-      if (!same) { this.leave(); this.drop(); this.text = null; this.loaded = false; this.info = null; }
+      // The person looks at another file: an open edit is kept, as text typed in it can be long.
+      if (!same) { this.leave(); this.settle(cx); this.open.clear(); this.text = null; this.loaded = false; this.info = null; }
       this.at = at;
       this.old = "";
       if (at && !this.editor) await this.load(cx);
@@ -133,7 +146,11 @@ export default class Notes extends View {
     // A read for another tab is dropped, also for a tab of the same checkout: its old note is not
     // this tab's. A click that came during the read shows its own text, and its own read follows.
     if (this.at !== at || this.editor || pending !== this.pending) return;
-    if (text !== this.text) this.drop(); // the edited line can be another line now
+    if (text !== this.text && this.draft) {
+      // The file changed under an open edit: the edit follows its line.
+      const line = find(text ?? "", this.text.split("\n")[this.draft.line], this.draft.line);
+      if (line < 0) this.rescue("the step changed on disk"); else this.draft.line = line;
+    }
     Object.assign(this, { text, info, old: old?.trim() ? old : "", loaded: true });
     if (this.unsaved.has(at.file)) this.edit();
     cx.notify();
@@ -200,36 +217,85 @@ export default class Notes extends View {
   }
 
   // A click on a step: the new text shows at once, so the next click builds on it, and the write
-  // follows. A write that fails is reported, and the file is read again.
-  change(label, next, cx) {
+  // follows. A write that fails is reported, and the file is read again. `again(fresh)` makes the
+  // change once more on the newer text that an agent wrote meanwhile; null: it cannot be made.
+  change(label, next, cx, again) {
     const at = this.at, base = this.text, text = tidy(next);
     if (text === tidy(base ?? "")) return;
     this.text = text || null;
-    this.act(label, cx, () => this.store(at, text, base));
+    this.act(label, cx, () => this.store(at, text, base).catch(async (e) => {
+      const fresh = again ? await readTextFile(at.file, { on: at.plan?.on }) : null;
+      const merged = fresh && fresh !== base ? again(fresh) : null;
+      if (merged === null) throw e;
+      await this.store(at, tidy(merged), fresh);
+    }));
   }
 
   // Edits one line: its text alone, so the indent, marker, box and >>> around it cannot break.
+  // A step also shows its details, the lines below it, as one text.
   rewrite(i, cx) {
     this.drop();
-    const input = InputState.new({ value: parse(this.text)[i].text });
-    const draft = this.draft = { line: i, input };
+    const row = parse(this.text)[i], had = row.step ? details(this.text, i) : null;
+    const input = InputState.new({ value: row.text });
+    const body = row.step ? TextareaState.new({ value: had, placeholder: "Details: notes, or the prompt for the session of this step" }) : null;
+    body?.set_auto_grow(2, 16);
+    const draft = this.draft = { line: i, input, body, had };
     input.on("submit", (_e, cx) => this.settle(cx));
+    body?.on("submit", (e, cx) => { if (e?.secondary) this.settle(cx); });
     cx.timer.after(0, () => { if (this.draft === draft) input.focus(); });
     cx.notify();
   }
 
   drop() {
-    this.draft?.input.release();
+    try { this.draft?.input.release(); this.draft?.body?.release(); } catch { /* the fields died in a reload */ }
     this.draft = null;
   }
 
-  // Ends the edit of a line: its new text is kept, then `then` changes the plan further (a move, a removal).
-  settle(cx, label = "Saving the step", then = (text) => text) {
-    if (!this.draft) return;
-    const { line, input } = this.draft, text = retitle(this.text, line, input.value());
+  // What the person typed in the open edit; null when the fields died in a reload of the mod.
+  typed() {
+    try { return { title: this.draft.input.value(), more: this.draft.body?.value() ?? null }; } catch { return null; }
+  }
+
+  // Ends an edit that cannot be saved. The typed text goes to the alert log, so it is not lost.
+  rescue(why) {
+    const typed = this.typed();
     this.drop();
-    this.change(label, then(text, line), cx);
+    if (typed) notify({ title: `Edit not saved: ${why}`, body: [typed.title, typed.more].filter(Boolean).join("\n\n"), level: "warning" });
+  }
+
+  // Ends the edit of a line: its new text and details are kept, then `then` changes the plan
+  // further (a move, a removal). Details that the person did not touch stay byte for byte.
+  settle(cx, label = "Saving the step", then = (text) => text) {
+    const typed = this.draft && this.typed();
+    if (!typed) return this.drop();
+    const { line, had } = this.draft, was = this.text.split("\n")[line], before = parse(this.text)[line].text;
+    const edit = (text, i) => {
+      const named = retitle(text, i, typed.title);
+      return then(typed.more === null || typed.more === had ? named : redetail(named, i, typed.more), i);
+    };
+    if (this.open.delete(before)) this.open.add(parse(retitle(this.text, line, typed.title))[line].text);
+    this.drop();
+    // An agent changed the file meanwhile: the edit is made on its text, at the same line.
+    this.change(label, edit(this.text, line), cx, (fresh) => {
+      const j = find(fresh, was, line);
+      if (j >= 0) return edit(fresh, j);
+      notify({ title: "Edit not saved: the step changed on disk", body: [typed.title, typed.more].filter(Boolean).join("\n\n"), level: "warning" });
+      return null;
+    });
     cx.notify();
+  }
+
+  // The panel closes with a line in its edit: the typed text is written. Empty fields change
+  // nothing here: fields that died in a reload of the mod can read as empty.
+  keep() {
+    const typed = this.draft && this.typed(), at = this.at, base = this.text;
+    if (!typed || !at || base === null) return;
+    const { line, had } = this.draft;
+    let next = typed.title.trim() ? retitle(base, line, typed.title) : base;
+    if (typed.more?.trim() && typed.more !== had) next = redetail(next, line, typed.more);
+    if (tidy(next) === tidy(base)) return;
+    this.store(at, tidy(next), base).catch((e) => notify({ title: "Edit not saved", level: "error",
+      body: `${at.label}: ${reason(e)}\n\n${[typed.title, typed.more].filter(Boolean).join("\n\n")}` }));
   }
 
   append(cx) {
@@ -289,7 +355,16 @@ export default class Notes extends View {
 
   async close() {
     this.leave();
+    this.keep();
     await this.pending;
+  }
+
+  // The text of a step goes to the clipboard: its line and its details, ready for a new session.
+  copy(key, text, cx) {
+    cx.write_to_clipboard(text);
+    this.copied = key;
+    cx.notify();
+    cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
   }
 
   // PRD counts, how far the plan is behind, and what waits for a click. `free`: no action runs,
@@ -314,47 +389,60 @@ export default class Notes extends View {
     return parts.length ? h_flex().flex_none().flex_wrap().gap(6).px(14).py(6).items_center().text_size(11).border_b(1).border_color(t.border).children(parts) : null;
   }
 
-  // The edit of one line: its text, and what else can happen to the line.
+  // The edit of one line: its text, the details of a step, and what else can happen to the line.
   editing(r, t) {
-    const more = (id, label, tip, run) => button(`notes-${id}`, label, t.muted, tip, run);
+    const { input, body } = this.draft;
+    const field = (el, c) => el.w_full().px(6).rounded(4).border_1().border_color(c).bg(t.background).text_color(t.foreground);
     return v_flex().flex_1().min_w(0).gap(4)
       .on_key_down((e, cx) => { if (e.key === "escape") { this.drop(); cx.stop_propagation(); cx.notify(); } })
-      .child(Input.new(this.draft.input).w_full().h(26).px(6).rounded(4).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
-      .child(h_flex().flex_wrap().gap(4)
-        .child(button("notes-keep", "Save", t.accent, "Keep this text (Enter)", (cx) => this.settle(cx)))
-        .child(more("drop", "Cancel", "Drop this edit (Escape)", (cx) => { this.drop(); cx.notify(); }))
+      .child(field(Input.new(input), t.accent).h(26))
+      .when(Boolean(body), (e) => e.child(field(Textarea.new(body), t.input).py(4).text_size(12)))
+      .child(h_flex().gap(4)
+        .child(tool("notes-keep", CHECK, t.accent, body ? "Save (Enter in the first field, Cmd+Enter in the details)" : "Save (Enter)", (cx) => this.settle(cx)))
+        .child(tool("notes-drop", CROSS, t.muted, "Cancel (Escape)", (cx) => { this.drop(); cx.notify(); }))
         .when(r.step, (e) => e
-          .child(more("up", "Up", "Move this step before the step above it", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, -1))))
-          .child(more("down", "Down", "Move this step after the step below it", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, 1)))))
-        .child(button("notes-remove", "Delete", t.blocked, r.step ? "Delete this step and the lines below it" : "Delete this line",
+          .child(tool("notes-up", UP, t.muted, "Save, then move this step up", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, -1))))
+          .child(tool("notes-down", DOWN, t.muted, "Save, then move this step down", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, 1)))))
+        .child(div().flex_1())
+        .child(tool("notes-remove", TRASH, t.blocked, r.step ? "Delete this step and its details" : "Delete this line",
           (cx) => this.settle(cx, "Deleting", (text, line) => remove(text, line)))));
   }
 
   // The plan as rows. A step has a box to tick and its number in the list; the arrow and the
-  // accent mark the current step, and finished steps fade. `can`: the person can change the rows.
+  // accent mark the current step, and finished steps fade. The details of a step (the lines
+  // below it) stay folded until its icon is clicked. `can`: the person can change the rows.
   rows(t, can) {
-    const draw = (text, id, can) => parse(text).map((r, i) => {
+    const draw = (text, id, can) => outline(text).map((r) => {
       if (r.blank) return div().h(6).flex_none();
-      const edited = can && this.draft?.line === i;
-      return h_flex().flex_none().items_start().gap(6).pl(5 + r.indent * 6).pr(8).py(3)
+      const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i;
+      const open = Boolean(r.details) && this.open.has(r.text), copied = this.copied === key;
+      return v_flex().flex_none().pl(5 + r.indent * 6).pr(8).py(3)
         .border_l(3).border_color(r.current ? t.accent : "#00000000")
-        .when(r.current, (e) => e.bg(tint(t.accent, "1f")))
-        .when(r.done && !edited, (e) => e.opacity(0.5))
-        .child(h_flex().flex_none().w(10).h(18).justify_center().when(Boolean(r.here), (e) => e.child(svg(ARROW).size(12).flex_none().text_color(t.accent))))
-        .when(r.step, (e) => e
-          .child(h_flex().id(`${id}-box-${i}`).flex_none().mt(2).w(14).h(14).justify_center().rounded(3).border_1().border_color(r.own ? t.done : t.muted)
-            .when(r.own, (e) => e.bg(tint(t.done, "40")).child(svg(CHECK).size(10).flex_none().text_color(t.done)))
-            .when(can, (e) => e.cursor_pointer().hover((s) => s.border_color(t.accent)).tooltip(r.own ? "Open this step again" : "Mark this step as done")
-              .on_click((_e, cx) => this.change("Marking the step", toggle(this.text, i, today()), cx))))
-          .child(div().id(`${id}-n-${i}`).flex_none().text_color(r.here ? t.accent : t.dim).child(r.label)
-            .when(can && !r.done && !r.here, (e) => e.cursor_pointer().hover((s) => s.text_color(t.accent)).tooltip("Make this the current step")
-              .on_click((_e, cx) => this.change("Moving the pointer", point(this.text, i), cx)))))
-        .child(edited ? this.editing(r, t)
-          : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
-          : TextView.markdown(`${id}-${i}`, r.text || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
-        .when(can && !edited, (e) => e.child(h_flex().id(`${id}-pen-${i}`).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
-          .hover((s) => s.bg(t.hover)).tooltip(r.step ? "Edit, move or delete this step" : "Edit or delete this line")
-          .on_click((_e, cx) => this.rewrite(i, cx)).child(svg(PEN).size(12).flex_none().text_color(t.dim))));
+        .when(Boolean(r.current), (e) => e.bg(tint(t.accent, "1f")))
+        .when(Boolean(r.done) && !edited, (e) => e.opacity(0.5))
+        .child(h_flex().items_start().gap(6)
+          .child(h_flex().flex_none().w(10).h(18).justify_center().when(Boolean(r.here), (e) => e.child(svg(ARROW).size(12).flex_none().text_color(t.accent))))
+          .when(r.step, (e) => e
+            .child(h_flex().id(`${id}-box-${i}`).flex_none().mt(2).w(14).h(14).justify_center().rounded(3).border_1().border_color(r.own ? t.done : t.muted)
+              .when(r.own, (e) => e.bg(tint(t.done, "40")).child(svg(CHECK).size(10).flex_none().text_color(t.done)))
+              .when(can, (e) => e.cursor_pointer().hover((s) => s.border_color(t.accent)).tooltip(r.own ? "Open this step again" : "Mark this step as done")
+                .on_click((_e, cx) => this.change("Marking the step", toggle(this.text, i, today()), cx))))
+            .child(div().id(`${id}-n-${i}`).flex_none().text_color(r.here ? t.accent : t.dim).child(r.label)
+              .when(can && !r.done && !r.here, (e) => e.cursor_pointer().hover((s) => s.text_color(t.accent)).tooltip("Make this the current step")
+                .on_click((_e, cx) => this.change("Moving the pointer", point(this.text, i), cx)))))
+          .child(edited ? this.editing(r, t)
+            : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
+            : TextView.markdown(key, r.text || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
+          .when(!edited, (e) => e
+            .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
+              (cx) => { if (!this.open.delete(r.text)) this.open.add(r.text); cx.notify(); })))
+            .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.dim, "Copy this step with its details, for a new session",
+              (cx) => this.copy(key, content(text, i), cx))))
+            .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
+              (cx) => this.rewrite(i, cx))))))
+        // A pointer on a sub-step is shown by the arrow of its step: as Markdown, `>>>` would be a quote.
+        .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
+          .child(TextView.markdown(`${key}-d`, r.details.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/gm, "$1")).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));
     });
     // The tab's note from before plans stays readable until the person moves it into the plan.
     const old = this.old ? [div().flex_none().px(14).pt(this.text ? 14 : 2).pb(4).text_size(11).text_color(t.dim).child("Old note of this tab, not in the plan:"), ...draw(this.old, "notes-old", false)] : [];
@@ -387,10 +475,10 @@ export default class Notes extends View {
         .child(div().id("notes-label").flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).tooltip(at?.file ?? "No tab").child(at?.label ?? ""))
         .when(Boolean(this.busy), (e) => e.child(ring(t)).child(div().flex_none().text_size(11).text_color(t.muted).child(this.busy)))
         .when(Boolean(this.editor), (e) => e
-          .child(button("notes-cancel", "Cancel", t.muted, "Drop this edit", (cx) => this.cancel(cx)))
-          .child(button("notes-save", "Save", t.accent, at?.plan?.git ? "Write the plan and commit it" : "Write the note", (cx) => this.save(cx))))
+          .child(tool("notes-cancel", CROSS, t.muted, "Cancel: drop this edit", (cx) => this.cancel(cx)))
+          .child(tool("notes-save", CHECK, t.accent, at?.plan?.git ? "Save: write the plan and commit it" : "Save: write the note", (cx) => this.save(cx))))
         .when(Boolean(shown && local), (e) => e
-          .child(button("notes-edit", "Text", t.muted, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.drop(); this.edit(); this.editor.focus(); cx.notify(); }))))
+          .child(button("notes-edit", "Text", t.muted, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }))))
       .when(Boolean(facts), (e) => e.child(facts))
       .child(this.editor ? Editor.new(this.editor).flex_1().min_h(0).p(6)
         : !at ? div().p(12).text_color(t.dim).child("No tab")
@@ -399,7 +487,8 @@ export default class Notes extends View {
         : div().flex_1().p(12).text_color(t.dim).child(at.plan
           ? "No plan for this checkout yet. Add the first step below. Agents keep the plan current."
           : "No note. This folder is not in a project, so the note belongs to this tab."))
-      .when(Boolean(shown && local), (e) => e.child(h_flex().flex_none().px(10).py(8).border_t(1).border_color(t.border)
-        .child(Input.new(this.adder).w_full().h(26).px(6).rounded(4).border_1().border_color(t.border).bg(t.background).text_color(t.foreground))));
+      .when(Boolean(shown && local), (e) => e.child(h_flex().flex_none().gap(6).px(10).py(8).border_t(1).border_color(t.border)
+        .child(tool("notes-add", PLUS, t.accent, "Add this step to the end (Enter)", (cx) => { if (this.adder.value().trim()) this.append(cx); else this.adder.focus(); }))
+        .child(Input.new(this.adder).flex_1().min_w(0).h(26).px(6).rounded(4).border_1().border_color(t.border).bg(t.background).text_color(t.foreground))));
   }
 }

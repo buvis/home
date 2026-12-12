@@ -98,7 +98,14 @@ not in a tab note, so that every tab, every agent and the phone see it.
   to tick, an arrow at the current step, numbers for the order, and an edit
   of one step at a time (pencil: text, Up, Down, Delete), so the structure
   cannot break. The field below adds a step. `Text` opens the whole file for
-  headings and notes. Each change commits the plan file alone
+  headings and notes. The lines indented below a step are its details, for
+  example the prompt for its session (asked 2026-12-11): the overview hides
+  them, the page icon of the step shows them, the pencil edits them as one
+  text, and the copy icon copies the step with its details. Buttons in an
+  edit are icons. Text that the person typed in an edit must not get lost:
+  a switch to another file and a close write it, an agent's newer file gets
+  the edit at the line of the step, and an edit that cannot be written goes
+  to the alert log. Each change commits the plan file alone
   (`docs(plan): update worktree plan`, with `--no-verify`, because a
   pre-commit run stashes the tree under working agents). No commit on a
   detached HEAD or when the checkout changed its branch. Outside a project, a
