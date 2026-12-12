@@ -85,8 +85,24 @@ test("a tick on the current step marks it and moves >>> to the next open step of
 test("a tick on a box ticks the box, and a second tick opens the step again", () => {
   const ticked = toggle(BOXES, 1, "2026-12-12");
   assert.equal(ticked, "- [x] run 00252\n- [x] run 00253\n>>> - [ ] run 00255");
-  assert.equal(toggle(ticked, 1, "2026-12-12"), "- [x] run 00252\n- [ ] run 00253\n>>> - [ ] run 00255", "the pointer stays where it is");
+  assert.equal(toggle(ticked, 1, "2026-12-12"), "- [x] run 00252\n>>> - [ ] run 00253\n- [ ] run 00255");
   assert.equal(toggle("1. a DONE 2026-12-01.", 0, "2026-12-12"), "1. a");
+});
+
+// The person, 2026-12-11: "after I uncheck a step, the cursor of current step doesn't return back".
+test("a step that is opened again takes the pointer back from a later step", () => {
+  for (const plan of ["1. a\n2. b\n3. c", ">>> 1. a\n2. b\n3. c", "- [ ] a\n- [ ] b"]) {
+    const back = toggle(toggle(plan, 0, "2026-12-12"), 0, "2026-12-12");
+    assert.equal(current(back), current(plan), plan);
+    assert.equal(back.split(">>>").length, 2, "one >>> only");
+  }
+  assert.equal(toggle("1. a DONE.\n2. b DONE.\n>>> 3. c", 1, "2026-12-12"), "1. a DONE.\n>>> 2. b\n3. c");
+});
+
+test("a step that is opened again leaves a pointer that stands before it, and a finished parent keeps its sub-steps", () => {
+  assert.equal(toggle(">>> 1. a\n2. b\n3. c DONE.", 2, "2026-12-12"), ">>> 1. a\n2. b\n3. c");
+  const inside = "1. a DONE.\n   - [x] a1\n>>> 2. b";
+  assert.equal(toggle(inside, 1, "2026-12-12"), "1. a DONE.\n   - [ ] a1\n>>> 2. b");
 });
 
 test("the word DONE inside a sentence finishes nothing; DONE with a date or at the end of the line does", () => {

@@ -80,13 +80,15 @@ export function current(text) {
 
 // Ticks a step (its box, else `DONE <date>`) or opens it again. A tick on the current step moves
 // `>>>` to the next open step of the same list; none there: no `>>>` stays, and the first open
-// step is the current one.
+// step is the current one. A step that is opened again takes `>>>` back from a later step.
 export function toggle(text, i, date) {
   const lines = text.split("\n"), rows = parse(text), me = rows[i];
   if (!me?.step) return text;
   if (me.own) {
     lines[i] = me.prefix.replace(/\[[xX]\]/, "[ ]") + me.text.replace(STAMP, "");
-    return lines.join("\n");
+    const open = lines.join("\n"), now = parse(open);
+    // Not inside a finished step: its sub-steps stay finished with it.
+    return !now[i].done && now.findLastIndex((r) => r.here) > i ? point(open, i) : open;
   }
   lines[i] = unmark(me.box ? me.prefix.replace("[ ]", "[x]") + me.text : `${lines[i].trimEnd()} DONE ${date}.`);
   for (let j = end(rows, i); me.here && j < rows.length; j++) {
