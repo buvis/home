@@ -10,6 +10,7 @@
 !.claude/docs/dev/
 .claude/docs/dev/*
 !.claude/docs/dev/project-management/
+# Decided 2026-12-12: audit-results and other reports stay private on purpose (this repo is public).
 .claude/docs/dev/project-management/*
 !.claude/docs/dev/project-management/prds/
 !.claude/docs/dev/project-management/discovery/
