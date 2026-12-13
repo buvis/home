@@ -2,7 +2,7 @@
 // A viewed done agent stays in Done until left.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, checking, notify, nextCommand } from "herdr";
 import { DecisionDialog, DecisionInbox, decisionsButton, openDecisions } from "./decisions.js";
 
@@ -68,6 +68,7 @@ function helperChoices() {
 
 export default class Agents extends View {
   init(_props, cx) {
+    this.scroll = ScrollHandle.new(); // keeps the list's offset across re-renders
     if (props()?.sortMenu) return;
     if (props()?.decisions) {
       this.decisions = new DecisionDialog();
@@ -460,7 +461,7 @@ export default class Agents extends View {
       )
       .when(decisions > 0, (el) => el.child(h_flex().px(collapsed ? 0 : 9).flex_none()
         .when(collapsed, (row) => row.justify_center()).child(decisionsButton(t, decisions, collapsed))))
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").track_scroll(this.scroll).children(rows))
       .when(collapsed, (el) =>
         el.child(
           h_flex()
