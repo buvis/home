@@ -19,7 +19,7 @@
 // machine's name or the folder one of its spaces works in.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, home, nextCommand, notify, appHome, checking } from "herdr";
 import { WAITING, NO_NOTE, agentLabel, agentText, attend as nextAgent, duration, helperStatus, helpers, matches, needsYou, stays, urgent } from "./agents.js";
 
@@ -226,6 +226,7 @@ const dialogField = (t, label, input, hint, extra = null) => v_flex().gap(6)
 
 export default class Spaces extends View {
   init(_props, cx) {
+    this.scroll = ScrollHandle.new(); // keeps the list's offset across re-renders (wheel scroll jumped to top without it)
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
     const { folderMenu, edit, wait, machine = null, fresh = false, overlay } = props() ?? {};
 
@@ -1607,7 +1608,7 @@ export default class Spaces extends View {
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
           .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)
           .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
-      .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")
+      .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
 
