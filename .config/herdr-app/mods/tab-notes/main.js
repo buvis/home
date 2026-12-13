@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, unpointed, literal, lint, repair, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
+import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved } from "./plan.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -51,11 +51,17 @@ const inside = (path, root) => path === root || Boolean(path?.startsWith(`${root
 // is never replaced by an older edit. Empty text removes the file.
 async function put(at, text, base) {
   if (text) {
-    if (base === null) await exec("mkdir", ["-p", at.file.slice(0, at.file.lastIndexOf("/"))]);
+    if (base === null) {
+      const r = await exec("mkdir", ["-p", at.file.slice(0, at.file.lastIndexOf("/"))]);
+      if (r.code !== 0) throw new Error(r.stderr.trim() || "the folder of the file could not be made");
+    }
     await writeTextFile(at.file, text, base);
   } else if (base !== null) {
-    if ((await readTextFile(at.file)) !== base) throw new Error("the file changed on disk");
-    const r = await exec("rm", ["-f", "--", at.file]);
+    // An empty file goes over the text that was read, then that file is moved aside and removed.
+    // What an agent writes in between stays: text in the file that was moved goes back (unless a
+    // newer file is there already), and a file that the agent makes after the move is not touched.
+    await writeTextFile(at.file, "", base);
+    const r = await exec("sh", ["-c", 't="$1.removed.$$"; mv -- "$1" "$t" || exit 1; [ -s "$t" ] && ln -- "$t" "$1" 2>/dev/null; rm -f -- "$t"', "sh", at.file]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || "the file could not be removed");
   }
 }
@@ -74,8 +80,19 @@ const tool = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(26).h(22).
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(13).flex_none().text_color(c));
 const glyph = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
   .hover((s) => s.bg(tint(c, "33"))).tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(12).flex_none().text_color(c));
-// The same line in a newer text of the file: the nearest one, or -1.
-const find = (text, line, at) => text.split("\n").reduce((best, l, j) => (l === line && (best < 0 || Math.abs(j - at) < Math.abs(best - at)) ? j : best), -1);
+// What the panel shows: a file on a machine.
+const place = (at) => (at ? `${at.plan?.on ?? ""}\n${at.file}` : null);
+// The key of the fold of each step, by its line: where it is drawn (`id`), its text, and its
+// place among the steps with the same text, so two equal steps fold alone.
+function folds(text, id) {
+  const seen = new Map();
+  return new Map(outline(text).filter((r) => r.step).map((r) => {
+    const n = seen.get(r.text) ?? 0;
+    seen.set(r.text, n + 1);
+    return [r.line, `${id} ${n} ${r.text}`];
+  }));
+}
+const words = (typed) => [typed.title, typed.more].filter(Boolean).join("\n\n");
 
 export default class Notes extends View {
   init() {
@@ -87,7 +104,7 @@ export default class Notes extends View {
     this.dirty = false;       // the person typed in the editor
     this.restored = false;    // the editor holds an edit that could not be written
     this.draft = null;        // { line, input, body? }: the one line the person edits, a step with its details
-    this.open = new Set();    // the steps that show their details, by their text
+    this.open = new Set();    // the steps that show their details, by their key from folds()
     this.copied = null;       // the row whose text went to the clipboard a moment ago
     this.adder = InputState.new({ placeholder: "Add a step" });
     this.adder.on("submit", (_e, cx) => this.append(cx));
@@ -119,7 +136,8 @@ export default class Notes extends View {
       const at = !here ? null : plan
         ? { file: plan.file, plan, tab: here.tab.id, label: named ? plan.branch : [folder, plan.branch].filter(Boolean).join(" · ") }
         : { file: tabFile(here.tab.id), tab: here.tab.id, label: here.tab.name };
-      const same = at?.file === this.at?.file;
+      // The same path on another machine is another file.
+      const same = place(at) === place(this.at);
       // The person looks at another file: an open edit is kept, as text typed in it can be long.
       if (!same) { this.leave(); this.settle(cx); this.open.clear(); this.text = null; this.loaded = false; this.info = null; }
       this.at = at;
@@ -149,8 +167,8 @@ export default class Notes extends View {
     // this tab's. A click that came during the read shows its own text, and its own read follows.
     if (this.at !== at || this.editor || pending !== this.pending) return;
     if (text !== this.text && this.draft) {
-      // The file changed under an open edit: the edit follows its line.
-      const line = find(text ?? "", this.text.split("\n")[this.draft.line], this.draft.line);
+      // The file changed under an open edit: the edit follows its step, if the step is as it was.
+      const line = follow(this.text, this.draft.line, text ?? "");
       if (line < 0) this.rescue("the step changed on disk"); else this.draft.line = line;
     }
     Object.assign(this, { text, info, old: old?.trim() ? old : "", loaded: true });
@@ -162,11 +180,11 @@ export default class Notes extends View {
     // No list is drawn for a missing file, or under the editor of an edit that was not written:
     // such a file counts as not shown yet, so its list scrolls when it comes.
     if (!(text || this.old) || this.unsaved.has(at.file)) this.revealed = null;
-    else if (this.revealed !== at.file) {
-      this.revealed = at.file;
+    else if (this.revealed !== place(at)) {
+      this.revealed = place(at);
       this.scroll.scroll_to_item(Math.max(0, text ? outline(text).findIndex((r) => r.here) : 0));
     }
-    if (this.unsaved.has(at.file)) this.edit();
+    if (this.unsaved.has(at.file) && !at.plan?.on) this.edit();
     cx.notify();
   }
 
@@ -225,7 +243,7 @@ export default class Notes extends View {
       try { await work(); }
       catch (e) { notify({ title: `${label}: failed`, body: reason(e), level: "error", ...(terminal && { action: { name: "pane.focus", args: { terminal } } }) }); }
       if (!--this.jobs) this.busy = null;
-      if (this.at?.file === at.file) await this.load(cx);
+      if (place(this.at) === place(at)) await this.load(cx);
       cx.notify();
     });
   }
@@ -233,31 +251,50 @@ export default class Notes extends View {
   // A click on a step: the new text shows at once, so the next click builds on it, and the write
   // follows. A write that fails is reported, and the file is read again. `again(fresh)` makes the
   // change once more on the newer text that an agent wrote meanwhile; null: it cannot be made.
-  change(label, next, cx, again) {
+  // `lost(e)` runs when the change is not written at the end: it keeps what the person typed.
+  change(label, next, cx, again, lost) {
     const at = this.at, base = this.text, text = tidy(next);
     if (text === tidy(base ?? "")) return;
     this.text = text || null;
     this.act(label, cx, () => this.store(at, text, base).catch(async (e) => {
-      const fresh = again ? await readTextFile(at.file, { on: at.plan?.on }) : null;
-      const merged = fresh && fresh !== base ? again(fresh) : null;
+      // No file and an empty file are newer texts too: an agent removed the plan, or emptied it.
+      const fresh = again ? await readTextFile(at.file, { on: at.plan?.on }) : base;
+      const merged = fresh !== base ? again(fresh ?? "") : null;
       if (merged === null) throw e;
       await this.store(at, tidy(merged), fresh);
-    }));
+    }).catch((e) => { lost?.(e, at); throw e; }));
   }
 
   // Edits one line: its text alone, so the indent, marker, box and >>> around it cannot break.
-  // A step also shows its details, the lines below it, as one text.
+  // A step also shows its details, the lines below it, as one text. `title` and `had` are the two
+  // texts at the start of the edit, and `now` is what the fields held when they were last read.
   rewrite(i, cx) {
     this.drop();
     const row = parse(this.text)[i], had = row.step ? details(this.text, i) : null;
     const input = InputState.new({ value: row.text });
     const body = row.step ? TextareaState.new({ value: had, placeholder: "Details: notes, or the prompt for the session of this step" }) : null;
     body?.set_auto_grow(2, 16);
-    const draft = this.draft = { line: i, input, body, had };
+    const draft = this.draft = { line: i, input, body, had, title: row.text, now: { title: row.text, more: had }, warned: null };
+    // Each change is read at once: text in a field that dies in a reload of the mod stays known.
+    // A change comes from a live field, so empty text here is what the person typed.
+    const note = (field, key) => field?.on("change", (_e, cx) => {
+      if (this.draft !== draft) return;
+      try { draft.now[key] = field.value(); } catch { /* the field died in a reload */ }
+      if (draft.warned) { draft.warned = null; cx.notify(); }
+    });
+    note(input, "title");
+    note(body, "more");
     input.on("submit", (_e, cx) => this.settle(cx));
     body?.on("submit", (e, cx) => { if (e?.secondary) this.settle(cx); });
     cx.timer.after(0, () => { if (this.draft === draft) input.focus(); });
     cx.notify();
+  }
+
+  // The pencil of a row. An open edit with changed text stays, with a warning: the person saves
+  // it or drops it first.
+  start(i, cx) {
+    if (this.draft && this.changed(true)) { this.draft.warned = JSON.stringify(this.draft.now); return cx.notify(); }
+    this.rewrite(i, cx);
   }
 
   drop() {
@@ -265,58 +302,89 @@ export default class Notes extends View {
     this.draft = null;
   }
 
-  // What the person typed in the open edit; null when the fields died in a reload of the mod.
-  typed() {
-    try { return { title: this.draft.input.value(), more: this.draft.body?.value() ?? null }; } catch { return null; }
+  // What the person typed in the open edit. A field that died in a reload of the mod throws or
+  // reads as empty: then the text of its last read counts. Each field on its own: one can die alone.
+  // `live`: the person acts on the edit now, so its fields are alive and empty text is theirs.
+  typed(live = false) {
+    const draft = this.draft, now = (draft.now ??= { title: draft.title, more: draft.had });
+    for (const [key, field] of [["title", draft.input], ["more", draft.body]]) {
+      try { const text = field?.value(); if (text || (live && text === "")) now[key] = text; } catch { /* the field died in a reload */ }
+    }
+    return now;
   }
 
-  // Ends an edit that cannot be saved. The typed text goes to the alert log, so it is not lost.
-  rescue(why) {
-    const typed = this.typed();
-    this.drop();
-    if (typed) notify({ title: `Edit not saved: ${why}`, body: [typed.title, typed.more].filter(Boolean).join("\n\n"), level: "warning" });
+  // The open edit holds text that the file does not.
+  changed(live = false) {
+    const typed = this.typed(live), { title, had } = this.draft;
+    return typed.title !== title || (typed.more ?? null) !== (had ?? null);
   }
 
-  // Ends the edit of a line: its new text and details are kept, then `then` changes the plan
-  // further (a move, a removal). Details that the person did not touch stay byte for byte.
-  settle(cx, label = "Saving the step", then = (text) => text) {
-    const typed = this.draft && this.typed();
-    if (!typed) return this.drop();
-    const { line, had } = this.draft, was = this.text.split("\n")[line], before = parse(this.text)[line].text;
-    const edit = (text, i) => {
-      const named = retitle(text, i, typed.title);
-      return then(typed.more === null || typed.more === had ? named : redetail(named, i, typed.more), i);
-    };
-    if (this.open.delete(before)) this.open.add(parse(retitle(this.text, line, typed.title))[line].text);
-    this.drop();
-    // An agent changed the file meanwhile: the edit is made on its text, at the same line.
-    this.change(label, edit(this.text, line), cx, (fresh) => {
-      const j = find(fresh, was, line);
-      if (j >= 0) return edit(fresh, j);
-      notify({ title: "Edit not saved: the step changed on disk", body: [typed.title, typed.more].filter(Boolean).join("\n\n"), level: "warning" });
-      return null;
-    });
+  // Escape, and the cross of an edit. Changed text is not dropped at once: the first time warns,
+  // and the next time, with the same text, drops it.
+  quit(cx) {
+    const changed = this.changed(true), now = JSON.stringify(this.draft.now);
+    if (changed && this.draft.warned !== now) this.draft.warned = now; else this.drop();
     cx.notify();
   }
 
-  // The panel closes with a line in its edit: the typed text is written. Empty fields change
-  // nothing here: fields that died in a reload of the mod can read as empty.
+  // Ends an edit that cannot be saved. Changed text goes to the alert log, so it is not lost.
+  rescue(why) {
+    const typed = this.changed() ? this.typed() : null;
+    this.drop();
+    if (typed) notify({ title: `Edit not saved: ${why}`, body: words(typed), level: "warning" });
+  }
+
+  // Ends the edit of a line: its new text and details are kept, then the plan changes further.
+  // `by` moves the step up (-1) or down (1), and the edit stays open on it for the next move;
+  // `then` changes the text (a removal). What the person did not touch stays byte for byte.
+  settle(cx, label = "Saving the step", then = null, by = 0) {
+    if (!this.draft) return;
+    const typed = this.typed(true), { line, had, title } = this.draft, base = this.text;
+    const keep = (text, i) => {
+      const named = typed.title === title ? text : retitle(text, i, typed.title);
+      return typed.more === null || typed.more === had ? named : redetail(named, i, typed.more);
+    };
+    const edit = (text, i) => (by ? shift(keep(text, i), i, by) : then ? then(keep(text, i), i) : keep(text, i));
+    const kept = keep(this.text, line), to = by ? moved(kept, line, by).line : line, next = edit(this.text, line);
+    // The fold of the step follows its new text and place. A removed step has none.
+    const fold = folds(this.text, "notes-row").get(line), after = then ? null : folds(next, "notes-row").get(to);
+    if (this.open.delete(fold) && after) this.open.add(after);
+    this.drop();
+    // An agent changed the file meanwhile: the edit is made on its text, on the same step. A step
+    // that is not as it was there, or a second refusal, sends the typed text to the alert log.
+    let gone = false;
+    this.change(label, next, cx, (fresh) => {
+      const j = follow(base, line, fresh);
+      gone = j < 0;
+      return gone ? null : edit(fresh, j);
+    }, (e) => notify({ title: `Edit not saved: ${gone ? "the step changed on disk" : reason(e)}`, body: words(typed), level: "warning" }));
+    if (by) this.rewrite(to, cx);
+    cx.notify();
+  }
+
+  // The panel closes with a line in its edit: the typed text is written.
   keep() {
     const typed = this.draft && this.typed(), at = this.at, base = this.text;
     if (!typed || !at || base === null) return;
-    const { line, had } = this.draft;
-    let next = typed.title.trim() ? retitle(base, line, typed.title) : base;
-    if (typed.more?.trim() && typed.more !== had) next = redetail(next, line, typed.more);
+    const { line, had, title } = this.draft;
+    let next = typed.title?.trim() && typed.title !== title ? retitle(base, line, typed.title) : base;
+    if (typed.more !== null && typed.more !== had) next = redetail(next, line, typed.more);
     if (tidy(next) === tidy(base)) return;
-    this.store(at, tidy(next), base).catch((e) => notify({ title: "Edit not saved", level: "error",
-      body: `${at.label}: ${reason(e)}\n\n${[typed.title, typed.more].filter(Boolean).join("\n\n")}` }));
+    this.store(at, tidy(next), base).catch((e) => notify({ title: "Edit not saved", level: "error", body: `${at.label}: ${reason(e)}\n\n${words(typed)}` }));
   }
 
   append(cx) {
     const body = this.adder.value();
     if (!body.trim() || !this.at || !this.loaded || this.editor) return;
+    // A new step moves the lines below it: an open edit is saved first, on the line it was made for.
+    if (this.draft) this.settle(cx);
     this.adder.set_value("");
-    this.change("Adding the step", add(this.text ?? "", body), cx);
+    // The step also goes to the end of a plan that an agent wrote meanwhile. If that fails too,
+    // its text returns to the field, unless the person looks at another plan by then.
+    this.change("Adding the step", add(this.text ?? "", body), cx, (fresh) => add(fresh, body), (_e, at) => {
+      try { if (place(this.at) === place(at) && !this.adder.value()) return this.adder.set_value(body); } catch { /* the field died in a reload */ }
+      notify({ title: "Step not added", body, level: "warning" });
+    });
     cx.notify();
   }
 
@@ -326,7 +394,10 @@ export default class Notes extends View {
     this.editor = null;
     this.dirty = this.restored = false;
     this.unsaved.delete(at.file);
-    this.act("Saving", cx, () => this.store(at, text, base).catch((e) => { this.unsaved.set(at.file, text); throw e; }));
+    this.act("Saving", cx, () => this.store(at, text, base).catch((e) => {
+      this.unsaved.set(at.file, text);
+      throw new Error(`${reason(e)}. Your text is back in the editor, over the file as it is now: a second Save replaces that file, Cancel keeps it.`);
+    }));
   }
 
   cancel(cx) {
@@ -360,6 +431,8 @@ export default class Notes extends View {
   }
 
   collect(cx) {
+    // No space at all is a list that is not there, not a reason to delete the note of each tab.
+    if (!spaces().length) return;
     for (const s of spaces()) this.known.add(s.machine);
     cx.spawn(async () => {
       const names = await fs.readdir(dir()).catch(() => []);
@@ -368,7 +441,8 @@ export default class Notes extends View {
         let id;
         try { id = decodeURIComponent(n.slice(0, -3)); } catch { continue; }
         const m = machineOf(id);
-        if (this.known.has(m) && ready(m) && !alive(id)) await fs.unlink(`${dir()}/${n}`).catch(() => {});
+        // The list of spaces can go while the folder is read: judged again for each note.
+        if (spaces().length && this.known.has(m) && ready(m) && !alive(id)) await fs.unlink(`${dir()}/${n}`).catch(() => {});
       }
     });
   }
@@ -415,17 +489,20 @@ export default class Notes extends View {
   // The edit of one line: its text, the details of a step, and what else can happen to the line.
   editing(r, t) {
     const { input, body } = this.draft;
+    // The fields are read at each draw too: their text stays known if they die in a reload of the mod.
+    this.typed();
     const field = (el, c) => el.w_full().px(6).rounded(4).border_1().border_color(c).bg(t.background).text_color(t.foreground);
     return v_flex().flex_1().min_w(0).gap(4)
-      .on_key_down((e, cx) => { if (e.key === "escape") { this.drop(); cx.stop_propagation(); cx.notify(); } })
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.quit(cx); cx.stop_propagation(); } })
       .child(field(Input.new(input), t.accent).h(26))
       .when(Boolean(body), (e) => e.child(field(Textarea.new(body), t.input).py(4).text_size(12)))
+      .when(Boolean(this.draft.warned), (e) => e.child(div().text_size(11).text_color(t.blocked).child("This edit has changes. Save it. Escape now drops them.")))
       .child(h_flex().gap(4)
         .child(tool("notes-keep", CHECK, t.accent, body ? "Save (Enter in the first field, Cmd+Enter in the details)" : "Save (Enter)", (cx) => this.settle(cx)))
-        .child(tool("notes-drop", CROSS, t.muted, "Cancel (Escape)", (cx) => { this.drop(); cx.notify(); }))
+        .child(tool("notes-drop", CROSS, t.muted, "Cancel (Escape)", (cx) => this.quit(cx)))
         .when(r.step, (e) => e
-          .child(tool("notes-up", UP, t.muted, "Save, then move this step up", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, -1))))
-          .child(tool("notes-down", DOWN, t.muted, "Save, then move this step down", (cx) => this.settle(cx, "Moving the step", (text, line) => shift(text, line, 1)))))
+          .child(tool("notes-up", UP, t.muted, "Save, then move this step up", (cx) => this.settle(cx, "Moving the step", null, -1)))
+          .child(tool("notes-down", DOWN, t.muted, "Save, then move this step down", (cx) => this.settle(cx, "Moving the step", null, 1))))
         .child(div().flex_1())
         .child(tool("notes-remove", TRASH, t.blocked, r.step ? "Delete this step and its details" : "Delete this line",
           (cx) => this.settle(cx, "Deleting", (text, line) => remove(text, line)))));
@@ -435,10 +512,10 @@ export default class Notes extends View {
   // accent mark the current step, and finished steps fade. The details of a step (the lines
   // below it) stay folded until its icon is clicked. `can`: the person can change the rows.
   rows(t, can) {
-    const draw = (text, id, can) => outline(text).map((r) => {
+    const draw = (text, id, can, keys = folds(text, id)) => outline(text).map((r) => {
       if (r.blank) return div().h(6).flex_none();
-      const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i;
-      const open = Boolean(r.details) && this.open.has(r.text), copied = this.copied === key;
+      const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i, fold = keys.get(i);
+      const open = Boolean(r.details) && this.open.has(fold), copied = this.copied === key;
       return v_flex().flex_none().pl(5 + r.indent * 6).pr(8).py(3)
         .border_l(3).border_color(r.current ? t.accent : "#00000000")
         .when(Boolean(r.current), (e) => e.bg(tint(t.accent, "1f")))
@@ -449,7 +526,8 @@ export default class Notes extends View {
             .child(h_flex().id(`${id}-box-${i}`).flex_none().mt(2).w(14).h(14).justify_center().rounded(3).border_1().border_color(r.own ? t.done : t.muted)
               .when(r.own, (e) => e.bg(tint(t.done, "40")).child(svg(CHECK).size(10).flex_none().text_color(t.done)))
               .when(can, (e) => e.cursor_pointer().hover((s) => s.border_color(t.accent)).tooltip(r.own ? "Open this step again" : "Mark this step as done")
-                .on_click((_e, cx) => this.change("Marking the step", toggle(this.text, i, today()), cx))))
+                // The step in its edit is saved first: its new text would take a DONE mark away again.
+                .on_click((_e, cx) => { if (edited) this.settle(cx); this.change("Marking the step", toggle(this.text, i, today()), cx); })))
             .child(div().id(`${id}-n-${i}`).flex_none().text_color(r.here ? t.accent : t.dim).child(r.label)
               .when(can && !r.done && !r.here, (e) => e.cursor_pointer().hover((s) => s.text_color(t.accent)).tooltip("Make this the current step")
                 .on_click((_e, cx) => this.change("Moving the pointer", point(this.text, i), cx)))))
@@ -458,11 +536,11 @@ export default class Notes extends View {
             : TextView.markdown(key, literal(r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
           .when(!edited, (e) => e
             .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
-              (cx) => { if (!this.open.delete(r.text)) this.open.add(r.text); cx.notify(); })))
+              (cx) => { if (!this.open.delete(fold)) this.open.add(fold); cx.notify(); })))
             .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.dim, "Copy this step with its details, for a new session",
               (cx) => this.copy(key, content(text, i), cx))))
             .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
-              (cx) => this.rewrite(i, cx))))))
+              (cx) => this.start(i, cx))))))
         // A pointer on a sub-step is shown by the arrow of its step.
         .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
           .child(TextView.markdown(`${key}-d`, unpointed(r.details)).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));

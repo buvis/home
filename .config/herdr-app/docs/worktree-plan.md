@@ -49,6 +49,12 @@ format is strict since 2026-12-13.
 7. The details end at the first line that is not indented deeper than the
    step. A blank line does not end them. A list line in the details is a
    sub-step. A finished step finishes its sub-steps.
+8. Lines in a code fence (three or more backticks or tildes) are text: Herdr
+   reads no step, no pointer and no fault there. Put a prompt or an example
+   that holds list lines or `>>>` in a fence. A fence in the details of a
+   step ends with the details.
+9. Indent with spaces. Herdr counts a tab to the next multiple of four
+   columns, as Markdown does.
 
 A correct plan. The current step is `2. Run 00257`:
 

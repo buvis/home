@@ -18,7 +18,7 @@ const hooks = registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planTest.exec(...a);")}`, shortCircuit: true }
     : next(name, context)),
 });
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, nudge, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -430,4 +430,77 @@ test("a plan is stale when commits came after its last change, and not while it 
 test("the pager's copy of plan.js is the same file", () => {
   const here = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   assert.equal(here("../pager/plan.js"), here("./plan.js"));
+});
+
+// The tests below come from the review of 2026-12-13 (Codex): each one failed on the code before it.
+
+test("a line inside a code fence is code: it is no pointer and no step, a tick and a move of the pointer leave it, and it breaks no format rule", () => {
+  const plan = "1. A\n   ```python\n   >>> - 1\n   - [-] x\n   ```\n2. B";
+  assert.equal(current(plan), "1. A");
+  assert.equal(point(plan, 5), "1. A\n   ```python\n   >>> - 1\n   - [-] x\n   ```\n>>> 2. B");
+  assert.equal(toggle(plan, 0, "2026-12-13"), "1. A DONE 2026-12-13.\n   ```python\n   >>> - 1\n   - [-] x\n   ```\n>>> 2. B");
+  assert.equal(unpointed(outline(plan)[0].details), "```python\n>>> - 1\n- [-] x\n```");
+  assert.deepEqual(lint("1. A\n   ~~~\n   2. >>> x\n   - [-] y\n   [ ] z\n   ~~~\n2. B"), []);
+  assert.equal(repair("1. A\n   ```\n   2. >>> x\n   ```\n2. >>> B"), "1. A\n   ```\n   2. >>> x\n   ```\n>>> 2. B");
+  // Outside a fence the same lines are judged as before.
+  assert.equal(lint("1. A\n   - [-] y").length, 1);
+});
+
+// Markdown counts a tab as an indent to the next multiple of four columns.
+test("a child that is indented with a tab belongs to its parent: copy, move and delete take it along", () => {
+  const plan = "  - Parent\n\t- Child\n  - Next";
+  assert.deepEqual(outline(plan).map((r) => r.text), ["Parent", "Next"]);
+  assert.deepEqual([content(plan, 0), details(plan, 0), remove(plan, 0)], ["Parent\n\n- Child", "- Child", "  - Next"]);
+  assert.equal(shift(plan, 2, -1), "  - Next\n  - Parent\n\t- Child");
+});
+
+test("new details keep the blanks at the end of a line: two of them are a line break in Markdown", () => {
+  assert.equal(redetail("- [ ] A\n  first  \n  second\n- [ ] B", 0, "first  \nthird"), "- [ ] A\n  first  \n  third\n- [ ] B");
+});
+
+test("a new text for a step never changes its state: a box typed at its start stays text, and the blanks inside the text stay", () => {
+  const boxed = retitle("1. A\n2. B", 1, "[x] B");
+  assert.equal(boxed, "1. A\n2. \\[x] B");
+  assert.deepEqual(parse(boxed).map((r) => Boolean(r.done)), [false, false]);
+  // A step that has a box keeps it, and the typed box is its text.
+  assert.equal(retitle("- [ ] a", 0, "[x] b"), "- [ ] [x] b");
+  assert.equal(retitle("1. a", 0, "Run `printf 'a  b'`"), "1. Run `printf 'a  b'`");
+  assert.equal(retitle("1. a", 0, "two\n  lines"), "1. two lines");
+});
+
+// The second review of 2026-12-13 (Codex, of the fixes above).
+
+test("a line is followed into a newer text only when its step is as it was, and never to an equal step that cannot be told apart", () => {
+  assert.equal(follow("- a\n- b", 1, "- new\n- a\n- b"), 2, "lines came above it");
+  assert.equal(follow("1. a\n2. b", 1, "1. a DONE 2026-12-13.\n>>> 2. b"), 1, "the pointer came to it: the step is as it was");
+  assert.equal(follow("- Run\n  old\n- Run\n  old", 2, "- Run\n  old"), -1, "one of two equal steps is left: which one?");
+  assert.equal(follow("- Run\n  old\n- Run\n  old", 2, "- x\n- Run\n  old\n- Run\n  old"), 3, "both are left: the same place among them");
+  assert.equal(follow("- A\n  detail", 0, "- A\n    detail"), -1, "its details were indented again");
+  assert.equal(follow("- A\n  detail", 0, "- A\n  detail\n  more"), -1, "a detail line came");
+  assert.equal(follow("- A", 0, "```\n- A\n```"), -1, "the line is code now");
+  assert.equal(follow("# H\n\n- a", 0, "- a\n\n# H"), 2, "a line that is no step");
+  assert.equal(follow("- a", 0, ""), -1);
+});
+
+test("a code fence ends at a line of its marks alone, and a fence in the details of a step ends with the details", () => {
+  // The second line has text behind its marks: it ends nothing, so `- code` is code.
+  assert.deepEqual(outline("1. A\n   ````\n   ````example\n   - code\n   ````\n2. B").map((r) => r.text), ["A", "B"]);
+  assert.deepEqual(parse("1. A\n   ````\n   ````example\n   - code\n   ````\n2. B").map((r) => Boolean(r.step)), [true, false, false, false, false, true]);
+  // A fence that was not closed: step 2 is a step.
+  assert.deepEqual(outline("1. A\n   ```\n   code\n2. B").map((r) => r.text), ["A", "B"]);
+  assert.equal(current("1. A DONE 2026-12-13.\n   ```\n   code\n2. B"), "2. B");
+});
+
+test("details lose the indent of their step in columns: a tab after it keeps its width", () => {
+  assert.equal(details("- A\n  plain\n  \tdeep\n- B", 0), "plain\n  deep");
+});
+
+test("the preview of details reads a pointer inside one line only: a >>> near a marker on another line is shown as written", () => {
+  const loneDash = outline("1. A\n   -\n\n   >>> print(1)\n2. B")[0].details, lonePrompt = outline("1. A\n   >>>\n   - item\n2. B")[0].details;
+  assert.deepEqual([loneDash, lonePrompt], ["-\n\n>>> print(1)", ">>>\n- item"]);
+  // Before: the `>>> ` of the prompt went (the marker of the line above it counted), and the lone `>>>` took `- item` up to its line.
+  assert.deepEqual([unpointed(loneDash), unpointed(lonePrompt)], ["-\n\n\\>\\>\\> print(1)", "\\>\\>\\>\n- item"]);
+  assert.equal(unpointed("- item\n\n>>> print(1)\n>>> - sub"), "- item\n\n\\>\\>\\> print(1)\n- sub");
+  // A fence ends at a line of the same marks only: the `~~~` here is code, and so is the prompt after it.
+  assert.equal(unpointed("```\n~~~\n>>> a\n```\n>>> b"), "```\n~~~\n>>> a\n```\n\\>\\>\\> b");
 });

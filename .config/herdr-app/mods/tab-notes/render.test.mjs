@@ -49,7 +49,7 @@ test("the panel draws every state of a plan, and every builder it calls is in th
   view.render(cx); // no plan yet: the hint and the Add field
   Object.assign(view, { text: TEXT, old: "- old note", info: { prds: { backlog: 2, done: 1 }, behind: 2, stale: true, dirty: true } });
   view.render(cx); // rows, chips and their buttons
-  view.open.add("current step");
+  view.open.add("notes-row 0 current step");
   view.copied = "notes-row-2";
   view.render(cx); // a step shows its details, and its text was copied a moment ago
   view.draft = { line: 2, input: {}, body: {} };

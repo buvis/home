@@ -25,23 +25,49 @@ const STRAY = /^(\s*(?:>>>\s*)?(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
 // The text of a step for Markdown, which draws a leading `>>>` as three quotes, one inside the
 // other (the person, 2026-12-13: "I saw verticals"). One `>` stays a quote of the author.
 export const literal = (text) => text.replace(/^>{3,}/, (marks) => "\\>".repeat(marks.length));
+// The lines of a code fence, with its two fence lines, are text: a `>>> ` prompt or a `- ` there is
+// no pointer and no step. One flag for each line. A fence ends at a line of the same marks alone,
+// at least as many: a `~~~` inside a ``` block ends nothing, and neither does "```js". A fence in
+// the details of a step also ends where the details end (a line with less indent than the fence),
+// so a fence that was not closed cannot hide the steps after it.
+const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+function fenced(lines) {
+  let open = null;
+  return lines.map((line) => {
+    const [, lead, mark, rest] = FENCE.exec(line) ?? [];
+    if (open && line.trim() && width(/^\s*/.exec(line)[0]) < open.indent) open = null;
+    if (!open) {
+      if (mark) open = { mark, indent: width(lead) };
+      return Boolean(mark);
+    }
+    if (mark && mark[0] === open.mark[0] && mark.length >= open.mark.length && !rest.trim()) open = null;
+    return true;
+  });
+}
 // Details as Markdown for the overview: without the pointer of a sub-step, and with each other
 // `>>>` as written (behind a marker, or a Python prompt). A code block stays as it is: Markdown
 // shows it as written, and an escape would show its backslashes.
 export function unpointed(details) {
-  let fenced = false;
-  return details.split("\n").map((line) => {
-    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced) return line.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/, "$1").replace(STRAY, (_all, before) => `${before}\\>\\>\\> `)
-      .replace(/^(\s*)(>{3,})/, (_all, lead, marks) => lead + "\\>".repeat(marks.length));
-    return line;
-  }).join("\n");
+  const lines = details.split("\n"), code = fenced(lines);
+  return lines.map((line, i) => (code[i] ? line
+    : line.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/, "$1").replace(STRAY, (_all, before) => `${before}\\>\\>\\> `)
+      .replace(/^(\s*)(>{3,})/, (_all, lead, marks) => lead + "\\>".repeat(marks.length)))).join("\n");
 }
 // A line without each `>>>` behind its marker (`2. >>> >>> text` has two).
 const unstray = (line) => { while (STRAY.test(line)) line = line.replace(STRAY, "$1"); return line; };
 // Puts the pointer on a line. A `>>>` behind its marker was meant as the pointer and goes.
 const mark = (line) => unstray(line).replace(/^\s*/, "$&>>> ");
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+// A typed text as one line: a line break becomes one blank, and the blanks inside stay (a command).
+const flat = (text) => text.replace(/\s*\n\s*/g, " ").trim();
+// The width of an indent in columns: a tab goes to the next multiple of four, as in Markdown.
+const width = (pad) => [...pad].reduce((n, c) => (c === "\t" ? n + 4 - (n % 4) : n + 1), 0);
+// A line without its first `cols` columns of indent. The indent that stays is written as blanks:
+// a tab would change its width at its new place.
+function cut(line, cols) {
+  const lead = /^[ \t]*/.exec(line)[0];
+  return " ".repeat(Math.max(0, width(lead) - cols)) + line.slice(lead.length);
+}
 
 // feature/x -> <root>/docs/dev/project-management/plans/next-feature-x.md; no branch -> next.md.
 export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-${branch.replaceAll("/", "-")}` : ""}.md`;
@@ -50,16 +76,17 @@ export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-
 // One space after it belongs to the mark, and more spaces are indent: `>>>    1. x` is as deep
 // as `   1. x`. `1. >>> x` is not the pointer (the person, 2026-12-13): agents wrote it to keep
 // the list a list in Markdown. Its `>>>` is text, and lint reports the line.
-function shape(line) {
+// `code`: the line is in a code fence, so all of it behind the indent is text.
+function shape(line, code = false) {
   if (!line.trim()) return { blank: true };
-  let [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
+  let [, lead, arrow = "", tag = "", box = "", text] = code ? [line, /^\s*/.exec(line)[0], "", "", "", line.trimStart()] : PARTS.exec(line);
   // Indented text that starts with `>>>` is text (a Python prompt in the details of a step).
   if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box] = [arrow + tag + box + text, "", "", ""];
   const head = tag[0] === "#", marker = head ? "" : tag.trim();
-  const own = /x/i.test(box) || (!head && DONE.test(text));
+  const own = !code && (/x/i.test(box) || (!head && DONE.test(text)));
   const here = Boolean(arrow);
-  return { indent: lead.length + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
-    prefix: lead + arrow + tag + box, here, current: here, own, done: own };
+  return { indent: width(lead) + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
+    prefix: lead + arrow + tag + box, here, current: here, own, done: own, code };
 }
 
 // The line after the last line of the block of row i: the row and the lines indented below it.
@@ -77,7 +104,7 @@ function end(rows, i) {
 // `label` is its written number, or its place in the list for a bullet. `here` marks the current
 // step: the `>>>` line, else the first open step. Lines below a step share its `current` and `done`.
 export function parse(text) {
-  const rows = text.split("\n").map(shape), above = [];
+  const lines = text.split("\n"), code = fenced(lines), rows = lines.map((line, i) => shape(line, code[i])), above = [];
   let top = 0;
   for (const row of rows) {
     if (row.blank) continue;
@@ -111,11 +138,12 @@ export function current(text) {
 
 // What breaks the format, one sentence for each fault, [] for a sound plan. The pager and the
 // panel send these sentences to an agent, so each one names its line and says what to write.
-// ponytail: a list line of the details that starts with `>>>` or `[-]` on purpose is reported
-// too; skip fenced blocks here if plans start to carry such lines.
+// The lines of a code fence are not judged. ponytail: a list line of the details that starts
+// with `>>>` or `[-]` on purpose, outside a fence, is reported too.
 export function lint(text) {
   const lines = text.split("\n"), rows = parse(text), out = [], { had, keep } = strays(lines, rows);
   lines.forEach((line, i) => {
+    if (rows[i].code) return;
     if (had.includes(i)) {
       // The sentence asks for what repair does, so an agent that obeys leaves a sound plan.
       const [, before] = STRAY.exec(line), marker = `${oneLine(before.replace(/^\s*(?:>>>\s*)?/, ""))} `;
@@ -139,9 +167,9 @@ export function lint(text) {
 // step: the first of them that is an open step takes the pointer, unless the plan has a written
 // pointer already. Open is judged without the `>>>`: `- >>> [x] a` is a finished step.
 function strays(lines, rows) {
-  const had = lines.flatMap((line, i) => (STRAY.test(line) ? [i] : []));
+  const had = lines.flatMap((line, i) => (STRAY.test(line) && !rows[i].code ? [i] : []));
   const pointed = rows.some((r, i) => r.here && /^\s*>>>/.test(lines[i]));
-  const clean = lines.map(unstray).join("\n"), now = parse(clean);
+  const clean = lines.map((line, i) => (rows[i].code ? line : unstray(line))).join("\n"), now = parse(clean);
   return { had, clean, keep: pointed ? undefined : had.find((i) => now[i].step && !now[i].done) };
 }
 
@@ -149,6 +177,20 @@ function strays(lines, rows) {
 export function repair(text) {
   const { had, clean, keep } = strays(text.split("\n"), parse(text));
   return !had.length ? text : keep === undefined ? clean : point(clean, keep);
+}
+
+// Where line `i` of `base` is in `fresh`, a newer text of the same file: the line of the same step
+// (or other line), if its source and the lines below it are as they were. -1: it changed, it is
+// gone, or equal ones came or went, so nobody can tell which one it is. The pointer is no part of
+// a step: an agent that moves `>>>` onto the step does not change it.
+export function follow(base, i, fresh) {
+  const blocks = (text) => {
+    const lines = text.split("\n"), rows = parse(text);
+    return rows.map((r, j) => (r.blank ? "" : `${r.step ? "step" : r.code ? "code" : "line"}\n${[unmark(lines[j]), ...lines.slice(j + 1, end(rows, j))].join("\n")}`));
+  };
+  const was = blocks(base), all = (list) => list.flatMap((b, j) => (b === was[i] ? [j] : []));
+  const before = all(was), after = all(blocks(fresh));
+  return was[i] && before.length === after.length ? after[before.indexOf(i)] : -1;
 }
 
 // The functions below change one step and return the new text. `i` is the index of its line.
@@ -182,21 +224,23 @@ export function toggle(text, i, date) {
 
 // Makes a step the current one: `>>>` stands before it and nowhere else.
 export function point(text, i) {
-  if (!parse(text)[i]?.step) return text;
-  return text.split("\n").map((line, j) => (j === i ? mark(unmark(line)) : unmark(line))).join("\n");
+  const rows = parse(text);
+  if (!rows[i]?.step) return text;
+  return text.split("\n").map((line, j) => (rows[j].code ? line : j === i ? mark(unmark(line)) : unmark(line))).join("\n");
 }
 
 // New text for one line. Its indent, `>>>`, marker and box stay as they are.
 export function retitle(text, i, body) {
-  const lines = text.split("\n"), me = parse(text)[i], clean = oneLine(body);
+  const lines = text.split("\n"), me = parse(text)[i], clean = flat(body);
   if (!me || me.blank || !clean) return text;
-  lines[i] = me.prefix + clean;
+  // A box typed before the text of a step that has none would tick it: it stays text.
+  lines[i] = me.prefix + (me.step && !me.box && /^\[[ xX]\](?:\s|$)/.test(clean) ? "\\" : "") + clean;
   return lines.join("\n");
 }
 
 // A new open step after the last step of the outer list, written like that step. No list: `- [ ]`.
 export function add(text, body) {
-  const clean = oneLine(body), lines = text.split("\n"), rows = parse(text);
+  const clean = flat(body), lines = text.split("\n"), rows = parse(text);
   if (!clean) return text;
   const depth = Math.min(...rows.filter((r) => r.step).map((r) => r.indent));
   const at = rows.findLastIndex((r) => r.step && r.indent === depth), last = rows[at];
@@ -206,11 +250,12 @@ export function add(text, body) {
   return lines.join("\n");
 }
 
-// The lines below row i that belong to it, and the indent that they share.
+// The lines below row i that belong to it, the indent that they share, and them without it.
 function below(lines, rows, i) {
   const block = lines.slice(i + 1, end(rows, i));
   const pads = block.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)[0]);
-  return { block, pad: pads.reduce((a, b) => (b.length < a.length ? b : a), pads[0] ?? "") };
+  const pad = pads.reduce((a, b) => (width(b) < width(a) ? b : a), pads[0] ?? "");
+  return { block, pad, text: block.map((l) => cut(l, width(pad))).join("\n") };
 }
 
 // The details of a step: the lines indented below it, without that indent. They hold what the
@@ -218,8 +263,7 @@ function below(lines, rows, i) {
 export function details(text, i) {
   const rows = parse(text);
   if (!rows[i] || rows[i].blank) return "";
-  const { block, pad } = below(text.split("\n"), rows, i);
-  return block.map((l) => l.slice(pad.length)).join("\n");
+  return below(text.split("\n"), rows, i).text;
 }
 
 // New details for a step. Each line goes below the step, indented like the old details, else
@@ -229,7 +273,8 @@ export function redetail(text, i, body) {
   if (!me?.step) return text;
   const { block, pad } = below(lines, rows, i), under = pad || " ".repeat(me.indent + me.marker.length + 1);
   const fresh = body.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
-  lines.splice(i + 1, block.length, ...(fresh ? fresh.split("\n").map((l) => (l.trim() ? under + l.trimEnd() : "")) : []));
+  // The blanks at the end of a line stay: two of them are a line break in Markdown.
+  lines.splice(i + 1, block.length, ...(fresh ? fresh.split("\n").map((l) => (l.trim() ? under + l : "")) : []));
   return lines.join("\n");
 }
 
@@ -248,8 +293,8 @@ export function outline(text) {
     const row = { ...rows[i], line: i };
     out.push(row);
     if (!row.step) continue;
-    const stop = end(rows, i), { block, pad } = below(lines, rows, i);
-    row.details = block.map((l) => l.slice(pad.length)).join("\n");
+    const stop = end(rows, i);
+    row.details = below(lines, rows, i).text;
     row.here ||= rows.slice(i + 1, stop).some((r) => r.here);
     row.current ||= row.here;
     i = stop - 1;
@@ -267,13 +312,16 @@ export function remove(text, i) {
 
 // Moves a step, with the lines below it, before the step above it (by < 0) or after the step
 // below it. Written numbers stay in their places: the two steps trade them.
-export function shift(text, i, by) {
+export const shift = (text, i, by) => moved(text, i, by).text;
+
+// The same move, with the line where the step is after it.
+export function moved(text, i, by) {
   const lines = text.split("\n"), rows = parse(text), me = rows[i];
-  if (!me?.step) return text;
+  if (!me?.step) return { text, line: i };
   let j = by < 0 ? i - 1 : end(rows, i);
   if (by < 0) while (j >= 0 && (rows[j].blank || rows[j].indent > me.indent)) j--;
   else while (j < rows.length && rows[j].blank) j++;
-  if (!rows[j]?.step || rows[j].indent !== me.indent) return text;
+  if (!rows[j]?.step || rows[j].indent !== me.indent) return { text, line: i };
   const [a, b] = by < 0 ? [j, i] : [i, j];
   const upper = lines.slice(a, end(rows, a)), gap = lines.slice(end(rows, a), b), lower = lines.slice(b, end(rows, b));
   if (/\d/.test(rows[a].marker) && /\d/.test(rows[b].marker)) {
@@ -281,7 +329,7 @@ export function shift(text, i, by) {
     lower[0] = rows[b].prefix.replace(rows[b].marker, rows[a].marker) + rows[b].text;
   }
   lines.splice(a, end(rows, b) - a, ...lower, ...gap, ...upper);
-  return lines.join("\n");
+  return { text: lines.join("\n"), line: by < 0 ? a : a + lower.length + gap.length };
 }
 
 const sh = (script, args, cwd, on) =>
