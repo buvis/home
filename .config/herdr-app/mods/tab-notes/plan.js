@@ -369,9 +369,11 @@ export async function state(plan) {
 // What an agent is told about its plan: the lines that break the format (`problems`, from lint),
 // and that commits came after the plan last changed (`stale`). One line of text: a terminal
 // takes a line break for Enter and would send the words in parts. A plan outside git (this home)
-// is not committed.
-export function nudge(plan, problems = [], stale = true) {
+// is not committed. `unsaved`: the plan has edits that no commit holds; with no other fault, the
+// agent is asked to commit only.
+export function nudge(plan, problems = [], stale = true, unsaved = false) {
   const name = `The worktree plan ${plan.file}`, rule = 'the "Worktree plan" rule in AGENTS.md';
+  if (!problems.length && !stale && unsaved) return `${name} has changes that no commit holds. Commit it with the message "docs(plan): update worktree plan".`;
   const how = 'tick finished steps ("[x]"; without a box: "DONE <date>" at the end of the line), start the line of the current step with >>> (">>> 2. text", never "2. >>> text"), check the PRDs that the plan names against prds/, add follow-ups as steps';
   const commit = plan.git === false ? "" : " Then commit it.";
   if (!problems.length) return `${name} is older than HEAD. Update it as ${rule} says: ${how}.${commit} If the plan is still correct, say so and change nothing.`;

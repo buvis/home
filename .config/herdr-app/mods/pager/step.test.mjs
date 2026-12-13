@@ -93,6 +93,16 @@ test("a plan that is current pages with its step, and nobody is asked", async ()
   assert.deepEqual(sends, []);
 });
 
+test("an agent that finished with plan edits that no commit holds is asked to commit, once per HEAD", async () => {
+  const { pager, terminal, plan } = finished({ stale: false });
+  writeFileSync(plan, "1. a DONE 2026-12-11.\n2. b DONE 2026-12-13.\n>>> 3. c\n");
+  assert.equal(await pager.step(terminal), true);
+  assert.equal(sends.length, 1);
+  assert.ok(sends[0][2].includes("no commit holds") && sends[0][2].includes(plan));
+  assert.equal(await pager.step(terminal), "3. c", "the next finish pages, as for any reminder");
+  assert.equal(sends.length, 1);
+});
+
 test("with plan reminders switched off in the layout, nobody is asked", async () => {
   const { pager, terminal } = finished();
   options = { plan_reminders: false };

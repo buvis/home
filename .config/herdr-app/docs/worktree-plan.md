@@ -155,12 +155,14 @@ details, then run `check`.
 ## What Herdr checks
 
 When an agent finishes, the pager (`mods/pager`) reads the plan of its
-checkout. In two cases it sends the agent one line of text through `hc send`.
+checkout. In three cases it sends the agent one line of text through `hc send`.
 The line starts with "The worktree plan":
 
 - A line breaks the format. The message names each line and says what to write.
 - Commits came after the last commit of the plan, and the plan has no
   uncommitted change.
+- The plan has changes that no commit holds (in a git checkout). The message
+  asks you to commit it.
 
 The message comes from Herdr on behalf of the person: do what it says. If the
 plan is still correct after new commits, say so and change nothing. Herdr asks

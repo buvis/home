@@ -37,7 +37,9 @@ export default class Pager extends View {
     if (!text) return null;
     const now = await state(plan), before = this.nudged[plan.root], problems = lint(text);
     // No HEAD outside git: such a plan is asked about once, until it is sound again.
-    const stale = Boolean(now?.stale), due = stale || problems.length > 0, head = now?.head ?? "";
+    // Edits that no commit holds count only in git: elsewhere there is nothing to commit to.
+    const stale = Boolean(now?.stale), unsaved = Boolean(now?.dirty) && plan.git !== false;
+    const due = stale || unsaved || problems.length > 0, head = now?.head ?? "";
     if (now && !due && before) {
       // The plan is current and sound: the count of reminders starts again. A commit of a plan
       // that still breaks the format does not start it, or such an agent would be asked without end.
@@ -48,7 +50,7 @@ export default class Pager extends View {
       this.nudged[plan.root] = { head, asked: (before?.asked ?? 0) + 1 };
       localStorage.setItem(NUDGED, JSON.stringify(this.nudged));
       // hc waits up to 60 seconds for a draft that the person is typing there.
-      const failed = await exec("hc", ["send", terminal.address, nudge(plan, problems, stale)], { timeout: 70000 })
+      const failed = await exec("hc", ["send", terminal.address, nudge(plan, problems, stale, unsaved)], { timeout: 70000 })
         .then(r => (r.code === 0 ? null : (r.stderr || r.stdout).trim() || `hc send ended with code ${r.code}`), reason);
       if (!failed) return true;
       notify({ title: "Plan reminder not sent", body: `${terminal.address}: ${failed}`, level: "warning", action: { name: "pane.focus", args: { terminal: terminal.address } } });

@@ -285,6 +285,15 @@ test("the words for an agent are one line, so a terminal cannot send them in par
   assert.ok(!nudge({ ...plan, git: false }, found, false).includes("commit"), "a plan outside git is not committed");
 });
 
+test("a plan with edits that no commit holds asks for a commit only", () => {
+  const plan = { file: "/r/plans/next-master.md" }, found = lint("1. >>> a\n>>> 2. b DONE.");
+  const words = nudge(plan, [], false, true);
+  assert.ok(words.includes("no commit holds") && !words.includes("older than HEAD") && !words.includes("\n"));
+  // A fault or an old plan keeps its own message: its words already end with "commit it".
+  assert.ok(!nudge(plan, found, false, true).includes("no commit holds"));
+  assert.ok(nudge(plan, [], true, true).includes("older than HEAD"));
+});
+
 // docs/worktree-plan.md is what agents read. Its examples run through the parser, so the two cannot drift.
 test("the format reference for agents agrees with the parser", () => {
   const doc = readFileSync(new URL("../../docs/worktree-plan.md", import.meta.url), "utf8");
