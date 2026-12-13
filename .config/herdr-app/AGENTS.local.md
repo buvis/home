@@ -94,7 +94,19 @@ not in a tab note, so that every tab, every agent and the phone see it.
   Markdown list of steps. A step is done when its box is ticked (`- [x]`) or
   it has `DONE <date>`. `>>>` starts the line of the current step; without
   `>>>`, the first open step is the current one. The rule for agents is in
-  `~/.claude/AGENTS.md`, "Worktree plan".
+  `~/.claude/AGENTS.md`, "Worktree plan". The full format and the duties of
+  an agent are in `docs/worktree-plan.md`; `mods/tab-notes/plan.test.mjs`
+  runs its examples through the parser, so change the two together.
+- The format is strict since 2026-12-13 (the person: `2. >>> text` cannot
+  work, agents must write `>>> 2. text`). A `>>>` behind the marker is text,
+  not the pointer. `lint` in `plan.js` returns one sentence for each line
+  that breaks the format. The panel shows them as the chip "N format
+  problems" (tooltip: the lines) with `Ask agent`, and the pager sends them.
+  `Fix` in the panel puts a `>>>` from behind the marker before it
+  (`repair`). Such a `>>>` is drawn as written: Markdown made three quote
+  bars of it (the person, 2026-12-13: "I saw verticals").
+- The panel scrolls to the current step when it shows the plan of another
+  checkout (asked 2026-12-13). A reload of the same plan moves nothing.
 - `mods/tab-notes` (the Notes panel) shows the plan of the focused pane's
   checkout: PRD counts, how many commits came after the plan last changed,
   and one row for each step. The person asked for this on 2026-12-11: a box
@@ -114,9 +126,10 @@ not in a tab note, so that every tab, every agent and the phone see it.
   detached HEAD or when the checkout changed its branch. Outside a project, a
   tab keeps its note in `tab-notes/`.
 - `mods/pager` adds "Current step: ..." to the "agent finished" page. When
-  commits came after the plan last changed, it first asks the agent
-  (`hc send`) to update the plan: once per HEAD and checkout, and at most
-  twice in a row while the plan stays unchanged. The asked agent's next finish
+  commits came after the plan last changed, or a line breaks the format, it
+  first asks the agent (`hc send`, one line of text) to put the plan right:
+  once per HEAD and checkout, and at most twice in a row until the plan is
+  current and sound again. The asked agent's next finish
   pages. If it starts no new turn, its finish pages after 5 minutes. The
   switch is Settings > Look > Plan reminders (`plan_reminders` in
   `layouts/buvis.json`).

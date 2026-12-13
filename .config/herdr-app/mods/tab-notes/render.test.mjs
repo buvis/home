@@ -7,26 +7,30 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-const used = new Set();
+const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {};
 const el = () => new Proxy(() => {}, {
   get: (_target, name) => (typeof name === "symbol" || name === "then" ? undefined : (...args) => {
     used.add(name);
+    if (name === "id") ids.add(args[0]);
     if (name === "when" && args[0]) args[1](el());
     if (name === "hover") args[0](el());
     return el();
   }),
 });
-globalThis.renderTest = { el };
+globalThis.renderTest = { el, ran, drawn, scrolled, files };
 const modules = {
   "gpui-kit": "const { el } = globalThis.renderTest; export class View {} export const div = el, svg = el;",
   "gpui-base": `const { el } = globalThis.renderTest;
-    export const v_flex = el, h_flex = el, Editor = { new: el }, Input = { new: el }, Textarea = { new: el }, TextView = { markdown: el };
+    export const v_flex = el, h_flex = el, Editor = { new: el }, Input = { new: el }, Textarea = { new: el };
+    export const TextView = { markdown: (_key, text) => { globalThis.renderTest.drawn.push(text); return el(); } };
+    export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => { globalThis.renderTest.scrolled.push(i); } }) };
     export const InputState = { new: () => ({ on() {} }) }, TextareaState = null, EditorState = { new: () => ({ on() {} }) };`,
   herdr: `export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => "/home";
     export const spaces = () => [{ active: true, machine: null, tabs: [{ id: "tab1", name: "1", active: true }] }], machines = () => [];
     export const panes = () => [{ pane: "p1", tab: "tab1", terminal: "t1", cwd: "/repo", branch: "master", status: "idle" }];
     export const agents = () => [], focused = () => ({ pane: "p1", terminal: "t1" }), window = () => ({ visible: true });
-    export const exec = async () => ({ code: 0, stdout: "", stderr: "" }), notify = () => {}, readTextFile = async () => null, writeTextFile = async () => null;`,
+    export const exec = async (...a) => { globalThis.renderTest.ran.push(a); return { code: 0, stdout: "", stderr: "" }; };
+    export const notify = () => {}, readTextFile = async (path) => globalThis.renderTest.files[path] ?? null, writeTextFile = async () => null;`,
 };
 const hooks = registerHooks({
   resolve: (name, context, next) => (Object.hasOwn(modules, name)
@@ -61,4 +65,98 @@ test("the panel draws every state of a plan, and every builder it calls is in th
   const missing = [...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types));
   assert.deepEqual(missing, []);
   for (const name of ["on_click", "tooltip", "on_key_down", "raw_html", "border_l", "ml"]) assert.ok(used.has(name), `${name} was drawn`);
+});
+
+// The person, 2026-12-13: agents must write `>>> 2. text`. Two plans of that week had `2. >>> text`
+// and looked fine in the panel, so nobody saw it.
+test("a plan that breaks the format says so, and Ask agent sends the line to fix, with no commit after the plan", async () => {
+  const view = new Notes(), quiet = { spawn() {}, notify() {} };
+  view.init();
+  view.render(quiet);
+  Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
+    loaded: true, text: ">>> 1. a\n2. b\n", info: { prds: {}, behind: 0, stale: false, dirty: false } });
+  ids.clear();
+  view.render(quiet);
+  assert.deepEqual(["notes-format", "notes-ask"].filter((id) => ids.has(id)), [], "a sound and current plan shows neither");
+
+  view.text = "1. a\n2. >>> b\n";
+  view.render(quiet);
+  assert.deepEqual(["notes-format", "notes-ask"].filter((id) => ids.has(id)), ["notes-format", "notes-ask"]);
+
+  const jobs = [], cx = { spawn: (task) => { jobs.push(task(cx)); }, notify() {} };
+  view.ask({ terminal: "t1" }, cx);
+  await Promise.all(jobs);
+  const [, sent] = ran.find(([cmd]) => cmd === "hc");
+  assert.deepEqual(sent.slice(0, 2), ["send", "t1"]);
+  assert.ok(sent[2].includes('line 2: write ">>> 2. text", not "2. >>> text"'), sent[2]);
+  assert.ok(!sent[2].includes("older than HEAD"), "the plan is not old");
+});
+
+// The person, 2026-12-13, about the plan of agent-skills (`3. >>> Verify the server ...`): "I saw
+// verticals". Markdown drew the `>>>` in the title of the step as three quotes, one inside the other.
+test("a >>> behind a marker is drawn as written, and Fix puts it before the marker", () => {
+  const quiet = { spawn() {}, notify() {} };
+  // A view with no action in work, so the buttons show: what it offers for a plan.
+  const show = (text) => {
+    const view = new Notes();
+    view.init();
+    view.render(quiet);
+    Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
+      loaded: true, text, info: { prds: {}, behind: 0, stale: false, dirty: false } });
+    ids.clear();
+    drawn.length = 0;
+    view.render(quiet);
+    return { view, offers: ["notes-format", "notes-fix"].filter((id) => ids.has(id)) };
+  };
+  const { view, offers } = show("1. [x] a\n2. >>> b\n3. c\n");
+  assert.deepEqual(drawn, ["a", "\\>\\>\\> b", "c"], "no title starts with the quote mark of Markdown");
+  assert.deepEqual(offers, ["notes-format", "notes-fix"]);
+  view.fix(quiet);
+  assert.equal(view.text, "1. [x] a\n>>> 2. b\n3. c\n");
+
+  assert.deepEqual(show("1. [x] a\n>>> 2. b\n3. c\n").offers, [], "a sound plan offers no repair");
+  assert.deepEqual(show("- [-] a\n- [ ] b\n").offers, ["notes-format"], "Fix is not offered for a fault that it cannot repair");
+  show("Notes:\n   >>> import this\n");
+  assert.deepEqual(drawn, ["Notes:", "\\>\\>\\> import this"], "a line that is no step is drawn as written too");
+});
+
+// The person, 2026-12-13: "scroll panel to current step when it is getting focus (when I switch
+// between projects)". The list kept the scroll position of the plan that was shown before.
+test("the panel scrolls to the current step when it shows another plan, and a reload of the same plan moves nothing", async () => {
+  const view = new Notes(), quiet = { spawn() {}, notify() {} };
+  view.init();
+  const plan = (file) => ({ file, tab: "tab1", label: "x", plan: { root: "/repo", file, on: null, git: true } });
+  Object.assign(files, { "/a/plan.md": "# Head\n\n1. a DONE.\n>>> 2. b\n   detail\n3. c\n", "/b/plan.md": "- [x] a\n- [x] b\n" });
+  scrolled.length = 0;
+  view.at = plan("/a/plan.md");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3], "the fourth row: a heading, a blank line and a finished step stand above it");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3], "the same plan read again: the person stays where they scrolled");
+  view.at = plan("/b/plan.md");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3, 0], "no open step: the top");
+  view.at = plan("/a/plan.md");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3, 0, 3], "back on the first plan");
+  view.render(quiet);
+  assert.ok(used.has("track_scroll"), "the list follows the handle that is scrolled");
+
+  // Review 2026-12-13: a checkout with no plan file yet (or a failed read) draws no list. It
+  // counted as shown, so the plan that an agent wrote later appeared without the scroll.
+  view.at = plan("/c/plan.md");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3, 0, 3], "no file: no list to scroll");
+  files["/c/plan.md"] = "1. a DONE.\n2. b\n";
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3, 0, 3, 1], "the plan appears: its current step");
+  delete files["/c/plan.md"];
+  await view.load(quiet);
+  view.at = plan("/a/plan.md");
+  await view.load(quiet);
+  view.at = plan("/c/plan.md");
+  await view.load(quiet);
+  view.at = plan("/a/plan.md");
+  await view.load(quiet);
+  assert.deepEqual(scrolled, [3, 0, 3, 1, 3, 3], "a checkout with no plan in between does not hide the switch");
 });

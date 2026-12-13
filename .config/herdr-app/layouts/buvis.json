@@ -25,7 +25,7 @@
     },
     "plan_reminders": {
       "kind": "switch", "label": "Plan reminders", "default": true,
-      "description": "When an agent finishes while you are away and its worktree plan is older than its commits, ask the agent to update the plan."
+      "description": "When an agent finishes while you are away and its worktree plan is older than its commits or breaks the plan format, ask the agent to put the plan right."
     }
   },
   "type": "row",

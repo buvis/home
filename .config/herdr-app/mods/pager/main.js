@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { agents, terminals, panes, exec, theme, appHome, readTextFile, layoutOptions, notify } from "herdr";
-import { locate, state, current, nudge } from "./plan.js";
+import { locate, state, current, lint, nudge } from "./plan.js";
 const STORAGE = "episodes-v1";
 const NUDGED = "plan-nudged-v2";
 const RETRY_MS = 30000;
@@ -26,25 +26,29 @@ export default class Pager extends View {
   }
 
   // The current step of the worktree plan where the agent finished, for its page (see
-  // mods/tab-notes). When commits came after the plan last changed, the agent is asked to update
-  // the plan first and this returns true: no page now, its next finish pages with the fresh step.
+  // mods/tab-notes). When commits came after the plan last changed, or a line of the plan breaks
+  // the format (docs/worktree-plan.md), the agent is asked to put the plan right first and this
+  // returns true: no page now, its next finish pages with the fresh step.
   // One request per HEAD and checkout, so an agent that answers "still correct" is not asked again.
   async step(terminal) {
     const cwd = panes().find(p => p.terminal === terminal.address)?.cwd ?? terminal.cwd;
     const plan = await locate(cwd, terminal.address.includes("/") ? terminal.address.split("/")[0] : null);
     const text = plan && await readTextFile(plan.file, { on: plan.on }).catch(() => null);
     if (!text) return null;
-    const now = await state(plan), before = this.nudged[plan.root];
-    if (now && !now.stale && before) {
-      // The plan changed: the count of reminders starts again.
+    const now = await state(plan), before = this.nudged[plan.root], problems = lint(text);
+    // No HEAD outside git: such a plan is asked about once, until it is sound again.
+    const stale = Boolean(now?.stale), due = stale || problems.length > 0, head = now?.head ?? "";
+    if (now && !due && before) {
+      // The plan is current and sound: the count of reminders starts again. A commit of a plan
+      // that still breaks the format does not start it, or such an agent would be asked without end.
       delete this.nudged[plan.root];
       localStorage.setItem(NUDGED, JSON.stringify(this.nudged));
-    } else if (now?.stale && now.head && before?.head !== now.head && (before?.asked ?? 0) < MAX_REMINDERS && layoutOptions().plan_reminders !== false) {
+    } else if (due && before?.head !== head && (before?.asked ?? 0) < MAX_REMINDERS && layoutOptions().plan_reminders !== false) {
       // Recorded before the send: two agents that finish together in one checkout get one reminder.
-      this.nudged[plan.root] = { head: now.head, asked: (before?.asked ?? 0) + 1 };
+      this.nudged[plan.root] = { head, asked: (before?.asked ?? 0) + 1 };
       localStorage.setItem(NUDGED, JSON.stringify(this.nudged));
       // hc waits up to 60 seconds for a draft that the person is typing there.
-      const failed = await exec("hc", ["send", terminal.address, nudge(plan)], { timeout: 70000 })
+      const failed = await exec("hc", ["send", terminal.address, nudge(plan, problems, stale)], { timeout: 70000 })
         .then(r => (r.code === 0 ? null : (r.stderr || r.stdout).trim() || `hc send ended with code ${r.code}`), reason);
       if (!failed) return true;
       notify({ title: "Plan reminder not sent", body: `${terminal.address}: ${failed}`, level: "warning", action: { name: "pane.focus", args: { terminal: terminal.address } } });

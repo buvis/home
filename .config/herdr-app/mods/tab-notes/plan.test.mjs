@@ -18,7 +18,7 @@ const hooks = registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planTest.exec(...a);")}`, shortCircuit: true }
     : next(name, context)),
 });
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, nudge, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -165,22 +165,135 @@ test("a tick on a step that holds the pointer in a sub-step moves the pointer to
   assert.equal(toggle(nested, 0, "2026-12-12"), "1. a DONE 2026-12-12.\n   - [ ] a1\n>>> 2. b");
 });
 
-// An agent wrote `1. >>> text` on 2026-12-12 (gems, feature/bim-source-links): the rule said that
-// `>>>` starts the current step. The panel drew the mark as three quotes, one inside the other.
-test("a pointer behind the marker of a step is the pointer too, and is not part of its text", () => {
-  const rows = parse("1. first DONE 2026-12-11.\n2. >>> close 256\n3. Implement 257");
-  assert.deepEqual(rows.map((r) => [r.here, r.text]), [[false, "first DONE 2026-12-11."], [true, "close 256"], [false, "Implement 257"]]);
-  assert.equal(current("1. a\n2. >>> close 256"), "2. close 256");
-  assert.equal(parse("- [ ] a\n- [ ] >>> b")[1].text, "b");
-  assert.equal(content("1. >>> close 256\n   Run the review.", 0), "close 256\n\nRun the review.");
+// Agents wrote `2. >>> text` on 2026-12-12 and 2026-12-13 (gems feature/bim-source-links,
+// agent-skills master), though the rule showed `>>> 2. Run it`. The person, 2026-12-13: that form
+// cannot work, they must write `>>> 2. text`. It was read as the pointer for one day; it is text now.
+test("a >>> behind the marker of a step is not the pointer: it stays in the text, where the person sees it", () => {
+  const rows = parse("1. first DONE 2026-12-11.\n2. close 256\n3. >>> Implement 257");
+  assert.deepEqual(rows.map((r) => [r.here, r.text]), [[false, "first DONE 2026-12-11."], [true, "close 256"], [false, ">>> Implement 257"]]);
+  assert.equal(current("1. a\n2. >>> close 256"), "1. a", "the first open step is the current one");
+  assert.equal(parse("- [ ] a\n- [ ] >>> b")[1].text, ">>> b");
   assert.deepEqual([parse("# >>> title")[0].text, parse("# >>> title")[0].here], [">>> title", false], "a heading is not a step");
 });
 
-test("a tick and a move of the pointer take >>> away from behind the marker, and a new text keeps it", () => {
-  assert.equal(toggle("1. >>> close 256\n2. Implement 257", 0, "2026-12-12"), "1. close 256 DONE 2026-12-12.\n>>> 2. Implement 257");
-  assert.equal(toggle("- [ ] >>> a\n- [ ] b", 0, "2026-12-12"), "- [x] a\n>>> - [ ] b");
-  assert.equal(point("1. >>> a\n2. b", 1), "1. a\n>>> 2. b");
-  assert.equal(retitle("1. >>> a", 0, "a2"), "1. >>> a2");
+test("a tick and a move of the pointer leave a >>> behind a marker alone: only its author takes it away", () => {
+  assert.equal(toggle("1. >>> close 256\n2. Implement 257", 0, "2026-12-12"), "1. >>> close 256 DONE 2026-12-12.\n>>> 2. Implement 257");
+  assert.equal(point("1. >>> a\n2. b", 1), "1. >>> a\n>>> 2. b");
+  assert.equal(retitle("1. >>> a", 0, "a2"), "1. a2", "the person can type it away");
+});
+
+test("a plan in the right format has no problem to report", () => {
+  for (const plan of [PLAN, BOXES, PROMPTS, "", "free text\n\n## Head", "1. parent\n   >>> 1. sub a\n   2. sub b", "1. a\n   >>> print(1)\n>>> 2. b"])
+    assert.deepEqual(lint(plan), [], plan);
+});
+
+test("each break of the format is reported with its line and with what to write", () => {
+  const only = (plan) => { const found = lint(plan); assert.equal(found.length, 1, `${plan}: ${found.join(" | ")}`); return found[0]; };
+  assert.equal(only("1. a DONE.\n2. >>> close 256"), 'line 2: write ">>> 2. text", not "2. >>> text" (">>>" goes before the marker)');
+  assert.match(only("- [ ] a\n  - [ ] >>> b"), /^line 2: write ">>> - \[ \] text", not "- \[ \] >>> text" .*keep the indent/);
+  assert.match(only(">>> 1. a\n2. b\n>>> 3. c"), /^lines 1, 3: .*one line/);
+  assert.match(only(">>> 1. a DONE 2026-12-11.\n2. b"), /^line 1: .*finished step/);
+  assert.match(only("1. a DONE.\n   >>> - sub\n2. b"), /^line 2: .*finished step/, "a sub-step of a finished step is finished");
+  assert.match(only(">>> ## Now\n1. a"), /^line 1: .*list line/);
+  assert.match(only("[ ] a"), /^line 1: .*list marker/);
+  for (const box of ["[]", "[-]", "[~]", "[✓]"]) assert.match(only(`- ${box} a`), /^line 1: .*"\[ \]" or "\[x\]"/, box);
+  assert.deepEqual(lint("- [docs](https://example.com) read them\n- [x] a\n- [X] b\n- [ ] c"), [], "a link and the three boxes are sound");
+});
+
+// The person, 2026-12-13, about the plan of agent-skills (`3. >>> Verify the server ...`): "I saw
+// verticals". Markdown drew the `>>>` in the text of the step as three quotes, one inside the other.
+test("a >>> that is text is shown as written, never as the quotes of Markdown", () => {
+  assert.equal(literal(">>> Verify the server"), "\\>\\>\\> Verify the server");
+  assert.equal(literal("Verify > the server"), "Verify > the server");
+  assert.equal(literal("> a quote"), "> a quote", "one > is a quote of the author");
+  assert.equal(unpointed(">>> - [ ] a1\n- >>> a2\n1. [ ] >>> a3\n- > quote\ntext > more"), "- [ ] a1\n- \\>\\>\\> a2\n1. [ ] \\>\\>\\> a3\n- > quote\ntext > more");
+  // Review 2026-12-13: a Python prompt in the details was still drawn as three quotes, and an
+  // escape inside a code block would show its backslashes.
+  assert.equal(unpointed("Try it:\n>>> print(1)\n  >>>> deep\n>> two"), "Try it:\n\\>\\>\\> print(1)\n  \\>\\>\\>\\> deep\n>> two");
+  const fenced = "```\n>>> print(1)\n- >>> x\n>>> - [ ] a\n```";
+  assert.equal(unpointed(fenced), fenced, "a code block is shown as written");
+  assert.equal(unpointed(`~~~\n>>> a\n~~~\n>>> b`), "~~~\n>>> a\n~~~\n\\>\\>\\> b", "the lines after the block are text again");
+  assert.equal(unpointed(">>>\n- item"), ">>>\n- item".replace(">>>", "\\>\\>\\>"), "a lone >>> line takes no line break with it");
+});
+
+test("one repair puts a >>> from behind the marker before it, and the plan is sound after it", () => {
+  const wild = "## Resume\n\n1. [x] Continue the batch.\n2. [x] Seal 12 tasks.\n3. >>> Verify the server.\n   Keep the script.\n4. Run the comparison.";
+  const fixed = repair(wild);
+  assert.equal(fixed, wild.replace("3. >>> Verify", ">>> 3. Verify"));
+  assert.deepEqual(lint(fixed), []);
+  assert.equal(current(fixed), "3. Verify the server.");
+  assert.equal(repair("- [ ] >>> a\n- [ ] b"), ">>> - [ ] a\n- [ ] b");
+  assert.equal(repair("1. a\n   - [ ] >>>  a1\n2. b"), "1. a\n   >>> - [ ] a1\n2. b", "a sub-step keeps its indent");
+  assert.equal(repair(">>> 1. a\n2. >>> b"), ">>> 1. a\n2. b", "a written pointer stays the only one");
+  assert.equal(repair("1. >>> a DONE.\n2. >>> b\n3. >>> c"), "1. a DONE.\n>>> 2. b\n3. c", "the first open step that had one takes the pointer");
+  assert.equal(repair("1. >>> a DONE."), "1. a DONE.", "a finished step takes no pointer");
+  for (const sound of [PLAN, BOXES, PROMPTS, "", "1. a\n   >>> print(1)"]) assert.equal(repair(sound), sound);
+});
+
+// Review 2026-12-13: the sentence for a `>>>` behind a marker always said "write >>> before the
+// marker". On a finished step, or beside a written pointer, an agent that obeyed made a new fault
+// (a pointer on a finished step, two pointers), and each round used one of its two reminders.
+test("the sentence for a >>> behind a marker asks for what the repair does, so an agent that obeys leaves a sound plan", () => {
+  const away = /^line [12]: remove the ">>>" behind /;
+  // The last two (review 2026-12-13): a box behind the `>>>`, and two `>>>` on one line.
+  for (const plan of ["- [x] >>> a\n- [ ] b", "1. >>> a\n>>> 2. b", "1. >>> a DONE 2026-12-12.\n>>> 2. b", "- >>> [x] a\n- [ ] b", ">>> 1. a\n2. >>> >>> b"]) {
+    assert.deepEqual(lint(plan).map((s) => away.test(s)), [true], plan);
+    assert.deepEqual(lint(repair(plan)), [], plan);
+  }
+  const two = lint("1. >>> a\n2. >>> b");
+  assert.match(two[0], /^line 1: write ">>> 1\. text"/);
+  assert.match(two[1], /^line 2: remove the ">>>" behind "2\. "/);
+  assert.equal(two.length, 2);
+  assert.equal(repair("1. >>> a\n2. >>> b"), ">>> 1. a\n2. b");
+  assert.equal(repair("- >>> [x] a\n- [ ] b"), "- [x] a\n- [ ] b");
+  assert.equal(repair("- >>> [ ] a\n- [ ] b"), ">>> - [ ] a\n- [ ] b");
+  assert.equal(repair(">>> 1. a\n2. >>> >>> b"), ">>> 1. a\n2. b");
+});
+
+// Review 2026-12-13: the panel wrote `>>> 2. >>> b` when the person pointed at a step with a `>>>`
+// behind its marker, and lint was silent about that line.
+test("a line never keeps a >>> behind its marker when it takes the pointer, and such a line is reported", () => {
+  assert.equal(point("1. a\n2. >>> b", 1), "1. a\n>>> 2. b");
+  assert.equal(toggle(">>> 1. a\n2. >>> b", 0, "2026-12-12"), "1. a DONE 2026-12-12.\n>>> 2. b");
+  assert.equal(toggle("1. >>> x DONE.\n>>> 2. b", 0, "2026-12-12"), ">>> 1. x\n2. b");
+  assert.deepEqual(lint("1. a\n>>> 2. >>> b").map((s) => /^line 2: remove the ">>>" behind "2\. "/.test(s)), [true]);
+  assert.equal(repair("1. a\n>>> 2. >>> b"), "1. a\n>>> 2. b");
+});
+
+// Review 2026-12-13: `- [x]Run` and `- [x ] a` were read as open steps, and nobody was told.
+test("a box that is almost right is reported, and a link or a reference in brackets is not", () => {
+  for (const line of ["- [x]Run 00257", "- [x ] a", "- [  ] a", "1. [ x] a", ">>> - [X]a"]) assert.match(lint(line).join(" | "), /^line 1: the box must be "\[ \]" or "\[x\]"[^|]*$/, line);
+  for (const line of ["- [x](https://example.com) a", "- [1] Smith 2020", "- [o] a", "- [x]", "- [ ]", "1. [x] a"]) assert.deepEqual(lint(line), [], line);
+});
+
+test("the words for an agent are one line, so a terminal cannot send them in parts", () => {
+  const plan = { file: "/r/plans/next-master.md" }, found = lint("1. >>> a\n>>> 2. b DONE.");
+  for (const words of [nudge(plan), nudge(plan, found, false), nudge(plan, found, true)]) {
+    assert.ok(!words.includes("\n"));
+    assert.ok(words.includes(plan.file));
+    assert.ok(words.includes("AGENTS.md"));
+  }
+  assert.ok(nudge(plan).includes("older than HEAD"));
+  assert.ok(!nudge(plan, found, false).includes("older than HEAD"), "a plan that only breaks the format is not called old");
+  for (const problem of found) assert.ok(nudge(plan, found, true).includes(problem));
+  assert.ok(nudge(plan, found, true).includes("older than HEAD"));
+  // Review 2026-12-13: a tab or a carriage return of the plan line went into the sentence.
+  assert.ok(!/[\t\r\n]/.test(lint("2.\t>>> x\r").join("")), "a sentence carries no tab and no line end of the plan");
+  assert.ok(!/[\t\r\n]/.test(nudge(plan, ["a\tb\r\nc"], false)));
+  // Review 2026-12-13: a plan outside git got "Then commit it."
+  assert.ok(nudge(plan, found, false).includes("commit"));
+  assert.ok(!nudge({ ...plan, git: false }, found, false).includes("commit"), "a plan outside git is not committed");
+});
+
+// docs/worktree-plan.md is what agents read. Its examples run through the parser, so the two cannot drift.
+test("the format reference for agents agrees with the parser", () => {
+  const doc = readFileSync(new URL("../../docs/worktree-plan.md", import.meta.url), "utf8");
+  const block = (name) => new RegExp("```" + name + "\\n([^]*?)\\n```").exec(doc)[1].split("\n");
+  assert.deepEqual(lint(block("good").join("\n")), []);
+  assert.equal(current(block("good").join("\n")), "2. Run 00257");
+  for (const line of block("bad")) assert.equal(lint(line).length, 1, line);
+  for (const line of block("done")) assert.equal(parse(line)[0].done, true, line);
+  for (const line of block("open")) assert.equal(parse(line)[0].done, false, line);
 });
 
 test("a move of the pointer leaves text that starts with >>> in the details of a step", () => {
@@ -188,7 +301,7 @@ test("a move of the pointer leaves text that starts with >>> in the details of a
 });
 
 test("details are shown without the pointer of a sub-step, because Markdown draws >>> as quotes", () => {
-  assert.equal(unpointed(">>> - [ ] a1\n- >>> a2\n1. [ ] >>> a3\ntext > more"), "- [ ] a1\n- a2\n1. [ ] a3\ntext > more");
+  assert.equal(unpointed(">>> - [ ] a1\n  >>> 1. a2\ntext > more"), "- [ ] a1\n  1. a2\ntext > more");
 });
 
 test("the word DONE inside a sentence finishes nothing; DONE with a date or at the end of the line does", () => {

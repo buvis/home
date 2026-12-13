@@ -43,13 +43,13 @@ hooks.deregister();
 beforeEach(() => { sends = []; sendCode = 0; options = {}; stored = {}; pages = []; warnings = []; });
 
 // A repo whose plan is one commit behind HEAD, and the terminal of an agent that finished there.
-function finished({ stale = true } = {}) {
+function finished({ stale = true, text = "1. a DONE 2026-12-11.\n>>> 2. Drain the backlog\n" } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pager-test-")));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
   const plan = join(root, "docs/dev/project-management/plans/next-master.md");
   git("init", "-q", "-b", "master");
   mkdirSync(join(root, "docs/dev/project-management/plans"), { recursive: true });
-  writeFileSync(plan, "1. a DONE 2026-12-11.\n>>> 2. Drain the backlog\n");
+  writeFileSync(plan, text);
   git("add", "-A");
   git("commit", "-q", "-m", "plan");
   if (stale) {
@@ -124,6 +124,39 @@ test("an agent that answers each reminder with other commits is asked twice, the
   assert.equal(await pager.step(terminal), "3. Ship");
   work(4);
   assert.equal(await pager.step(terminal), true, "the plan changed, so the agent is asked again");
+  assert.equal(sends.length, 3);
+});
+
+// The person, 2026-12-13: agents must write `>>> 2. text`. Two plans of that week had `2. >>> text`,
+// and nobody told their agents.
+test("an agent that finished over a plan that breaks the format is told the line and what to write, with no commit after the plan", async () => {
+  const { pager, terminal, plan, git } = finished({ stale: false, text: "1. a DONE 2026-12-11.\n2. >>> Drain the backlog\n" });
+  assert.equal(await pager.step(terminal), true);
+  assert.equal(sends.length, 1);
+  assert.ok(sends[0][2].includes('line 2: write ">>> 2. text", not "2. >>> text"'), sends[0][2]);
+  assert.ok(!sends[0][2].includes("older than HEAD"), "the plan is not old");
+
+  writeFileSync(plan, "1. a DONE 2026-12-11.\n>>> 2. Drain the backlog\n");
+  git("commit", "-q", "-am", "plan");
+  assert.equal(await pager.step(terminal), "2. Drain the backlog", "the fixed plan pages");
+  assert.equal(sends.length, 1);
+});
+
+test("an agent that leaves the format broken is asked twice, then its finishes page: a commit of the plan alone does not start the count again", async () => {
+  const { pager, terminal, plan, git } = finished({ stale: false, text: "1. >>> a\n2. b\n" });
+  const rewrite = (text) => { writeFileSync(plan, text); git("commit", "-q", "-am", "plan"); };
+  assert.equal(await pager.step(terminal), true);
+  assert.equal(await pager.step(terminal), "1. >>> a", "the same HEAD is not asked about twice");
+  rewrite("1. a\n2. >>> b\n");
+  assert.equal(await pager.step(terminal), true);
+  rewrite("- [ ] >>> a\n- [ ] b\n");
+  assert.equal(await pager.step(terminal), "1. >>> a");
+  assert.equal(sends.length, 2);
+
+  rewrite(">>> 1. a\n2. b\n");
+  assert.equal(await pager.step(terminal), "1. a");
+  rewrite("1. a\n2. >>> b\n");
+  assert.equal(await pager.step(terminal), true, "a sound plan started the count again");
   assert.equal(sends.length, 3);
 });
 

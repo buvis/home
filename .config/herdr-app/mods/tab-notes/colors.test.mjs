@@ -8,7 +8,7 @@ let made;
 globalThis.tabNotesTest = { theme, editor: (options) => { made = options; return { on() {}, release() {}, value: () => "" }; } };
 const modules = {
   "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null; export const EditorState = { new: (o) => globalThis.tabNotesTest.editor(o) };",
+  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null, ScrollHandle = { new: () => ({ scroll_to_item() {} }) }; export const EditorState = { new: (o) => globalThis.tabNotesTest.editor(o) };",
   herdr: `export const theme = () => globalThis.tabNotesTest.theme, settings = () => ({ font_family: "Mono" });
     export const spaces = () => [], machines = () => [], panes = () => [], agents = () => [], appHome = () => "/home";
     export const focused = () => null, window = () => null, exec = async () => ({ code: 1, stdout: "", stderr: "" }), notify = () => {};

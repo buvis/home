@@ -4,10 +4,10 @@
 // its tab is gone; only judged on machines that are ready and have listed spaces this session, so a
 // failed first read never wipes a machine's notes).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, unpointed, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
+import { locate, state, parse, outline, unpointed, literal, lint, repair, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift } from "./plan.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -100,6 +100,8 @@ export default class Notes extends View {
     this.pending = Promise.resolve();
     this.known = new Set();
     this.gen = 0;
+    this.scroll = ScrollHandle.new(); // of the list of rows
+    this.revealed = null;     // the file whose current step the list was last scrolled to
   }
 
   // Finds what to show for the tab and its folder: the plan of the checkout, else the tab's note.
@@ -152,6 +154,18 @@ export default class Notes extends View {
       if (line < 0) this.rescue("the step changed on disk"); else this.draft.line = line;
     }
     Object.assign(this, { text, info, old: old?.trim() ? old : "", loaded: true });
+    // Another file is shown (the person went to another project): the list goes to its current
+    // step, or to the top when no step is open. The list kept the place of the file before it.
+    // The same file read again moves nothing: the person stays where they scrolled.
+    // ponytail: the handle moves the list as little as it can, so the step lands at the nearer
+    // edge of the panel. Go to the last row first, then to the step, if it must stand at the top.
+    // No list is drawn for a missing file, or under the editor of an edit that was not written:
+    // such a file counts as not shown yet, so its list scrolls when it comes.
+    if (!(text || this.old) || this.unsaved.has(at.file)) this.revealed = null;
+    else if (this.revealed !== at.file) {
+      this.revealed = at.file;
+      this.scroll.scroll_to_item(Math.max(0, text ? outline(text).findIndex((r) => r.here) : 0));
+    }
     if (this.unsaved.has(at.file)) this.edit();
     cx.notify();
   }
@@ -324,12 +338,18 @@ export default class Notes extends View {
     cx.spawn((cx) => this.load(cx));
   }
 
+  // The Fix button: each `>>>` behind a marker goes where it belongs. A plan that an agent
+  // changed in the meantime is not written, as for a tick: the person sees why and clicks again.
+  fix(cx) {
+    this.change("Fixing the format", repair(this.text), cx);
+  }
+
   // The idle agent of this tab gets the same words the pager sends when the person is away.
   ask(pane, cx) {
     const at = this.at;
     this.act("Asking the agent", cx, async () => {
       // hc waits up to 60 seconds for a draft that the person is typing there.
-      const r = await exec("hc", ["send", pane.terminal, nudge(at.plan)], { timeout: 70000 });
+      const r = await exec("hc", ["send", pane.terminal, nudge(at.plan, lint(this.text ?? ""), Boolean(this.info?.stale))], { timeout: 70000 });
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
     });
   }
@@ -374,10 +394,13 @@ export default class Notes extends View {
     // The agent to ask works in this checkout: a tab can hold panes of other repos.
     const local = !at.plan.on, idle = panes().find((p) => p.tab === at.tab && p.terminal && (p.status === "idle" || p.status === "done") && inside(p.cwd, at.plan.root));
     const parts = Object.entries(prds).filter(([, n]) => n).map(([name, n]) => chip(`${name} ${n}`, name === "backlog" ? t.accent : t.muted));
-    if (stale) {
-      parts.push(chip(`${behind} ${behind === 1 ? "commit" : "commits"} since the plan changed`, t.blocked));
-      if (idle && free) parts.push(button("notes-ask", "Ask agent", t.blocked, "Tell this tab's idle agent to update the plan", (cx) => this.ask(idle, cx)));
-    }
+    // Lines that break the format (docs/worktree-plan.md). The tooltip names them, and the agent repairs them.
+    const problems = this.text ? lint(this.text) : [];
+    if (stale) parts.push(chip(`${behind} ${behind === 1 ? "commit" : "commits"} since the plan changed`, t.blocked));
+    if (problems.length) parts.push(div().id("notes-format").flex_none().px(5).py(1).rounded(4).bg(tint(t.blocked, "1a")).text_color(t.blocked)
+      .tooltip(problems.join("\n")).child(`${problems.length} format ${problems.length === 1 ? "problem" : "problems"}`));
+    if (problems.length && local && free && repair(this.text) !== this.text) parts.push(button("notes-fix", "Fix", t.accent, 'Put each ">>>" that stands behind a marker where it belongs', (cx) => this.fix(cx)));
+    if ((stale || problems.length) && idle && free) parts.push(button("notes-ask", "Ask agent", t.blocked, "Tell this tab's idle agent to put the plan right", (cx) => this.ask(idle, cx)));
     if (dirty && local) {
       parts.push(chip("not committed", t.blocked));
       if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.blocked, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
@@ -432,7 +455,7 @@ export default class Notes extends View {
                 .on_click((_e, cx) => this.change("Moving the pointer", point(this.text, i), cx)))))
           .child(edited ? this.editing(r, t)
             : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
-            : TextView.markdown(key, r.text || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
+            : TextView.markdown(key, literal(r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
           .when(!edited, (e) => e
             .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
               (cx) => { if (!this.open.delete(r.text)) this.open.add(r.text); cx.notify(); })))
@@ -446,7 +469,8 @@ export default class Notes extends View {
     });
     // The tab's note from before plans stays readable until the person moves it into the plan.
     const old = this.old ? [div().flex_none().px(14).pt(this.text ? 14 : 2).pb(4).text_size(11).text_color(t.dim).child("Old note of this tab, not in the plan:"), ...draw(this.old, "notes-old", false)] : [];
-    return v_flex().id("notes-rows").flex_1().min_h(0).overflow_y_scrollbar().py(8).children([...(this.text ? draw(this.text, "notes-row", can) : []), ...old]);
+    // Each row is one child of the list: load scrolls to the current step by its place in outline().
+    return v_flex().id("notes-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).py(8).children([...(this.text ? draw(this.text, "notes-row", can) : []), ...old]);
   }
 
   render(cx) {

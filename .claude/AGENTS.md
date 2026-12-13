@@ -318,10 +318,12 @@ The aegis redirect hook and `enforce_prd_location.py` enforce these paths.
 
 ### Worktree plan
 
-`docs/dev/project-management/plans/next-<branch>.md` (branch `/` as `-`; no branch: `next.md`) is the plan of a worktree: a list of steps. `>>>` starts the line of the current step (`>>> 2. Run it`); without it, the first open step is current. Lines indented below a step are its details: follow them when you do the step. Herdr's Notes panel and the pager show it. (Decided 2026-12-11.)
+`docs/dev/project-management/plans/next-<branch>.md` (branch `/` as `-`; no branch: `next.md`) is the plan of a worktree: a list of steps. Herdr checks the format. Full rules: `~/.config/herdr-app/docs/worktree-plan.md`. (Decided 2026-12-11; strict 2026-12-13.)
 
 - If it exists, read it before work. Do not create it unasked. Keep it while a step is open.
-- Before the final report: tick finished steps (`[x]`; no box: `DONE <date>`), move `>>>` past a complete step, list PRDs again from `prds/`, add follow-ups as steps, commit it.
+- `>>> ` starts the line of the current step, before its marker: `>>> 2. Run it`, never `2. >>> Run it`. One `>>>` only, on an open step; without it, the first open step is current.
+- Lines indented below a step are its details: follow them.
+- Before the final report: tick finished steps (`[x]`; no box: `DONE <date>` at the line end), move `>>>`, list PRDs again from `prds/`, add follow-ups as steps. Commit the plan last.
 - Quote the current step and its state in the `Call to action`.
 
 ## AI application design

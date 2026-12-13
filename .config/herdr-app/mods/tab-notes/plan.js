@@ -4,21 +4,43 @@
 import { exec } from "herdr";
 
 export const PM = "docs/dev/project-management";
-// A line: its indent, `>>>`, a list marker or heading marks, a checkbox, `>>>` again, and the text.
-const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?(>>>\s*)?([^]*)$/;
-// `>>>` behind the marker of a step, with the part of the line before it.
-const BEHIND = /^(\s*(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
+// A line: its indent, `>>>`, a list marker or heading marks, a checkbox, and the text.
+const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?([^]*)$/;
+// Breaks of the format, for lint: a box with no marker before it, and a box that is neither
+// `[ ]` nor `[x]`. STRAY below is the third. A bad box is `[]`, one sign (`[-]`), a box with
+// more blanks (`[x ]`, `[  ]`) or a box with no blank behind it (`[x]Run`): PARTS reads each of
+// them as text, so the step that the author ticked stays open. `[x](link)` and `[1]` are text.
+const BARE_BOX = /^\s*(?:>>>\s*)?\[[ xX]?\](?:\s|$)/;
+const BAD_BOX = /^\s*(?:>>>\s*)?(?:\d+[.)]|[-*+])\s+(?:\[[^\]\w\s]?\](?:\s|$)|\[[ xX]\](?=[^\s(\[])|\[(?:\s{2,3}|\s+[xX]\s*|[xX]\s+)\])/;
 // A step is marked done with `DONE <date>`, or with DONE at the end of its line. The word inside
 // a sentence ("mark the PRD DONE in the tracker") finishes nothing.
 const DONE = /\bDONE(?: \d{4}-\d{2}-\d{2}\b|[.!]?\s*$)/;
 const STAMP = /\s*\bDONE(?: \d{4}-\d{2}-\d{2}\b[^]*|[.!]?\s*)$/;
 // Takes the pointer off a line. Text that starts with `>>>` is not a pointer and stays.
-const unmark = (line) => (shape(line).here
-  ? line.replace(/^(\s*)>>>(\s*)/, (_m, before, after) => before + after.slice(1)).replace(BEHIND, "$1") : line);
-// Details as Markdown for the overview, without the pointer of a sub-step: Markdown draws `>>>`
-// as three quotes, one inside the other.
-export const unpointed = (details) => details.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/gm, "$1").replace(new RegExp(BEHIND.source, "gm"), "$1");
-const mark = (line) => line.replace(/^\s*/, "$&>>> ");
+const unmark = (line) => (shape(line).here ? line.replace(/^(\s*)>>>(\s*)/, (_m, before, after) => before + after.slice(1)) : line);
+// `>>>` behind the marker of a step, with the indent, the marker and the box before it. It is
+// text, not the pointer: lint reports it, repair moves it, and it is shown as written. The line
+// can have the pointer too (`>>> 2. >>> text`).
+const STRAY = /^(\s*(?:>>>\s*)?(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
+// The text of a step for Markdown, which draws a leading `>>>` as three quotes, one inside the
+// other (the person, 2026-12-13: "I saw verticals"). One `>` stays a quote of the author.
+export const literal = (text) => text.replace(/^>{3,}/, (marks) => "\\>".repeat(marks.length));
+// Details as Markdown for the overview: without the pointer of a sub-step, and with each other
+// `>>>` as written (behind a marker, or a Python prompt). A code block stays as it is: Markdown
+// shows it as written, and an escape would show its backslashes.
+export function unpointed(details) {
+  let fenced = false;
+  return details.split("\n").map((line) => {
+    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced) return line.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/, "$1").replace(STRAY, (_all, before) => `${before}\\>\\>\\> `)
+      .replace(/^(\s*)(>{3,})/, (_all, lead, marks) => lead + "\\>".repeat(marks.length));
+    return line;
+  }).join("\n");
+}
+// A line without each `>>>` behind its marker (`2. >>> >>> text` has two).
+const unstray = (line) => { while (STRAY.test(line)) line = line.replace(STRAY, "$1"); return line; };
+// Puts the pointer on a line. A `>>>` behind its marker was meant as the pointer and goes.
+const mark = (line) => unstray(line).replace(/^\s*/, "$&>>> ");
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 
 // feature/x -> <root>/docs/dev/project-management/plans/next-feature-x.md; no branch -> next.md.
@@ -26,20 +48,18 @@ export const planPath = (root, branch) => `${root}/${PM}/plans/next${branch ? `-
 
 // One line -> its parts; `prefix + text` is the line. `>>>` starts the line of the current step.
 // One space after it belongs to the mark, and more spaces are indent: `>>>    1. x` is as deep
-// as `   1. x`. Agents also write `1. >>> x` (seen 2026-12-12), which keeps the list a list in
-// Markdown: that is the pointer too. The panel writes `>>> 1. x`.
+// as `   1. x`. `1. >>> x` is not the pointer (the person, 2026-12-13): agents wrote it to keep
+// the list a list in Markdown. Its `>>>` is text, and lint reports the line.
 function shape(line) {
   if (!line.trim()) return { blank: true };
-  let [, lead, arrow = "", tag = "", box = "", late = "", text] = PARTS.exec(line);
+  let [, lead, arrow = "", tag = "", box = "", text] = PARTS.exec(line);
   // Indented text that starts with `>>>` is text (a Python prompt in the details of a step).
-  if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box, late] = [arrow + tag + box + late + text, "", "", "", ""];
+  if (arrow && lead && (!tag || tag[0] === "#")) [text, arrow, tag, box] = [arrow + tag + box + text, "", "", ""];
   const head = tag[0] === "#", marker = head ? "" : tag.trim();
-  // Only a step holds the pointer behind its marker.
-  if (late && !marker) [text, late] = [late + text, ""];
   const own = /x/i.test(box) || (!head && DONE.test(text));
-  const here = Boolean(arrow || late);
+  const here = Boolean(arrow);
   return { indent: lead.length + Math.max(0, arrow.length - 4), marker, text, head, step: Boolean(marker), box: Boolean(box),
-    prefix: lead + arrow + tag + box + late, here, current: here, own, done: own };
+    prefix: lead + arrow + tag + box, here, current: here, own, done: own };
 }
 
 // The line after the last line of the block of row i: the row and the lines indented below it.
@@ -87,6 +107,48 @@ export function parse(text) {
 export function current(text) {
   const row = parse(text).find((r) => r.here);
   return row ? (row.step ? `${row.label} ${row.text}` : row.text).trim() : null;
+}
+
+// What breaks the format, one sentence for each fault, [] for a sound plan. The pager and the
+// panel send these sentences to an agent, so each one names its line and says what to write.
+// ponytail: a list line of the details that starts with `>>>` or `[-]` on purpose is reported
+// too; skip fenced blocks here if plans start to carry such lines.
+export function lint(text) {
+  const lines = text.split("\n"), rows = parse(text), out = [], { had, keep } = strays(lines, rows);
+  lines.forEach((line, i) => {
+    if (had.includes(i)) {
+      // The sentence asks for what repair does, so an agent that obeys leaves a sound plan.
+      const [, before] = STRAY.exec(line), marker = `${oneLine(before.replace(/^\s*(?:>>>\s*)?/, ""))} `;
+      out.push(i !== keep ? `line ${i + 1}: remove the ">>>" behind "${marker}" (there it is text, not the pointer)`
+        : `line ${i + 1}: write ">>> ${marker}text", not "${marker}>>> text" (">>>" goes before the marker${/^\s/.test(line) ? ", keep the indent" : ""})`);
+    } else if (BARE_BOX.test(line)) out.push(`line ${i + 1}: a box needs a list marker before it: write "- [ ] text"`);
+    else if (BAD_BOX.test(line)) out.push(`line ${i + 1}: the box must be "[ ]" or "[x]", with one blank behind it`);
+  });
+  // Without `>>>` the first open step has `here` too: only a written pointer counts.
+  const pointed = rows.flatMap((r, i) => (r.here && /^\s*>>>/.test(lines[i]) ? [i] : []));
+  for (const i of pointed) {
+    if (!rows[i].step) out.push(`line ${i + 1}: ">>>" must stand before a step, and a step is a list line ("1. text", "- [ ] text")`);
+    else if (rows[i].done) out.push(`line ${i + 1}: ">>>" stands on a finished step: put it before the current open step, or remove it`);
+  }
+  if (pointed.length > 1) out.push(`lines ${pointed.map((i) => i + 1).join(", ")}: only one line can start with ">>>"`);
+  return out;
+}
+
+// The lines with a `>>>` behind the marker (`had`), the text without those `>>>` (`clean`), and
+// the one of the lines that takes the pointer (`keep`). Such a line was meant as the current
+// step: the first of them that is an open step takes the pointer, unless the plan has a written
+// pointer already. Open is judged without the `>>>`: `- >>> [x] a` is a finished step.
+function strays(lines, rows) {
+  const had = lines.flatMap((line, i) => (STRAY.test(line) ? [i] : []));
+  const pointed = rows.some((r, i) => r.here && /^\s*>>>/.test(lines[i]));
+  const clean = lines.map(unstray).join("\n"), now = parse(clean);
+  return { had, clean, keep: pointed ? undefined : had.find((i) => now[i].step && !now[i].done) };
+}
+
+// Puts each `>>>` from behind the marker of a step where it belongs (the Fix button of the panel).
+export function repair(text) {
+  const { had, clean, keep } = strays(text.split("\n"), parse(text));
+  return !had.length ? text : keep === undefined ? clean : point(clean, keep);
 }
 
 // The functions below change one step and return the new text. `i` is the index of its line.
@@ -258,6 +320,14 @@ export async function state(plan) {
   return { ...info, stale: info.behind > 0 && !info.dirty };
 }
 
-// What an agent is told when commits came after the plan last changed.
-export const nudge = (plan) =>
-  `The worktree plan ${plan.file} is older than HEAD. Update it as the "Worktree plan" rule in AGENTS.md says: tick finished steps, move >>> to the current step, list the PRDs again, add follow-ups. Then commit it. If the plan is still correct, say so and change nothing.`;
+// What an agent is told about its plan: the lines that break the format (`problems`, from lint),
+// and that commits came after the plan last changed (`stale`). One line of text: a terminal
+// takes a line break for Enter and would send the words in parts. A plan outside git (this home)
+// is not committed.
+export function nudge(plan, problems = [], stale = true) {
+  const name = `The worktree plan ${plan.file}`, rule = 'the "Worktree plan" rule in AGENTS.md';
+  const how = 'tick finished steps ("[x]"; without a box: "DONE <date>" at the end of the line), start the line of the current step with >>> (">>> 2. text", never "2. >>> text"), check the PRDs that the plan names against prds/, add follow-ups as steps';
+  const commit = plan.git === false ? "" : " Then commit it.";
+  if (!problems.length) return `${name} is older than HEAD. Update it as ${rule} says: ${how}.${commit} If the plan is still correct, say so and change nothing.`;
+  return oneLine(`${name} breaks its format: ${problems.join("; ")}. Fix these lines as ${rule} says.${stale ? ` The plan is also older than HEAD: ${how}.` : ""}${commit}`);
+}

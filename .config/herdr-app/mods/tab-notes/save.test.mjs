@@ -31,7 +31,7 @@ globalThis.saveTest = {
 };
 const modules = {
   "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null; export const EditorState = { new: (o) => globalThis.saveTest.editor(o) };",
+  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null, ScrollHandle = { new: () => ({ scroll_to_item() {} }) }; export const EditorState = { new: (o) => globalThis.saveTest.editor(o) };",
   herdr: `const t = globalThis.saveTest;
     export const exec = (...a) => t.exec(...a), readTextFile = (...a) => t.readTextFile(...a), writeTextFile = (...a) => t.writeTextFile(...a), notify = (...a) => t.notify(...a);
     export const theme = () => ({}), settings = () => ({}), appHome = () => "/nowhere", focused = () => null, window = () => null;
