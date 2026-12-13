@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// The worktree plan from a shell, written with the same parser as the Herdr panel, so that an
+// agent never types a mark by hand. Run: node ~/.config/herdr-app/bin/plan.mjs <command>.
+// It never creates a plan: the person asks for one.
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+
+const exec = async (cmd, args, { cwd } = {}) => {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  if (r.error) throw r.error;
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+globalThis.planCli = { exec };
+// plan.js imports `herdr`, which only exists inside the app: give it this exec.
+const hooks = registerHooks({
+  resolve: (name, context, next) => (name === "herdr"
+    ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planCli.exec(...a);")}`, shortCircuit: true }
+    : next(name, context)),
+});
+const P = await import(new URL("../mods/tab-notes/plan.js", import.meta.url));
+hooks.deregister();
+
+const USAGE = `plan show              the current step with its details, and the faults of the plan
+plan check             list the faults; exit 1 when there are some
+plan fix               move each ">>>" from behind a marker to before it
+plan done [N]          tick step N (default: the current step); ">>>" moves on
+plan point N           make step N the current one
+plan add "text"        add an open step after the last one`;
+
+const fail = (msg) => { console.error(msg); process.exit(1); };
+const [cmd, arg] = process.argv.slice(2);
+if (!["show", "check", "fix", "done", "point", "add"].includes(cmd)) fail(USAGE);
+
+const where = await P.locate(process.cwd());
+if (!where) fail("plan: not inside a project checkout");
+if (!existsSync(where.file)) fail(`plan: no plan at ${where.file} (do not create one unasked)`);
+const text = readFileSync(where.file, "utf8");
+const rows = P.parse(text);
+// A step is addressed by its label ("2" or "2."): the first step that carries it.
+const find = (n) => {
+  const i = rows.findIndex((r) => r.step && r.label === `${String(n).replace(/\.$/, "")}.`);
+  return i >= 0 ? i : fail(`plan: no step ${n}`);
+};
+const here = () => rows.findIndex((r) => r.here && r.step);
+const save = (next) => {
+  if (next === text) return fail("plan: nothing changed");
+  writeFileSync(where.file, next);
+  const left = P.lint(next);
+  console.log(P.current(next) ?? "no open step");
+  if (left.length) console.log(`faults:\n${left.join("\n")}`);
+};
+
+if (cmd === "show") {
+  const i = here();
+  console.log(i < 0 ? "no open step" : P.content(text, i));
+  console.log(`file: ${where.file}`);
+  for (const p of P.lint(text)) console.log(`fault: ${p}`);
+} else if (cmd === "check") {
+  const problems = P.lint(text);
+  problems.forEach((p) => console.log(p));
+  process.exit(problems.length ? 1 : 0);
+} else if (cmd === "fix") save(P.repair(text));
+else if (cmd === "done") save(P.toggle(text, arg ? find(arg) : here() >= 0 ? here() : fail("plan: no open step"), new Date().toISOString().slice(0, 10)));
+else if (cmd === "point") save(P.point(text, arg ? find(arg) : fail(USAGE)));
+else save(P.add(text, arg ?? fail(USAGE)));

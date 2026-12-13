@@ -134,6 +134,24 @@ Herdr reads each of these steps as open, whatever the author meant:
 7. Only the session that does the work of the plan changes the plan. A
    subagent, a reviewer lane or a helper reads it and leaves it as it is.
 
+## The plan command
+
+`node ~/.config/herdr-app/bin/plan.mjs <command>` changes the plan with the
+parser of the panel, so that you never write a mark by hand. Run it inside the
+checkout. It never creates a plan.
+
+- `show`: the current step with its details, then the faults of the plan.
+- `check`: the faults; exit code 1 when there are some.
+- `fix`: moves each `>>>` from behind a marker to before it.
+- `done [N]`: finishes step N (default: the current step). `>>>` moves to the
+  next open step. It writes `[x]`, or `DONE <date>.` for a step without a box.
+- `point N`: makes step N the current step.
+- `add "text"`: adds an open step after the last step.
+
+N is the number of the step, as written (`2`), or its place in the list for a
+bullet. Edit the file by hand only for what the command cannot do, such as
+details, then run `check`.
+
 ## What Herdr checks
 
 When an agent finishes, the pager (`mods/pager`) reads the plan of its
