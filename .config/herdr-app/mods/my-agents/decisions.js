@@ -1,5 +1,5 @@
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
+import { h_flex, v_flex, Textarea, TextareaState, ScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, notify, openOverlay, props, theme, window } from "herdr";
 
 async function inbox(...args) {
@@ -70,6 +70,8 @@ const draftKey = (id) => `decision-draft-${id}`;
 export class DecisionDialog {
   init(cx, checking) {
     this.inbox = new DecisionInbox();
+    this.listScroll = ScrollHandle.new(); // keep both offsets across re-renders
+    this.threadScroll = ScrollHandle.new();
     this.busy = false;
     this.input = TextareaState.new({ placeholder: "Your reply", rows: 3 });
     this.input.on("change", (_e, cx) => {
@@ -125,7 +127,7 @@ export class DecisionDialog {
         .child("Loading decisions")))
       .when(!request && this.inbox.loaded, (el) => el.child(div().text_color(t.muted).child("No decisions waiting.")))
       .when(Boolean(request), (el) => el.child(h_flex().items_stretch().flex_1().min_h(0).min_w(0).gap(12)
-        .child(v_flex().id("decision-list").w(180).flex_none().min_h(0).overflow_y_scrollbar().mode("always")
+        .child(v_flex().id("decision-list").w(180).flex_none().min_h(0).overflow_y_scrollbar().mode("always").track_scroll(this.listScroll)
           .children(requests.map(({ id, title }) => div().id(`decision-${id}`).w_full().px(7).py(6).truncate().rounded(5)
             .when(id === this.selected, (item) => item.bg(t.selected))
             .when(!this.busy, (item) => item.cursor_pointer().hover((s) => s.bg(t.hover))
@@ -133,7 +135,7 @@ export class DecisionDialog {
         .child(v_flex().flex_1().min_w(0).min_h(0).gap(9)
           .child(div().flex_none().font_semibold().whitespace_normal().child(request.title))
           .when(Boolean(request.terminal), (pane) => pane.child(div().flex_none().text_size(11).text_color(t.dim).child(request.terminal)))
-          .child(v_flex().id("decision-thread").flex_1().min_h(0).gap(8).overflow_y_scrollbar().mode("always")
+          .child(v_flex().id("decision-thread").flex_1().min_h(0).gap(8).overflow_y_scrollbar().mode("always").track_scroll(this.threadScroll)
             .children(request.messages.map((message) => div().flex_none().p(8).rounded(5).bg(t.raised).whitespace_normal().child(message))))
           .child(Textarea.new(this.input).w_full().flex_none().px(8).py(6).rounded(5).border_1().border_color(t.input))
           .child(h_flex().flex_none().justify_end().gap(6)
