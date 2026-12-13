@@ -1,1 +1,1 @@
-Moved 2026-11-16 to `~/.claude/AGENTS.md`, section "AI application design", so that all agents load it. Edit it there.
+Moved 2026-12-13 to `~/.claude/agent-docs/ai-application-design.md`; `~/.claude/AGENTS.md`, section "AI application design", points to it. Edit it there.
