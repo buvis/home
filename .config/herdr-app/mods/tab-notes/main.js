@@ -461,13 +461,13 @@ export default class Notes extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
   }
 
-  // PRD counts, how far the plan is behind, and what waits for a click. `free`: no action runs,
+  // How far the plan is behind, and what waits for a click. `free`: no action runs,
   // so the buttons show; the chips stay while one runs, so the rows below do not jump.
   facts(t, free) {
-    const at = this.at, { prds, behind, stale, dirty } = this.info ?? { prds: {} };
+    const at = this.at, { behind, stale, dirty } = this.info ?? {};
     // The agent to ask works in this checkout: a tab can hold panes of other repos.
     const local = !at.plan.on, idle = panes().find((p) => p.tab === at.tab && p.terminal && (p.status === "idle" || p.status === "done") && inside(p.cwd, at.plan.root));
-    const parts = Object.entries(prds).filter(([, n]) => n).map(([name, n]) => chip(`${name} ${n}`, name === "backlog" ? t.accent : t.muted));
+    const parts = [];
     // Lines that break the format (docs/worktree-plan.md). The tooltip names them, and the agent repairs them.
     const problems = this.text ? lint(this.text) : [];
     if (stale) parts.push(chip(`${behind} ${behind === 1 ? "commit" : "commits"} since the plan changed`, t.blocked));

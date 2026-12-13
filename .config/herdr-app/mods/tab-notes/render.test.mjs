@@ -47,7 +47,7 @@ test("the panel draws every state of a plan, and every builder it calls is in th
   view.render(cx); // no file found yet
   Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } }, loaded: true });
   view.render(cx); // no plan yet: the hint and the Add field
-  Object.assign(view, { text: TEXT, old: "- old note", info: { prds: { backlog: 2, done: 1 }, behind: 2, stale: true, dirty: true } });
+  Object.assign(view, { text: TEXT, old: "- old note", info: { behind: 2, stale: true, dirty: true } });
   view.render(cx); // rows, chips and their buttons
   view.open.add("notes-row 0 current step");
   view.copied = "notes-row-2";

@@ -401,14 +401,9 @@ test("outside git the plan belongs to the nearest folder with the project-manage
 test("a plan is stale when commits came after its last change, and not while it has an open edit", async () => {
   const { root, git } = repo();
   const plan = await locate(root);
-  for (const [folder, n] of [["backlog", 2], ["done", 1]]) {
-    mkdirSync(join(root, PM, "prds", folder), { recursive: true });
-    for (let i = 0; i < n; i++) writeFileSync(join(root, PM, "prds", folder, `0000${i}-x.md`), "");
-  }
   mkdirSync(join(root, PM, "plans"), { recursive: true });
   writeFileSync(plan.file, ">>> 1. a\n");
   let s = await state(plan);
-  assert.deepEqual(s.prds, { backlog: 2, wip: 0, hold: 0, done: 1 });
   assert.equal(s.stale, false, "a plan that was never committed is new, not stale");
 
   git("add", "-A");

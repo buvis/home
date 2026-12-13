@@ -350,21 +350,19 @@ export async function locate(cwd, on = null) {
 
 // Reads only: no index refresh, so a run never blocks a commit of an agent in the same checkout.
 const STATE = `export GIT_OPTIONAL_LOCKS=0
-for b in backlog wip hold done; do ls -1 ${PM}/prds/$b 2>/dev/null | wc -l; done
 c=$(git log -1 --format=%H -- "$1" 2>/dev/null)
 if [ -n "$c" ]; then git rev-list --count "$c"..HEAD; else echo 0; fi
 git status --porcelain -- "$1" 2>/dev/null | wc -l
 git rev-parse HEAD 2>/dev/null || true`;
 
-// { prds, behind, dirty, head, stale }: PRD files per folder, commits since the plan last changed,
-// whether the plan has uncommitted edits, and HEAD. Stale: commits came after a plan nobody is editing.
+// { behind, dirty, head, stale }: commits since the plan last changed, whether the plan has
+// uncommitted edits, and HEAD. Stale: commits came after a plan nobody is editing.
 export async function state(plan) {
   const out = await sh(STATE, [plan.file], plan.root, plan.on);
   if (out === null) return null;
-  const [backlog, wip, hold, done, behind, dirty, head] = out.split("\n").map((s) => s.trim());
+  const [behind, dirty, head] = out.split("\n").map((s) => s.trim());
   const count = (s) => Number(s) || 0;
-  const info = { prds: { backlog: count(backlog), wip: count(wip), hold: count(hold), done: count(done) },
-    behind: count(behind), dirty: count(dirty) > 0, head: head || null };
+  const info = { behind: count(behind), dirty: count(dirty) > 0, head: head || null };
   return { ...info, stale: info.behind > 0 && !info.dirty };
 }
 
