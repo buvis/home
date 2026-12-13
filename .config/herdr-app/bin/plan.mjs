@@ -26,6 +26,8 @@ plan check             list the faults; exit 1 when there are some
 plan fix               move each ">>>" from behind a marker to before it
 plan done [N]          tick step N (default: the current step); ">>>" moves on
 plan point N           make step N the current one
+                       N is a label ("2") or a line ("L52"); a label that names
+                       several steps is refused with their lines
 plan add "text"        add an open step after the last one`;
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
@@ -37,10 +39,15 @@ if (!where) fail("plan: not inside a project checkout");
 if (!existsSync(where.file)) fail(`plan: no plan at ${where.file} (do not create one unasked)`);
 const text = readFileSync(where.file, "utf8");
 const rows = P.parse(text);
-// A step is addressed by its label ("2" or "2."): the first step that carries it.
+// A step is addressed by its line ("L52") or by its label ("2" or "2."). A label that names
+// more than one step is refused: the caller picks one by its line.
 const find = (n) => {
-  const i = rows.findIndex((r) => r.step && r.label === `${String(n).replace(/\.$/, "")}.`);
-  return i >= 0 ? i : fail(`plan: no step ${n}`);
+  const s = String(n), at = /^L(\d+)$/i.exec(s);
+  if (at) return rows[at[1] - 1]?.step ? at[1] - 1 : fail(`plan: line ${at[1]} is not a step`);
+  const label = `${s.replace(/\.$/, "")}.`;
+  const hits = rows.flatMap((r, i) => (r.step && r.label === label ? [i] : []));
+  if (hits.length > 1) fail(`plan: ${s} names ${hits.length} steps, nothing changed. Use a line:\n${hits.map((i) => `  L${i + 1}  ${rows[i].label} ${rows[i].text.trim()}`).join("\n")}`);
+  return hits.length ? hits[0] : fail(`plan: no step ${n}`);
 };
 const here = () => rows.findIndex((r) => r.here && r.step);
 const save = (next) => {

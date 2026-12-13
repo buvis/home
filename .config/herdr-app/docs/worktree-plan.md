@@ -149,7 +149,10 @@ checkout. It never creates a plan.
 - `add "text"`: adds an open step after the last step.
 
 N is the number of the step, as written (`2`), or its place in the list for a
-bullet. Edit the file by hand only for what the command cannot do, such as
+bullet. Or N is a line, `L52`: step on line 52 of the file. A bullet's place
+repeats below each heading, so a plan can have two steps with label `2`. Then
+`done 2` and `point 2` exit 1, change nothing and list each candidate with its
+line. Repeat the command with that line, for example `done L52`. Edit the file by hand only for what the command cannot do, such as
 details, then run `check`.
 
 ## What Herdr checks

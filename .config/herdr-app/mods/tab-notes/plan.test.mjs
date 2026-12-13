@@ -508,3 +508,24 @@ test("the preview of details reads a pointer inside one line only: a >>> near a 
   // A fence ends at a line of the same marks only: the `~~~` here is code, and so is the prompt after it.
   assert.equal(unpointed("```\n~~~\n>>> a\n```\n>>> b"), "```\n~~~\n>>> a\n```\n\\>\\>\\> b");
 });
+
+test("plan.mjs refuses a label that names two steps, lists their lines, and ticks the step named by its line", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "plan-cli-")));
+  mkdirSync(join(root, PM, "prds"), { recursive: true });
+  mkdirSync(join(root, PM, "plans"), { recursive: true });
+  const file = join(root, PM, "plans/next.md");
+  const body = "# Plan\n\n## Done\n\n- [x] one\n- [x] two\n\n## Later\n\n- [ ] three\n- [ ] four\n";
+  writeFileSync(file, body);
+  const cli = (...a) => spawnSync("node", [new URL("../../bin/plan.mjs", import.meta.url).pathname, ...a], { cwd: root, encoding: "utf8" });
+  for (const c of ["done", "point"]) {
+    const r = cli(c, "2");
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /L6 {2}2\. two/);
+    assert.match(r.stderr, /L11 {2}2\. four/);
+    assert.equal(readFileSync(file, "utf8"), body);
+  }
+  assert.equal(cli("done", "L8").status, 1);
+  assert.equal(cli("done", "L11").status, 0);
+  assert.match(readFileSync(file, "utf8"), /- \[x\] four/);
+  assert.match(readFileSync(file, "utf8"), /- \[x\] two/);
+});
