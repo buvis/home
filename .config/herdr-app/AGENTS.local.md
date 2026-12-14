@@ -26,6 +26,22 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
 - After a Herdr update, the review of what to use is in
   `docs/dev/project-management/reviews/herdr-<version>-opportunities-<date>.md`.
 
+## Scheduled jobs
+
+- Edit `~/.local/.config/herdr-automations/automations.yaml`. Herdr reads the
+  same file through the `~/.config/herdr/plugins/config/dnzzl.automations` link.
+- Run `herdr-automations list` to see jobs and next run times. Run
+  `herdr-automations history` to see results. Read the digest in its Herdr space.
+- For a briefing, open the run in Automations and select **Mark reviewed**.
+  Add feedback for the next run if needed. The review ledger is
+  `~/.local/state/herdr-automations/reviews.json`. The briefing template loads
+  `mods/automations/briefing-hooks.json` to save run copies in
+  `~/.local/state/herdr-automations/archive/` and supply the latest feedback.
+- Use `herdr-automations run <name>` to run a job now. Use
+  `herdr-automations pause <name>` or `herdr-automations resume <name>` to
+  change its schedule state.
+- Check the login service with `launchctl print gui/$(id -u)/dev.dnzzl.herdr-automations`.
+
 ## Clones of shipped mods
 
 Shipped mods are replaced on each start. Edit the `my-*` clone, never the
@@ -35,15 +51,15 @@ shipped mod.
 |---|---|---|
 | `my-space-folders` | `spaces` | Spaces in folders, with their agents: the one list of the sidebar (see "The sidebar") |
 | `my-agents` | `agents` | Runs unseen (`inbox` prop, 0 px block): only the decision inbox and its dialog. Its agents list is not shown |
-| `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab |
+| `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab, hidden-tab counts (`‹ n` / `n ›`, 2026-12-08, as 0.1.21 `tabs`) |
 | `my-pane` | `pane` | Pane header: unfocused headers fade, right-click opens `my-menu` |
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
-| `my-worktree` | `worktree` 0.1.20 | Ring spinner and load errors in notification history. Rebase it on each release |
+| `my-worktree` | `worktree` 0.1.20 | Ring spinner, direct checkout opening, issue branch and agent handoff. Rebase local edits on each release |
 | `my-status`, `my-toast` | `workspace-status`, `toast` | Notification log (below) |
 
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
 and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
-`my-menu`, `my-new-menu` and `runway` open `my-worktree`. Keep this chain when
+`my-menu`, `my-new-menu`, `runway` and `ship-it-issues` open `my-worktree`. Keep this chain when
 you rename or replace one of them.
 
 ## The sidebar
@@ -81,6 +97,15 @@ led to agents that were still at work.
 - The hourglass on a row marks an agent that waits for something else. The
   mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
   count as "needs you". The mark goes when the agent works again.
+- On the macOS rail (76 px) the header has the `+` and a button that unfolds
+  the sidebar. The rail has no other way back: the toggle of `workspace-chrome`
+  is hidden there because the window buttons fill its row.
+- A folder's icon is an emoji or a picture path (`~` or `/` start, ending
+  `.png .svg .ico .jpg .jpeg .gif .webp .bmp`), set in Edit folder (field or
+  the **Image…** picker; asked 2026-12-14). `loadPic` copies it to
+  `.icon-cache/` (`.ico` and `.bmp` become png through `sips`) because
+  `image()` reads only under this folder. An emoji sits on a light tint tile
+  (`#ffffff24`) so that dark emoji show on solarized dark.
 - Do not show the `my-agents` list beside it: the two mods would each set the
   agent order. The priority sort and the "Pinned" group stayed in `my-agents`.
 
@@ -140,12 +165,21 @@ not in a tab note, so that every tab, every agent and the phone see it.
   person uses it, possibly with the panel's editor open. Leaving an edit
   never removes a file (`mods/tab-notes/save.test.mjs`); keep that.
 
+## Updates
+
+- `settings.json` has `"updates": "notify"` (2026-12-08): Herdr offers a download, the person decides. Keep it; the person follows changes through these notices.
+
 ## Keys
 
 - `keys.json` is edited, so Herdr adds no new default keys. Add them by hand.
 - Ctrl-Q opens `mods/prefix` (a tmux-style popup). Its key table is in
   `mods/prefix/main.js`. `m` opens the mods list, `:` the command palette,
   `r` resize mode.
+- Ctrl-Q `f` is focus mode (asked 2026-12-14; the person wants it without
+  Shift). It hides `sidebar`, `ship-it`, `status-row` and `panel`, and a
+  second press shows them again. A block that was hidden before stays hidden.
+  The tab bar stays: it keeps the window buttons clear. The saved list is the
+  shared key `focus.hidden`. Ctrl-Q `F` toggles the right panel.
 - The mods list (`MOD_ITEMS`) is mirrored in `mods/prefix/mod.json`
   `palette`. `node --test mods/prefix/palette.test.mjs` fails when they drift.
 - Agent's note, 2026-11-24. `keys.json` holds no direct shortcut that opens a
@@ -256,13 +290,14 @@ panel in each space you touched.
   after `hmod-merge --auto`, so an unattended merge that breaks an edit fails
   the step. A mod's own update prompt goes around the merge lanes: turn its
   check off (walkthrough: `check: false` in `view.js`).
-- Agent's note, 2026-12-01. Revive resumes only terminals with `revive.*`
-  labels. After a reboot, most terminals had none. To recover: each
-  terminal's `herdr.context` label starts with its last Claude session id
-  (`claude --resume <id>`). Codex tabs: match `~/.codex/sessions` rollouts by
-  cwd and first message (`codex resume <id>`). Then run `revive.mjs adopt`
-  to record running Claude sessions. Codex only records after its hooks are
-  trusted ("Hooks need review" at start).
+- Agent's note, 2026-12-01. Core 0.1.23 automatically restarts kept programs
+  that support OSC 7577 (Pi does); Claude/Codex recovery still needs Revive's
+  `revive.*` labels. After the reboot, most Claude/Codex terminals had none.
+  To recover: each terminal's `herdr.context` label starts with its last
+  Claude session id (`claude --resume <id>`). Codex tabs: match
+  `~/.codex/sessions` rollouts by cwd and first message (`codex resume <id>`).
+  Then run `revive.mjs adopt` to record running Claude sessions. Codex only
+  records after its hooks are trusted ("Hooks need review" at start).
   Safety net: the `muster` mod (hidden float in `layouts/buvis.json`) runs
   `revive.mjs adopt` every 10 minutes while the window shows, so a Claude
   session the hook missed is recorded soon after it starts. Each catch posts
