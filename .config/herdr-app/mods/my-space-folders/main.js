@@ -315,6 +315,8 @@ export default class Spaces extends View {
     } catch { this.folded = new Set(); }
     this.seen = [];
     this.focusSpace = null;
+    this.focusFolder = null; // { machine, id }: only that folder shows
+    this.hoveredFolder = null;
     this.hoveredSpace = null;
     this.ag = null; // the agents at the last render (see agentState)
     this.order = []; // their addresses as the list shows them, for agent.next and agent.prev
@@ -851,7 +853,15 @@ export default class Spaces extends View {
     localStorage.setItem("hide.busy", this.hideBusy ? "1" : "0");
   }
 
+  // Only one folder of spaces shows, open; again to show all.
+  toggleFolderFocus(machine, id) {
+    const same = this.focusFolder?.id === id && (this.focusFolder.machine ?? null) === (machine ?? null);
+    this.focusFolder = same ? null : { machine: machine ?? null, id };
+    this.focusSpace = null;
+  }
+
   toggleFocus(id) {
+    this.focusFolder = null;
     this.focusSpace = this.focusSpace === id ? null : id ?? null;
     if (this.focusSpace && !spaces().some((s) => s.id === id && s.active)) run("space.select", { id });
   }
@@ -1259,7 +1269,8 @@ export default class Spaces extends View {
       return away ? [] : collapsed ? [this.compact(r, t)] : [this.row(r, t, mine), ...this.agentRows(r, t, mine)];
     };
     const f = folders(machine);
-    const { list } = f, ps = panes();
+    const ps = panes();
+    const list = this.focusFolder ? f.list.filter((x) => x.id === this.focusFolder.id) : f.list;
     let parent = null;
     const placed = rows.map((r) => {
 
@@ -1277,7 +1288,7 @@ export default class Spaces extends View {
         const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
         if (f.id === AUTOMATIONS.id && !counted.length) return [];
         // A search looks into a folded folder.
-        const open = this.query ? { ...f, folded: false } : f, away = hidden || open.folded;
+        const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || open.folded;
 
         return [
           ...(hidden || this.bare(counted) ? [] : [this.folderHead(open, n, machine, counted, t, collapsed, nested)]),
@@ -1285,13 +1296,14 @@ export default class Spaces extends View {
           ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
         ];
       }),
-      ...placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden)),
+      ...(this.focusFolder ? [] : placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden))),
     ];
   }
 
   folderHead(f, n, machine, inside, t, collapsed, nested = false) {
     const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
     const target = this.pressed !== null && this.overFolder === f.id;
+    const inFocus = this.focusFolder?.id === f.id && (this.focusFolder.machine ?? null) === (machine ?? null);
     // A folder dragged over this one: a line where it would go, as for spaces.
     const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
     // As tall as a space's row, with an 18px tile where a space has its avatar.
@@ -1303,6 +1315,11 @@ export default class Spaces extends View {
       .when(Boolean(aimed), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
         .when(moving.index < n, (line) => line.bottom(0)).when(moving.index > n, (line) => line.top(0))))
       .on_mouse_down("left", () => { this.moving = { machine, id: f.id, index: n }; this.overMove = f.id; })
+      .on_hover((over, cx) => {
+        if (over) this.hoveredFolder = f.id;
+        else if (this.hoveredFolder === f.id) this.hoveredFolder = null;
+        cx.notify();
+      })
       .on_mouse_move((_e, cx) => {
 
         if (this.pressed !== null && this.overFolder !== f.id) { this.overFolder = f.id; this.over = null; cx.notify(); }
@@ -1337,6 +1354,13 @@ export default class Spaces extends View {
       // Folded, it still says when something in it is running (not with the filter on) or needs you.
       .when(f.folded && status === "working" && !this.hideBusy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
+      .when(inFocus || this.hoveredFolder === f.id, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+        .text_color(inFocus ? t.accent : t.dim)
+        .hover((s) => s.bg(t.raised).text_color(t.foreground))
+        .tooltip(inFocus ? "Show all folders" : `Focus ${f.name}`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFolderFocus(machine, f.id); cx.notify(); })
+        .child(svg("mods/my-space-folders/focus.svg").size(14))))
       .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
       .child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
@@ -1474,6 +1498,11 @@ export default class Spaces extends View {
   grouped(t, collapsed, seen = []) {
     const all = terminals(), rowsInOrder = this.ordered(automationNames(all));
     const ordered = this.sift(focusRows(rowsInOrder, this.focusSpace), all);
+    if (this.focusFolder) {
+      const { machine } = this.focusFolder;
+
+      return this.foldered(ordered.filter((r) => (r.w.machine ?? null) === machine), machine, t, collapsed, { seen });
+    }
     if (this.focusSpace) {
       const anchor = ordered.find((r) => r.w.id === this.focusSpace);
       return anchor ? this.foldered(ordered, anchor.w.machine ?? null, t, collapsed, { seen }) : [];
@@ -1645,6 +1674,7 @@ export default class Spaces extends View {
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
     if (this.focusSpace && !ids.has(this.focusSpace)) this.focusSpace = null;
+    if (this.focusFolder && !folders(this.focusFolder.machine).list.some((x) => x.id === this.focusFolder.id)) this.focusFolder = null;
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
@@ -1687,7 +1717,7 @@ export default class Spaces extends View {
       .on_click((_e, cx) => { this.toggleFilter(); cx.notify(); })
       .child(svg("mods/my-space-folders/filter.svg").size(14))
       .when(this.hideBusy && this.hidden > 0, el => el.child(String(this.hidden)));
-    const exitFocus = () => button("focus-exit", "x", (_e, cx) => { this.toggleFocus(this.focusSpace); cx.notify(); })
+    const exitFocus = () => button("focus-exit", "x", (_e, cx) => { this.focusFolder ? this.toggleFolderFocus(this.focusFolder.machine, this.focusFolder.id) : this.toggleFocus(this.focusSpace); cx.notify(); })
       .text_color(t.accent).cursor_pointer().tooltip("Show all spaces");
 
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
@@ -1695,7 +1725,7 @@ export default class Spaces extends View {
         .when(!collapsed, el => el.child(search))
         .child(h_flex().gap(2)
           .when(!collapsed, el => el.child(filter))
-          .when(Boolean(this.focusSpace), el => el.child(exitFocus()))
+          .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(exitFocus()))
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.
