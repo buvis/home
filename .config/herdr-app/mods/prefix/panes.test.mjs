@@ -32,7 +32,7 @@ const modules = {
   "gpui-base": "export { div as h_flex, div as v_flex } from 'gpui-kit';",
   herdr: `export const { props, panes, terminals, theme, home, closeOverlay, openOverlay, run } = globalThis.paneTest;
     export const keys = () => [];
-    export const exec = null, hc = null, notify = null, window = null,
+    export const exec = null, hc = null, notify = null, window = null, layout = null,
       spaces = null, shared = null, setShared = null, focused = null, readTextFile = null, appHome = null;`,
 };
 const hooks = registerHooks({

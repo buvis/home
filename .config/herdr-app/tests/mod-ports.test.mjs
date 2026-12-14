@@ -27,7 +27,7 @@ function element(kind) {
 }
 const functions = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme",
   "shared", "setShared", "setAgentOrder", "openOverlay", "closeOverlay", "props", "window",
-  "layout", "layoutOptions", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "home",
+  "layout", "layoutOptions", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "pickFiles", "home",
   "nextCommand", "appHome", "checking", "keys", "notify", "knownAgents"];
 globalThis.modPortTest = {
   element,
@@ -55,7 +55,7 @@ const modules = {
     export const InputState = { new(given = {}) {
       let text = given.value ?? "";
       const on = {};
-      return { value: () => text, set_value: value => { text = value; }, on: (name, fn) => { on[name] = fn; }, focus() {}, blur() {},
+      return { value: () => text, set_value: value => { text = value; }, on: (name, fn) => { on[name] = fn; }, focus() {}, blur() {}, set_selected_range() {},
         fire: (name, cx) => on[name]?.({}, cx) };
     } };
     export const Textarea = { new: () => v_flex().id("reply-input") };
@@ -118,7 +118,7 @@ test("narrow tab bars keep the active tab and new-tab button reachable", () => {
   data.spaces = [{ active: true, tabs: [{ id: "tb1" }, { id: "tb2", active: true }] }];
   const tabs = start(Tabs);
   const scrolled = [];
-  tabs.scroll = { scroll_to_item: index => scrolled.push(index) };
+  tabs.scroll = { viewport_size: () => ({ width: 250 }), scroll_to_item: index => scrolled.push(index) };
   let root = tabs.render();
   assert.deepEqual(scrolled, [1]);
   root.events.on_size_change({ width: 250 }, cx);
@@ -132,6 +132,30 @@ test("narrow tab bars keep the active tab and new-tab button reachable", () => {
   assert.deepEqual(calls.at(-1), ["run", "layout.show", { id: "panel" }]);
   root.events.on_size_change({ width: 760 }, cx);
   assert.match(text(find(tabs.render(), "panel-projects")), /Projects/);
+});
+
+test("focus mode hides the right panel buttons and defers restoring a space's panel", () => {
+  data.spaces = [{ id: "s1", active: true, tabs: [] }];
+  data.layout = { children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "projects" }] }] };
+  stored.panels = JSON.stringify({ s2: "automations" });
+  const tabs = start(Tabs);
+  let root = tabs.render();
+  assert.ok(find(root, "panel-projects"));
+  assert.ok(find(root, "panel-automations"));
+
+  data.shared["focus.hidden"] = [];
+  data.spaces = [{ id: "s2", active: true, tabs: [] }];
+  root = tabs.render();
+  assert.equal(find(root, "panel-projects"), undefined);
+  assert.equal(find(root, "panel-automations"), undefined);
+  assert.ok(find(root, "tab-new"));
+  assert.equal(calls.some(([kind]) => kind === "run"), false);
+
+  data.shared["focus.hidden"] = null;
+  root = tabs.render();
+  assert.ok(find(root, "panel-projects"));
+  assert.ok(find(root, "panel-automations"));
+  assert.deepEqual(calls.at(-1), ["run", "layout.show", { id: "panel" }]);
 });
 
 test("a manual helper fold survives reload and yields temporarily to blocked helpers", () => {
@@ -622,6 +646,17 @@ test("a space's one agent shows on the space's row, several get rows of their ow
   assert.ok(find(root, "agent-t3"));
   assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t2", "t3"]);
 });
+test("working agents show elapsed time where the core provides a start time", () => {
+  const since = Date.now() - 49 * 60 * 60 * 1000;
+  const { root } = sidebar([
+    agent("t1", "s1", "tb1", "working", since),
+    agent("t2", "s2", "tb2", "working", since),
+    agent("t3", "s2", "tb3", "working", null),
+  ]);
+  assert.match(text(find(root, "marks-t1")), /2d/);
+  assert.match(text(find(root, "agent-t2")), /2d/);
+  assert.equal(text(find(root, "agent-t3")).trim(), "tb3");
+});
 test("the walk goes to the agent that has waited longest, and the header does not count the agents that need you", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 50), agent("t4", "s3", "tb4", "done", 20)]);
   assert.equal(find(root, "agents-attend"), undefined);
@@ -720,15 +755,23 @@ test("a right-click pins an agent, and a pinned agent stays in view with the fil
   // Neither click reaches the space's row: its menu does not open.
   assert.equal(stopped, 2);
 });
-test("a right-click on a space's git counts is the space's, not its agent's pin", () => {
+test("the sidebar keeps repo labels and branch search without displaying commit counts", () => {
   const { view } = sidebar([agent("t4", "s3", "tb4", "idle", 4)]);
   data.spaces[2].folder = "/repo";
-  view.git = { '[null,"/repo"]': { name: "gamma", repo: "r", linked: false, ahead: 2, behind: 0 } };
+  view.git = { '[null,"/repo"]': { name: "my-repo", branch: "topic", repo: "r", linked: false, ahead: 2, behind: 3 } };
   const row = find(view.render(), "space-s3");
-  assert.match(text(row), /↑2/);
-  assert.doesNotMatch(text(find(row, "marks-t4")), /↑2/);
+  assert.match(text(row), /my-repo/);
+  assert.doesNotMatch(text(row), /topic|[↑↓]/);
+  assert.ok(find(type(view, "topic"), "space-s3"));
 });
 const type = (view, words) => { view.search.set_value(words); view.search.fire("change", cx); return view.render(); };
+test("folder headings keep the add button and omit the space count", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder" }], of: { s1: "f1" } } };
+  const { root } = sidebar([]);
+  const heading = find(root, "folder-f1");
+  assert.equal(text(heading).trim(), "Folder +");
+  assert.ok(find(heading, "folder-add-f1"));
+});
 const three = () => sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
 test("the search shows a space that has the typed words with all its agents, and nothing else", () => {
   const { view, root } = three();
@@ -753,6 +796,72 @@ test("the search shows an agent that has the typed words, in its space, without 
     assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t3"], words);
   }
 });
+test("a folder's emoji is saved separately from its name and replaces its icon on the rail and in the sidebar", () => {
+  const folder = { id: "lab", name: "Lab", folded: true, color: "red" };
+  const automations = { id: "automations", name: "Automations", folded: false };
+  data.shared["space-folders"] = { "": { list: [folder, automations], of: {} } };
+  data.props = { edit: folder.id, overlay: "editor" };
+  let saved;
+  data.exec = async (_program, args) => { saved = JSON.parse(args.at(-1)); };
+
+  const editor = start(Folders);
+  assert.match(text(editor.render()), /Icon \(emoji or image\)/);
+  editor.icon.set_value("  👩🏽‍🔬  ");
+  editor.icon.fire("submit");
+  assert.deepEqual(saved.list, [{ ...folder, icon: "👩🏽‍🔬", path: null, match: null }, automations]);
+
+  const reopened = start(Folders);
+  assert.equal(reopened.icon.value(), "👩🏽‍🔬");
+  data.props = {};
+  const sidebar = start(Folders);
+  const header = (collapsed) => sidebar.folderHead(saved.list[0], 0, null, [], data.theme, collapsed);
+  assert.match(text(header(false)), /👩🏽‍🔬.*Lab/);
+  assert.equal(text(header(true)), "👩🏽‍🔬");
+  const hasDefaultIcon = (row) => walk(row).some(node => node.styles.asset?.[0] === "mods/workspace-chrome/folder.svg");
+  assert.equal(hasDefaultIcon(header(false)), false);
+
+  reopened.icon.set_value(" ");
+  reopened.saveFolder();
+  assert.equal(saved.list[0].icon, null);
+  assert.equal(hasDefaultIcon(header(true)), true);
+  assert.equal(hasDefaultIcon(sidebar.folderHead(folder, 0, null, [], data.theme, false)), true);
+});
+
+test("the focus button shows the checkout and its worktree, and the header restores folder folds", () => {
+  const { view } = three();
+  data.spaces[0].active = false;
+  data.spaces[1].active = true;
+  data.spaces[0].folder = "/repo";
+  data.spaces[2].folder = "/tree";
+  view.git = { '[null,"/repo"]': { name: "repo", repo: "r", linked: false }, '[null,"/tree"]': { name: "repo", repo: "r", linked: true } };
+  const click = (id) => find(view.render(), id).events.on_click(null, { ...cx, stop_propagation() {} });
+  const hover = (over) => find(view.render(), "space-s1").events.on_hover(over, cx);
+  assert.equal(find(view.render(), "focus-s1"), undefined);
+  hover(true);
+  assert.ok(find(view.render(), "focus-s1"));
+  assert.equal(find(view.render(), "focus-s2"), undefined);
+  hover(false);
+  assert.equal(find(view.render(), "focus-s1"), undefined);
+  hover(true);
+  click("focus-s1");
+  hover(false);
+  assert.ok(find(view.render(), "focus-s1"));
+  assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "space.select", { id: "s1" }]);
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Parked", folded: true }], of: { s1: "f1" } } };
+  view.toggleFilter();
+  const focused = view.render();
+  assert.ok(find(focused, "space-s1"));
+  assert.ok(find(focused, "space-s3"));
+  assert.equal(find(focused, "space-s2"), undefined);
+  assert.equal(find(focused, "folder-f1"), undefined);
+  view.toggleFilter();
+  click("focus-exit");
+  const restored = view.render();
+  assert.ok(find(restored, "space-s2"));
+  assert.ok(find(restored, "folder-f1"));
+  assert.equal(find(restored, "space-s1"), undefined);
+});
+
 test("the search looks into a folded folder, finds spaces by their folder's name, and takes away a folder without a match", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Parked", folded: true }], of: { s2: "f1" } } };
   const { view, root } = three();
@@ -880,7 +989,7 @@ test("the filter keeps an agent at work whose helper is blocked", () => {
   });
   assert.ok(find(root, "agent-t2"));
 });
-test("an agent that waits for something else shows its note and does not count, until it works again", () => {
+test("a waiting agent shows its note only on the hourglass and stays out of the walk until it works again", () => {
   const labels = [];
   const waiting = agent("t2", "s2", "tb2", "done", 2);
   const { view, root } = sidebar([waiting], {
@@ -889,10 +998,12 @@ test("an agent that waits for something else shows its note and does not count, 
   });
   view.attend();
   assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
-  assert.match(text(find(root, "space-s2")), /PR 252/);
+  const row = find(root, "space-s2");
+  assert.doesNotMatch(text(row), /PR 252/);
+  assert.match(find(row, "wait-t2").styles.tooltip[0], /PR 252/);
   assert.deepEqual(labels, []);
   waiting.status = "working";
-  view.render();
+  assert.equal(find(view.render(), "wait-t2"), undefined);
   view.render();
   assert.deepEqual(labels, [["label", "t2", "buvis.waiting="]]);
   // The mark is still there (the removal failed): the next turn of work tries again.
@@ -901,6 +1012,14 @@ test("an agent that waits for something else shows its note and does not count, 
   waiting.status = "working";
   view.render();
   assert.equal(labels.length, 2);
+});
+test("a waiting agent with its own row also keeps the note on the hourglass", () => {
+  const { root } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "idle", 3)], {
+    terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
+  });
+  const row = find(root, "agent-t2");
+  assert.doesNotMatch(text(row), /PR 252/);
+  assert.match(find(row, "wait-t2").styles.tooltip[0], /PR 252/);
 });
 test("a space let go on another space's agent row lands as on that space, not out of its folder", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
@@ -921,6 +1040,16 @@ test("with only the agent in front in need, the walk says that no other agent ne
   view.attend();
   assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
 });
+test("the focus button stays at the end of a space row with a waiting agent", () => {
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "idle", 2)], {
+    terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
+  });
+  find(root, "space-s2").events.on_hover(true, cx);
+  const row = find(view.render(), "space-s2").kids[0];
+  assert.ok(find(row, "wait-t2"));
+  assert.equal(row.kids.at(-1), find(row, "focus-s2"));
+});
+
 test("the pointer on an agent offers to make it wait, but not while it works", () => {
   const { view } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t4", "s3", "tb4", "done", 3)]);
   view.hovered = "t1";

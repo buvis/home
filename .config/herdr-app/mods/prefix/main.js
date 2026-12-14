@@ -2,7 +2,7 @@
 // keyboard and shows the shortcuts. "m" opens the mods menu; "r" enters resize mode.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, run, theme } from "herdr";
+import { closeOverlay, layout, openOverlay, props, run, setShared, shared, theme } from "herdr";
 
 const open = (name) => ["mod.open", { name }];
 // An action that opens a mod with props, which mod.open cannot pass.
@@ -14,6 +14,27 @@ const BROWSE = ["pane.split", { direction: "right", argv: ["/Users/bob/.config/h
 const SIDEBAR_SEARCH = [["layout.show", { id: "sidebar" }], ["my-space-folders.search"]];
 const MODS = "mods";
 const RESIZE = "resize";
+const FOCUS = "focus";
+// Focus mode: only the terminals stay (the tab bar stays: it keeps the window buttons clear). Blocks hidden by it are shown again on exit;
+// blocks that were already hidden stay hidden.
+const FOCUS_BLOCKS = ["sidebar", "ship-it", "status-row", "panel"];
+const findNode = (node, id) => {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) { const f = findNode(child, id); if (f) return f; }
+  return null;
+};
+function toggleFocus() {
+  const saved = shared("focus.hidden");
+  if (Array.isArray(saved)) {
+    for (const id of saved) run("layout.show", { id });
+    setShared("focus.hidden", null);
+    return;
+  }
+  const tree = layout();
+  const shown = FOCUS_BLOCKS.filter((id) => findNode(tree, id) && !findNode(tree, id).hidden);
+  setShared("focus.hidden", shown);
+  for (const id of shown) run("layout.hide", { id });
+}
 const DIRECTIONS = { h: "left", j: "down", k: "up", l: "right" };
 const RESIZE_KEYS = new Map(Object.entries(DIRECTIONS).flatMap(([key, direction]) =>
   [[key, direction], [direction, direction]]));
@@ -50,7 +71,8 @@ const COLUMNS = [
     ]],
     ["View", [
       [["b"], "sidebar", ["layout.toggle", { id: "sidebar" }]],
-      [["f"], "panel", ["layout.toggle", { id: "panel" }]],
+      [["f"], "focus mode", FOCUS],
+      [["F"], "panel", ["layout.toggle", { id: "panel" }]],
       [["L"], "layout", ["layout.switch"]],
       [["."], "settings", ["app.settings"]],
     ]],
@@ -130,7 +152,8 @@ export default class Prefix extends View {
       return;
     }
     closeOverlay(props().overlay);
-    if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
+    if (hit === FOCUS) toggleFocus();
+    else if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
     else if (hit) for (const [name, args] of Array.isArray(hit[0]) ? hit : [hit]) run(name, args ?? {});
   }
 

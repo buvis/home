@@ -13,6 +13,16 @@
 export const WAITING = "buvis.waiting";
 export const NO_NOTE = "-";
 
+// The scheduler writes machine-local space IDs into its terminal labels.
+export function automationNames(terminals) {
+  const names = new Map();
+  for (const { address, labels } of terminals) {
+    const space = labels?.["herdr.space"], name = labels?.automation;
+    if (space && name) names.set(address.slice(0, address.lastIndexOf("/") + 1) + space, name);
+  }
+  return names;
+}
+
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 export const urgent = (statuses) => statuses.reduce((top, s) => ((RANK[s] ?? 0) > (RANK[top] ?? 0) ? s : top), null);
 
