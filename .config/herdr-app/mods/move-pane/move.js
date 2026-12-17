@@ -1,8 +1,4 @@
-// Moves a running terminal to another tab (any space on this computer) or to a NEW tab
-// in a space: park, select, keep. Pure logic with injected I/O (no imports), so Node can
-// test it. Destination is `{ tab }` (existing tab, keep "right") or `{ space }` (new tab:
-// keep without `place` opens one in the focused space). Both proven by spike2.mjs.
-
+// Park the terminal, then let Herdr adopt it from its destination labels.
 export const POLL_MS = 100;
 export const TIMEOUT_MS = 5000;
 
@@ -22,10 +18,24 @@ async function waitFor(done, io) {
 const paneOf = (io, terminal) => io.panes().find((p) => p.terminal === terminal);
 const spaceOfTab = (io, tab) => io.spaces().find((s) => (s.tabs ?? []).some((t) => t.id === tab));
 
-async function recover(terminal, io) {
-  await io.run("terminal.keep", { terminal });
-  if (await waitFor(() => paneOf(io, terminal), io)) throw new Error("Could not place the terminal there; it is in a new tab");
-  throw new Error(`Terminal ${terminal} runs without a pane. Run: herdr-app do terminal.keep --terminal ${terminal}`);
+function labelsFor(terminal, space, tab) {
+  return ["label", terminal, `herdr.space=${space}`, `herdr.tab=${tab}`];
+}
+
+async function label(args, io) {
+  const result = await io.hc(args);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "Core rejected terminal labels");
+}
+
+async function restore({ terminal, pane, from }, io) {
+  const args = labelsFor(terminal, from.id, pane.tab);
+  try {
+    await label(args, io);
+    if (await waitFor(() => paneOf(io, terminal)?.tab === pane.tab, io)) return "Restored the source tab";
+  } catch (error) {
+    return `Recovery failed (${error.message}). Run hc ${args.join(" ")}`;
+  }
+  return `Source tab did not reappear. Run hc ${args.join(" ")}`;
 }
 
 const REMOTE = "Moves to or from another machine are not supported";
@@ -52,19 +62,27 @@ export async function movePane({ terminal, tab, space }, io) {
   try {
     await io.run("terminal.park", { terminal });
     if (!(await waitFor(() => !paneOf(io, terminal), io))) throw new Error("Terminal did not leave its tab; nothing moved");
-    if (tab) {
-      await io.run("tab.select", { id: tab });
-      if (io.focused()?.tab !== tab) return await recover(terminal, io);
-    } else if (io.focused()?.space !== to.id) {
-      await io.run("space.select", { id: to.id });
-      if (io.focused()?.space !== to.id) return await recover(terminal, io);
+    let landed;
+    const targetTab = tab ?? `move-${pane.pane}-${Date.now().toString(36)}`;
+    try {
+      const current = io.spaces().find((s) => s.id === to.id);
+      if (!current || (tab && !current.tabs.some((t) => t.id === tab))) {
+        throw new Error("Destination closed during the move");
+      }
+      await label(labelsFor(terminal, to.id, targetTab), io);
+      if (!(await waitFor(() => paneOf(io, terminal), io))) {
+        throw new Error("Destination did not adopt the terminal");
+      }
+      landed = paneOf(io, terminal);
+      if (landed.tab !== targetTab || spaceOfTab(io, landed.tab)?.id !== to.id) {
+        throw new Error("Terminal landed outside the chosen destination");
+      }
+    } catch (error) {
+      if (paneOf(io, terminal)) throw error;
+      const recovery = await restore({ terminal, pane, from }, io);
+      throw new Error(`${error.message}. ${recovery}`);
     }
-    await io.run("terminal.keep", tab ? { terminal, place: "right" } : { terminal });
-    if (!(await waitFor(() => paneOf(io, terminal), io))) return await recover(terminal, io);
-    const landed = paneOf(io, terminal);
-    if (tab ? landed.tab !== tab : spaceOfTab(io, landed.tab)?.id !== to.id) {
-      throw new Error(tab ? "Terminal landed in another tab" : "Terminal landed in another space");
-    }
+    await io.run("pane.focus", { terminal });
     return { pane: landed.pane, tab: landed.tab, space: to.id };
   } finally {
     busy = false;

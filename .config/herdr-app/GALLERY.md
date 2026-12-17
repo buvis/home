@@ -22,7 +22,7 @@ since 2026-11-24 by name from the command palette (Ctrl-Q `:`).
 
 | Mod folder | Source (gallery owner/repo, path) | Key | Local edits and notes |
 |---|---|---|---|
-| revive | dmazlum/herdr-revive 0.5.0 | Ctrl-Q `m` `r` | `revive.mjs install` not run yet: it edits ~/.claude/settings.json, ~/.codex/hooks.json and the bash login file. Its dialog needs node on Herdr's PATH (see Setup). |
+| revive | dmazlum/herdr-revive 0.14.2 (`d6c83e9`) | Ctrl-Q `m` `r` | Update with `bin/hmod-merge revive` to keep the shared spinner and existing hooks. For hook setup on this machine, use `node mods/revive/revive.mjs install --no-codex` in place of the dialog's **Install** action. |
 | reviewer | vytasgavelis/herdr-reviewer 0.4.0 | Changes slot (`changes` child of `panel-body`); no `mod:reviewer` keys, the panel's buttons do it | Inline diff comments sent to the space's agent with `hc send`. Lost the slot to ship-it-changes on 2026-11-08, got it back on 2026-11-09 (its agent comments are the point; ship-it-changes only fed the strip's file count). hmod can't link it (`cloned_from: changes`). |
 | obsidian | cunderw/herdr-obsidian | Ctrl-Q `m` `o` popup, Ctrl-Q `m` `O` panel | `obsidian.json` sets vault `~/bim`, editor nvim. mod:obsidian: ctrl-j/k, alt-enter send, cmd-s/ctrl-s save. PDF export needs two third-party bundles that are NOT in dotfiles (the repo is public; `.gitignore` lists them). On a new machine: `cd mods/obsidian/pdf && npm install && bun build convert.src.mjs --target node --outfile convert.mjs`, then `npm install --no-save mermaid && cp node_modules/mermaid/dist/mermaid.min.js .` (Mermaid diagrams print as source text without it). |
 | markdown-panel | jlopezlira/herdr-kanso, markdown-panel/mods/markdown-panel | Ctrl-Q `m` `m` | Kanso Markdown `.md` handler app not installed. |
@@ -39,10 +39,18 @@ since 2026-11-24 by name from the command palette (Ctrl-Q `:`).
 | filetree + file-icons | cybertron288/herdr-mods, filetree/mods/{filetree,file-icons} | Files slot; Ctrl-Q `f` toggles the panel | `files` child of `panel-body` now shows filetree (file-icons is its icon store). config.json `open` -> `bin/open-in-nvim {path}` (double-click opens the file in nvim, split right), so hmod shows it Edited locally. Optional Claude Code hook (`bridge.ts`, bun) not registered. Runs git, sh, find, stat, du, open; reads `~/.local/state/herdr-filetree/activity.jsonl`. In dotfiles since 2026-11-09 with the upstream MIT `LICENSE`, `LICENSE-claude-code-filetree` (the port's source) and `LICENSE-lucide` added. |
 | file-picker | arjunmahishi/herdr-file-picker | Ctrl-Q `o` | `file-picker.json`: Enter opens the file in nvim (right split), ctrl-d git diff popup. picker.js lines 82 and 101: `/bin/sh -c` -> `-lc`, so the fzf and action shells read `~/.profile` (mise shims) whatever PATH herdr-core holds; hmod shows it Edited locally, redo after an update. Not in dotfiles (only `file-picker.json` is): the upstream repo has no license, so the code is not redistributable; reinstall with hmod. |
 | tab-notes | unknown (not in ashrodan/ship-it; hmod can't link it) | Notes child of `panel-body` | The worktree plan of the focused pane's checkout (`docs/dev/project-management/plans/next-<branch>.md`); see `AGENTS.local.md`, "Worktree plans". Outside a project: per-tab notes in `~/.config/herdr-app/tab-notes/` (gitignored). Ships `LICENSE-lucide`. |
+| automations | DnzzL/herdr-automations v0.14.0 (`05e4629`), `app/mods/automations` | Automations button beside Projects | Uses the source-built scheduler CLI and `hc`. `mods/automations/scheduler-machine-scope.patch` adds opt-in **All machines** dispatch and per-machine history. Polls only while Herdr is visible. Failures go to the alert log and missed runs appear in the inbox. For the three briefing jobs, keep runs in the inbox until explicitly reviewed. The `herdr-web-briefing` template loads `mods/automations/briefing-hooks.json` to save reports by run ID and give later runs the latest feedback. MIT license included. |
 | harpoon | ryanthedev/herdr-harpoon (`acf48b4`), added 2026-12-05 | Ctrl-Q `g`, palette "Harpoon" | Numbered marks: `a` marks what has focus, `1`-`9` jump across spaces and tabs. One list in shared `harpoon.marks`. Unedited (hmod lane), so no license copy in the folder (MIT upstream). Audit 2026-12-05 (every file read): no programs, no network, no files. |
 | agent-summary | iankressin/herdr-agent-summary (`8d32d78`), added 2026-12-05 | Ctrl-Q `A`, palette "Agent summary" (upstream's cmd-shift-u is not bound) | What each agent did since the last open. Each open with something new makes one Claude Haiku call (tools off) and sends up to 4,000 characters of terminal text per changed agent. Local edits, kept by `node --test tests/agent-summary-local.test.mjs`: `main.js` starts `bin/run-claude-pat` in place of `claude`, and shows the shared ring in place of braille frames; upstream MIT `LICENSE` added. Left as upstream: a failed call shows in the dialog and does not go to the alert log. State: `data/agent-summary/last.json` holds the summaries; never add it to dotfiles. Audit 2026-12-05 (every file read): runs `hc get`, `hc read` and claude; no download. |
 | jig-keep-awake | ClawdBuilder/jig-herdr-gallery (`d83fc37`), `jig-keep-awake/mods/jig-keep-awake`, added 2026-12-05 | Ctrl-Q `K` opens its popup (upstream's ctrl-shift-alt-k is not bound) | Holds the Mac awake with `caffeinate -i -w <Herdr pid>`: Off (the default), On, or While agents work (plus 5 minutes). Runs as the 0 px floating block `keep-awake` in `layouts/buvis.json`; the popup needs props, so `mods/prefix` opens it with `openOverlay` (its `OVERLAY` action). **The screen must be able to sleep** (the person's condition, burn-in): `config.json` says `"display": false`, kept by `node --test tests/jig-keep-awake-local.test.mjs`. Do not turn "Keep screen on" on. It ticks while the window is hidden on purpose, like `pager`. It writes `jig-keep-awake.stop` and `jig-keep-awake.helper.json` in this home; never add them to dotfiles. Upstream Apache-2.0 `LICENSE` added. Audit 2026-12-05 (every file read): runs sh, ps, pgrep, kill, pkill and caffeinate; no network. |
 | walkthrough | dmazlum/herdr-walkthrough 0.10.0 (8d35fd1), added 2026-11-24 | Ctrl-Q `m` `w`, palette "Walkthrough" (upstream's cmd-shift-k is not bound) | A model orders a diff into steps and explains each (Uncommitted, Staged, Branch, Commit, Pull request); it explains, it does not judge. Local edits, kept by `node --test tests/walkthrough-local.test.mjs`: `engine.js` `programOf` starts `bin/run-claude-pat` (claude with the setup token; a bare `claude` from Herdr has no token and its OAuth login expires); `view.js` shows the shared ring in its 5 busy states (helper `ring`) and turns the mod's own update check off (`check: false` to `updater`); upstream MIT `LICENSE` added. Not installed: the "Last turn" hooks (the agent sandbox cannot write `~/.herdr`, and each prompt would snapshot the tree); Record stays off. On Generate it sends the diff, untracked files up to 1 MB, and up to 6,000 characters of the prompts typed to Claude, pi and codex in that repo (read from `~/.claude/projects`, `~/.pi`, `~/.codex`) to the model. The Pull request tab needs `gh` and GitHub. Its own update check is off since 2026-11-25: its strip handed out a "Copy prompt", and an agent that follows it replaces the folder and drops the edits. Updates come through sysup: `hmod-merge --auto` stops at the first update (hmod's first-update review: run `bin/hmod-merge walkthrough` by hand), at a conflict and at a failed check; later it merges unattended, and sysup then runs the test. State: `~/.herdr/walkthrough/`. Audit 2026-11-24 (every file read): no download, no config edit; `find "$@"` in `lib/sources.js:188` and `hooks/turn.sh:47` reads an untracked file name that starts with `-` as an option (Last turn flows only). |
+
+The `my-space-folders` sidebar groups labeled scheduler runs from all machines
+under **Automations**. Drag its header among local folders to change its saved
+position. Right-click it to set a color, edit the folder, or open a space there.
+Unnamed scheduler spaces show the automation's name.
+Hover over a space to show its focus button. Click it to show only that space
+and its open Git worktrees. The × in the sidebar header restores the full list.
 
 Installed by another session the same evening, not through this ledger:
 ship-it, ship-it-changes, ship-it-file, ship-it-prs, ship-it-review
@@ -87,11 +95,13 @@ commit, uses the configured worktree directory for new checkouts, and focuses
 an existing matching agent tab on a repeat click. Tests are in
 `tests/ship-it-pr-actions-local.test.mjs`.
 Local edit for PRD 00006: ship-it-prs and ship-it-issues read shared "runway.show" at the top of render and expand that PR or issue (the runway mod's chip jump).
-Ship-it-issues asks for an editable Git Flow branch name before creating a worktree. It offers any existing issue branch as a choice, uses the configured worktree directory, and saves the issue link in local Git config so edited names reopen from the issue.
-The agent picker is one popup for installed agents, with icons: the runway mod opened with `props.picker`. The Issues panel's action buttons are one word (`Solve`, `Worktree` / `Open` / `Space`, `Copy`, `Create`, `Existing`). `Solve` lists the installed agents at each click, then opens it with `reply: "ship-it.pick"`, reads the choice from that shared key, and launches the agent through run-agent with its configured arguments.
+The Issues panel uses Runway's shared `my-worktree` dialog. `Worktree` prefills an existing issue branch or an editable Git Flow name. The dialog uses the configured worktree directory and saves the issue link in local Git config. `Go to worktree` selects its space or opens one if needed.
+New issue branches use `bugfix/` or `feature/` based on GitHub's issue type, the forge's labels, or the title, in that order.
+The agent picker is the Runway popup opened with `props.picker`. `Solve` lists the installed agents, reads the choice from `ship-it.pick`, and passes the configured run-agent command to the worktree dialog.
 The Issues panel starts the worktree check on a timer after reading the picker reply. This lets the check request a redraw after the current render.
 Runway opens from the repository strip, before Issues and PRs. Its badge counts the current repository's items outside Parked. `Worktree` asks for a branch name and opens a shell. The step button (`Build`, `Review`, `Elicit`, ...) opens the agent picker and uses run-agent for the chosen workflow. The picker's `No sandbox` switch (off on each open) adds `--no-sandbox` to run-agent, as the `*-unbound` aliases do; local Codex autopilot (`autocodex`) cannot leave the sandbox. The Issues panel gets the switch's state in its reply (`unbound`) and starts the agent the same way.
 `Implement` runs the repository queue from the Runway header.
+Runway shortens long worktree and branch names to fit the card. Hover over the badge to see the full name.
 New PRD worktrees get a Git-local Autopilot scope so the controller selects that lane's PRD.
 On a fresh Runway jump from All spaces, ship-it-prs switches to This space, drops the queue request and refreshes the repo list. On a jump, both panels also reset a Mine, To review or Assigned to me filter to All.
 Local edit 2026-11-16: Ship ran `ship(cx)` straight from the click and used
@@ -110,6 +120,10 @@ While an open PR is blocked the strip asks the forge every 30 s (as for
 pending checks), so Ship turns on by itself. Redo after a merge: the import,
 `waitsToMerge` and its use in the 30 s timer, three lines in `shipBlock` and
 four in `prButton`. Tests: `node --test mods/ship-it/blocked.test.mjs mods/runway/ui.test.mjs`.
+
+Local edit 2026-12-13: strip count badges use the theme's foreground and
+background for legibility. An accent border marks nonzero counts. Keep this
+in `badge` when merging ship-it.
 
 ## Notification history (updated 2026-12-06)
 
@@ -132,6 +146,10 @@ agent). Local: move-pane, folio, runway. The other gallery mods' errors
 (obsidian, filetree, on-screen) come within a second of the click, so the
 focused terminal at post time is right; left unedited to keep hmod updates clean.
 
+The local `move-pane` mod uses core labels to attach the running terminal to
+the selected space and tab. Herdr 0.1.21 drops parked terminals from its
+window model, so `terminal.keep` can no longer find them.
+
 ## Custom mod fixes (2026-11-24)
 
 2026-11-24: selectively ported 0.1.17 fixes into my-agents (kept-child Done
@@ -143,6 +161,21 @@ remain unchanged because these are partial ports. Regression command:
 `node --test tests/mod-ports.test.mjs`. See
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
+
+2026-12-13: `my-space-folders` adds an emoji icon field to the folder editor.
+It replaces the folder glyph in both sidebar views. Clear it to restore the
+standard glyph.
+
+2026-12-13: `my-space-folders` shows how long each agent has reported working.
+Space rows omit branch labels and commit counts. Folder headers omit space counts.
+Wait notes appear only in the hourglass tooltip. Branch names still match
+sidebar searches. Two Claude Code panes with Warden
+`PreToolUse` confirmation prompts continued to report `working` to herdr-core.
+The [status investigation](docs/dev/project-management/discovery/herdr-stale-claude-status-2026-12-14.md)
+confirms the mismatch and records the Stop hook as the leading cause.
+
+2026-12-14: `my-tabs` hides the Projects and Automations buttons in focus mode.
+It restores the selected space's right panel preference after focus mode ends.
 
 Toast durations now use milliseconds. Check-mode startup skips background work.
 See `docs/dev/project-management/reviews/herdr-checker-closeout-2026-11-24.md`.
@@ -174,11 +207,11 @@ and sends lookup failures to notification history.
 
 Report: `docs/dev/project-management/reviews/herdr-0.1.18-opportunities-2026-11-24.md`.
 
-- `my-worktree` was based on shipped `worktree` 0.1.18 plus the ring spinner (2 lines).
+- `my-worktree` was based on shipped `worktree` 0.1.18 with the ring spinner and the shared Runway and Issues worktree actions.
   It stops the space's programs before git deletes the checkout, refuses a
   locked worktree and the main checkout, reads `worktrees.directory` and gives
-  git 10 minutes. On each release: copy shipped `main.js` over it and redo the
-  spinner line. `node --test mods/my-worktree/remove.test.mjs`.
+  git 10 minutes. Rebase the local edits on each release.
+  `node --test mods/my-worktree/remove.test.mjs tests/ship-it-issues-local.test.mjs`.
 - Polls wait while the window is hidden (minimized, covered, on another
   Space). Local edits, redo after a merge: ship-it `data.js` (`windowHidden`
   in `panelShown` and `modShown`; copy the file to the three other ship-it
@@ -255,6 +288,16 @@ step with the command to run, so it stays in sysup's attention until done.
   `mise activate`) finds node, fzf, rg, nvim. Takes effect after a Herdr relaunch.
 - herdr-nvim's leftover runtime removed.
 - Revive hooks installed (`doctor`: claude, codex, pi, bash).
+- Revive Codex setup: `~/.codex/hooks.json` uses `herdr_revive.py` for
+  `SessionStart` and `SessionEnd`. Keep the wrapper for the Autopilot hook
+  doctor. Revive's own doctor only detects direct hooks and reports Codex as
+  missing. The wrapper's `SessionEnd` is enabled. Codex reports `/exit` as
+  `other`, so the local Revive edit clears the record only when the same
+  terminal returns to a shell prompt. Verified in Herdr: `/exit` cleared the
+  record, and stopping the whole test terminal kept it. If Codex alone stops
+  and emits the same event while the shell survives, Revive treats it like a
+  clean exit. `tests/revive-local.test.mjs` also checks thread teardown while
+  Codex remains open.
 
 herdr-core keeps the PATH it started with (2026-11-09: still the pre-change
 one, up 8 h), so `hc run` shells don't see mise tools until the core restarts:

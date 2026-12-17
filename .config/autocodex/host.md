@@ -58,6 +58,17 @@ coverage, evidence, review and transition obligations remain in force.
   Fable remains a distinct, human-gated rescue tier, not an alias for Astra.
 - A source `/use-codex` implementation dispatch becomes a Claude dispatch through
   the real use-sonnet skill and its wrapper. Preserve guards and permissions.
+- Devon (work step 2.9, adversarial test validation) never runs as a native Codex
+  subagent. OpenAI's cyber_policy classifier flags that persona on defensive
+  security PRDs and ends the dispatch before any work (PRD 00028, 2026-12-13;
+  operator decision: Claude Devon by default). Dispatch Devon as a Claude run
+  through the real use-sonnet skill and its wrapper (`-m opus`, `-y` because Devon
+  must edit src and run the task's test command), with the unchanged Devon prompt
+  and budget rules, and record dispatch evidence as usual. Devon restores the files
+  it touched (`git checkout`) and commits nothing, so this is not implementation
+  provenance; only code that Claude commits counts as Claude implementation. Verify
+  with `git status` that Devon left no change. This applies to every opus task, not
+  only security PRDs. Tess's strengthen round stays on the normal worker tier.
 - Before any implementation dispatch, check that its model provider has an
   independent review route supported by this host and its driver. If the source
   routing table selects a provider without that support (including Gemini for

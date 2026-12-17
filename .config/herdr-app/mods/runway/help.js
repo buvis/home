@@ -72,7 +72,8 @@ export function renderHelp(t, colors, close) {
           "Its condition needs a program (git, gh, a script). It runs at Build. Click it to run it now.", t),
       ], t))
       .child(section("What it links to (click to go there)", [
-        row(chip("git-branch", "feature/x", chipColor("branch")), "A branch. With a worktree: go to its space. Without one: create a worktree.", t),
+        row(chip("git-branch", "Branch only · docs/x", chipColor("branch")), "Click to create a worktree for this branch.", t),
+        row(chip("folder", "Worktree · feature/x", chipColor("branch")), "This branch is checked out. Click to open its worktree.", t),
         row(chip("folder", "x-checkout", chipColor("worktree")), "A worktree that has no branch. Go to its space.", t),
         row(chip("issue", "#12", chipColor("issue")), "A GitHub issue. Shows it in the Issues panel; Cmd-click opens GitHub.", t),
         row(chip("pr", "#34", chipColor("pr")), "A pull request. Shows it in the PRs panel; Cmd-click opens GitHub.", t),

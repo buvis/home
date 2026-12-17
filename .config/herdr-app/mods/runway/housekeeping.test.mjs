@@ -26,13 +26,17 @@ test("a card's actions sit last, worktree before the start, each with an icon an
 });
 
 test("every badge says on hover what it is, and progress is a ring of four segments", async () => {
-  world({...SPECS, agents: WITH_CLAUDE});
+  world({...SPECS, agents: WITH_CLAUDE, branches: ["docs/specflow-00008"]});
   const panel = await openPanel();
   const side = cardOf(panel.render(), "side quest");
   const tip = (n) => n.calls.find(([m]) => m === "tooltip")?.[1][0];
-  const chip = walk(side).find((n) => norm(n) === "feature/specflow-00008" && tip(n));
+  const chip = labelled(side, "Worktree · feature/specflow-00008");
+  assert.ok(chip, "the checked-out branch visibly names its worktree status");
   assert.match(tip(chip), /^Branch feature\/specflow-00008, checked out in \/wt\/gamma\. Click to go to its space$/);
-  assert.equal(walk(chip).find((n) => n.kind === "svg")?.path, "mods/runway/icons/git-branch.svg");
+  assert.equal(walk(chip).find((n) => n.kind === "svg")?.path, "mods/runway/icons/folder.svg");
+  const branch = labelled(side, "Branch only · docs/specflow-00008");
+  assert.ok(branch, "the same card identifies a branch without a checkout");
+  assert.equal(walk(branch).find((n) => n.kind === "svg")?.path, "mods/runway/icons/git-branch.svg");
   assert.match(tip(walk(side).find((n) => norm(n).startsWith("Spec") && tip(n))), /^Spec: a specflow item/);
   // The ring: four segments, the reached ones in the stage color, the rest dim.
   const ring = walk(side).find((n) => /^\d of 4 \(requirements, design, tasks, implementation\)$/.test(tip(n) ?? ""));
@@ -43,6 +47,22 @@ test("every badge says on hover what it is, and progress is a ring of four segme
   assert.notEqual(colors[0], colors[1], "the reached segment is lit");
   assert.equal(new Set(colors.slice(1)).size, 1, "the other three are the same dim color");
   assert.equal(walk(side).some((n) => n.calls.some(([m, a]) => m === "id" && String(a[0]).startsWith("bars-"))), false, "no signal bars");
+  clean();
+});
+
+test("long worktree and branch-only chips fit the card and keep their full names on hover", async () => {
+  const suffix = "very-long-branch-name-".repeat(6) + "end";
+  const worktree = `feature/00012-${suffix}`;
+  const branchOnly = `docs/00012-${suffix}`;
+  world({...LOCAL, branches: [branchOnly], checkouts: [LOCAL.checkouts[0], {...LOCAL.checkouts[1], branch: worktree}]});
+  const card = cardOf((await openPanel()).render(), "Gamma work");
+  for (const [label, branch] of [["Worktree", worktree], ["Branch only", branchOnly]]) {
+    const chip = labelled(card, `${label} · ${branch}`);
+    assert.ok(chip, `${label} chip is rendered`);
+    assert.ok(chip.calls.some(([method]) => method === "max_w_full"), `${label} chip is bounded by the card width`);
+    assert.ok(chip.kids.some((node) => node.calls?.some(([method]) => method === "truncate")), `${label} text truncates`);
+    assert.ok(chip.calls.some(([method, [note]]) => method === "tooltip" && note.includes(branch)), `${label} tooltip shows the full name`);
+  }
   clean();
 });
 
@@ -59,7 +79,7 @@ test("? opens a help dialog that explains each badge, chip and button with its o
   assert.equal(walk(cross).find((n) => n.kind === "svg")?.path, "mods/runway/icons/x.svg");
   await click(cross);
   assert.deepEqual(closed, ["o1"], "the cross closes this dialog");
-  for (const s of ["waits for 00009", "checked at Build", "feature/x", "Worktree", "Move to worktree", "Un-park", "Build",
+  for (const s of ["waits for 00009", "checked at Build", "Branch only · docs/x", "Worktree · feature/x", "Worktree", "Move to worktree", "Un-park", "Build",
     "Implement", "on hold"]) assert.ok(walk(help).some((n) => norm(n) === s), `help shows ${s}`);
   const icons = new Set(walk(help).filter((n) => n.kind === "svg").map((n) => n.path.split("/").pop()));
   for (const f of ["git-branch", "folder", "issue", "pr", "file", "layers", "clock", "branch-plus", "move", "undo", "play", "ring-0"]) {
@@ -79,8 +99,11 @@ test("an item that has its own worktree offers Go to worktree in place of making
   assert.equal(walk(go).find((n) => n.kind === "svg")?.path, "mods/runway/icons/go.svg");
   await click(go, side);
   notBubbled(calls);
-  // No space shows /wt/gamma yet: one opens there, on this computer.
-  assert.deepEqual(calls.run.at(-1), ["space.new", {folder: "/wt/gamma", machine: ""}]);
+  // The shared dialog selects the existing space or opens one in this checkout.
+  const overlay = calls.overlay.at(-1);
+  assert.equal(overlay.mod, "my-worktree");
+  assert.equal(overlay.props.target, "/wt/gamma");
+  assert.ok(overlay.props.paths.includes("/wt/gamma"));
   // A main-checkout item with no worktree keeps Worktree.
   assert.ok(labelled(cardOf(panel.render(), "cross host validation"), LANE));
   clean();

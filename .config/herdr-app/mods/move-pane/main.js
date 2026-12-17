@@ -4,7 +4,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, focused, notify, settings } from "herdr";
+import { run, props, closeOverlay, theme, spaces, panes, hc, notify, settings } from "herdr";
 import { movePane } from "./move.js";
 
 const H = { head: 38, tab: 32, new: 32 };
@@ -66,19 +66,19 @@ export default class MovePane extends View {
     if (!row || this.moving) return;
     this.moving = true;
     cx.notify();
-    const overlay = props().overlay;
+    const { overlay, terminal } = props();
     const dest = row.kind === "tab" ? { tab: row.tab.id } : { space: row.w.id };
     cx.spawn(async (cx) => {
       try {
-        await movePane({ terminal: props().terminal, ...dest }, {
+        await movePane({ terminal, ...dest }, {
           run,
           panes,
           spaces,
-          focused,
+          hc,
           sleep: (ms) => cx.sleep(ms),
         });
       } catch (error) {
-        notify({ title: "Move pane", body: error.message, level: "error", action: { name: "pane.focus", args: { terminal: props().terminal } } });
+        notify({ title: "Move pane", body: error.message, level: "error", action: { name: "pane.focus", args: { terminal } } });
       }
       closeOverlay(overlay);
     });

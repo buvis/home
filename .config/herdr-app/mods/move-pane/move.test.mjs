@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { movePane } from "./move.js";
 
 // In-memory world: space s1 has tabs A (2 terminals + a mod pane), B; s2 has tab C;
-// s3 lives on another machine (tab R). Keep without `place` makes a new tab in the selected space.
+// s3 lives on another machine (tab R). Parked terminals are invisible until the core publishes new labels.
 const SPACES = { s1: ["A", "B"], s2: ["C"], s3: ["R"] };
 function world(opts = {}) {
   const w = {
@@ -13,8 +13,6 @@ function world(opts = {}) {
       { pane: "pm", terminal: null, mod: "files", tab: "A" },
       { pane: "p3", terminal: "t3", tab: "B" },
     ],
-    sel: "A",
-    selSpace: "s1",
     extra: {},
     calls: [],
     n: 10,
@@ -24,20 +22,19 @@ function world(opts = {}) {
     run(name, args) {
       w.calls.push([name, args]);
       if (name === "terminal.park" && !opts.parkStuck) w.panes = w.panes.filter((p) => p.terminal !== args.terminal);
-      if (name === "tab.select" && !opts.noSelect) (w.sel = args.id), (w.selSpace = spaceOf(args.id));
-      if (name === "space.select" && !opts.noSelect) (w.selSpace = args.id), (w.sel = SPACES[args.id][0]);
-      if (name === "terminal.keep") {
-        const keepFails = args.place ? opts.keepStuck : opts.recoverStuck;
-        if (!keepFails) {
-          let tab = w.sel;
-          if (!args.place) {
-            tab = `N${w.n}`;
-            (w.extra[w.selSpace] ??= []).push(tab);
-          }
-          w.panes.push({ pane: `p${w.n++}`, terminal: args.terminal, tab });
-        }
-      }
+      if (name === "terminal.keep") throw new Error("no running terminal");
       return opts.slowRun ? new Promise((r) => setTimeout(r, 5)) : undefined;
+    },
+    async hc(args) {
+      w.calls.push(args);
+      const [, terminal, spaceLabel, tabLabel] = args;
+      const space = spaceLabel.slice("herdr.space=".length);
+      const tab = tabLabel.slice("herdr.tab=".length);
+      if (opts.labelFails && space === "s2") return { code: 1, stderr: "core refused label" };
+      if (opts.recoverStuck || (opts.adoptionStuck && space === "s2")) return { code: 0 };
+      if (!spaceOf(tab)) (w.extra[space] ??= []).push(tab);
+      w.panes.push({ pane: `p${w.n++}`, terminal, tab });
+      return { code: 0 };
     },
     panes: () => w.panes,
     spaces: () =>
@@ -46,7 +43,6 @@ function world(opts = {}) {
         machine: id === "s3" ? "remote" : null,
         tabs: [...tabs, ...(w.extra[id] ?? [])].map((t) => ({ id: t, panes: w.panes.filter((p) => p.tab === t).length })),
       })),
-    focused: () => ({ tab: w.sel, space: w.selSpace }),
     sleep: async () => {},
   };
   return w;
@@ -55,8 +51,11 @@ function world(opts = {}) {
 test("moves_terminal_to_destination_tab", async () => {
   const w = world();
   const r = await movePane({ terminal: "t1", tab: "B" }, w.io);
-  assert.deepEqual(w.calls.map((c) => c[0]), ["terminal.park", "tab.select", "terminal.keep"]);
-  assert.equal(w.calls[2][1].place, "right");
+  assert.deepEqual(w.calls, [
+    ["terminal.park", { terminal: "t1" }],
+    ["label", "t1", "herdr.space=s1", "herdr.tab=B"],
+    ["pane.focus", { terminal: "t1" }],
+  ]);
   assert.equal(r.tab, "B");
   assert.equal(r.pane, w.panes.find((p) => p.terminal === "t1").pane);
 });
@@ -77,16 +76,14 @@ test("rejects_same_tab", async () => {
 test("moves_terminal_to_tab_in_other_space", async () => {
   const w = world();
   const r = await movePane({ terminal: "t1", tab: "C" }, w.io);
-  assert.deepEqual(w.calls.map((c) => c[0]), ["terminal.park", "tab.select", "terminal.keep"]);
+  assert.deepEqual(w.calls[1], ["label", "t1", "herdr.space=s2", "herdr.tab=C"]);
   assert.deepEqual([r.tab, r.space], ["C", "s2"]);
 });
 
 test("moves_terminal_to_new_tab_in_other_space", async () => {
   const w = world();
   const r = await movePane({ terminal: "t1", space: "s2" }, w.io);
-  assert.deepEqual(w.calls.map((c) => c[0]), ["terminal.park", "space.select", "terminal.keep"]);
-  assert.deepEqual(w.calls[1][1], { id: "s2" });
-  assert.equal("place" in w.calls[2][1], false);
+  assert.deepEqual(w.calls[1], ["label", "t1", "herdr.space=s2", `herdr.tab=${r.tab}`]);
   assert.equal(r.space, "s2");
   assert.notEqual(r.tab, "C");
 });
@@ -94,7 +91,7 @@ test("moves_terminal_to_new_tab_in_other_space", async () => {
 test("moves_terminal_to_new_tab_in_current_space", async () => {
   const w = world();
   const r = await movePane({ terminal: "t1", space: "s1" }, w.io);
-  assert.deepEqual(w.calls.map((c) => c[0]), ["terminal.park", "terminal.keep"]);
+  assert.deepEqual(w.calls[1], ["label", "t1", "herdr.space=s1", `herdr.tab=${r.tab}`]);
   assert.equal(r.space, "s1");
   assert.notEqual(r.tab, "A");
 });
@@ -113,12 +110,6 @@ test("rejects_unknown_space_and_remote_machines", async () => {
   assert.equal(w.calls.length, 0);
 });
 
-test("recovers_to_new_tab_when_space_not_selected", async () => {
-  const w = world({ noSelect: true });
-  await assert.rejects(movePane({ terminal: "t1", space: "s2" }, w.io), /it is in a new tab/);
-  assert.equal(w.calls.filter((c) => c[0] === "terminal.keep").length, 1);
-});
-
 test("rejects_second_move_while_one_runs", async () => {
   const w = world({ slowRun: true });
   const first = movePane({ terminal: "t1", tab: "B" }, w.io);
@@ -132,30 +123,22 @@ test("leaves_pane_when_park_times_out", async () => {
   assert.deepEqual(w.calls.map((c) => c[0]), ["terminal.park"]);
 });
 
-test("recovers_to_new_tab_when_destination_not_selected", async () => {
-  const w = world({ noSelect: true });
-  await assert.rejects(movePane({ terminal: "t1", tab: "B" }, w.io), /Could not place the terminal there; it is in a new tab/);
-  const keeps = w.calls.filter((c) => c[0] === "terminal.keep");
-  assert.equal(keeps.length, 1);
-  assert.equal("place" in keeps[0][1], false);
+test("restores_source_when_core_refuses_destination_labels", async () => {
+  const w = world({ labelFails: true });
+  await assert.rejects(movePane({ terminal: "t1", tab: "C" }, w.io), /core refused label.*restored/i);
+  assert.deepEqual(w.calls.at(-1), ["label", "t1", "herdr.space=s1", "herdr.tab=A"]);
+  assert.equal(w.panes.find((pane) => pane.terminal === "t1").tab, "A");
 });
 
-test("recovers_to_new_tab_when_keep_times_out", async () => {
-  const w = world({ keepStuck: true });
-  await assert.rejects(movePane({ terminal: "t1", tab: "B" }, w.io), /it is in a new tab/);
-  const keeps = w.calls.filter((c) => c[0] === "terminal.keep");
-  assert.equal(keeps.length, 2);
-  assert.equal(keeps[0][1].place, "right");
-  assert.equal("place" in keeps[1][1], false);
+test("restores_source_when_destination_adoption_times_out", async () => {
+  const w = world({ adoptionStuck: true });
+  await assert.rejects(movePane({ terminal: "t1", tab: "C" }, w.io), /restored/i);
+  assert.equal(w.panes.find((pane) => pane.terminal === "t1").tab, "A");
 });
 
-test("names_stranded_terminal_when_recovery_fails", async () => {
-  const w = world({ keepStuck: true, recoverStuck: true });
-  await assert.rejects(movePane({ terminal: "t1", tab: "B" }, w.io), (e) => {
-    assert.match(e.message, /t1/);
-    assert.match(e.message, /herdr-app do terminal\.keep --terminal t1/);
-    return true;
-  });
+test("gives_a_recovery_command_when_both_adoptions_time_out", async () => {
+  const w = world({ recoverStuck: true });
+  await assert.rejects(movePane({ terminal: "t1", tab: "C" }, w.io), /hc label t1 herdr.space=s1 herdr.tab=A/);
 });
 
 test("clears_busy_flag_after_failure", async () => {

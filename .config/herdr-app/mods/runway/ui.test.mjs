@@ -14,7 +14,7 @@ const KIT_SOURCE = `const k = globalThis.__kit; export const View = k.View; expo
   export const svg = k.svg; export const image = k.image;`;
 const BASE_SOURCE = `const k = globalThis.__kit; export const v_flex = k.v_flex; export const h_flex = k.h_flex;
   export const Scrollbar = { horizontal: () => h_flex() };
-  export const ScrollHandle = { new: () => ({scroll_to_item() {}}) };
+  export const ScrollHandle = { new: () => ({scroll_to_item() {}, viewport_size: () => ({width: 0}), offset: () => ({x: 0})}) };
   export const Input = k.Input; export const InputState = k.InputState;`;
 const MODULES = {herdr: HERDR_SOURCE, "gpui-kit": KIT_SOURCE, "gpui-base": BASE_SOURCE};
 registerHooks({
@@ -766,6 +766,19 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   // One word per action button.
   assert.equal(norm(action("tree")), "Worktree");
   assert.equal(norm(action("copy")), "Copy");
+});
+
+test("strip counts use readable theme text and mark nonzero counts with an accent border", async () => {
+  const {default: Strip} = await import("../ship-it/main.js");
+  const strip = new Strip();
+  const theme = {background: "background", foreground: "foreground", accent: "accent", border: "border", dim: "dim"};
+  for (const [count, border] of [[89, theme.accent], [0, theme.border]]) {
+    const badge = strip.badge(theme, count)[NODE];
+    const styles = new Map(badge.calls.map(([method, [value]]) => [method, value]));
+    assert.equal(styles.get("bg"), theme.background);
+    assert.equal(styles.get("text_color"), theme.foreground);
+    assert.equal(styles.get("border_color"), border);
+  }
 });
 
 test("the strip counts active Runway items while the panel is closed and orders its actions", async () => {

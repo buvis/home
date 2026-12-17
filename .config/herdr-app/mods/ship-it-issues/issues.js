@@ -4,7 +4,7 @@
 //
 // data.js is a copy of ship-it-prs's: keep them the same.
 
-import { exec, run, spaces, panes, appHome, knownAgents, readTextFile } from "herdr";
+import { exec, spaces, panes, appHome, knownAgents } from "herdr";
 import { READ } from "./data.js";
 
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
@@ -22,7 +22,7 @@ export const FORGE_NAME = { github: "GitHub", gitlab: "GitLab", bitbucket: "Bitb
 
 const FIELDS = "number,title,author,labels,assignees,url,updatedAt,body";
 
-// -> { issues: [{number,title,author,labels:[name],assignees:[login],url,updatedAt,body}], error? }
+// -> { issues: [{number,title,author,type?,labels:[name],assignees:[login],url,updatedAt,body}], error? }
 // Mine = assigned to me.
 export async function listIssues(forge, root, on, mine, limit) {
   const fail = (r, tool) => {
@@ -46,28 +46,40 @@ export async function listIssues(forge, root, on, mine, limit) {
   }
   let r;
   try {
-    r = await exec(GH(), ["issue", "list", "--state", "open", "--limit", String(limit), ...(mine ? ["--assignee", "@me"] : []), "--json", FIELDS], { cwd: root, on });
+    const args = ["issue", "list", "--state", "open", "--limit", String(limit), ...(mine ? ["--assignee", "@me"] : []), "--json"];
+    const fields = forge === "github" ? `${FIELDS},issueType` : FIELDS;
+    r = await exec(GH(), [...args, fields], { cwd: root, on });
+    if (forge === "github" && r.code !== 0 && /unknown json field.*issuetype|field.*issuetype.*doesn.t exist/i.test(r.stderr ?? "")) {
+      r = await exec(GH(), [...args, FIELDS], { cwd: root, on });
+    }
   } catch { return { issues: [], error: "gh is not installed" }; }
   if (r.code !== 0) return fail(r, forge === "bitbucket" ? "Bitbucket" : "gh");
   let rows; try { rows = JSON.parse(r.stdout || "[]"); } catch { return { issues: [], error: "gh gave no JSON" }; }
   return { issues: rows.map((i) => ({
-    number: i.number, title: i.title, url: i.url, updatedAt: i.updatedAt, body: i.body ?? "",
+    number: i.number, title: i.title, type: i.issueType?.name, url: i.url, updatedAt: i.updatedAt, body: i.body ?? "",
     author: i.author?.login ?? "", labels: (i.labels ?? []).map((l) => l.name), assignees: (i.assignees ?? []).map((a) => a.login),
   })) };
 }
 
 // ---- worktrees
 
-const slug = (s) => s.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+function branchPrefix({ title, labels = [], type }) {
+  const bugType = /\b(bug|defect|regression)\b/i;
+  const featureType = /\b(feature|enhancement|improvement)\b/i;
+  if (bugType.test(type)) return "bugfix";
+  if (featureType.test(type)) return "feature";
+  if (labels.some((label) => bugType.test(label))) return "bugfix";
+  if (labels.some((label) => featureType.test(label))) return "feature";
+  if (/^\s*(add|introduce|allow|enable|support|implement)\b/i.test(title)) return "feature";
+  return /\b(bug|crash(?:es|ed|ing)?|regression|broken|fails?|failure|loses?|lost|drops?|hangs?)\b/i.test(title) ? "bugfix" : "feature";
+}
 
 export const branchFor = (issue) => {
-  const bug = issue.labels.some((label) => /\b(bug|defect|regression)\b/i.test(label))
-    || /\b(bug|crash(?:es|ed|ing)?|regression|broken|fails?|failure)\b/i.test(issue.title);
   const words = issue.title.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   // Keep the flattened checkout folder within Git's file name limits.
   const title = words.length <= 200 ? words : words.slice(0, 201).replace(/-[^-]*$/, "").slice(0, 200);
-  return `${bug ? "bugfix" : "feature"}/${issue.number}${title ? `-${title}` : ""}`;
+  return `${branchPrefix(issue)}/${issue.number}${title ? `-${title}` : ""}`;
 };
 
 // The repo's checkouts and explicit issue links, including edited branch names.
@@ -116,71 +128,10 @@ export function spaceAt(path, where, paths = []) {
   return where.find(({ at }) => inside(at, path) && !paths.some((c) => c.length > path.length && inside(at, c)))?.s;
 }
 
-async function worktreeDirectory(on) {
-  const raw = await readTextFile(`${appHome()}/settings.json`);
-  const directory = (raw === null ? {} : JSON.parse(raw))?.worktrees?.directory ?? "~/.herdr/worktrees";
-  if (typeof directory !== "string" || !directory.trim()) throw new Error("worktrees.directory must be a non-empty path");
-  let path = directory.replace(/\\/g, "/");
-  if (path === "~" || path.startsWith("~/")) {
-    const result = await exec("sh", ["-c", 'printf %s "$HOME"'], { on });
-    const home = result.stdout.trim();
-    if (result.code !== 0 || !home) throw new Error("Couldn't find the home folder");
-    path = home.replace(/\/$/, "") + path.slice(1);
-  }
-  if (!path.startsWith("/") && !/^[A-Za-z]:\//.test(path)) throw new Error("worktrees.directory must be absolute or start with ~/");
-  return path.replace(/\/+$/, "");
-}
-
-// Reuse an open checkout. When one needs to be created, ask which branch to use.
-export async function ensureWorktree(root, on, issue, name) {
-  const git = async (args, what) => {
-    const r = await exec("git", args, { cwd: root, on });
-    if (r.code !== 0) throw new Error((r.stderr || `${what} failed`).trim().split("\n").pop());
-    return r.stdout.trim();
-  };
-  const ok = async (args) => (await exec("git", [...READ, ...args], { cwd: root, on })).code === 0;
-  const { trees, links } = await checkoutState(root, on);
-  let branch = issueBranch(Object.keys(trees), issue, links);
-  let path = branch ? trees[branch] : null, created = false;
-  if (path && name !== undefined && name !== branch) throw new Error(`This issue already has a worktree on ${branch}`);
-  if (!path) {
-    const refs = (await git([...READ, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], "git for-each-ref")).split("\n").filter(Boolean);
-    const existing = issueBranch(refs, issue, links) ?? null;
-    if (name === undefined) return { existing };
-    branch = name;
-    const reuse = branch === existing;
-    if (!reuse) {
-      const check = await exec("git", [...READ, "check-ref-format", "--branch", branch], { cwd: root, on });
-      if (check.code !== 0 || check.stdout.trim() !== branch) throw new Error("Enter a valid Git branch name");
-      if (refs.includes(branch)) throw new Error(`Branch ${branch} already exists`);
-    }
-    const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], "git rev-parse");
-    const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
-    const directory = await worktreeDirectory(on);
-    // Git permits names made entirely of symbols. Use the issue number as their folder name.
-    const folder = slug(branch);
-    path = `${directory}/${main.split("/").pop()}/${folder && folder !== "." && folder !== ".." ? folder : issue.number}`;
-    if (reuse) await git(["worktree", "add", "--", path, branch], "git worktree add");
-    else {
-      const head = (await exec("git", [...READ, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: root, on })).stdout.trim();
-      const base = head ? head.replace(/^origin\//, "") : (await ok(["show-ref", "--verify", "--quiet", "refs/remotes/origin/master"])) ? "master"
-        : (await ok(["show-ref", "--verify", "--quiet", "refs/remotes/origin/main"])) ? "main" : "master";
-      const fetched = (await exec("git", ["fetch", "origin", base], { cwd: root, on })).code === 0;
-      const from = (await ok(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${base}`])) ? `origin/${base}` : base;
-      if (!fetched && from === base && !(await ok(["show-ref", "--verify", "--quiet", `refs/heads/${base}`]))) throw new Error(`Couldn't find ${base} to branch from`);
-      await git(["worktree", "add", "--no-track", "-b", branch, "--", path, from], "git worktree add");
-      try {
-        await git(["config", "--local", `branch.${branch}.herdr-issue`, String(issue.number)], "git config");
-      } catch (error) {
-        throw new Error(`Created ${path}, but couldn't link it to issue #${issue.number}: ${error.message}`);
-      }
-      links[branch] = String(issue.number);
-    }
-    created = true;
-  }
-  const inside = await exec("git", [...READ, "rev-parse", "--is-inside-work-tree"], { cwd: path, on });
-  if (inside.code !== 0 || inside.stdout.trim() !== "true") throw new Error(`The worktree ${path} isn't there`);
-  return { path, branch, created, trees: { ...trees, [branch]: path }, links };
+export async function existingBranch(root, on, issue, links) {
+  const refs = await exec("git", [...READ, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], { cwd: root, on });
+  if (refs.code !== 0) throw new Error(refs.stderr.trim() || "Couldn't list branches");
+  return issueBranch(refs.stdout.trim().split("\n"), issue, links);
 }
 
 // ---- agents
@@ -191,31 +142,20 @@ export async function installedAgents(on) {
   return all.sort((a, b) => (b.key === "claude") - (a.key === "claude"));
 }
 
-export function taskFor(issue, branch) {
+function taskFor(issue) {
   const body = (issue.body || "").trim().slice(0, 6000);
   return `Work on issue #${issue.number}: ${issue.title}\n${issue.url}\n\n${body || "(no description)"}\n\n` +
-    `You are in a dedicated git worktree on branch ${branch}. Implement the issue here and commit your work to this branch; leave other worktrees alone.`;
+    `You are in a dedicated git worktree for this issue. Implement the issue here and commit your work to this branch; leave other worktrees alone.`;
 }
 
-// Go to the worktree's space, or make one, and start the agent in it.
-// `agent` null: only open the space.
-export function openWorktree(path, on, trees, issue, branch, agent) {
-  const s = spaceAt(path, places(on), Object.values(trees));
-  const task = {};
-  if (agent) {
-    const argv = [...agent.run];
-    if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-    // The shim is argv[0], so supply Codex's terminal-local mode explicitly.
-    if (agent.key === "codex" && !argv.includes("--no-daemon")) {
-      argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
-    }
-    // Copilot takes its first prompt after -i.
-    if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
-    Object.assign(task, { argv, task: taskFor(issue, branch) });
+export function issueStart(issue, agent) {
+  const argv = [...agent.run];
+  if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
+  // The shim is argv[0], so supply Codex's terminal-local mode explicitly.
+  if (agent.key === "codex" && !argv.includes("--no-daemon")) {
+    argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
   }
-  const tab = agent ? `#${issue.number} ${agent.name}` : undefined;
-  if (s) {
-    run("space.select", { id: s.id });
-    if (agent) run("tab.new", { space: s.id, folder: path, name: tab, ...task });
-  } else run("space.new", { folder: path, ...(tab ? { tab } : {}), ...(on ? { machine: on } : {}), ...task });
+  // Copilot takes its first prompt after -i.
+  if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
+  return { tab: `#${issue.number} ${agent.name}`, argv, task: taskFor(issue) };
 }

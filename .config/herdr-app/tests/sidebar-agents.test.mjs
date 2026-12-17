@@ -3,7 +3,20 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+
+test("automation spaces use their job labels and distinguish machines with the same space ID", () => {
+  const terminals = [
+    { address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } },
+    { address: "hall/t1", labels: { "herdr.space": "sp1", automation: "weekly-code" } },
+    { address: "t2", labels: { "herdr.space": "sp2" } },
+    { address: "t3", labels: { automation: "detached" } },
+  ];
+  assert.deepEqual([...automationNames(terminals)], [
+    ["sp1", "weekly-shell"],
+    ["hall/sp1", "weekly-code"],
+  ]);
+});
 
 const agent = (address, status, at, project = "p", more = {}) => ({ address, status, at, project, waiting: null, ...more });
 const order = (list, here) => queue(list, here).map((a) => a.address);

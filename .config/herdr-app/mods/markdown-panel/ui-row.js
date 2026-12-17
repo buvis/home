@@ -47,9 +47,9 @@ const detailOf = (c, id, detail, names) => {
 
 // The second line: a string, or facts in a row where the first one gives way.
 // A sidebar row's facts are told apart by a dot, the way the story reads "Run npm publish? · 2m".
-const secondOf = (c, id, second, names) => {
+const secondOf = (c, id, second, names, wrap = false) => {
   const line = div().w_full().min_w(0).text_size(T.body).text_color(c.dim);
-  if (typeof second === "string") return line.truncate().child(second);
+  if (typeof second === "string") return (wrap ? line : line.truncate()).child(second);
   const parts = second.filter(Boolean).map((part, i) => textOf(c, `${id}-second-${i}`, factOf(part)).when(i > 0, (el) => el.flex_none()));
   const told = names ? parts.flatMap((part, i) => (i ? [div().flex_none().text_color(c.dim).child("\u00b7"), part] : [part])) : parts;
   return h_flex().w_full().min_w(0).items_center().gap(names ? G.xs : G.sm).whitespace_nowrap().text_size(T.body).text_color(c.dim).children(told);
@@ -76,7 +76,7 @@ const chipOf = (id, c, count) => {
 
 // Nor does a press on it start the row's drag or double-click.
 const held = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
-const tool = (id, c) => ({ label, onClick, ...rest }, i) => held(button(`${id}-tool-${i}`, label, alone(onClick), c, { kind: "icon", size: "sm", ...rest }));
+export const tool = (id, c) => ({ label, onClick, ...rest }, i) => held(button(`${id}-tool-${i}`, label, alone(onClick), c, { kind: "icon", size: "sm", ...rest }));
 const actionOf = (id, c, { label, onClick, ...rest }) => held(button(`${id}-action`, label, alone(onClick), c, { size: "sm", ...rest }));
 
 const verb = (id, c) => ({ label, onClick, ...rest }, i) => button(`${id}-verb-${i}`, label, alone(onClick), c, { kind: "quiet", size: "sm", ...rest });
@@ -93,14 +93,15 @@ const groundOf = (c, { current, hover, title, wash }) => {
 // A wrapped name runs over as many lines as it needs, such as a review thread's comment.
 // A group's head stands over the rows of its group: strong, in the row's ink, one step up the type scale from a heading.
 // In the sidebar (`names`) every name is the name size: a head strong, a session medium, in the ink its state gives it.
-const nameOf = (id, c, { name, heading, group, title, ink, glint, wrap, names }) => (glint ? glinting(name, c, id) : div().min_w(0).text_color(ink)
-  .when(wrap, (el) => el.flex_1().line_height(LH.body))
-  .when(!wrap, (el) => el.truncate())
+const typed = (el, { heading, group, title, names }) => el
   .when(heading || group || title, (el) => el.font_semibold())
   .when(names && !(heading || group || title), (el) => el.font_medium())
   .when(group || names, (el) => el.text_size(T.card))
   .when(names && (heading || group), (el) => el.flex_none().max_w(W.buttonLabel))
-  .when(title, (el) => el.text_size(T.page))
+  .when(title, (el) => el.text_size(T.page));
+const nameOf = (id, c, { name, ink, glint, wrap, ...kind }) => (glint ? typed(glinting(name, c, id, ink, glint === true ? "working" : glint), kind) : typed(div().min_w(0).text_color(ink)
+  .when(wrap, (el) => el.flex_1().line_height(LH.body))
+  .when(!wrap, (el) => el.truncate()), kind)
   .child(name));
 
 // Meta and flag give way to the tools while they show.
@@ -175,7 +176,7 @@ const withoutPress = (detail) => [detail ?? []].flat().filter(Boolean).map((part
 export function row(id, c, {
   icon = null, tone = null, letter = null, level = null, open = null, name, detail: told = null, meta = null, chip: count = null, flag = null, mark: status = "none", second = null, heading = false, group = false, title = false,
   depth = 0, selected: picked = false, current = false, dimmed = false, busy = false, pending = false, hover: hovering = false, focus: focusing = false, actions: offered = [], action: offer = null, verbs: said = [], start: leading = [], tools: own = [], keys = [],
-  glint = false, wrap = false, drop = null, wash = null, guides = [], names = false, nameInk = null, lead = null,
+  glint = false, wrap = false, wrapSecond = false, drop = null, wash = null, guides = [], names = false, nameInk = null, lead = null,
   onClick: pressed = null, onHover: hovered = null, onKey: keyed = null, focusHandle: kept = null,
 } = {}) {
   const { selected, hover, focus, actions, action, verbs, start, tools, detail, onClick, onHover, onKey, focusHandle } = busy ? { ...INERT, detail: withoutPress(told) }
@@ -211,5 +212,5 @@ export function row(id, c, {
     .when(pending, (el) => el.opacity(PENDING))
     .children([...guidesOf(c, depth, guides), dropOf(c, drop)].filter(Boolean))
     .child(besideOf(lead, under ? v_flex().w_full().min_w(0).gap(two && !names ? G.xs : G.sm).child(first)
-      .children([second ? secondOf(c, id, second, names) : null, verbsOf(id, c, verbs)].filter(Boolean)) : first)), c, { onClick, onHover, onKey, focusHandle });
+      .children([second ? secondOf(c, id, second, names, wrapSecond) : null, verbsOf(id, c, verbs)].filter(Boolean)) : first)), c, { onClick, onHover, onKey, focusHandle });
 }

@@ -8,10 +8,10 @@
 // ship-it-prs's.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
 import { READ, location, ago, panelShown, Recent, tilde, backTo } from "./data.js";
-import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, places, spaceAt, ensureWorktree, installedAgents, openWorktree } from "./issues.js";
+import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, places, spaceAt, existingBranch, installedAgents, issueStart } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
 const FILTERS = [["all", "All"], ["mine", "Assigned to me"]];
@@ -100,7 +100,7 @@ export default class Issues extends View {
 
   recall() {
     this.root = null; this.issues = []; this.error = null; this.more = false; this.trees = {}; this.links = {}; this.forge = null;
-    this.draft = null; this.pickingAgent = null;
+    this.pickingAgent = null;
     const m = this.memo.get(this.memoKey());
     if (m) Object.assign(this, m);
   }
@@ -117,41 +117,29 @@ export default class Issues extends View {
     this.refresh(cx, true);
   }
 
-  // Make sure the issue's worktree exists, then show its space; with an agent, start it there.
-  work(issue, agent, cx, name) {
+  work(issue, agent, cx) {
     if (this.busy || !this.root) return;
     const root = this.root, on = this.on, context = this.context, back = backTo();
-    this.busy = { number: issue.number, step: name === undefined ? "Checking worktree…" : "Checking out…" }; cx.notify();
+    const target = issueTree(this.trees, issue, this.links);
+    const launch = agent ? issueStart(issue, agent) : {};
+    if (target) {
+      openOverlay({ mod: "my-worktree", kind: "window", frame: "none",
+        props: { target, paths: Object.values(this.trees), machine: on, ...launch } });
+      return;
+    }
+    this.busy = { number: issue.number, step: "Checking worktree…" };
+    cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const wt = await ensureWorktree(root, on, issue, name);
-        const current = this.context === context && this.root === root && this.on === on;
-        if (!wt.path) {
-          if (current && this.expanded === issue.number) this.askBranch(issue, agent, wt.existing, cx);
-          return;
-        }
-        if (current) {
-          this.trees = wt.trees;
-          this.links = wt.links;
-          this.draft = null;
-        }
-        if (wt.created) notify({ title: `Worktree for #${issue.number}`, body: `${wt.branch} · ${tilde(wt.path)}`, level: "info", timeout: 3000 });
-        openWorktree(wt.path, on, wt.trees, issue, wt.branch, agent);
-      } catch (e) { notify({ title: `Couldn't start #${issue.number}`, body: String(e.message ?? e), level: "error", timeout: 8000, ...back }); }
-      finally { this.busy = null; cx.notify(); }
+        const existing = await existingBranch(root, on, issue, this.links);
+        if (this.context !== context || this.root !== root || this.expanded !== issue.number) return;
+        openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260,
+          props: { folder: root, machine: on, suggestedBranch: existing ?? branchFor(issue),
+            existingBranch: existing, issue: issue.number, ...launch } });
+      } catch (e) {
+        notify({ title: "Couldn't open the worktree dialog", body: String(e?.message ?? e), level: "error", ...back });
+      } finally { this.busy = null; cx.notify(); }
     });
-  }
-
-  askBranch(issue, agent, existing, cx) {
-    const input = InputState.new({ value: branchFor(issue), placeholder: "Branch name" });
-    const draft = this.draft = { number: issue.number, input, agent, existing };
-    input.on("submit", (_e, cx) => this.confirmBranch(issue, draft, cx));
-    cx.timer.after(0, () => { if (this.draft === draft) input.focus(); });
-  }
-
-  confirmBranch(issue, draft, cx) {
-    if (this.draft !== draft || this.expanded !== issue.number) return;
-    this.work(issue, draft.agent, cx, draft.input.value().trim());
   }
 
   // "loader" is the shared busy ring (same as the tab bar, agents list and Ship bar).
@@ -165,7 +153,7 @@ export default class Issues extends View {
     const open = this.expanded === issue.number;
     return v_flex().id(`issue-${issue.number}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
       .hover((s) => s.bg(t.hover)).when(open, (e) => e.bg(t.hover))
-      .on_click((_e, cx) => { this.expanded = open ? null : issue.number; this.draft = null; this.pickingAgent = null; cx.notify(); })
+      .on_click((_e, cx) => { this.expanded = open ? null : issue.number; this.pickingAgent = null; cx.notify(); })
       .child(h_flex().gap(8).items_center().min_w(0)
         .child(this.icon("circle-dot", t.ansi2, 13))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(issue.title)))
@@ -189,7 +177,6 @@ export default class Issues extends View {
 
   details(issue, path, space, t) {
     const busy = this.busy?.number === issue.number;
-    const draft = this.draft?.number === issue.number ? this.draft : null;
     const body = (issue.body || "").replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
     const button = (id, icon, label, primary, click) => h_flex().id(`issue-${id}-${issue.number}`).h(26).px(9).gap(6).items_center().flex_none().rounded(6).cursor_pointer().text_size(12)
@@ -204,32 +191,14 @@ export default class Issues extends View {
       .when(issue.labels.length > 0, (e) => e.child(line("square", div().min_w(0).truncate().child(issue.labels.join(", ")))))
       .child(line("folder", div().min_w(0).truncate().child(path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet")))
       .when(Boolean(body), (e) => e.child(div().whitespace_normal().text_color(t.dim).max_h(120).overflow_hidden().child(body.length > 500 ? body.slice(0, 500).trimEnd() + "…" : body)))
-      .when(Boolean(draft), (e) => e.child(v_flex().gap(5)
-        .on_click((_e, cx) => cx.stop_propagation())
-        .on_key_down((event, cx) => {
-          if (event.key !== "escape" || this.busy) return;
-          this.draft = null; cx.stop_propagation(); cx.notify();
-        })
-        .child(div().child("Branch name"))
-        .child(Input.new(draft.input).w_full().h(30).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
-        .when(draft.existing && draft.existing !== branchFor(issue), (e) => e.child(
-          button("existing-branch", "git-branch", "Existing", false, () => {
-            if (!this.busy) { draft.input.set_value(draft.existing); draft.input.focus(); }
-          }).tooltip(draft.existing)))
-        .child(h_flex().gap(6).flex_wrap()
-          .child(button("cancel-branch", "x", "Cancel", false, (cx) => {
-            if (!this.busy) { this.draft = null; cx.notify(); }
-          }))
-          .child(button("confirm-branch", busy ? "loader" : "git-branch-plus",
-            busy ? this.busy.step : "Create", true,
-            (cx) => this.confirmBranch(issue, draft, cx))))))
-      .when(!draft, (e) => e.child(h_flex().pt(3).gap(6).flex_wrap()
+      .child(h_flex().pt(3).gap(6).flex_wrap()
         .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Solve", true, (cx) => this.askAgent(issue, cx)))
-        .child(button("tree", path ? "folder" : "git-branch-plus", path ? (space ? "Space" : "Open") : "Worktree", false, (cx) => {
-          this.pickingAgent = null; this.work(issue, null, cx);
+        .child(button("tree", path ? "folder" : "git-branch-plus", path ? "Go to worktree" : "Worktree", false, (cx) => {
+          this.pickingAgent = null;
+          this.work(issue, null, cx);
         }))
         .child(button("host", "external-link", FORGE_NAME[this.forge] ?? "Open", false, (cx) => cx.open_url(issue.url)))
-        .child(button("copy", "copy", "Copy", false, () => this.copy(issue)))));
+        .child(button("copy", "copy", "Copy", false, () => this.copy(issue))));
   }
 
   // The popup answered: start the chosen agent on the issue that asked. An answer is used once,
@@ -246,12 +215,18 @@ export default class Issues extends View {
     const agent = found && pick.unbound
       ? { ...found, run: ["run-agent", "--no-sandbox", ...found.run.filter((a, i) => i > 0 || !/(^|[/\\])run-agent$/.test(a))] }
       : found;
-    if (issue && agent && Date.now() - pick.at < 5000) cx.spawn(async (cx) => this.work(issue, agent, cx));
+    if (issue && agent && Date.now() - pick.at < 5000) {
+      const context = this.context;
+      // The reply is read during render. Start work on the next tick so it can notify.
+      cx.timer.after(0, (cx) => {
+        if (this.context === context) this.work(issue, agent, cx);
+      });
+    }
   }
 
   render(cx) {
     this.takePick(cx);
-    const show = shared("runway.show"); if (show?.kind === "issue" && show.at !== this.showSeen && Date.now() - show.at < 5000) { this.showSeen = show.at; if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; } this.expanded = show.number; this.draft = null; this.pickingAgent = null; }
+    const show = shared("runway.show"); if (show?.kind === "issue" && show.at !== this.showSeen && Date.now() - show.at < 5000) { this.showSeen = show.at; if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; } this.expanded = show.number; this.pickingAgent = null; }
     const bump = shared("ship-it.bump");
     if (bump !== this.bumpSeen) { this.bumpSeen = bump; if (this.shown()) this.refresh(cx, true, true); else this.stale = true; }
     this.cx = cx;

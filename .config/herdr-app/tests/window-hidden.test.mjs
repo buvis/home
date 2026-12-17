@@ -8,7 +8,7 @@ import { test, beforeEach } from "node:test";
 
 const MODS = new URL("../mods/", import.meta.url);
 const source = (path) => readFileSync(new URL(path, MODS), "utf8");
-const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"], muster: ["adopt"] };
+const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"], muster: ["adopt"], automations: ["refresh"] };
 const PANELS = ["ship-it", "ship-it-prs", "ship-it-review", "ship-it-issues"];
 const LOADED = [...Object.keys(POLLERS), "ship-it-prs", "runway"];
 
@@ -147,6 +147,31 @@ test("ship-it panels count as not shown while the window is hidden", () => {
   assert.equal(modShown("ship-it-review"), false);
   data.window = null; // herdr-app check
   assert.equal(panelShown("ship-it-prs"), true);
+});
+
+test("automations: a live terminal no longer counts as running after its job finishes", () => {
+  const { view } = start("automations");
+  data.terminals = [{ address: "t1", state: "live", labels: { automation: "digest" } }];
+  const run = { automation: "digest", terminal: "t1" };
+  view.runs = [{ ...run, status: "running" }];
+  assert.equal(view.liveFor("digest")?.address, "t1");
+  view.runs = [{ ...run, status: "done" }];
+  assert.equal(view.liveFor("digest"), undefined);
+});
+
+test("automations: a running job that fails sends one notification", (t) => {
+  const { view } = start("automations");
+  const notices = [];
+  const call = globalThis.hiddenTest.call;
+  t.mock.method(globalThis.hiddenTest, "call", (name, value) => name === "notify" ? notices.push(value) : call(name));
+  const run = { automation: "digest", run_id: "r1" };
+  view.runs = [{ ...run, status: "running" }];
+  view.announce();
+  view.runs = [{ ...run, status: "failed" }];
+  view.announce();
+  view.announce();
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].level, "error");
 });
 
 test("the four ship-it folders carry the same data.js", () => {

@@ -7,6 +7,7 @@ owner's own work.
 | Mod | Upstream | License | Status |
 |---|---|---|---|
 | attn-next | https://github.com/iml885203/herdr-mods | MIT | unmodified |
+| automations | https://github.com/DnzzL/herdr-automations | MIT | modified desktop mod. [License](mods/automations/LICENSE) |
 | ciupaga | https://github.com/rgonek/Ciupaga | Apache-2.0 | unmodified |
 | last-pane | https://github.com/ohneda/herdr-last-pane | MIT | unmodified |
 | markdown-panel | https://github.com/jlopezlira/herdr-kanso | Apache-2.0 | unmodified; itself credits h0ru5/herdr-md-review |

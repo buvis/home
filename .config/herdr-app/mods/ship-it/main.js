@@ -549,8 +549,9 @@ export default class ShipIt extends View {
   // The count badge on a pill: nothing while the count is unknown, "0" once it is known to be none (dimmer).
   badge(t, n) {
     if (n == null) return null;
-    const label = n >= 100 ? "100+" : String(n), base = div().px(5).py(1).rounded(4).border_1().text_size(10).font_semibold().whitespace_nowrap();
-    return n ? base.border_color(t.accent).bg(t.accent).text_color(t.background).child(label) : base.border_color(t.border).text_color(t.dim).child(label);
+    const label = n >= 100 ? "100+" : String(n);
+    return div().px(5).py(1).rounded(4).border_1().border_color(n ? t.accent : t.border)
+      .bg(t.background).text_color(t.foreground).text_size(10).font_semibold().whitespace_nowrap().child(label);
   }
 
   countOf(what) {

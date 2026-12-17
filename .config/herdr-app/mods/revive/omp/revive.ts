@@ -42,6 +42,6 @@ export default async function (pi: any) {
     // A reboot, a core restart or a kill (Claude Code's reason "other") keeps the record.
     if (await engine.ended()) return engine.queue;
     // /exit, Ctrl+C twice, Ctrl+D: the person ended it.
-    return engine.send(ctx, { hook_event_name: "SessionEnd", reason: "prompt_input_exit" });
+    return engine.forget(ctx);
   });
 }

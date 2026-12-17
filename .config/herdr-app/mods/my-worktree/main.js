@@ -1,5 +1,7 @@
 // Worktree dialog: { space, action: "new" | "open" | "remove" } or
-// { folder, machine } for a repo without a space; optional { branch, tab, argv }.
+// { folder, machine } for a repo without a space; optional { branch, tab, argv, task }.
+// { target, paths, machine } goes directly to a known checkout.
+// { suggestedBranch, issue } prefills the creation form and records the issue link.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
@@ -76,6 +78,17 @@ async function git(cwd, args, on, timeout) {
   return { ok: r.code === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? r.stdout ?? "").trim() };
 }
 
+async function issueBase(folder, on) {
+  const head = await git(folder, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], on);
+  const master = "refs/remotes/origin/master";
+  const main = "refs/remotes/origin/main";
+  const has = async (ref) => (await git(folder, ["show-ref", "--verify", "--quiet", ref], on)).ok;
+  const branch = head.ok ? head.out.replace(/^origin\//, "")
+    : !(await has(master)) && await has(main) ? "main" : "master";
+  await git(folder, ["fetch", "origin", branch], on, 600_000);
+  return await has(`refs/remotes/origin/${branch}`) ? `origin/${branch}` : branch;
+}
+
 // The submodule repos git keeps for a checkout (nested ones too, checked out
 // or not): { name, dir, pinned }. `config` is the args that read its
 // .gitmodules; `pinned` is the commit its parent records ("" if none).
@@ -132,10 +145,17 @@ async function repoOf(folder, on) {
 
 export default class Worktree extends View {
   init(_props, cx) {
+    const p = props();
     this.on = this.space()?.machine;
+    if (p?.target) {
+      this.on = p.machine;
+      this.list = (p.paths ?? []).map((path) => ({ path }));
+      cx.timer.after(0, () => this.open({ path: p.target }));
+      return;
+    }
     this.userHome = this.on ? null : home();
     this.opening = props()?.action === "open";
-    this.text = props()?.branch ?? "";
+    this.text = p?.branch ?? p?.suggestedBranch ?? "";
     this.list = undefined; // open: the checkouts, once read
     this.at = 0;
     this.input = InputState.new({ value: this.text, placeholder: this.opening ? "filter worktrees" : "branch name" });
@@ -219,14 +239,35 @@ export default class Worktree extends View {
   async create() {
     const branch = this.text.trim();
     if (!branch) return "Type a branch name.";
+    const p = props();
     const path = `${this.root}/${this.repo.name}/${slug(branch)}`;
     const exists = (await git(this.repo.main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], this.on)).ok;
-    const add = exists ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, "HEAD"];
+    if (p.issue) {
+      const valid = await git(this.repo.main, ["check-ref-format", "--branch", branch], this.on);
+      if (!valid.ok || valid.out !== branch) return "Enter a valid Git branch name.";
+      const list = await git(this.repo.main, ["worktree", "list", "--porcelain", "-z"], this.on);
+      if (!list.ok) return list.err || "Couldn't list worktrees.";
+      const checkout = list.out.split("\0\0").map((record) => record.split("\0"))
+        .find((fields) => fields.includes(`branch refs/heads/${branch}`));
+      const linked = await git(this.repo.main, ["config", "--local", "--get", `branch.${branch}.herdr-issue`], this.on);
+      const belongs = linked.out === String(p.issue) || (!linked.out && branch === p.existingBranch);
+      if (checkout && belongs) {
+        this.open({ path: checkout[0].slice(9) }, false);
+        return "";
+      }
+      if (exists && !belongs) return `Branch ${branch} already exists.`;
+    }
+    const add = exists ? ["worktree", "add", "--", path, branch]
+      : p.issue ? ["worktree", "add", "--no-track", "-b", branch, "--", path, await issueBase(this.repo.main, this.on)]
+      : ["worktree", "add", "-b", branch, path, "HEAD"];
     const r = await git(this.repo.top, add, this.on, 600_000);
     if (!r.ok) return r.err || "git worktree add failed.";
-    const p = props();
+    if (p.issue) {
+      const link = await git(this.repo.main, ["config", "--local", `branch.${branch}.herdr-issue`, String(p.issue)], this.on);
+      if (!link.ok) return `Created ${path}, but couldn't link it to issue #${p.issue}: ${link.err}`;
+    }
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
-    run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv });
+    run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv, ...(p.task ? { task: p.task } : {}) });
     return "";
   }
 
@@ -235,12 +276,16 @@ export default class Worktree extends View {
     return (this.list ?? []).filter((c) => !f || `${c.branch ?? ""} ${c.path}`.toLowerCase().includes(f));
   }
 
-  open(c) {
+  open(c, close = true) {
     if (!c) return;
-    this.close();
-    const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
-    if (s) run("space.select", { id: s.id });
-    else run("space.new", { folder: c.path, machine: this.on ?? "" });
+    if (close) this.close();
+    const { argv, tab, task } = props();
+    const start = argv ? { argv, ...(task ? { task } : {}) } : {};
+    const s = spaceOf(c.path, this.list ?? [], this.on, spaces(), panes());
+    if (s) {
+      run("space.select", { id: s.id });
+      if (argv) run("tab.new", { space: s.id, folder: c.path, name: tab, ...start });
+    } else run("space.new", { folder: c.path, machine: this.on ?? "", ...(tab ? { tab } : {}), ...start });
   }
 
   async remove(cx) {
@@ -359,11 +404,13 @@ export default class Worktree extends View {
   }
 
   render(cx) {
+    if (props()?.target) return div();
     const t = theme();
     if (this.opening) return this.renderOpen(t);
     const remove = props()?.action === "remove";
     const s = this.space();
     const r = this.repo;
+    const base = props()?.issue ? "the repository's default branch" : "here";
     const title = remove ? `Remove worktree ${s?.name ?? ""}?` : `New worktree${r ? ` of ${r.name}` : ""}`;
     const detail =
       r === undefined
@@ -374,7 +421,7 @@ export default class Worktree extends View {
             ? !r.linked
               ? "This is the repository's main checkout, not a worktree."
               : `Closes the space and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
-            : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
+            : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from ${base}.`;
     const blocked = !r || (remove && !r.linked);
     return v_flex()
       .id("worktree")

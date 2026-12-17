@@ -1,5 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, Scrollbar, ScrollHandle } from "gpui-base";
+import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
 function find(node, id) {
@@ -41,6 +41,7 @@ export default class Tabs extends View {
   init() {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
+    this.widths = {};
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
   }
@@ -82,6 +83,7 @@ export default class Tabs extends View {
       .on_mouse_down("left", stop).on_click(action).child(label);
     const allPanes = panes();
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
+    const focusMode = Array.isArray(shared("focus.hidden"));
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
@@ -96,11 +98,33 @@ export default class Tabs extends View {
     }
     this.activeIndex = active;
     this.selected = selected;
+    // Hidden-tab counts: where the strip will rest once the active tab is revealed.
+    const zoom = settings().zoom, GAP = 3;
+    const sizes = shown.map(c => this.widths[c.id]);
+    let hiddenLeft = 0, hiddenRight = 0;
+    const view = this.scroll.viewport_size().width;
+    if (view > 0 && sizes.every(x => x > 0)) {
+      const starts = [], ends = [];
+      let x = 0;
+      sizes.forEach((wd, i) => { starts[i] = x; x += wd; ends[i] = x; x += GAP; });
+      const total = x - GAP;
+      if (total > view + 1) {
+        let off = this.scroll.offset().x;
+        if (active >= 0) { if (starts[active] < off) off = starts[active]; else if (ends[active] > off + view) off = ends[active] - view; }
+        off = Math.min(Math.max(0, off), total - view);
+        hiddenLeft = ends.filter(e => e <= off + 1).length;
+        hiddenRight = starts.filter(st => st >= off + view - 1).length;
+      }
+    }
+    const count = (id, label, n, index) => div().id(id).h(26).px(6).flex_none().flex().items_center().justify_center().rounded(6).text_size(11)
+      .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click(() => run("tab.select", { id: shown[index].id }))
+      .tooltip(`${n} hidden tab${n === 1 ? "" : "s"}`).child(label);
     const captions = w?.buttons ? 3 * 29 : 0;
     const available = (this.rowWidth ?? Infinity) / settings().zoom - lightsPadding - 10 - captions - 29;
     // Keep a readable active tab before spending width on the two panel captions.
     const labels = available >= 145 + 205;
-    const tabRoom = Math.max(0, available - (labels ? 205 : 66));
+    const tabRoom = Math.max(0, available - (focusMode ? 0 : labels ? 205 : 66));
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id && p.program);
       const program = lead?.program;
@@ -110,7 +134,13 @@ export default class Tabs extends View {
       return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? programColor ?? t.raised : t.chrome).text_color(c.active ? ink ?? t.foreground : t.muted)
         .when(c.active && Number.isFinite(tabRoom), el => el.max_w(tabRoom).tooltip(name))
-        .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
+        .on_size_change(({ width }, cx) => {
+          const px = width / zoom;
+          const changed = Math.abs((this.widths[c.id] ?? 0) - px) > 0.5;
+          if (changed) this.widths[c.id] = px;
+          if (i <= active) this.scroll.scroll_to_item(active);
+          if (changed || i <= active) cx.notify();
+        })
         .when(!c.active || !programColor, el => el.hover(s => s.bg(t.hover)))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
@@ -127,9 +157,9 @@ export default class Tabs extends View {
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(ink ?? t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    // "projects" (bim-projects), "tab-notes" and "runway" are always on; the welcome's choice only governs Files and Changes.
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "projects", "tab-notes", "runway"];
-    this.syncPanel(space, panel, body, enabled);
+    // The welcome's choice only governs Files and Changes.
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "projects", "tab-notes", "runway", "automations"];
+    if (!focusMode) this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -148,15 +178,18 @@ export default class Tabs extends View {
       })
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
+      .when(hiddenLeft > 0, el => el.child(count("tabs-hidden-left", `‹ ${hiddenLeft}`, hiddenLeft, hiddenLeft - 1)))
       .child(div().relative().flex_initial().min_w(0).h_full()
         .child(h_flex().id("tab-scroll").min_w(0).h_full().items_center().gap(3).overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
-          .children(shown.map(item)))
-        .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().bottom(0).left(0).right(0).h(7))))
+          .children(shown.map(item))))
+      .when(hiddenRight > 0, el => el.child(count("tabs-hidden-right", `${hiddenRight} ›`, hiddenRight, shown.length - hiddenRight)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 })))
       .child(div().flex_1())
       // Files, Changes and Runway open from the ship-it strip.
-      .child(panelButton("projects", "Projects", "mods/bim-projects/projects.svg"))
+      .when(!focusMode, el => el
+        .child(panelButton("projects", "Projects", "mods/bim-projects/projects.svg"))
+        .child(panelButton("automations", "Automations", "mods/automations/automations.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/my-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/my-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

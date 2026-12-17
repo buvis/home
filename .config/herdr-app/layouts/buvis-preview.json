@@ -228,6 +228,13 @@
                       "content": {
                         "mod": "runway"
                       }
+                    },
+                    {
+                      "id": "automations",
+                      "type": "block",
+                      "content": {
+                        "mod": "automations"
+                      }
                     }
                   ],
                   "active": "files"

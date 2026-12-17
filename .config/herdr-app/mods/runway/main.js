@@ -27,9 +27,9 @@ const chipColor = (type, t) => ({ branch: t.ansi6, worktree: t.ansi6, issue: t.a
 // What a chip is and what its click does: an icon for the kind, a hover note for both.
 function chipNote(chip) {
   const v = chip.value;
-  if (chip.type === "branch") return ["git-branch", chip.path
-    ? `Branch ${v}, checked out in ${chip.path}. Click to go to its space`
-    : `Branch ${v}, with no worktree yet. Click to create one`];
+  if (chip.type === "branch") return chip.path
+    ? ["folder", `Branch ${v}, checked out in ${chip.path}. Click to go to its space`, `Worktree · ${chip.label}`]
+    : ["git-branch", `Branch ${v}, with no worktree yet. Click to create one`, `Branch only · ${chip.label}`];
   if (chip.type === "worktree") return ["folder", `Worktree ${v}, with no branch. Click to go to its space`];
   if (chip.type === "issue") return ["issue", `GitHub issue ${v}. Click to show it; Cmd-click opens GitHub`];
   if (chip.type === "pr") return ["pr", `Pull request ${v}. Click to show it; Cmd-click opens GitHub`];
@@ -596,14 +596,8 @@ export default class Runway extends View {
 
   clickChip(chip, card, snap, cx, modifiers) {
     if ((chip.type === "branch" && chip.path) || chip.type === "worktree") {
-      const allTrees = snap.checkouts.map((c) => c.path);
-      const s = spaceAt(chip.path, places(snap.on), allTrees);
-      if (s) {
-        run("space.select", { id: s.id });
-      } else {
-        // "" is this computer; an omitted machine would follow the focused space.
-        run("space.new", { folder: chip.path, machine: snap.on ?? "" });
-      }
+      openOverlay({ mod: "my-worktree", kind: "window", frame: "none",
+        props: { target: chip.path, paths: snap.checkouts.map((c) => c.path), machine: snap.on } });
       return;
     }
     if (chip.type === "branch") {
@@ -631,9 +625,10 @@ export default class Runway extends View {
 
   renderChip(chip, card, snap, t) {
     const chipId = idOf(`chip-${snap.root}-${card.id}-${chip.type}-${chip.value}`);
-    const [icon, note] = chipNote(chip);
-    const dress = (e, c) => e.gap(3).items_center().px(5).py(2).rounded(4).text_size(10).border_1().text_color(c)
-      .tooltip(note).child(svg(`mods/runway/icons/${icon}.svg`).size(10).flex_none().text_color(c)).child(chip.label);
+    const [icon, note, label = chip.label] = chipNote(chip);
+    const dress = (e, c) => e.max_w_full().min_w(0).gap(3).items_center().px(5).py(2).rounded(4).text_size(10).border_1().text_color(c)
+      .tooltip(note).child(svg(`mods/runway/icons/${icon}.svg`).size(10).flex_none().text_color(c))
+      .child(div().min_w(0).truncate().child(label));
     if (chip.type === "lane") return dress(h_flex().id(chipId).border_color(t.border).bg(t.raised), t.muted);
     const color = chipColor(chip.type, t);
     return dress(h_flex().id(chipId).cursor_pointer().border_color(tint(color, "55")).bg(tint(color, "1a"))

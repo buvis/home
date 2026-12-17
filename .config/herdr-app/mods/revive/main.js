@@ -7,7 +7,7 @@
 // work while this dialog, and the app, are closed.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { exec, run, theme, focused, appHome, home, props, closeOverlay, notify, shared, setShared } from "herdr";
 import * as herdr from "herdr";
 import { AGENTS, canFork, canRestore, command, shortId, ago, unresumable, needsCommand, cameBack } from "./lib/core.js";
@@ -68,7 +68,10 @@ function listMaxH(extra) {
   let height = null;
   try { height = window.viewport_size()?.height; } catch { /* no window yet */ }
   if (!Number.isFinite(height) || height <= 0) return null;
-  return Math.max(160, Math.floor(height * MAX_SHARE) - CHROME_H - extra);
+  // viewport_size is in window px; layout lengths are scaled by the app's zoom.
+  let zoom = 1;
+  try { zoom = Number(herdr.settings()?.zoom) || 1; } catch { /* older app */ }
+  return Math.max(160, Math.floor((height / zoom) * MAX_SHARE) - CHROME_H - extra);
 }
 
 /** A folder the way a shell prompt shows it: the home folder as `~`. */
@@ -90,6 +93,7 @@ const STATE = {
 const NEEDS_YOU = new Set(["lost", "interrupted", "failed"]);
 // Claude Code and pi write a session down only once it has a message; until then a resume finds nothing.
 const NO_MESSAGE = "This session has no message yet, so there is nothing to fork. Send it one first.";
+const NOT_RECORDED = "Not recorded when it started (before Revive was installed, or with its hooks off)";
 const NO_MESSAGE_UNRECORDED = "This session has no message yet, so there is nothing to fork or remember. Send it one first.";
 
 async function engine(args) {
@@ -442,14 +446,14 @@ export default class Revive extends View {
     // Resume by hand that the engine would refuse: why, and what to run instead.
     const stuck = NEEDS_YOU.has(state) ? unresumable(rec) : null;
     const byHand = stuck?.needs ? needsCommand(rec, { dialect: onWindows() ? "pwsh" : "posix" }) : null;
-    // Started before Revive was installed, and a Claude Code session (the
-    // engine says): Remember records it. No message yet: nothing to remember.
+    // Not recorded when it started, and a session the engine can find for
+    // sure (Claude Code, Codex): Remember records it. No message yet: nothing to remember.
     const remembers = Boolean(entry.unrecorded) && entry.rememberable != null;
     const rememberable = remembers && entry.rememberable && entry.forkable !== false;
     const notes = [
-      remembers ? "Started before Revive was installed: it can be forked, but won't come back by itself until you remember it."
-        : entry.unrecorded ? (forks ? "Started before Revive was installed: it can be forked, but won't come back by itself."
-          : "Started before Revive was installed: it won't come back by itself.") : null,
+      remembers ? `${NOT_RECORDED}: it can be forked, but won't come back by itself until you remember it.`
+        : entry.unrecorded ? (forks ? `${NOT_RECORDED}: it can be forked, but won't come back by itself.`
+          : `${NOT_RECORDED}: it won't come back by itself.`) : null,
       running && !forks ? `${agent?.name ?? rec.agent} can't fork a session.` : null,
       forks && empty ? blocked ?? (remembers ? NO_MESSAGE_UNRECORDED : NO_MESSAGE) : null,
       remembers && !entry.rememberable && entry.forkable !== false ? `Revive can't remember it: ${entry.rememberWhy}.` : null,
@@ -499,7 +503,9 @@ export default class Revive extends View {
       ? "Revive has no record of this session, so it can't be forked or brought back. Codex records it at its first message, and not at all while its shared background server runs it (daemon_auto_start)."
       : entry.live === "copilot"
         ? "Revive has no record of this session, so it can't be brought back. Copilot CLI records it at its first message."
-        : "Revive has no record of this session, so it can't be forked or brought back. It is recorded when it starts once Revive is installed.";
+        : entry.live === "agy"
+          ? "Revive has no record of this session, so it can't be brought back. Antigravity CLI records it at its first message."
+          : "Revive has no record of this session, so it can't be forked or brought back. It is recorded when it starts once Revive is installed.";
     return v_flex().gap(12).p(16).rounded(12).bg(t.raised).border_1().border_color(t.border)
       .child(h_flex().gap(12).items_start()
         .child(this.agentTile(t, entry.live, 38))
@@ -614,7 +620,9 @@ export default class Revive extends View {
       .when(back.list.length > 0, (el) => el.child(this.cameBackStrip(t, back)))
       .when(Boolean(latest), (el) => el.child(this.updateStrip(t, latest)))
       .child(div().flex_none().h(1).bg(t.border))
-      .child(div().id("revive-scroll").when(listH !== null, (el) => el.max_h(listH)).overflow_y_scrollbar()
+      // overflow_y_scrollbar() wraps the area, so its max_h never bounded the part that scrolls:
+      // the area itself scrolls, with a Scrollbar laid over it that drives it by id.
+      .child(div().relative().min_h(0).flex_shrink(1).child(v_flex().id("revive-scroll").when(listH !== null, (el) => el.max_h(listH)).min_h(0).overflow_y_scroll()
         .when(nothing, (el) => el.child(this.emptyState(t)))
         .when(!nothing, (el) => el.child(v_flex().px(20).pt(2).pb(14)
           .child(section(t, "FOCUSED TERMINAL"))
@@ -623,6 +631,7 @@ export default class Revive extends View {
             .child(v_flex().gap(4).children(needs.map((e, i) => this.row(t, e, `n${i}`, continueCol)))))
           .when(rest.length > 0, (b) => b.child(section(t, "OTHER SESSIONS"))
             .child(v_flex().gap(2).children(rest.map((e, i) => this.row(t, e, `r${i}`, continueCol))))))))
+        .child(Scrollbar.vertical("revive-scroll").absolute().inset_0()))
       .when(Boolean(this.note), (el) => el.child(div().flex_none().mx(20).mb(12).px(10).py(8).rounded(8).text_size(11.5)
         .bg(alpha(this.note.level === "error" ? t.ansi1 : t.foreground, "14"))
         .text_color(this.note.level === "error" ? t.ansi1 : t.muted).child(this.note.text)))

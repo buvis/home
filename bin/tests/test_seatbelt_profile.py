@@ -59,7 +59,9 @@ class SecretsFolderTests(unittest.TestCase):
 
     def test_notify_can_still_read_the_ntfy_credential(self) -> None:
         # Also the control: it proves the sandbox itself starts and can read.
-        self.assertEqual(self.read("ntfy-credentials").stdout, "dummy ntfy-credentials\n")
+        self.assertEqual(
+            self.read("ntfy-credentials").stdout, "dummy ntfy-credentials\n"
+        )
 
 
 if __name__ == "__main__":

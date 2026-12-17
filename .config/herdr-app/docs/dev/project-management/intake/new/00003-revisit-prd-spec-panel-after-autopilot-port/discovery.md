@@ -12,13 +12,15 @@ depends on. So this pass refreshes the check list against shipped code and
 parks the decisions until the trigger fires, instead of asking questions that
 only the port can answer.
 
-## Trigger (not met on 2026-11-28)
+## Trigger (partly met on 2026-12-01)
 Start this work when `buvis/agent-plugins/plugins/autopilot` can run:
 `plugins/autopilot/plugin.json` no longer says "execution is unavailable
 pending host certification", and agent-plugins PRD 00014
 (`prds/hold/00014-autopilot-host-execution-v2.md`) has left `hold/`.
-On 2026-11-28 the plugin still says it (version 0.10.0), 00014 is in `hold/`,
-and 00016, 00020, 00021 and 00085 are in `backlog/`.
+On 2026-12-01 (origin/master `2664db6`): 00014 is in `done/` (met), but
+`plugin.json` is still version 0.10.0 with the "pending host certification"
+text (not met). 00019 and 00085 are in `done/`; 00016, 00020 and 00021 are in
+`backlog/`. Re-check when `plugin.json` changes.
 
 ## Problem
 The idea targeted the panel design (`discovery/00002-prd-spec-panel.md`).
@@ -79,9 +81,9 @@ and Runway can show wrong stages or start the wrong thing, without an error.
 | Item from `idea.md` | Known on 2026-11-28 |
 |---|---|
 | Command per agent | Unknown. Port skills still name `run-autopilot`. |
-| `state.json` shape and path | Unknown; controller records PRD 00021 in backlog. |
-| Status for all PRDs | 00085: selection result carries `scope`; no all-PRD status command seen. |
-| Pin loop to one PRD | Partly answered: 00019 scopes controller jobs to one PRD; 00085 adds a per-worktree scope file. |
+| `state.json` shape and path | Unknown; controller records PRD 00021 still in backlog on 2026-12-01. |
+| Status for all PRDs | 00085 (done 2026-12-01): selection result carries `scope`; no all-PRD status command seen. |
+| Pin loop to one PRD | Answered on 2026-12-01: 00019 and 00085 are done. Earlier note: 00019 scopes controller jobs to one PRD; 00085 adds a per-worktree scope file. |
 | specflow specs as input | Not decided in agent-plugins `meta/decisions.md`. |
 | Wave lane worktrees | Still `<repo>-l<n>` beside the repo (`skills/run-autopilot/references/waves.md:30`), against the worktree rule. Runway's own lanes already use `~/git/src/worktrees`. |
 

@@ -17,7 +17,7 @@ export const KEYS = ["agent", "session", "cwd", "flags", "env", "needs", "transc
  * a crash: worth bringing back), "forget" (the person ended it) or "settle"
  * (the reason can't tell those apart: the engine forgets the session only if
  * the terminal's shell is still alive a moment later, see revive.mjs).
- * Claude Code's reasons, which Codex, Factory Droid and pi's extension share.
+ * Claude Code's reasons, which Factory Droid and pi's extension share.
  */
 /** A value flag that names one of the person's own profiles, not a path. */
 const NAME = { arg: 1, ok: (v) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v) };
@@ -47,6 +47,51 @@ function codexOneShot(args) {
     return word === "exec" || word === "e";
   }
   return false;
+}
+
+// The interactive CLI's options that take no value (codex 0.160 to 0.171).
+const CODEX_SWITCHES = new Set([
+  "--strict-config", "--oss", "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox",
+  "--dangerously-bypass-hook-trust", "--worktree", "--search", "--no-alt-screen", "--no-daemon",
+  "--yolo", "--full-auto",
+]);
+// Its subcommands: a first word that is one of them is not a prompt.
+const CODEX_COMMANDS = new Set([
+  "agents", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server",
+  "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply", "a",
+  "resume", "queue", "archive", "delete", "migrate-rollouts", "unarchive", "fork", "cloud",
+  "exec-server", "features", "help", "proto",
+]);
+
+/**
+ * The first message an interactive Codex was started with (`codex [OPTIONS]
+ * [PROMPT]`), or null when its command line has none or can't be read for
+ * sure: a subcommand (`resume`, `fork`, `exec`, …), an option Revive doesn't
+ * know (it may take a value), `-i` (it takes any number of files, the prompt
+ * among them), or more than one word left over. Option values are skipped, so
+ * a profile or model is never taken for the prompt.
+ */
+export function codexPrompt(argv = []) {
+  if (!Array.isArray(argv)) return null;
+  // `codex …`, or npm's launcher run by its interpreter: `node …/bin/codex.js …`.
+  let start = argsStart("codex", argv);
+  if (start === 1 && argv.length > 1 && INTERPRETERS.includes(base(argv[0]))) start = 2;
+  const args = argv.slice(start).map(String);
+  const words = [];
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === "--") { words.push(...args.slice(i + 1)); break; }
+    if (!word.startsWith("-") || word === "-") { words.push(word); continue; }
+    if (word === "-i" || word === "--image" || word.startsWith("--image=") || /^-i./.test(word)) return null;
+    if (CODEX_SWITCHES.has(word)) continue;
+    if (CODEX_VALUE_FLAGS.has(word)) { i++; continue; }
+    // `--model=o3`, or a short option with its value attached (`-mo3`).
+    if (word.startsWith("--") && CODEX_VALUE_FLAGS.has(word.slice(0, word.indexOf("=")))) continue;
+    if (!word.startsWith("--") && word.length > 2 && CODEX_VALUE_FLAGS.has(word.slice(0, 2))) continue;
+    return null;
+  }
+  if (words.length !== 1 || CODEX_COMMANDS.has(words[0])) return null;
+  return words[0].trim() ? words[0] : null;
 }
 
 /**
@@ -154,7 +199,8 @@ export const AGENTS = {
     apps: ["codex"],
     resume: (id, flags) => ["codex", "resume", ...flags, id],
     fork: (id, flags) => ["codex", "fork", ...flags, id],
-    end: claudeEnd,
+    // Codex reports "other" for normal thread teardown, including /exit.
+    end: (reason) => (reason === "other" ? "settle" : claudeEnd(reason)),
     env: ["CODEX_HOME"],
     oneShot: codexOneShot,
     carry: {
@@ -400,6 +446,35 @@ export const AGENTS = {
       "--allow-url": true,
     },
   },
+  // Antigravity CLI: hooks live in ~/.gemini/config/hooks.json (groups mapped
+  // directly to events, no `hooks` wrapper). SessionStart fires at a
+  // conversation's first message (`-p` included), with camelCase fields
+  // (`hookEventName`, `conversationId`, `workspacePaths`, `transcriptPath`).
+  // There is no SessionEnd event, so the hook starts a detached waiter
+  // (`revive.mjs watch`) that settles via `outlived` when agy exits.
+  agy: {
+    name: "Antigravity CLI",
+    bin: "agy",
+    apps: ["antigravity", "agy", "antigravity-cli"],
+    argv0Only: true,
+    resume: (id, flags) => ["agy", ...flags, "--conversation", id],
+    fork: null,
+    end: () => "keep",
+    env: [],
+    oneShot: (args) => args.some((w) => w === "-p" || w === "--print" || w === "--prompt" || w === "acp" || w === "--input-format"),
+    carry: {
+      "--dangerously-skip-permissions": 0,
+      "--sandbox": 0,
+      "--model": 1,
+      "--effort": 1,
+      "--mode": 1,
+      "--agent": AGENT_NAME,
+    },
+    unattended: {
+      "--dangerously-skip-permissions": true,
+      "--mode": unless("plan"),
+    },
+  },
   // Muse, checked against muse 1.4.24 on macOS: its hooks come from a plugin
   // bundle (see revive.mjs), and get Claude Code's input. SessionStart fires
   // at a session's first answer (source "startup") and at the first message
@@ -524,14 +599,16 @@ export const endAction = (key, reason) => (AGENTS[key]?.end ?? claudeEnd)(reason
  */
 export function hookPayload(payload) {
   const p = payload && typeof payload === "object" ? payload : {};
-  const name = typeof p.hook_event_name === "string" ? p.hook_event_name : "";
-  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots : [];
+  const event = p.hook_event_name ?? p.hookEventName;
+  const name = typeof event === "string" ? event : "";
+  const roots = Array.isArray(p.workspace_roots) ? p.workspace_roots : Array.isArray(p.workspacePaths) ? p.workspacePaths : [];
+  const transcript = p.transcript_path ?? p.transcriptPath;
   return {
     event: name ? name[0].toUpperCase() + name.slice(1) : null,
-    session: p.session_id ?? p.conversation_id ?? null,
+    session: p.session_id ?? p.conversation_id ?? p.conversationId ?? null,
     cwd: p.cwd || roots[0] || null,
     reason: p.reason ?? null,
-    transcript: typeof p.transcript_path === "string" ? p.transcript_path : null,
+    transcript: typeof transcript === "string" ? transcript : null,
     argv: Array.isArray(p.argv) ? p.argv.map(String) : null,
     agent: payloadAgent(p),
   };
@@ -539,7 +616,8 @@ export function hookPayload(payload) {
 
 function payloadAgent(p) {
   // A Windows path (`C:\Users\me\.claude\projects\…`) is read like a POSIX one.
-  const path = String(p.transcript_path ?? "").replace(/\\/g, "/");
+  const path = String(p.transcript_path ?? p.transcriptPath ?? "").replace(/\\/g, "/");
+  if (path.includes("/.gemini/antigravity")) return "agy";
   if (path.includes("/.codex/")) return "codex";
   if (path.includes("/.omp/")) return "omp";
   if (path.includes("/.pi/")) return "pi";
