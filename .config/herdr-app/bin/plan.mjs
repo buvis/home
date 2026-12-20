@@ -26,12 +26,14 @@ plan check             list the faults; exit 1 when there are some
 plan fix               move each ">>>" from behind a marker to before it
 plan done [N]          tick step N (default: the current step); ">>>" moves on
 plan point N           make step N the current one
-                       N is a label ("2") or a line ("L52"); a label that names
-                       several steps is refused with their lines
-plan add "text"        add an open step after the last one`;
+plan add "text"        add an open step after the last one
+plan add "text" --before N
+                       insert before N with the first free suffix (2a., 2b., ... before 2)
+N is a label ("2", "2a") or a line ("L52"). If a label names several steps,
+the command lists their lines and changes nothing.`;
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
-const [cmd, arg] = process.argv.slice(2);
+const [cmd, arg, ...options] = process.argv.slice(2);
 if (!["show", "check", "fix", "done", "point", "add"].includes(cmd)) fail(USAGE);
 
 const where = await P.locate(process.cwd());
@@ -70,4 +72,10 @@ if (cmd === "show") {
 } else if (cmd === "fix") save(P.repair(text));
 else if (cmd === "done") save(P.toggle(text, arg ? find(arg) : here() >= 0 ? here() : fail("plan: no open step"), new Date().toISOString().slice(0, 10)));
 else if (cmd === "point") save(P.point(text, arg ? find(arg) : fail(USAGE)));
-else save(P.add(text, arg ?? fail(USAGE)));
+else if (!options.length) save(P.add(text, arg ?? fail(USAGE)));
+else {
+  if (options.length !== 2 || options[0] !== "--before" || !options[1]) fail(USAGE);
+  const before = find(options[1]), next = P.add(text, arg, before);
+  if (next !== text && P.parse(next)[before].done) fail("plan: the new step would be finished. Check its text and parent step.");
+  save(next);
+}

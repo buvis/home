@@ -5,13 +5,13 @@ import { exec } from "herdr";
 
 export const PM = "docs/dev/project-management";
 // A line: its indent, `>>>`, a list marker or heading marks, a checkbox, and the text.
-const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+[.)]|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?([^]*)$/;
+const PARTS = /^(\s*)(>>>\s*)?((?:#{1,6}|\d+(?:[a-z]*\.|\))|[-*+])\s+)?(\[[ xX]\](?:\s+|$))?([^]*)$/;
 // Breaks of the format, for lint: a box with no marker before it, and a box that is neither
 // `[ ]` nor `[x]`. STRAY below is the third. A bad box is `[]`, one sign (`[-]`), a box with
 // more blanks (`[x ]`, `[  ]`) or a box with no blank behind it (`[x]Run`): PARTS reads each of
 // them as text, so the step that the author ticked stays open. `[x](link)` and `[1]` are text.
 const BARE_BOX = /^\s*(?:>>>\s*)?\[[ xX]?\](?:\s|$)/;
-const BAD_BOX = /^\s*(?:>>>\s*)?(?:\d+[.)]|[-*+])\s+(?:\[[^\]\w\s]?\](?:\s|$)|\[[ xX]\](?=[^\s(\[])|\[(?:\s{2,3}|\s+[xX]\s*|[xX]\s+)\])/;
+const BAD_BOX = /^\s*(?:>>>\s*)?(?:\d+(?:[a-z]*\.|\))|[-*+])\s+(?:\[[^\]\w\s]?\](?:\s|$)|\[[ xX]\](?=[^\s(\[])|\[(?:\s{2,3}|\s+[xX]\s*|[xX]\s+)\])/;
 // A step is marked done with `DONE <date>`, or with DONE at the end of its line. The word inside
 // a sentence ("mark the PRD DONE in the tracker") finishes nothing.
 const DONE = /\bDONE(?: \d{4}-\d{2}-\d{2}\b|[.!]?\s*$)/;
@@ -21,7 +21,7 @@ const unmark = (line) => (shape(line).here ? line.replace(/^(\s*)>>>(\s*)/, (_m,
 // `>>>` behind the marker of a step, with the indent, the marker and the box before it. It is
 // text, not the pointer: lint reports it, repair moves it, and it is shown as written. The line
 // can have the pointer too (`>>> 2. >>> text`).
-const STRAY = /^(\s*(?:>>>\s*)?(?:\d+[.)]|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
+const STRAY = /^(\s*(?:>>>\s*)?(?:\d+(?:[a-z]*\.|\))|[-*+])\s+(?:\[[ xX]\]\s+)?)>>>[ \t]*/;
 // The text of a step for Markdown, which draws a leading `>>>` as three quotes, one inside the
 // other (the person, 2026-12-13: "I saw verticals"). One `>` stays a quote of the author.
 export const literal = (text) => text.replace(/^>{3,}/, (marks) => "\\>".repeat(marks.length));
@@ -50,7 +50,7 @@ function fenced(lines) {
 export function unpointed(details) {
   const lines = details.split("\n"), code = fenced(lines);
   return lines.map((line, i) => (code[i] ? line
-    : line.replace(/^(\s*)>>>\s?(?=(?:\d+[.)]|[-*+])\s)/, "$1").replace(STRAY, (_all, before) => `${before}\\>\\>\\> `)
+    : line.replace(/^(\s*)>>>\s?(?=(?:\d+(?:[a-z]*\.|\))|[-*+])\s)/, "$1").replace(STRAY, (_all, before) => `${before}\\>\\>\\> `)
       .replace(/^(\s*)(>{3,})/, (_all, lead, marks) => lead + "\\>".repeat(marks.length)))).join("\n");
 }
 // A line without each `>>>` behind its marker (`2. >>> >>> text` has two).
@@ -112,7 +112,9 @@ export function parse(text) {
     const parent = above.at(-1);
     if (row.head && !parent) top = 0;
     row.kids = 0;
-    if (row.step) {
+    // A suffixed label is extra: it must not change the numbers of the bullets below it.
+    if (/[a-z]/.test(row.marker)) row.label = row.marker;
+    else if (row.step) {
       const place = parent ? ++parent.kids : ++top;
       row.label = /\d/.test(row.marker) ? row.marker : `${place}.`;
     }
@@ -238,10 +240,28 @@ export function retitle(text, i, body) {
   return lines.join("\n");
 }
 
-// A new open step after the last step of the outer list, written like that step. No list: `- [ ]`.
-export function add(text, body) {
+// Use the target's number and the first free suffix in the whole plan (a, b, ... z, aa, ab).
+function insertLabel(rows, target) {
+  const number = /^\d+/.exec(target.label)[0], used = new Set(rows.map((row) => row.label));
+  for (let n = 1; ; n++) {
+    let suffix = "";
+    for (let i = n; i > 0; i = Math.floor((i - 1) / 26)) suffix = String.fromCharCode(97 + (i - 1) % 26) + suffix;
+    const label = `${number}${suffix}.`;
+    if (!used.has(label)) return label;
+  }
+}
+
+// Insert a sibling before the given line, else append like the last outer step. No list: `- [ ]`.
+export function add(text, body, before) {
   const clean = flat(body), lines = text.split("\n"), rows = parse(text);
   if (!clean) return text;
+  if (before !== undefined) {
+    const target = rows[before];
+    if (!target?.step) return text;
+    const marker = insertLabel(rows, target);
+    lines.splice(before, 0, `${" ".repeat(target.indent)}${marker} ${target.box ? "[ ] " : ""}${clean}`);
+    return lines.join("\n");
+  }
   const depth = Math.min(...rows.filter((r) => r.step).map((r) => r.indent));
   const at = rows.findLastIndex((r) => r.step && r.indent === depth), last = rows[at];
   if (!last) return `${text.trimEnd()}${text.trim() ? "\n" : ""}- [ ] ${clean}\n`;

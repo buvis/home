@@ -22,7 +22,7 @@ format is strict since 2026-12-13.
 
 | You write | It means |
 |---|---|
-| a list line: `1. text`, `1) text`, `- text`, `* text`, `+ text` | a step. Headings and all other lines are notes. |
+| a list line: `1. text`, `1a. text`, `1) text`, `- text`, `* text`, `+ text` | a step. Headings and all other lines are notes. |
 | `[ ]` or `[x]` directly behind the marker | an open step, a finished step |
 | `DONE 2026-12-13` on the line of a step that has no box | a finished step |
 | `>>> ` before the marker: `>>> 2. text` | the current step |
@@ -118,8 +118,11 @@ Herdr reads each of these steps as open, whatever the author meant:
    the panel while you work, and so can another agent in the same checkout.
 3. Change only the lines that your work changed. Do not rewrite the file. Do
    not reorder, renumber or reword the steps of other authors. Add a
-   follow-up as a new step: at the end of its list, or below the step that it
-   follows.
+   follow-up as a new step in execution order: before the step that needs
+   it, and before the step that opens the pull request. A step that waits for
+   another step comes after it. Use `plan.mjs add "text" --before N` to
+   insert the step before N. Then run `check`. If you move a step, correct
+   each "step N" reference that the move changes.
 4. Before the final report: tick the finished steps and put `>>>` before the
    current step. Find each PRD that the plan names in `prds/backlog`,
    `prds/wip`, `prds/hold` or `prds/done`, and correct its step. Add the
@@ -147,13 +150,20 @@ checkout. It never creates a plan.
   next open step. It writes `[x]`, or `DONE <date>.` for a step without a box.
 - `point N`: makes step N the current step.
 - `add "text"`: adds an open step after the last step.
+- `add "text" --before N` inserts an open step directly above N at the same
+  indent. It keeps the existing labels, references and any written `>>>`.
+  For example, `add "Review" --before 2` inserts `2a. Review` before
+  `2. Open the PR`. The command uses the first suffix free in the whole
+  plan (`a`, `b`, ... `z`, `aa`, ...). Suffixed steps do not count when
+  Herdr numbers bullets. The command refuses an insertion if the text
+  or a finished parent would mark the new step as finished.
 
-N is the number of the step, as written (`2`), or its place in the list for a
-bullet. Or N is a line, `L52`: step on line 52 of the file. A bullet's place
-repeats below each heading, so a plan can have two steps with label `2`. Then
-`done 2` and `point 2` exit 1, change nothing and list each candidate with its
-line. Repeat the command with that line, for example `done L52`. Edit the file by hand only for what the command cannot do, such as
-details, then run `check`.
+For `done`, `point` and `add --before`, N is a label (`2`, `2a`) or a file
+line (`L52`). A bullet gets its label from its place in the list. The count
+starts again below each heading. If a label names several steps, the command
+lists their lines, exits 1 and changes nothing. Repeat the command with
+the line, for example `add "Review" --before L52`. Edit the file by hand
+only for what the command cannot do, such as details, then run `check`.
 
 ## What Herdr checks
 
