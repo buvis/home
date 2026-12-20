@@ -1307,7 +1307,7 @@ export default class Spaces extends View {
     // A folder dragged over this one: a line where it would go, as for spaces.
     const moving = this.moving, aimed = moving && moving.id !== f.id && this.overMove === f.id;
     // As tall as a space's row, with an 18px tile where a space has its avatar.
-    const head = h_flex().relative().id(`folder-${f.id}`).h(30).flex_none().px(collapsed ? 2 : 8).when(!collapsed, (el) => el.pl(indent(null, nested))).gap(9).items_center().rounded(8)
+    const head = h_flex().relative().id(`folder-${f.id}`).h(collapsed ? 36 : 31).flex_none().px(collapsed ? 5 : 8).when(!collapsed, (el) => el.pl(indent(null, nested))).gap(9).items_center().rounded(8)
       .text_color(t.foreground).cursor_pointer()
       .when(target, (el) => el.bg(t.selected).border_1().border_color(t.accent))
       .when(!target, (el) => el.hover((s) => s.bg(t.hover)))
@@ -1340,17 +1340,17 @@ export default class Spaces extends View {
       .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 210,
         height: f.id === AUTOMATIONS.id ? 130 : 160, props: { folderMenu: f.id, machine } }));
     // Built like a space's avatar, with the folder's emoji or the standard mark.
-    const tile = h_flex().size(18).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : f.icon && !isPicture(f.icon) ? "#ffffff24" : t.dim)
-      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(16) : null)
-        : f.icon ? div().max_w(18).overflow_hidden().text_size(13).text_color("#ffffff").child(f.icon)
-        : svg("mods/workspace-chrome/folder.svg").size(13).text_color("#ffffff"));
+    const tile = h_flex().size(24.7).flex_none().rounded(6.2).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : f.icon && !isPicture(f.icon) ? "#073642" : t.dim)
+      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(17) : null)
+        : f.icon ? div().max_w(23).overflow_hidden().text_size(13.3).text_color("#ffffff").child(f.icon)
+        : svg("mods/workspace-chrome/folder.svg").size(13.3).text_color("#ffffff"));
 
 
     if (collapsed) return head.justify_center().child(tile);
 
     return head
       .child(tile)
-      .child(div().flex_1().min_w(0).truncate().font_medium().child(f.name))
+      .child(div().flex_1().min_w(0).truncate().font_bold().child(f.name))
       // Folded, it still says when something in it is running (not with the filter on) or needs you.
       .when(f.folded && status === "working" && !this.hideBusy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
@@ -1734,7 +1734,7 @@ export default class Spaces extends View {
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
           .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)
           .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
-      .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
 

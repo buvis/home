@@ -18,6 +18,8 @@
     "solid_foreground": "#002b36",
     "ring": "#93a1a1",
     "raised": "#073642",
+    "selected": "#073642",
+    "hover": "#0a3b48",
     "popover": "#073642"
   }
 }
