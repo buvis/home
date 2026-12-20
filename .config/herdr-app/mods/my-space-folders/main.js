@@ -1004,7 +1004,7 @@ export default class Spaces extends View {
     const owned = (el) => el.on_mouse_move((_e, cx) => this.dragOver(i, w, cx)).on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx));
 
     return this.showing(mine).flatMap((a) => [
-      ...(mine.length > 1 ? [owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t))] : []),
+      ...(mine.length > 0 ? [owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t))] : []),
       ...(this.tucked(a) ? [] : a.helpers.map((h) => owned(this.helperRow(h, inset, t)))),
     ]);
   }
@@ -1573,15 +1573,14 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree, folder, nested, automation }, t, mine = []) {
-    const on = w.active;
+    // With agent rows below, the selected one carries the highlight, not the space.
+    const on = w.active && this.showing(mine).length === 0;
     const inFocus = this.focusSpace === w.id;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-    // Its one agent shows on this row; several get rows of their own (see agentRows).
-    const only = mine.length === 1 ? this.showing(mine)[0] ?? null : null;
+    // Every agent gets a row of its own (see agentRows), so this row never says "no agent".
     const repo = g && !tree && g.name.toLowerCase() !== w.name.toLowerCase() ? g.name : "";
-    const marks = only ? this.agentEnd(only, t, true) : [];
     // Under its checkout a worktree's "feature-" says nothing, and the row is short.
     const label = tree ? w.name.replace(/^(feature|bugfix|hotfix|release|support)-/, "") : w.name;
 
@@ -1613,8 +1612,7 @@ export default class Spaces extends View {
         if (over) this.hoveredSpace = w.id;
         else if (this.hoveredSpace === w.id) this.hoveredSpace = null;
 
-        if (only) this.hover(only.address, over, cx);
-        else cx.notify();
+        cx.notify();
       })
       .child(
         h_flex()
@@ -1627,9 +1625,6 @@ export default class Spaces extends View {
             .when(!repo, (el) => el.flex_1())
             .when(Boolean(automation) || label !== w.name, (el) => el.tooltip(w.name)).child(label))
           .when(Boolean(repo), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(repo)))
-          // A right-click on the marks pins the agent.
-          .when(marks.length > 0, (el) => el.child(h_flex().id(`marks-${only.address}`).flex_none().gap(6).items_center().children(marks)
-            .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(only); })))
           .when(inFocus || this.hoveredSpace === w.id, (el) => el.child(div().id(`focus-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(inFocus ? t.accent : t.dim)
             .hover((s) => s.bg(t.raised).text_color(t.foreground))
