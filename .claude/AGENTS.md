@@ -323,6 +323,7 @@ The aegis redirect hook and `enforce_prd_location.py` enforce these paths.
 - If it exists, read it before work. Do not create it unasked. Keep it while a step is open.
 - `>>> ` starts the line of the current step, before its marker: `>>> 2. Run it`, never `2. >>> Run it`. One `>>>` only, on an open step; without it, the first open step is current.
 - Lines indented below a step are its details: follow them.
+- Scope check on every plan change that adds a step or PRD: test it against the plan's scope (`Scope:` note or scope-guard step). Outside scope: add nothing, report it for the person to decide. No scope stated: ask for one line first.
 - Change steps with `node ~/.config/herdr-app/bin/plan.mjs` (`show`, `done [N]`, `point N`, `add "text"`, `check`, `fix`), not by hand. Before the final report: tick finished steps, move `>>>`, list PRDs again from `prds/`, add follow-ups as steps. Commit the plan last.
 - Quote the current step and its state in the `Call to action`.
 
