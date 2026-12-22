@@ -327,7 +327,6 @@
     "strunk@buvis-plugins": true,
     "aegis@buvis-plugins": true,
     "claude-checkup@buvis-plugins": true,
-    "ponytail@ponytail": true,
     "loupe@buvis-plugins": true,
     "agoge@buvis-plugins": true,
     "autopilot@buvis-plugins": true,
@@ -340,12 +339,6 @@
         "repo": "buvis/claude-plugins"
       },
       "autoUpdate": true
-    },
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
     },
     "buvis-agent-plugins": {
       "source": {
