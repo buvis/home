@@ -169,6 +169,11 @@ async function processes(pids = null) {
     const { stdout } = await run("ps", args, { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } });
     return parseProcesses(stdout);
   } catch (err) {
+    // Local edit: ps did not start (a sandbox refuses the setuid /bin/ps).
+    if (typeof err?.code === "string" && process.platform === "darwin") {
+      const script = fileURLToPath(new URL("./lib/ps-mac.py", import.meta.url));
+      return parseProcesses((await run("python3", [script, ...(pids ?? []).map(String)], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 })).stdout);
+    }
     // ps exits 1 when none of the asked pids exist.
     return parseProcesses(err?.stdout ?? "");
   }
