@@ -692,6 +692,19 @@ test("the filter button puts the filter row away, keeps filtering, and resets on
   assert.ok(find(view.render(), "agents-states"));
 });
 
+test("the agent list takes two lines a row only while all of it fits", () => {
+  const list = (n) => {
+    const { view, root } = sidebar(Array.from({ length: n }, (_, i) => agent(`t${i}`, "s1", "tb1", "done", 1)));
+    find(root, "agents-view").events.on_click({}, { notify() {} });
+    const height = find(view.render(), "agent-t0").styles.h[0];
+    find(view.render(), "agents-view").events.on_click({}, { notify() {} });
+    return height;
+  };
+  // The fake list is 300 high.
+  assert.equal(list(3), 42);
+  assert.equal(list(12), 26);
+});
+
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];

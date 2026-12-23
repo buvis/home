@@ -424,7 +424,11 @@ export default class Spaces extends View {
     const now = Date.now();
     const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || (!this.off.includes(kind(a)) && !outByAge(a, this.old, now))));
 
-    return byState(list, this.oldest).flatMap(({ state, agents: group }, i) => {
+    const groups = byState(list, this.oldest);
+    // Two lines a row, so no name is cut short, while the whole list fits without scrolling.
+    const two = list.length * (42 + size().row) + groups.length * 40 + 5 <= this.scroll.viewport_size().height;
+
+    return groups.flatMap(({ state, agents: group }, i) => {
       const color = t[state] ?? t.muted;
 
       // The state's mark, in white on a tile of its color, where a folder has its icon.
@@ -440,16 +444,26 @@ export default class Spaces extends View {
           .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(color).child(glyph))
           .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(color).child(`${state[0].toUpperCase()}${state.slice(1)}`))
           .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.length))),
-        ...group.map((a) => this.flatRow(a, t)),
+        ...group.map((a) => this.flatRow(a, t, two)),
       ];
     });
   }
 
   // A row of the plain list: the agent, its space, its time in this state.
-  flatRow(a, t) {
+  flatRow(a, t, two) {
     this.order.push(a.address);
+    // The space in its own color, as in the tree; the session in a monospace face under it, so the two read apart.
+    const hue = (shared("space.colors") ?? {})[a.space] ?? "ansi6";
+    const space = div().font_semibold().text_color(hue.startsWith("#") ? hue : (MARK[hue] ?? t[hue])),
+      session = div().min_w(0).truncate().font_family("JetBrains Mono").text_size(10.5 + size().text).text_color(a.focused ? t.foreground : t.muted);
+    // Space first, then the session, as the "Needs you" rows read.
+    const names = two
+      ? [v_flex().flex_1().min_w(0).child(space.min_w(0).truncate().child(a.space_name ?? ""))
+        .child(session.child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]
+      : [space.flex_none().max_w(120).truncate().child(a.space_name ?? ""),
+        session.flex_1().child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
 
-    return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+    return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
@@ -457,10 +471,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       // As wide with no icon, so the names stay in one column.
       .child(div().w(14).flex_none().flex().justify_center().when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground))))
-      // Space first, then the session, as the "Needs you" rows read.
-      .child(div().flex_none().max_w(120).truncate().text_color(nameInk(a, t)).child(a.space_name ?? ""))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-        .child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.4)) / 5.5)))))
+      .children(names)
       .child(this.card(a, t))
       .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
   }
@@ -2184,7 +2195,7 @@ export default class Spaces extends View {
       .when(!collapsed && !flat, el => { const block = this.needs(t); return block ? el.child(block) : el; })
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
-        .on_size_change((s, cx) => { const width = s.width - 16; if (width !== this.width) { this.width = width; cx.notify(); } })
+        .on_size_change((s, cx) => { const width = s.width - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
 
