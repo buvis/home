@@ -12,7 +12,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, VirtualList
 import { spaces, panes, focused, agents, theme, props, closeOverlay, hc, exec, nextCommand, settings, shared, setShared, watchFolder, notify } from "herdr";
 import * as herdr from "herdr";
 import { updater, VERSION, PROMPT, RELEASES } from "./lib/update.js";
-import { SCOPES, repoAt, currentHead, defaultBase, baseChoices, recentCommits, pullRequests, sourceKey, commitMessage, taskSince } from "./lib/sources.js";
+import { SCOPES, repoAt, currentHead, repositoryStamp, defaultBase, baseChoices, recentCommits, pullRequests, sourceKey, commitMessage, taskSince } from "./lib/sources.js";
 import { overlay, fileTotals, overlayAsks, asksOf } from "./lib/walkthrough.js";
 import { TASK_MODES, taskChoice, resolveTask, taskKey, taskCacheKey, clip, MAX_TASK_CHARS } from "./lib/task.js";
 import { numberLines, hunkLabel, numberDigits } from "./lib/hunks.js";
@@ -167,6 +167,9 @@ export class Walkthrough {
     this.sent = null;
     this.seq = 0;
     this.dirty = false;
+    this.watchFallback = false;
+    this.watchPollAt = 0;
+    this.watchStamp = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.input = InputState.new({ placeholder: "Comment on this line, then Enter" });
@@ -180,6 +183,12 @@ export class Walkthrough {
     this.taskText.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.taskText.on("change", (_e, cx) => cx.notify());
     this.taskText.on("submit", (_e, cx) => this.saveTaskText(cx));
+
+    // local: check off. Its strip hands out a prompt that replaces this folder and drops the local edits; updates come through sysup (bin/hmod-merge).
+    this.update = updater({ check: false, shared, setShared, fetch: (url, options) => fetch(url, options), wait: (ms) => new Promise((done) => cx.timer.after(ms, () => done())) });
+    // check runs init with real process and file access. Draw the empty view without
+    // starting commands, watches, recording, model jobs or the release check.
+    if (checking()) { this.repo = null; this.language ??= "en"; return; }
 
     cx.spawn(async (cx) => {
       if (!this.folder || this.remote) { this.repo = null; cx.notify(); return; }
@@ -206,14 +215,13 @@ export class Walkthrough {
     });
     cx.timer.every(1000, (cx) => this.tick(cx));
     // A newer release, at most once a day (lib/update.js); not under `herdr-app check`, which runs nothing.
-    // local: check off. Its strip hands out a prompt that replaces this folder and drops the local edits; updates come through sysup (bin/hmod-merge).
-    this.update = updater({ check: false, shared, setShared, fetch: (url, options) => fetch(url, options), wait: (ms) => new Promise((done) => cx.timer.after(ms, () => done())) });
-    if (!checking()) cx.spawn(async (cx) => { await this.update.check(); cx.notify(); });
+    cx.spawn(async (cx) => { await this.update.check(); cx.notify(); });
     // Commands for keys.json: walkthrough.generate, .cancel, .next, .prev, .copy, .unread, .task, .recap (write your own).
     cx.spawn(async (cx) => {
       for (;;) {
         const name = String(await nextCommand()).replace(/^walkthrough\./, "").split(":")[0];
-        if (name === "generate") await this.generate(cx);
+        if (name === "focus") this.handle.focus();
+        else if (name === "generate") await this.generate(cx);
         else if (name === "cancel") await this.cancel(cx);
         else if (name === "next") this.move(1);
         else if (name === "prev") this.move(-1);
@@ -374,25 +382,53 @@ export class Walkthrough {
     if (!this.base || !bases.includes(this.base)) this.base = remembered && bases.includes(remembered) ? remembered : base;
   }
 
-  /** Edits in the repository mark the diff dirty; the next tick re-reads it. */
+  /** Only sources that include the live working tree need to follow its edits. */
+  followsTree() {
+    return this.scope !== "commit" && this.scope !== "pr" && !(this.scope === "turn" && !(this.turn && isOpen(this.turn)));
+  }
+
   watch(cx) {
     const { top, gitDir } = this.repo ?? {};
     if (!top) return;
     const loop = (folder) => cx.spawn(async (cx) => {
-      for (;;) {
-        const changed = await watchFolder(folder);
-        // A commit, a pull request or a finished turn doesn't change with the working tree.
-        const wanted = this.scope !== "commit" && this.scope !== "pr" && !(this.scope === "turn" && !(this.turn && isOpen(this.turn))) && !this.dirty;
-        // The recorder ends a turn once the working tree has been still a while, whatever is shown.
-        if ((wanted || this.record) && await matters(top, changed, gitDir)) {
-          this.treeChangedAt = Date.now();
-          if (wanted) this.dirty = true;
+      try {
+        for (;;) {
+          const changed = await watchFolder(folder);
+          const wanted = this.followsTree() && !this.dirty;
+          // The recorder tracks activity whatever source is shown.
+          if ((wanted || this.record) && await matters(top, changed, gitDir)) {
+            this.treeChangedAt = Date.now();
+            if (wanted) this.dirty = true;
+          }
         }
+      } catch {
+        // Linux's directory limit and exhausted host watches must not leave a
+        // live report silently frozen. One failed folder enables a whole-repo poll.
+        this.watchFallback = true;
       }
     });
     loop(top);
     // A linked worktree's index and HEAD live outside it.
     if (gitDir && !gitDir.startsWith(`${top}/`)) loop(gitDir);
+  }
+
+  /** Compare content, not just git status: repeated edits can have the same status. */
+  async pollWatch(now = Date.now()) {
+    if (!this.watchFallback || !this.repo || now < this.watchPollAt || (!this.followsTree() && !this.record)) return;
+    const started = Date.now();
+    try {
+      const stamp = await repositoryStamp(exec, this.repo.top);
+      if (stamp !== this.watchStamp) {
+        this.watchStamp = stamp;
+        this.treeChangedAt = Date.now();
+        if (this.followsTree()) this.dirty = true;
+      }
+    } catch {
+      // A transient git failure is retried on the next poll; keep the last stamp.
+    } finally {
+      // Slow repositories get breathing room between scans.
+      this.watchPollAt = Date.now() + Math.max(10_000, (Date.now() - started) * 3);
+    }
   }
 
   async tick(cx) {
@@ -401,6 +437,7 @@ export class Walkthrough {
     if (this.ticking || !this.repo) return;
     this.ticking = true;
     try {
+      await this.pollWatch();
       // Marks are written at most once a second, together.
       await this.flushRead();
       // Every second only the answer is looked for; whether the run is alive, every fifth.
@@ -1193,7 +1230,7 @@ export class Walkthrough {
           .when(d.generatedPaths.length > 0, (e) => e.child(chip(t, `${d.generatedPaths.length} generated, not sent`)))
           .when(d.unread.length > 0, (e) => e.child(chip(t, `${d.unread.length} not read`)))
           .when(Boolean(this.task), (e) => e.child(chip(t, `Task: ${this.task.short}`, t.accent).tooltip(`${this.task.label}: each request in it is matched to the steps that carry it out. The task menu changes or turns it off.`))))
-        .when(this.cli === null, (e) => e.child(this.notice(t, t.ansi1, `${backendOf(this.backend).name}'s \`${backendOf(this.backend).program}\` isn't installed, or isn't on the PATH Herdr starts programs with. Walkthroughs are written by \`${backendOf(this.backend).program} -p\`; the backend menu in the toolbar picks another.`)))
+        .when(this.cli === null, (e) => e.child(this.notice(t, t.ansi1, `${backendOf(this.backend).name}'s \`${backendOf(this.backend).program}\` isn't installed, or isn't on the PATH Herdr starts programs with. Choose another backend from the toolbar.`)))
         .when(tooBig, (e) => e.child(this.notice(t, t.ansi1, "This diff is too large to send whole, and a walkthrough of part of it would read as complete. Pick a narrower scope.")))
         .when(d.hunkCount === 0 && d.files.length > 0, (e) => e.child(this.notice(t, t.muted, d.generatedPaths.length ? "Only generated files changed; they aren't sent to the model." : "No changed lines to read: binary files, renames or mode changes only.")))
         .when(Boolean(this.genError), (e) => e.child(this.notice(t, t.ansi1, this.genError)))
@@ -1227,7 +1264,7 @@ export class Walkthrough {
     return v_flex().size_full().items_center().justify_center().gap(12)
       .child(v_flex().gap(10)
         .child(row("done", "Read the diff", `${j.hunkCount} hunk${j.hunkCount === 1 ? "" : "s"}`))
-        .child(row(this.job.done ? "done" : "run", modelOf(j.model).backend === "pi" ? `Asking pi (${modelOf(j.model).name})` : `Asking Claude ${modelOf(j.model).name}`, formatElapsed(Date.now() - j.started)))
+        .child(row(this.job.done ? "done" : "run", `Asking ${backendOf(modelOf(j.model).backend).writer} (${modelOf(j.model).name})`, formatElapsed(Date.now() - j.started)))
         .child(row(this.job.done ? "run" : "wait", "Putting the steps together")))
       .child(div().mt(8).max_w(480).text_center().text_size(11.5).text_color(t.dim).child("It runs in the background: close this and come back, the walkthrough will be waiting."))
       .child(button(t, "cancel-run", "Cancel", (_e, cx) => cx.spawn(async (cx) => this.cancel(cx)), { small: true }));

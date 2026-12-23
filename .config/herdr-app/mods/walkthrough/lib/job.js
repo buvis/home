@@ -1,4 +1,4 @@
-// One generation is one agent run in the background (`claude -p` or `pi -p`),
+// One generation is one agent run in the background (`claude -p`, `codex exec` or `pi -p`),
 // in a folder of its own: the prompt goes in as files, the answer comes out as
 // a file. Nothing ties it to the window that asked, so closing the walkthrough
 // (or Herdr) doesn't throw away a minute of paid work; the next look finds the
@@ -6,11 +6,10 @@
 
 import { parseJson } from "./walkthrough.js";
 
-// Who writes the walkthrough. Claude Code is the default: its structured output
-// (--json-schema) is far more reliable than a schema in the prompt. pi has no
-// structured output, so its answer is parsed from text.
+// Claude Code (default) and Codex accept a schema. pi gets it in the prompt.
 export const BACKENDS = [
   { key: "claude", name: "Claude Code", program: "claude", writer: "Claude", about: "Written by `claude -p`, with structured output" },
+  { key: "codex", name: "Codex", program: "codex", writer: "Codex", about: "Written by `codex exec`, with structured output" },
   { key: "pi", name: "pi", program: "pi", writer: "pi", about: "Written by `pi -p`, with any model pi is set up for" },
 ];
 export const DEFAULT_BACKEND = "claude";
@@ -24,6 +23,12 @@ export const MODELS = {
     { key: "sonnet", model: "sonnet", name: "Sonnet", about: "Better grouping on large or subtle changes" },
     { key: "opus", model: "opus", name: "Opus", about: "The most careful reading, the highest cost" },
   ],
+  codex: [
+    { key: "gpt-6-luna", model: "gpt-6-luna", name: "GPT-6 Luna", about: "Budget · Quick summaries of small changes" },
+    { key: "gpt-6.2-sol", model: "gpt-6.2-sol", name: "GPT-6.2 Sol", about: "Balanced · Everyday code changes" },
+    { key: "gpt-6.3-astra", model: "gpt-6.3-astra", name: "GPT-6.3 Astra", about: "High · Complex changes across files" },
+    { key: "codex-default", model: "", name: "Codex default", about: "The CLI default without user config" },
+  ],
   pi: [
     { key: "pi-default", model: "", name: "pi's default", about: "The model pi is set up to use" },
     { key: "deepseek/deepseek-flash", model: "deepseek/deepseek-flash", name: "deepseek-flash", about: "Fast and cheap; 1M context, fine for most changes" },
@@ -32,9 +37,9 @@ export const MODELS = {
   ],
 };
 const ALL_MODELS = Object.entries(MODELS).flatMap(([backend, list]) => list.map((m) => ({ ...m, backend })));
-export const DEFAULT_MODEL = { claude: "haiku", pi: "pi-default" };
-// Written without a click only by the cheapest model a backend has.
-export const AUTO_MODEL = { claude: "haiku", pi: "pi-default" };
+export const DEFAULT_MODEL = { claude: "haiku", codex: "gpt-6-luna", pi: "pi-default" };
+// Model for automatic Last turn reports.
+export const AUTO_MODEL = { ...DEFAULT_MODEL };
 
 export const modelsOf = (backend) => MODELS[backendOf(backend).key];
 /** A model by its key, whichever backend has it; an unknown key is Claude's default. */
@@ -52,6 +57,11 @@ export const CLAUDE_FLAGS = [
   "-p", "--output-format", "json", "--tools", "", "--no-session-persistence",
   "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
 ];
+const CODEX_FLAGS = [
+  "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
+  "--ignore-user-config", "--disable", "shell_tool", "--disable", "apps", "--disable", "hooks",
+  "-c", 'web_search="disabled"', "--output-schema", "schema.json", "--output-last-message", "out.json",
+];
 export const PI_FLAGS = ["-p", "--mode", "json", "--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-session"];
 
 /** Whether a process's command line is a walkthrough run (its pid file may outlive it, and pids are reused). */
@@ -60,13 +70,17 @@ export const PI_FLAGS = ["-p", "--mode", "json", "--no-tools", "--no-extensions"
 // for pi the start time run.sh records is what counts (engine.js runPid); this is the fallback.
 export const isRunCommand = (command) =>
   ["--json-schema", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"].every((flag) => String(command).includes(flag))
+  || ["--ephemeral", "--skip-git-repo-check", "--output-schema", "schema.json", "--output-last-message", "out.json"].every((flag) => String(command).includes(flag))
   || ["--mode", "--no-extensions", "--no-skills", "--no-session"].every((flag) => String(command).includes(flag));
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 /** The command line of a run, in run.sh: $1 the program, $2 the model ("" for the default). */
 function command(backend) {
-  if (backendOf(backend).key === "pi") {
+  if (backend === "codex") {
+    return `"$1" ${CODEX_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} - < prompt.txt > /dev/null 2> err.txt &`;
+  }
+  if (backend === "pi") {
     return `"$1" ${PI_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} --system-prompt "$(cat system.txt)" < prompt.txt > out.json 2> err.txt &`;
   }
   return `"$1" ${CLAUDE_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} --json-schema "$(cat schema.json)" --system-prompt "$(cat system.txt)" < prompt.txt > out.json 2> err.txt &`;
@@ -97,7 +111,7 @@ echo $? > code.tmp && mv code.tmp code
 `;
 }
 
-const loginLike = /api key|credential|log ?in|auth/i;
+const loginLike = /api key|credential|log ?in|not logged in|auth/i;
 const firstLine = (t) => String(t ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 const fromErr = (err, code, program) => String(err ?? "").trim().split("\n").filter(Boolean).slice(-3).join(" ") || `${program} exited with ${String(code ?? "?").trim()}`;
 
@@ -108,7 +122,15 @@ const fromErr = (err, code, program) => String(err ?? "").trim().split("\n").fil
  * @returns {{ raw: any, cost: number|null }}
  */
 export function readOutcome({ backend = DEFAULT_BACKEND, out, err, code }) {
-  return backendOf(backend).key === "pi" ? piOutcome({ out, err, code }) : claudeOutcome({ out, err, code });
+  if (backend === "codex") {
+    const failed = code != null && String(code).trim() !== "0";
+    if (failed || !out?.trim()) {
+      const why = failed || err?.trim() ? fromErr(err, code, "codex") : "Codex returned no final message in out.json.";
+      throw Object.assign(new Error(why), { code: loginLike.test(why) || /401|sign in/i.test(why) ? "login" : "failed" });
+    }
+    return { raw: parseJson(out), cost: null };
+  }
+  return backend === "pi" ? piOutcome({ out, err, code }) : claudeOutcome({ out, err, code });
 }
 
 function claudeOutcome({ out, err, code }) {

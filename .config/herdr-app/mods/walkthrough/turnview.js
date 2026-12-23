@@ -12,10 +12,10 @@ import { AUTO_MODEL } from "./lib/job.js";
 import { turnsFolder, listTurns, closeTurn, readDiff, readPreferences, keyFor, hasEntry, jobOf, preparePrompt, fits, startJob, finished, finishJob, copyText, hookScript, startTurn, endTurn, agentSessions, claimRecorder } from "./engine.js";
 import { button, formatElapsed } from "./ui.js";
 
-// Written without a click only by the cheapest model, and only for a change small enough to be cheap.
+// Written without a click only by the backend's default model, and only for a change small enough to be cheap.
 export const AUTO_MAX_HUNKS = 300;
 export const AUTO = [
-  { key: "on-open", name: "While open", about: "When an agent's turn ends, and on opening, write its walkthrough with the cheapest model (300 hunks at most)" },
+  { key: "on-open", name: "While open", about: "When an agent's turn ends, and on opening, write its walkthrough with the backend's default model (300 hunks at most)" },
   { key: "off", name: "Off", about: "Only when you press Generate" },
 ];
 export const DEFAULT_AUTO = "on-open";
@@ -27,10 +27,12 @@ export async function startTurns(v, cx) {
   await loadTurns(v);
   if (!v.turnsDir) return;
   cx.spawn(async () => {
-    for (;;) {
-      await watchFolder(v.turnsDir);
-      v.turnsDirty = true;
-    }
+    try {
+      for (;;) {
+        await watchFolder(v.turnsDir);
+        v.turnsDirty = true;
+      }
+    } catch { v.turnsPolling = true; }
   });
 }
 
@@ -115,14 +117,18 @@ export async function loadTurns(v) {
 
 /**
  * Since when the agent in a terminal has not been working: null while it
- * works or waits on the person, the time it was first seen otherwise (gone
- * from agents() counts: it was quit).
+ * works or waits on the person, the core's state-change time otherwise.
+ * Older cores and agents that have quit use the time first seen idle.
  */
-function idleSince(v, terminal) {
+export function idleSince(v, terminal, now = Date.now()) {
   v.idle ??= new Map();
   const a = agents().find((x) => x.address === terminal);
   if (a && (a.status === "working" || a.status === "blocked")) { v.idle.delete(terminal); return null; }
-  if (!v.idle.has(terminal)) v.idle.set(terminal, Date.now());
+  if (Number.isFinite(a?.since) && a.since > 0 && a.since <= now) {
+    v.idle.set(terminal, a.since);
+    return a.since;
+  }
+  if (!v.idle.has(terminal)) v.idle.set(terminal, now);
   return v.idle.get(terminal);
 }
 
@@ -157,7 +163,7 @@ export function chooseTurn(v, turn) {
  */
 export async function turnTick(v, cx) {
   // An open turn can go stale with no file changing: its agent was quit. Looked at every 15 seconds.
-  const due = v.turns.some(isOpen) && Date.now() - (v.turnsRead ?? 0) > 15_000;
+  const due = (v.turnsPolling || v.turns.some(isOpen)) && Date.now() - (v.turnsRead ?? 0) > 15_000;
   if ((v.turnsDirty || due) && await loadTurns(v) && v.scope === "turn") await v.reload(cx);
   if (v.auto !== "off") {
     if (agentStopped(v)) v.autoWanted = Date.now();
@@ -202,7 +208,7 @@ export function announce(source) {
 
 /**
  * Writes the walkthrough of a finished turn that has none yet, with the
- * backend's cheapest model, in the background. Once per turn per open walkthrough; never past
+ * backend's default model, in the background. Once per turn per open walkthrough; never past
  * AUTO_MAX_HUNKS, where Generate is waited for.
  */
 export async function autoGenerate(v, cx, turn) {

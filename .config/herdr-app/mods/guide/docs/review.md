@@ -61,7 +61,7 @@ Choose what to read:
 Choose how it is written:
 
 - **Task**: found from your prompts, the PR text or the commit message. You can write your own or turn it off.
-- Backend (Claude Code or pi), model and language.
+- Backend (Claude Code, Codex or pi), model and language. Codex sends the diff to OpenAI.
 
 Click **Generate**. The diff goes to the model. The work runs in the background, so you can close the dialog. **Cancel** stops it.
 

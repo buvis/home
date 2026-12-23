@@ -1,1 +1,19 @@
-{ "place": "none", "version": "0.10.0", "title": "Walkthrough", "overlay": { "kind": "dialog", "modal": true, "width": 0.74, "height": 0.8 } }
+{
+  "place": "none",
+  "version": "0.12.0",
+  "title": "Walkthrough",
+  "focusable": true,
+  "overlay": { "kind": "dialog", "modal": true, "width": 0.74, "height": 0.8 },
+  "palette": [
+    { "title": "Open Walkthrough", "command": "mod.open", "args": { "name": "walkthrough" }, "words": "diff review changes" },
+    { "title": "Open Walkthrough in a tab", "command": "tab.new", "args": { "mod": "walkthrough" }, "words": "diff review changes" },
+    { "title": "Walkthrough: Generate", "command": "walkthrough.generate" },
+    { "title": "Walkthrough: Cancel generation", "command": "walkthrough.cancel" },
+    { "title": "Walkthrough: Next page", "command": "walkthrough.next" },
+    { "title": "Walkthrough: Previous page", "command": "walkthrough.prev" },
+    { "title": "Walkthrough: Copy as Markdown", "command": "walkthrough.copy" },
+    { "title": "Walkthrough: Toggle unread only", "command": "walkthrough.unread" },
+    { "title": "Walkthrough: Write your own task", "command": "walkthrough.task" },
+    { "title": "Walkthrough: Recap", "command": "walkthrough.recap" }
+  ]
+}

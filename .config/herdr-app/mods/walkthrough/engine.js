@@ -89,8 +89,10 @@ export async function postComment(top, number, text) {
 
 /** The program a backend's runs start: pi through the PATH Herdr sees, else fnm's default alias. */
 export async function programOf(backend) {
+  const { key, program } = backendOf(backend);
   // local: the setup-token wrapper, not a bare `claude` (Herdr's exec has no long-lived token, and the OAuth login expires).
-  if (backendOf(backend).key !== "pi") return `${appHome()}/bin/run-claude-pat`;
+  if (key === "claude") return `${appHome()}/bin/run-claude-pat`;
+  if (key !== "pi") return program;
   const r = await exec("sh", ["-c", 'command -v pi 2>/dev/null || printf %s "$HOME/.local/share/fnm/aliases/default/bin/pi"']).catch(() => null);
   return (r?.stdout ?? "").trim().split("\n")[0] || "pi";
 }
@@ -377,11 +379,13 @@ export async function startJob(repo, diff, { key, model, language, prompt, sourc
     task: task ? { from: task.from, label: task.label, short: task.short, text: task.text, context: task.context ?? "", key: taskKey(task) } : null,
   };
   const schema = schemaFor(Boolean(task));
-  // Claude Code holds the answer to the schema (--json-schema). pi can't, so the schema goes in its
-  // system prompt and the answer is parsed from text.
+  // Claude Code takes inline JSON (--json-schema). Codex reads schema.json
+  // (--output-schema) and writes its final message to out.json. pi needs the schema in its prompt.
   const system = backend === "pi" ? `${prompt.system}\n\nAnswer with ONE JSON object that matches this JSON Schema exactly, and nothing else:\n${JSON.stringify(schema)}` : prompt.system;
   await writeTextFile(`${dir}/system.txt`, system, null);
-  await writeTextFile(`${dir}/prompt.txt`, prompt.prompt, null);
+  // Codex takes one stdin prompt. Keep the diff out of argv even on large jobs.
+  const input = backend === "codex" ? `${system}\n\n${prompt.prompt}` : prompt.prompt;
+  await writeTextFile(`${dir}/prompt.txt`, input, null);
   await writeTextFile(`${dir}/schema.json`, JSON.stringify(schema), null);
   await writeTextFile(`${dir}/run.sh`, jobScript(backend), null);
   await writeTextFile(`${dir}/meta.json`, JSON.stringify(meta), null);

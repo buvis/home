@@ -7,6 +7,7 @@
 // unstaged one.
 
 import { firstLine } from "./turns.js";
+import { longHash } from "./hash.js";
 
 // Reads write nothing under .git: no index refresh, no lock, no fsmonitor.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false"];
@@ -56,6 +57,24 @@ export async function currentHead(exec, top) {
   if (branch) return branch;
   const short = (await git(exec, top, ["rev-parse", "--short", "HEAD"])).out.trim();
   return short ? `HEAD@${short}` : "HEAD";
+}
+
+/** Content, staging and checkout identity for the timer fallback when a folder cannot be watched. */
+export async function repositoryStamp(exec, top) {
+  const [changes, head, branch] = await Promise.all([
+    loadSections(exec, top, { kind: "uncommitted" }),
+    git(exec, top, ["rev-parse", "--verify", "-q", "HEAD"]),
+    currentHead(exec, top),
+  ]);
+  // Turn snapshots include small new files beyond the diff's 300-file limit.
+  // Stat excluded paths without reading their contents; bound each argument list.
+  const unreadStamps = [];
+  const paths = changes.unread.map((file) => file.path);
+  for (let i = 0; i < paths.length; i += 200) {
+    const batch = await stamps(exec, top, paths.slice(i, i + 200));
+    unreadStamps.push(...batch.map((file) => [file.path, file.stamp]));
+  }
+  return longHash(JSON.stringify([branch, head.ok ? head.out.trim() : null, changes, unreadStamps]));
 }
 
 /** A source's stable name: part of its cache key and the name of its pointer. */
