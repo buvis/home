@@ -1,4 +1,4 @@
-// Looks that the tree (main.js), the plain list (list.js) and the filter row share.
+// Looks that the sidebar's files share.
 
 import { svg, image } from "gpui-kit";
 import { layoutOptions } from "herdr";
