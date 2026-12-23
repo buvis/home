@@ -111,6 +111,18 @@ Muster has no window. Every 10 minutes, while the window shows, it records runni
 
 Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi) that have no viewer. It acts only while you are at this computer. Terminals keep running.
 
+## From the phone (wicket)
+
+Connect to this computer from the phone (for example with Moshi). In the shell, run `wicket`. It shows one list, made for a small screen:
+
+- `+ New session or shell`: select a space or a repo, then an agent or a shell. It opens as a Herdr tab and on the phone. The view on this computer does not change.
+- `Warrant (N)`: shows the requests that wait for you and asks for your PIN.
+- `!` is blocked, `●` finished and you did not look yet, `◐` works, `○` is quiet or waits for something else, `$` is a shell. The newest is first in each group.
+
+Tap a row, or type a part of its name and press Enter. Ctrl-\ leaves a terminal and goes back to the list. The terminal keeps running. An agent that you looked at on the phone does not count as "needs you" here. Esc goes back, and ends wicket in the first list.
+
+To start something new, the Herdr window must be open on this computer. The list does not refresh by itself: open and leave a terminal, or run `wicket` again.
+
 ## Agent summary
 
 See what each agent did since the last summary.
@@ -135,3 +147,4 @@ If you close it while it runs, the next open asks again.
 - Ctrl-Q e : Recall
 - Ctrl-Q m r : Revive
 - Palette "Decisions" : decision inbox
+- `wicket` in a phone shell : agents, new sessions and warrant

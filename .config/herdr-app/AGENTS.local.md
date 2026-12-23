@@ -270,6 +270,22 @@ history of visited spaces, so the mod records it.
 - The keys are in `mods/prefix/main.js`. Tests:
   `node --test mods/space-switch/mru.test.mjs`.
 
+## The phone
+
+The person connects from an iPhone with Moshi, and asked on 2026-12-23 for two
+things: find the right agent, and open a terminal for a new session or for
+`warrant`. Moshi's own Herdr view follows the window's selected terminal and
+does not have our order, filters or keys.
+
+- `~/bin/wicket` is the phone's list (Python and fzf, about 51 columns). Tests:
+  `~/bin/tests/test_wicket.py`. It opens a terminal with `hc attach`, which
+  does not follow the window, so it causes no resize on tab switches.
+- It stands in front of the warrant PIN. Keep it in `~/bin`, which agents cannot
+  write. It must load no code or commands from this folder.
+- "Needs you" is Herdr's rule: the label `herdr.seen` is lower than `turn`.
+  After an attach, wicket sets the label, so the window shows the agent as seen.
+- Its agent commands copy `programs.json`. Change both together.
+
 ## Guide
 
 `mods/guide` is the in-app help (asked 2026-12-23): the **?** button in

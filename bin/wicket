@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""wicket: the small door into Herdr, for a phone-sized terminal.
+
+Lists the agents with those that need you first, opens one with `hc attach`
+(ctrl+\\ comes back here), starts an agent or a shell as a Herdr tab, and hands
+pending requests to `~/bin/warrant approve`.
+
+It stands in front of the warrant PIN. So it lives in ~/bin, out of the paths
+that ~/.config/seatbelt/ai-agents.sb lets agents write, loads no code from
+such a path, and strips control characters from every name an agent can set.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HOME = Path.home()
+HC = str(HOME / ".local/bin/hc")
+HERDR = str(HOME / ".local/bin/herdr-app")
+WARRANT = str(HOME / "bin/warrant")
+FZF = str(HOME / ".local/share/mise/installs/fzf/latest/fzf")
+REPOS = HOME / "git/src/github.com"
+SPOOL = Path(f"/private/tmp/warrant-{os.getuid()}")
+REQUEST_TTL_SEC = 24 * 3600  # warrant's default; it decides itself what is still valid
+REQUEST_MAX_BYTES = 1024 * 1024
+CALL_TIMEOUT_SEC = 20
+# run-agent lets an agent write its folder. These hold the PIN's guards and wicket's own tools.
+GUARDS = (HOME / "bin", HOME / ".config/seatbelt", HOME / ".config/warrant")
+TOOLS = HOME / ".local/bin"
+
+# Herdr's launcher does not expand aliases: a bare `claude` would run without the
+# sandbox. Same commands as ~/.config/herdr-app/programs.json and the bash aliases;
+# not read from there, because agents can write that file.
+RUN_AGENT = str(HOME / "bin/run-agent")
+PROGRAMS = {
+    "claude": [RUN_AGENT, "claude"],
+    "codex": [RUN_AGENT, "codex", "--sandbox", "danger-full-access",
+              "--ask-for-approval", "on-request"],
+    "copilot": [RUN_AGENT, "copilot", "--allow-all"],
+    "kiro": [RUN_AGENT, "kiro-cli", "chat", "--trust-all-tools"],
+    "pi": [RUN_AGENT, "pi"],
+}
+
+NEEDS, UNSEEN, WORKING, QUIET, SHELL = range(5)
+MARKS = {
+    NEEDS: "\033[1;31m!\033[0m",
+    UNSEEN: "\033[1;32m●\033[0m",
+    WORKING: "\033[33m◐\033[0m",
+    QUIET: "\033[2m○\033[0m",
+    SHELL: "\033[2m$\033[0m",
+}
+
+
+class Failed(Exception):
+    """A step did not work; the message is for the person."""
+
+
+# --- facts ---
+
+
+def clean(text: object) -> str:
+    return "".join(c if c.isprintable() else " " for c in str(text or "")).strip()
+
+
+def clip(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: max(width - 1, 0)] + "…"
+
+
+def age(ms: float | None, now: float) -> str:
+    if not ms:
+        return ""
+    minutes = max(int((now * 1000 - ms) / 60000), 0)
+    if minutes < 60:
+        return f"{minutes}m"
+    return f"{minutes // 60}h" if minutes < 24 * 60 else f"{minutes // 1440}d"
+
+
+def is_unseen(terminal: dict) -> bool:
+    """Herdr's own rule: a finished turn that no Herdr screen has shown yet."""
+    try:
+        seen = int((terminal.get("labels") or {}).get("herdr.seen", "0"))
+    except ValueError:  # agents can set labels
+        seen = 0
+    return terminal.get("turn", 0) > seen
+
+
+def group(terminal: dict) -> int:
+    state = (terminal.get("status") or {}).get("state")
+    if state is None:
+        return SHELL
+    if (terminal.get("labels") or {}).get("buvis.waiting"):
+        return QUIET
+    if state in ("blocked", "error"):
+        return NEEDS
+    if state == "working":
+        return WORKING
+    return UNSEEN if is_unseen(terminal) else QUIET
+
+
+def is_listed(terminal: dict, own: str | None) -> bool:
+    """Live and not this terminal. A helper without a tab shows only while it needs you."""
+    if terminal.get("state") != "live" or terminal["address"] == own:
+        return False
+    is_helper = (
+        terminal.get("parent") and "herdr.space" not in (terminal.get("labels") or {})
+    )
+    return not is_helper or group(terminal) == NEEDS
+
+
+def label(terminal: dict, width: int) -> str:
+    """`space / tab`, the space cut first; a tab without a name goes by its terminal's title."""
+    where = clean((terminal.get("labels") or {}).get("where"))
+    title = clean(terminal.get("title"))
+    space, _, tab = where.rpartition(" / ")
+    if not space:
+        return clip(where or title or clean(terminal.get("name")) or terminal["address"], width)
+    tail = f" · {title}" if tab.isdigit() and title else f" / {tab}"
+    space = clip(space, max(width - len(tail), width // 2))
+    return clip(space + tail, width)
+
+
+def changed_ms(terminal: dict) -> float:
+    return terminal.get("status_ms") or terminal.get("created_ms") or 0
+
+
+def ordered(terminals: list[dict], own: str | None) -> list[dict]:
+    listed = [t for t in terminals if is_listed(t, own)]
+    return sorted(listed, key=lambda t: (group(t), -changed_ms(t)))
+
+
+def row(terminal: dict, width: int, now: float) -> str:
+    when = age(changed_ms(terminal), now)
+    room = width - 3 - len(when)
+    return f"{MARKS[group(terminal)]} {label(terminal, room):<{room}} {when}"
+
+
+def read_request(path: Path) -> dict:
+    """One spool file. Agents write them: a pipe must not block, a huge file must not load."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        facts = os.fstat(fd)
+        if not stat.S_ISREG(facts.st_mode) or facts.st_size > REQUEST_MAX_BYTES:
+            raise ValueError("not a request")
+        return json.loads(file.read(REQUEST_MAX_BYTES))
+
+
+def pending(spool: Path, now: float) -> list[dict]:
+    """Requests nobody decided yet, newest first; a bad file is skipped, warrant judges the rest."""
+    found = []
+    for path in (spool / "requests").glob("*.json"):
+        try:
+            if (spool / "results" / path.name).exists():
+                continue
+            request = read_request(path)
+            fresh = now - float(request["created"]) < REQUEST_TTL_SEC
+            named = request["id"] == path.stem and path.stem.isalnum()
+            if fresh and named and isinstance(request["argv"], list):
+                found.append(request)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+            continue
+    return sorted(found, key=lambda r: -float(r["created"]))
+
+
+def is_guarded(folder: Path) -> bool:
+    """An agent started here could rewrite what stands between it and the PIN."""
+    if any(folder == g or g in folder.parents or folder in g.parents for g in GUARDS):
+        return True
+    return folder == TOOLS or TOOLS in folder.parents
+
+
+def places(spaces: list[dict], terminals: list[dict], repos: list[Path]) -> list[dict]:
+    """Where a tab can go: this Mac's open spaces, last used first, then repos with no space."""
+    by_address = {t["address"]: t for t in terminals}
+    found = []
+    for space in spaces:
+        if space.get("machine"):
+            continue
+        held = [
+            by_address[t["terminal"]]
+            for tab in space["tabs"]
+            for t in tab["terminals"]
+            if t.get("terminal") in by_address
+        ]
+        if held:
+            folder = (held[0].get("foreground") or {}).get("cwd") or held[0]["cwd"]
+            used = max(changed_ms(t) for t in held)
+            found.append(
+                {"name": space["name"], "space": space["id"], "folder": folder, "used": used}
+            )
+    found.sort(key=lambda p: -p["used"])
+    taken = {p["folder"] for p in found}
+    new = [
+        {"name": f"{r.parent.name}/{r.name}", "space": None, "folder": str(r)}
+        for r in sorted(repos)
+        if str(r) not in taken
+    ]
+    return [*found, {"name": "~", "space": None, "folder": str(HOME)}, *new]
+
+
+# --- programs ---
+
+
+def call(argv: list[str]) -> dict:
+    try:
+        done = subprocess.run(
+            argv, capture_output=True, text=True, timeout=CALL_TIMEOUT_SEC, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Failed(f"{Path(argv[0]).name}: {exc}") from exc
+    if done.returncode:
+        said = clean(done.stderr or done.stdout) or f"exit {done.returncode}"
+        raise Failed(f"{Path(argv[0]).name}: {said}")
+    try:
+        return json.loads(done.stdout or "{}")
+    except ValueError as exc:
+        raise Failed(f"{Path(argv[0]).name}: unexpected answer") from exc
+
+
+def list_terminals() -> list[dict]:
+    """`hc ls` leaves out turns, labels and times, so this asks the core's API."""
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "terminal.list", "params": {}})
+    try:
+        with subprocess.Popen(
+            [HC, "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        ) as core:
+            limit = threading.Timer(CALL_TIMEOUT_SEC, core.kill)
+            limit.start()
+            try:
+                core.stdin.write(request + "\n")
+                core.stdin.flush()
+                for line in core.stdout:
+                    answer = json.loads(line)
+                    if answer.get("id") == 1:
+                        if "result" not in answer:
+                            raise Failed(f"hc: {clean(answer.get('error'))}")
+                        return answer["result"]["terminals"]
+            finally:
+                limit.cancel()
+                core.kill()
+    except (OSError, ValueError) as exc:
+        raise Failed(f"hc: {exc}") from exc
+    raise Failed("hc: the core gave no answer")
+
+
+def pick(rows: list[tuple[str, str]], prompt: str, header: str) -> str | None:
+    """The key of the chosen row; None on Escape. Rows keep their order while you type."""
+    lines = "\n".join(f"{key}\t{text}" for key, text in rows)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FZF_")}
+    argv = [
+        FZF, "--ansi", "--no-sort", "--layout=reverse", "--info=inline-right",
+        "--delimiter=\t", "--with-nth=2..", f"--prompt={prompt} ", f"--header={header}",
+        "--gutter= ", "--pointer=›", "--no-scrollbar", "--bind=left-click:accept",
+    ]
+    while True:
+        try:
+            done = subprocess.run(
+                argv, input=lines, stdout=subprocess.PIPE, text=True, env=env, check=False
+            )
+        except OSError as exc:
+            raise Failed(f"fzf: {exc}") from exc
+        if done.returncode == 0:
+            return done.stdout.split("\t", 1)[0]
+        if done.returncode == 130:
+            return None
+        if done.returncode != 1:  # 1: Enter while nothing matched, so ask again
+            raise Failed(f"fzf: exit {done.returncode}")
+
+
+# --- actions ---
+
+
+def attach(address: str) -> None:
+    code = subprocess.run([HC, "attach", address], check=False).returncode
+    if code:  # ctrl+\\ and a program that ends both give 0
+        raise Failed(f"hc attach {address}: exit {code}")
+    # You have just looked at it. Herdr's screens share this mark, so it stops asking there too.
+    try:
+        now = call([HC, "get", address, "--json"])
+        if now.get("state") == "live" and group(now) == UNSEEN:
+            call([HC, "label", address, f"herdr.seen={now['turn']}"])
+    except Failed:
+        pass  # it ended while you were there: nothing left to mark
+
+
+def start(terminals: list[dict]) -> None:
+    spaces = call([HERDR, "ls"])["spaces"]
+    repos = [p.parent for p in REPOS.glob("*/*/.git")]
+    options = places(spaces, terminals, repos)
+    width = shutil.get_terminal_size().columns - 4
+    rows = [
+        (str(i), clip(clean(p["name"]) if p["space"] else f"+ {clean(p['name'])}", width))
+        for i, p in enumerate(options)
+    ]
+    chosen = pick(rows, "where", "+ makes a new space")
+    if chosen is None:
+        return
+    place = options[int(chosen)]
+    # An agent decides where its terminal is, so show the real folder, not only the space's name.
+    folder = Path(place["folder"]).resolve()
+    programs = [] if is_guarded(folder) else list(PROGRAMS)
+    note = "" if programs else "\nshell only: an agent here could change warrant"
+    program = pick([(p, p) for p in ("shell", *programs)], "run", clean(folder) + note)
+    if program is None:
+        return
+    command = "tab.new" if place["space"] else "space.new"
+    argv = [HERDR, "do", command, "--folder", str(folder), "--focus", "false"]
+    if place["space"]:
+        argv += ["--space", place["space"]]
+    if program != "shell":
+        argv += ["--argv", json.dumps(PROGRAMS[program])]
+    attach(call(argv)["terminal"])
+
+
+def approve() -> None:
+    requests = pending(SPOOL, time.time())
+    # Without an ID warrant also counts expired and broken files, and then refuses to choose.
+    chosen = requests[0]["id"] if len(requests) == 1 else None
+    if len(requests) > 1:
+        width = shutil.get_terminal_size().columns - 4
+        rows = [
+            (r["id"], clip(clean(r.get("reason")) or clean(" ".join(map(str, r["argv"]))), width))
+            for r in requests
+        ]
+        chosen = pick(rows, "warrant", "warrant shows the full request next")
+        if chosen is None:
+            return
+    subprocess.run([WARRANT, "approve", *([chosen] if chosen else [])], check=False)
+    input("\nEnter: back to the list ")
+
+
+def main() -> int:
+    if not sys.stdin.isatty():
+        print("wicket: needs a terminal", file=sys.stderr)
+        return 2
+    while True:
+        try:
+            terminals = list_terminals()
+            now, width = time.time(), shutil.get_terminal_size().columns - 4
+            count = len(pending(SPOOL, now))
+            rows = [
+                ("new", "+ New session or shell"),
+                ("warrant", f"\033[1;31m! Warrant ({count})\033[0m" if count else "  Warrant"),
+                *((t["address"], row(t, width, now))
+                  for t in ordered(terminals, os.environ.get("HC_TERMINAL_ID"))),
+            ]
+            chosen = pick(rows, "›", "ctrl+\\ in a terminal comes back here")
+            if chosen is None:
+                return 0
+            if chosen == "new":
+                start(terminals)
+            elif chosen == "warrant":
+                approve()
+            else:
+                attach(chosen)
+        except Failed as exc:
+            print(f"wicket: {exc}", file=sys.stderr)
+            input("Enter: try again, ctrl+c: quit ")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)

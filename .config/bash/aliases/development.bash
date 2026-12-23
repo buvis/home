@@ -10,3 +10,4 @@ alias pi-unbound='run-agent --no-sandbox pi'
 alias pi='run-agent pi'
 # A function beats PATH lookup: agents can write the mise dirs ahead of ~/bin (PRD 00160).
 warrant() { "$HOME/bin/warrant" "$@"; }
+wicket() { "$HOME/bin/wicket" "$@"; }
