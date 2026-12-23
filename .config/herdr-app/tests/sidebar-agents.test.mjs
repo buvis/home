@@ -133,3 +133,10 @@ test("the search finds an agent by its names and by its state as a word", () => 
   // An unnamed tab is called by its place: not a word to find its agent by.
   assert.equal(matches("7", agentText({ ...a, named: false, tab_name: "7", title: "x", program: null })), false);
 });
+
+test("an automation run stays out of the tree unless it is blocked, pinned or in front", async () => {
+  const { tucksAway } = await import("../mods/my-space-folders/agents.js");
+  for (const status of ["done", "idle", "working"]) assert.equal(tucksAway({ status }), true);
+  for (const a of [{ status: "blocked" }, { status: "idle", stuck: true }, { status: "done", pinned: true },
+    { status: "done", focused: true }, { status: "done", held: true }]) assert.equal(tucksAway(a), false);
+});

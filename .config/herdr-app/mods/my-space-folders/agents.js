@@ -89,6 +89,10 @@ export const kind = (a) => a.waiting ? "waiting" : a.status === "done" ? "done" 
 export const QUIET = ["working", "waiting"];
 export const stays = (a, off = QUIET) => !off.includes(kind(a)) || Boolean(a.held || a.focused || a.pinned);
 
+// An automation's agent that stays out of the sidebar's tree: all but a
+// blocked one, a pinned one and the one in front. The folder's popup lists all.
+export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused || a.pinned);
+
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.
 export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
 
