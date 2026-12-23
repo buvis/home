@@ -77,13 +77,20 @@ led to agents that were still at work.
   longest. The project in front comes first. A project is completed before
   the next one starts. The header has no count for it (the person did not
   use the "N need you" chip, 2026-12-11).
-- The funnel (`my-space-folders.filter`) hides what is busy: agents at work
-  or waiting do not show, nor a space without an agent that shows. Idle
-  agents show, because they can take new work (asked 2026-12-12; the rule of
-  2026-12-11 hid them too). The space and the agent in front stay.
-- A right-click on an agent (its row, or its marks on the row of a space)
-  pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
-  the funnel on. A pin moves nothing to the top.
+- A filter row under the header is always there, with a toggle for each state:
+  blocked, done, idle, working, waiting (asked 2026-12-23; it replaced the
+  funnel button). A right-click on a toggle leaves only that state on; again
+  brings back the filter from before, also after right-clicks on other states.
+  While only one state shows that way, a bar "Only <state> ... Back" shows. No
+  Shift clicks (the person, 2026-12-23: too much to remember). While a state is
+  off, an x ends the row and turns all on. The choice is kept. The counts are of
+  what focus and search leave in view. In focus, a bar under the row says
+  "Focusing <name>"; a click on it shows all. At first, working and waiting are
+  off: idle agents show, because they can take new work (asked 2026-12-12). With
+  a toggle off, a space without an agent that shows does not show; the space and
+  the agent in front stay. With all toggles on, everything shows.
+- A right-click on an agent row pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
+  its state off. A pin moves nothing to the top.
 - The search box in the header shows only what has all typed words. Ctrl-Q
   `/` puts the keyboard there (asked 2026-12-12; the help stays on Ctrl-Q
   `?`): the popup shows the sidebar when it is hidden, and the command
@@ -99,9 +106,13 @@ led to agents that were still at work.
   count as "needs you". The mark goes when the agent works again.
 - A folder has the same focus button as a space, on hover at the right of its
   row (asked 2026-12-14). It shows that folder, open, and nothing else; the
-  header's x (or the button again) shows all. State: `focusFolder`
+  focus bar (or the button again) shows all. State: `focusFolder`
   (`{machine, id}`), exclusive with `focusSpace`. Spaces that another
   machine's folder takes in do not show in a focused folder.
+- The Automations folder is one line (asked 2026-12-23, twice: no run rows).
+  It says `N new`; a click opens a popup of the runs (click goes there, x closes
+  the session, Herdr asks). In the tree a run shows only while blocked, pinned,
+  in front or found by a search.
 - On the macOS rail (76 px) the header has the `+` and a button that unfolds
   the sidebar. The rail has no other way back: the toggle of `workspace-chrome`
   is hidden there because the window buttons fill its row.
