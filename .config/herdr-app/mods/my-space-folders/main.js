@@ -1320,6 +1320,10 @@ export default class Spaces extends View {
     const f = folders(want.machine);
 
     if (f.list.some((x) => x.id === want.id)) saveFolders(want.machine, { ...f, of: { ...f.of, [localId(fresh)]: want.id } });
+    // Opened from a repo heading: it takes the heading's place and color.
+    if (want.color) setShared("space.colors", { ...shared("space.colors"), [fresh.id]: want.color });
+
+    if (want.at !== undefined) run("space.move", { id: fresh.id, index: want.at + 1 });
 
     return fresh.id;
   }
@@ -1454,7 +1458,7 @@ export default class Spaces extends View {
           // its folder (see adopt).
           else if (this.pressed === r.i) {
             const on = r.w.machine ?? null;
-            setShared("space-folders.new", { machine: on, id: r.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
+            setShared("space-folders.new", { machine: on, id: r.folder, at: r.i, color: fill, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
             run("space.new", { ...(on ? { machine: on } : {}), name: r.under, folder: repoPath(r.g.repo).replace(/\/\.git$/, "") });
           }
           this.pressed = null; this.over = null; this.overFolder = null;
