@@ -158,9 +158,9 @@ export default class Worktree extends View {
     this.text = p?.branch ?? p?.suggestedBranch ?? "";
     this.list = undefined; // open: the checkouts, once read
     this.at = 0;
-    this.input = InputState.new({ value: this.text, placeholder: this.opening ? "filter worktrees" : "branch name" });
+    this.input = InputState.new({ value: this.text, placeholder: this.opening ? "filter, or name a new branch" : "branch name" });
     this.input.on("change", (_e, cx) => { this.text = this.input.value(); this.error = ""; this.at = 0; cx.notify(); });
-    this.input.on("submit", (_e, cx) => this.go(cx));
+    this.input.on("submit", (_e, cx) => (this.opening ? this.pick(cx) : this.go(cx)));
     this.inputFocused = true;
     this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
@@ -182,7 +182,7 @@ export default class Worktree extends View {
           if (result.code !== 0 || !result.stdout.trim()) throw new Error("Could not find the remote home folder.");
           this.userHome = result.stdout.trim().replace(/\\/g, "/");
         }
-        if (!this.opening && props()?.action !== "remove") this.root = await root(this.userHome);
+        if (props()?.action !== "remove") this.root = await root(this.userHome);
         this.folder = props()?.folder || place(this.space()) || this.userHome;
         // The repo is set last: Enter does nothing until the warnings it consents to are known.
         const repo = await repoOf(this.folder, this.on);
@@ -324,11 +324,28 @@ export default class Worktree extends View {
     return "";
   }
 
+  // The branch the open dialog would make: what is typed, unless a checkout has it.
+  newBranch() {
+    const name = this.text.trim();
+    return name && this.list && !this.list.some((c) => c.branch === name) ? name : "";
+  }
+
+  // Enter in the open dialog: the chosen checkout, or the "new" row under them.
+  // Once only: the field's submit and the key handler may both report one Enter.
+  pick(cx) {
+    if (this.busy || this.done) return;
+    const c = this.shown()[this.at];
+    if (c) {
+      this.done = true;
+      this.open(c);
+    } else if (this.newBranch()) this.go(cx);
+  }
+
   key(e, cx) {
     if (e.key === "escape") return this.close();
     if (this.opening) {
-      const n = this.shown().length;
-      if (e.key === "enter") this.open(this.shown()[this.at]);
+      const n = this.shown().length + (this.newBranch() ? 1 : 0);
+      if (e.key === "enter") this.pick(cx);
       else if ((e.key === "down" || e.key === "up") && n) this.at = (this.at + (e.key === "down" ? 1 : n - 1)) % n;
       else return;
       cx.stop_propagation();
@@ -369,6 +386,20 @@ export default class Worktree extends View {
         .child(div().truncate().text_size(11.5).text_color(t.dim).child(tilde(c.path, this.userHome ?? "")));
     };
     const count = rows.length === all.length ? `${all.length} checkouts` : `${rows.length}/${all.length} checkouts`;
+    const fresh = this.newBranch();
+    const freshRow = () => v_flex()
+      .id("wt-new")
+      .flex_none()
+      .h(44)
+      .px(10)
+      .justify_center()
+      .rounded(7)
+      .cursor_pointer()
+      .when(this.at === rows.length, (el) => el.bg(t.selected))
+      .when(this.at !== rows.length, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => this.go(cx))
+      .child(div().truncate().text_color(t.accent).child(`+ New worktree ${fresh}`))
+      .child(div().truncate().text_size(11.5).text_color(t.dim).child(this.root ? `${tilde(this.root, this.userHome ?? "")}/${r.name}/${slug(fresh)}` : ""));
     return v_flex()
       .id("worktree")
       .track_focus(this.handle)
@@ -378,7 +409,7 @@ export default class Worktree extends View {
       .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Open worktree${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
+      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Worktrees${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
       .when(r === undefined || (r && this.list === undefined), (el) => el.child(div().text_color(t.muted).child("\u2026")))
       .when(r === null, (el) => el.child(div().text_color(t.muted).child(`${this.folder ? tilde(this.folder, this.userHome ?? "") : "This folder"} is not in a git repository.`)))
       .when(Boolean(r && this.list), (el) =>
@@ -395,12 +426,16 @@ export default class Worktree extends View {
                   .size_full()
                   .overflow_y_scroll()
                   .children(rows.map(row))
-                  .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child("No matching worktrees."))),
+                  .when(Boolean(fresh), (el) => el.child(freshRow()))
+                  .when(rows.length === 0 && !fresh, (el) => el.child(div().p(10).text_color(t.dim).child("No matching worktrees."))),
               )
               .child(Scrollbar.vertical("wt-list").absolute().inset_0()),
           ),
       )
-      .child(h_flex().justify_end().text_size(11).text_color(t.dim).child("\u2191\u2193 choose \u00b7 \u21b5 open \u00b7 esc close"));
+      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
+      .child(h_flex().justify_end().gap(6).text_size(11).text_color(t.dim)
+        .when(this.busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .child(this.busy ? "working\u2026" : "\u2191\u2193 choose \u00b7 \u21b5 open or create \u00b7 esc close"));
   }
 
   render(cx) {

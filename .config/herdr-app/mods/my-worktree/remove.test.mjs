@@ -122,6 +122,23 @@ test("creates checkouts under settings.json worktrees.directory and gives git te
   assert.deepEqual(s.log.at(-1), ["run", "space.new", { folder: "/home/u/git/src/worktrees/repo/feature-x", machine: "", tab: undefined, argv: undefined }]);
 });
 
+test("Enter in the open dialog opens the chosen checkout once, or creates the typed branch", () => {
+  reset({ props: { space: "worktree-space", action: "open" } });
+  const calls = [];
+  const dialog = Object.assign(view(), {
+    opening: true, busy: false, at: 0, text: "top", list: [{ path: "/topic", branch: "topic" }],
+    open: (c) => calls.push(["open", c.branch]), go: () => calls.push(["create", dialog.newBranch()]),
+  });
+  dialog.pick({});
+  dialog.pick({});
+  assert.deepEqual(calls, [["open", "topic"]], "one Enter reported twice opens one space");
+  Object.assign(dialog, { done: false, at: 1 });
+  dialog.pick({});
+  assert.deepEqual(calls.at(-1), ["create", "top"], "the row under the matches makes the typed branch");
+  dialog.text = "topic";
+  assert.equal(dialog.newBranch(), "", "a branch that has a checkout is never offered as new");
+});
+
 for (const fail of ["--show-toplevel", "--git-common-dir", "list"]) {
   test(`opening a worktree reports Git's ${fail} failure in the notification log`, async () => {
     reset({ props: { space: "worktree-space", action: "open" }, fail, stderr: "fatal: cannot access checkout" });

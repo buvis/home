@@ -1,9 +1,6 @@
 // The sidebar's comfort rules, with no herdr imports (tests/comfort.test.mjs loads this as it is).
 
-import { STATES, kind, needsYou } from "./agents.js";
-
-// Where the age an agent's row shows counts from; null when it shows none.
-export const ageSince = (a) => (a.status === "working" ? a.since : needsYou(a) ? a.at : null) || null;
+import { STATES, kind } from "./agents.js";
 
 // Agents youngest first, or `oldest` first; an unknown age (`at` 0) goes last either way.
 export const byAge = (list, oldest = false) => [...list].sort((x, y) => (!x.at - !y.at) || (oldest ? x.at - y.at : y.at - x.at));
@@ -16,6 +13,27 @@ export const byState = (list, oldest = false) => STATES
 // A finished agent stops calling for a look after this long.
 export const STALE = 2 * 60 * 60 * 1000;
 export const stale = (a, now) => a.status === "done" && Boolean(a.at) && now - a.at > STALE;
+
+// How strong a row's state mark is. A finished agent you have not looked at fades
+// in steps as it waits: [older than this, strength]. Idle is faint from the start.
+const MINUTE = 60 * 1000;
+const FADES = [[12 * 60, 0.3], [4 * 60, 0.45], [60, 0.6], [15, 0.8]];
+export function fade(a, now) {
+  if (a.status === "idle") return 0.4;
+  if (a.status !== "done" || !a.at) return 1;
+
+  return FADES.find(([minutes]) => now - a.at > minutes * MINUTE)?.[1] ?? 1;
+}
+
+// Older than the clock filter's limit, in any state, by the age the row shows.
+export const OLD = 4 * 60 * MINUTE;
+export function isOld(a, now) {
+  const from = a.status === "working" ? a.since : a.at;
+
+  return Boolean(from) && now - from > OLD;
+}
+// Whether the clock filter takes `a` out. `mode`: "" shows all, "hide" drops the old, "only" keeps only them.
+export const outByAge = (a, mode, now) => (mode === "hide" ? isOld(a, now) : mode === "only" && !isOld(a, now));
 
 // What each sidebar size adds to a row's height and to its text.
 export const SIZES = { compact: { row: -3, text: -0.5 }, normal: { row: 0, text: 0 }, roomy: { row: 4, text: 1 } };

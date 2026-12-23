@@ -37,6 +37,8 @@ globalThis.modPortTest = {
     if ((name === "exec" || name === "hc") && data[name]) return data[name](...args);
     if (name in data) return data[name];
     calls.push([name, ...args]);
+    // The real one always answers with a promise.
+    if (name === "exec") return Promise.resolve({ code: 0, stdout: "", stderr: "" });
   },
 };
 const modules = {
@@ -649,6 +651,45 @@ test("every agent gets a row of its own under its space, in the order agent.next
   assert.ok(find(root, "agent-t3"));
   // Spaces keep their place; within one, the youngest is first.
   assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t3", "t2"]);
+});
+
+test("the clock filter hides agents older than 4 hours, or on right-click keeps only them, in both views", () => {
+  const now = Date.now(), long = now - 5 * 60 * 60 * 1000;
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", long), agent("t2", "s2", "tb2", "done", now), agent("t3", "s2", "tb3", "idle", long)]);
+  const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
+  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  press(root, "agents-old");
+  view.render();
+  assert.deepEqual(order(), ["t2"]);
+  press(view.render(), "agents-old");
+  view.render();
+  assert.equal(order().length, 3);
+  find(view.render(), "agents-old").events.on_mouse_down({}, { notify() {}, stop_propagation() {} });
+  view.render();
+  assert.deepEqual(order(), ["t1", "t3"]);
+  press(view.render(), "agents-view");
+  view.render();
+  assert.deepEqual(order().toSorted(), ["t1", "t3"]);
+  // It is a filter: the reset beside the states clears it.
+  press(view.render(), "states-reset");
+  view.render();
+  assert.equal(order().length, 3);
+  press(view.render(), "agents-view");
+});
+
+test("the filter button puts the filter row away, keeps filtering, and resets on right-click", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", Date.now())]);
+  const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
+  const press = (from, id, event = "on_click") => find(from, id).events[event]({}, { notify() {}, stop_propagation() {} });
+  press(root, "agents-old");
+  press(view.render(), "agents-filters");
+  assert.ok(!find(view.render(), "agents-states"));
+  assert.equal(order().length, 1);
+  press(view.render(), "agents-filters", "on_mouse_down");
+  view.render();
+  assert.equal(order().length, 2);
+  press(view.render(), "agents-filters");
+  assert.ok(find(view.render(), "agents-states"));
 });
 
 test("the age button turns both views oldest first", () => {

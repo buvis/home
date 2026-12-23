@@ -54,7 +54,7 @@ shipped mod.
 | `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab, hidden-tab counts (`‹ n` / `n ›`, 2026-12-08, as 0.1.21 `tabs`) |
 | `my-pane` | `pane` | Pane header: unfocused headers fade, right-click opens `my-menu` |
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
-| `my-worktree` | `worktree` 0.1.20 | Ring spinner, direct checkout opening, issue branch and agent handoff. Rebase local edits on each release |
+| `my-worktree` | `worktree` 0.1.20 | Ring spinner, direct checkout opening, issue branch and agent handoff, the open dialog also creates (a "New worktree" row, 2026-12-23). Rebase local edits on each release |
 | `my-status`, `my-toast` | `workspace-status`, `toast` | Notification log (below) |
 
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
@@ -71,6 +71,12 @@ led to agents that were still at work.
 - `my-space-folders` shows the agents in the spaces tree. The one agent of a
   space is on the row of the space. More agents get a row each. A row has the
   name that the tab bar gives its tab.
+- Worktrees whose main checkout no space is in show under a heading with the
+  repo's name (`gatherOrphans` in `space-focus.js`; asked 2026-12-23). A space
+  counts for the folder of its first terminal, so a checkout space that moves to
+  another repo leaves them without a parent. The folders file's `repos` keeps
+  each repo's last folder (`remember`): the heading's group goes there. Drag
+  the heading or one of its worktrees to a folder to change it.
 - The order rules are in `mods/my-space-folders/agents.js`. Their tests are in
   `tests/sidebar-agents.test.mjs`.
 - Alt-Shift-Down (`my-space-folders.attend`) goes to the agent that waited

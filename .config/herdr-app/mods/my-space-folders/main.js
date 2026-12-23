@@ -21,10 +21,10 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
-import { SIZES, stale, middle, lastMessage, topHead, ageSince, byAge, byState } from "./comfort.js";
+import { SIZES, stale, middle, lastMessage, topHead, byAge, byState, fade, isOld, outByAge } from "./comfort.js";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking } from "herdr";
 import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
-import { focusRows } from "./space-focus.js";
+import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
 // spaces shows the same folders: { list: [{ id, name, folded, icon }], of: { spaceId:
@@ -55,7 +55,7 @@ async function readFolders(machine) {
   try {
     const d = JSON.parse(r.stdout);
 
-    return { list: d.list ?? [], of: d.of ?? {}, at: d.at ?? 0 };
+    return { list: d.list ?? [], of: d.of ?? {}, repos: d.repos ?? {}, at: d.at ?? 0 };
 
   } catch { return null; }
 }
@@ -136,7 +136,7 @@ function machineFolder(m, rows, ps) {
 }
 
 function saveFolders(machine, data) {
-  const next = { list: data.list, of: data.of, at: Date.now() };
+  const next = { list: data.list, of: data.of, repos: data.repos ?? all()[key(machine)]?.repos ?? {}, at: Date.now() };
   setShared("space-folders", { ...all(), [key(machine)]: next });
   exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(next)], { on: machine })
     .catch(() => null);
@@ -336,6 +336,8 @@ export default class Spaces extends View {
     this.off = off === null || off === undefined ? QUIET : off.split(",").filter((s) => STATES.includes(s));
     this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
+    this.old = ["hide", "only"].find((m) => m === localStorage.getItem("agents.old")) ?? ""; // the clock filter, see outByAge
+    this.noChips = localStorage.getItem("agents.filters") === "hidden"; // the filter row is put away; its filters still apply
     this.typed = ""; // the search box's text
     this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
     this.search = InputState.new({ placeholder: "Search" });
@@ -395,6 +397,11 @@ export default class Spaces extends View {
     localStorage.setItem("agents.view", this.flat ? "list" : "tree");
   }
 
+  toggleFilterRow() {
+    this.noChips = !this.noChips;
+    localStorage.setItem("agents.filters", this.noChips ? "hidden" : "shown");
+  }
+
   // Youngest or oldest agents first: within a group of the list, within a space of the tree.
   toggleAge() {
     this.oldest = !this.oldest;
@@ -414,7 +421,8 @@ export default class Spaces extends View {
   // state, by age, each group parted and headed as a folder of the tree is.
   flatList(t, seen) {
     // Stricter than the tree: the agent in front goes too when its state is off. A pin still holds.
-    const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || !this.off.includes(kind(a))));
+    const now = Date.now();
+    const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || (!this.off.includes(kind(a)) && !outByAge(a, this.old, now))));
 
     return byState(list, this.oldest).flatMap(({ state, agents: group }, i) => {
       const color = t[state] ?? t.muted;
@@ -803,6 +811,21 @@ export default class Spaces extends View {
     openOverlay({ mod: "my-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
+  // A hover button on a space's row. The press stays off the row's drag and select.
+  rowButton(id, icon, tip, t, action) {
+    return div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.dim)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground))
+      .tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); action(); })
+      .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
+  }
+
+  worktrees(w) {
+    openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: w.id, action: "open" } });
+  }
+
   // ---- agents ----
 
   // The agents the list shows, each with what agents.js asks for (see there),
@@ -876,7 +899,9 @@ export default class Spaces extends View {
       const ids = new Set(rows.map((r) => r.w.id));
       this.ag.scoped = this.ag.list.filter((a) => ids.has(a.space));
     }
-    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off));
+    // The clock filter works on top of the states, with the same exceptions.
+    const now = Date.now();
+    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
     this.ag.out = new Set(quiet.map((a) => a.address));
     this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;
@@ -887,7 +912,7 @@ export default class Spaces extends View {
 
       // A worktree is in its checkout's folder (see foldered).
       if (r.automation) folder = automationFolder.name;
-      else if (query && !r.tree) { const f = folders(m ?? null); folder = f.list.find((x) => x.id === folderOf(r.w, f, ps))?.name ?? ""; }
+      else if (query && (!r.tree || r.lead)) { const f = folders(m ?? null); folder = f.list.find((x) => x.id === folderOf(r.w, f, ps))?.name ?? ""; }
 
       if (query && m && !r.automation && !housing.has(m)) housing.set(m, folders(null).list.find((x) => x.id === machineFolder(m, rows.filter((k) => !k.automation && k.w.machine === m), ps))?.name ?? "");
       const words = [r.w.name, r.automation, r.g?.name, r.g?.branch, m, folder, r.automation ? null : housing.get(m)].filter(Boolean).join(" ");
@@ -903,7 +928,8 @@ export default class Spaces extends View {
     });
     for (const r of out) {
 
-      if (!r.tree) main = r;
+      // A repo heading's first worktree has no checkout row to keep.
+      if (!r.tree || r.lead) main = r.lead ? null : r;
 
       else if (!r.gone && main) main.gone = false;
     }
@@ -976,6 +1002,12 @@ export default class Spaces extends View {
 
   resetStates() {
     this.setOff([]);
+    this.setOld("");
+  }
+
+  setOld(old) {
+    this.old = old;
+    localStorage.setItem("agents.old", old);
   }
 
   // While one folder or space is in focus: says which, and a click anywhere on it shows all.
@@ -1018,9 +1050,9 @@ export default class Spaces extends View {
       .child(div().flex_none().text_color(t.accent).child("Back ↩"));
   }
 
-  // With every state on, nothing is filtered: all spaces and folders show.
+  // With every state and age on, nothing is filtered: all spaces and folders show.
   get filtering() {
-    return this.off.length > 0;
+    return this.off.length > 0 || this.old !== "";
   }
 
   // Under the header: a toggle for each state, with its
@@ -1031,6 +1063,19 @@ export default class Spaces extends View {
     // Over the plain list the counts are of what it holds.
     const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
     const counted = from.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
+
+    const olds = counted.filter((a) => isOld(a, Date.now())).length;
+    // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
+    const only = this.old === "only", hidden = this.old === "hide";
+    const clock = div().id("agents-old").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .border_1().border_color(only ? t.accent : t.border).text_color(only ? t.accent : hidden ? t.dim : t.foreground)
+      .when(only, (el) => el.bg(t.accent + "26"))
+      .when(hidden, (el) => el.opacity(0.5))
+      .hover((s) => s.bg(t.hover))
+      .tooltip(`Older than 4 hours (${olds}): ${only ? "only these. Click to show all." : hidden ? "hidden. Click to show." : "shown. Click to hide."} Right-click: only these.`)
+      .on_click((_e, cx) => { this.setOld(this.old ? "" : "hide"); cx.notify(); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
+      .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
     return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
       const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state).length;
@@ -1046,6 +1091,7 @@ export default class Spaces extends View {
           : this.mark({ status: state }, t))
         .child(String(count));
     }))
+      .child(clock)
       // Only while something is off: one click shows all again.
       .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")
@@ -1159,12 +1205,11 @@ export default class Spaces extends View {
       .child(pop);
   }
 
-  // An agent's state, last on its row so names start at the indent. Idle and long
-  // finished show nothing, in the same width, so the ages stay in one column.
+  // An agent's state, last on its row so names start at the indent, in one width
+  // for every state, so the ages stay in one column.
   stateSlot(a, t) {
-    const quiet = a.waiting || a.status === "idle" || stale(a, Date.now());
-
-    return div().w(14).flex_none().flex().justify_center().when(!quiet, (el) => el.child(this.mark(a, t)));
+    // A waiting agent shows the hourglass instead.
+    return div().w(14).flex_none().flex().justify_center().opacity(fade(a, Date.now())).when(!a.waiting, (el) => el.child(this.mark(a, t)));
   }
 
   // The characters a name has room for, after `used` px of everything else.
@@ -1249,7 +1294,8 @@ export default class Spaces extends View {
       })
       .child(svg("mods/my-space-folders/hourglass.svg").size(13));
     const working = a.status === "working";
-    const since = ageSince(a);
+    // Every row has an age, as in the plain list, which also sorts by it.
+    const since = (working ? a.since : a.at) || null;
     const age = since ? div().flex_none().text_size(11).text_color(t.dim)
       .when(working, (el) => el.tooltip("Time since the agent reported working"))
       .child(duration(Date.now() - since)) : null;
@@ -1415,7 +1461,9 @@ export default class Spaces extends View {
 
     else if (folderOf(s, f, panes())) of[localId(s)] = "";
     else delete of[localId(s)];
-    saveFolders(machine, { ...f, of });
+    // Its repo goes along: this is how a heading's worktrees are moved (see foldered).
+    const repo = this.git[where(s, panes())]?.repo;
+    saveFolders(machine, { ...f, of, repos: repo ? { ...f.repos, [repoPath(repo)]: id ?? "" } : f.repos });
   }
 
   // A space made from a folder (its + or its menu) goes in it: the first new space
@@ -1551,6 +1599,23 @@ export default class Spaces extends View {
   // Every space goes in `seen` in this order, folded away (`hidden`) or not,
   // for the keys that step through the list.
   foldered(rows, machine, t, collapsed, { guests = [], nested = false, hidden = false, seen = [] } = {}) {
+    const headed = new Set(); // repos whose heading is out (see gatherOrphans)
+    // The heading goes above the first of its worktrees that shows.
+    const under = (r) => {
+      if (!r.under || collapsed || headed.has(r.g.repo)) return [];
+      headed.add(r.g.repo);
+
+      return [this.tall(24, h_flex().id(`repo-${r.g.repo}`).h(24).flex_none().pl(indent(this.focusSpace ? null : r.folder, r.nested)).pr(8).items_center().text_color(t.dim)
+        // A handle for the whole group, and the same target as its spaces.
+        .on_mouse_down("left", () => { this.pressed = r.i; this.over = r.i; })
+        .on_mouse_up("left", (_e, cx) => {
+          if (this.pressed !== null && this.pressed !== r.i) this.drop(this.pressed, r.folder);
+          this.pressed = null; this.over = null; this.overFolder = null;
+          cx.stop_propagation();
+          cx.notify();
+        })
+        .child(div().min_w(0).truncate().child(r.under)))];
+    };
     const draw = (r, folded) => {
       const away = folded || r.gone, mine = this.ag.bySpace.get(r.w.id) ?? [];
       seen.push({ id: r.w.id, shown: !away, folder: r.folder, hit: r.hit });
@@ -1564,7 +1629,7 @@ export default class Spaces extends View {
       // An automation with its one agent takes one line, not two.
       const [only, more] = this.showing(mine);
 
-      return r.automation && only && !more ? this.runRows(r, t, only) : [this.tall(rowHeight(r), this.row(r, t, mine)), ...this.agentRows(r, t, mine)];
+      return r.automation && only && !more ? this.runRows(r, t, only) : [...under(r), this.tall(rowHeight(r), this.row(r, t, mine)), ...this.agentRows(r, t, mine)];
     };
     const f = folders(machine);
     const ps = panes();
@@ -1572,10 +1637,17 @@ export default class Spaces extends View {
     let parent = null;
     const placed = rows.map((r) => {
 
-      if (!r.tree) parent = r.automation ? AUTOMATIONS.id : folderOf(r.w, f, ps);
+      if (!r.tree || r.lead) {
+        const kept = r.lead ? remembered(f, r.g.repo) : undefined;
+        parent = r.automation ? AUTOMATIONS.id : kept !== undefined ? kept : folderOf(r.w, f, ps);
+      }
 
       return { ...r, folder: parent, nested };
     });
+    // Not in focus: it may show another of a repo's checkout spaces first.
+    const repos = this.focusSpace ? null : remember(f.repos, placed);
+
+    if (repos) saveFolders(machine, { ...f, repos });
 
     if (this.focusSpace) return placed.flatMap((r) => draw(r, false));
 
@@ -1783,7 +1855,7 @@ export default class Spaces extends View {
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
 
-    return out;
+    return gatherOrphans(out);
   }
 
   // Whether a machine's spaces are still coming in.
@@ -1975,6 +2047,9 @@ export default class Spaces extends View {
             .when(!repo, (el) => el.flex_1())
             .when(Boolean(automation) || label !== w.name, (el) => el.tooltip(w.name)).child(label))
           .when(Boolean(repo), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(repo)))
+          .when(this.hoveredSpace === w.id, (el) => el
+            .child(this.rowButton(`tab-${w.id}`, "plus", "New tab", t, () => run("tab.new", { space: w.id })))
+            .when(Boolean(g && !g.linked), (el) => el.child(this.rowButton(`worktree-${w.id}`, "branch", "Open or create a worktree", t, () => this.worktrees(w)))))
           .when(inFocus || this.hoveredSpace === w.id, (el) => el.child(div().id(`focus-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(inFocus ? t.accent : t.dim)
             .hover((s) => s.bg(t.raised).text_color(t.foreground))
@@ -2071,6 +2146,10 @@ export default class Spaces extends View {
       .tooltip(tip)
       .on_click((_e, cx) => { flip(); cx.notify(); })
       .child(svg(`mods/my-space-folders/${icon}.svg`).size(13).flex_none());
+    // Puts the filter row away or back; lit while something is filtered, so a hidden row is not forgotten.
+    const chips = toggle("agents-filters", "filter", `${this.noChips ? "Show" : "Hide"} the filters${this.filtering ? " (filtering now). Right-click: reset." : "."}`, () => this.toggleFilterRow())
+      .when(this.filtering, (el) => el.border_color(t.accent).text_color(t.accent).bg(t.accent + "26"))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.resetStates(); cx.notify(); });
     // The view's icon is where a click goes; the order's is the order now.
     const view = toggle("agents-view", this.flat ? "view-tabs" : "view-list", this.flat ? "Switch to spaces and tabs" : "Switch to the agent list", () => this.toggleView());
     const age = toggle("agents-age", this.oldest ? "sort-oldest" : "sort-youngest",
@@ -2078,13 +2157,13 @@ export default class Spaces extends View {
 
     return v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text)
       .child(h_flex().h(31).pl(collapsed ? 6 : 10).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age)).child(search))
+        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(chips)).child(search))
         .child(h_flex().gap(2)
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
-      .when(!collapsed, el => el.child(this.stateToggles(t)))
+      .when(!collapsed && !this.noChips, el => el.child(this.stateToggles(t)))
       .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())

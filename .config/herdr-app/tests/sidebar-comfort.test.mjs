@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STALE, stale, middle, lastMessage, topHead, byState } from "../mods/my-space-folders/comfort.js";
+import { STALE, stale, middle, lastMessage, topHead, byState, fade, isOld, outByAge, OLD } from "../mods/my-space-folders/comfort.js";
+
+test("old means over four hours in any state, and the clock filter hides or keeps them", () => {
+  const now = OLD + 1000, old = { status: "blocked", at: 999 }, young = { status: "idle", at: 1000 };
+  assert.equal(isOld(old, now), true);
+  assert.equal(isOld(young, now), false);
+  assert.equal(isOld({ status: "working", since: now, at: 1 }, now), false);
+  assert.equal(isOld({ status: "done", at: 0 }, now), false);
+  assert.deepEqual(["", "hide", "only"].map((m) => [outByAge(old, m, now), outByAge(young, m, now)]), [[false, false], [true, false], [false, true]]);
+});
+
+test("a finished agent's mark fades in steps as it stays unread", () => {
+  const now = 100 * 60 * 60 * 1000, ago = (minutes) => ({ status: "done", at: now - minutes * 60 * 1000 });
+  assert.deepEqual([5, 30, 120, 300, 900].map((m) => fade(ago(m), now)), [1, 0.8, 0.6, 0.45, 0.3]);
+  assert.equal(fade({ status: "idle", at: now }, now), 0.4);
+  assert.equal(fade({ status: "blocked", at: 1 }, now), 1);
+});
 
 test("the agent list groups by state, youngest first, unknown age last", () => {
   const list = [

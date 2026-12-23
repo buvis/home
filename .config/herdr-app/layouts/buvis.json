@@ -23,6 +23,13 @@
       "description": "How helpers start in the Agents list. Each parent remembers your choice.",
       "choices": [{ "value": "show", "label": "Show" }, { "value": "folded", "label": "Folded" }]
     },
+    "sidebar_size": {
+      "kind": "choice", "label": "Sidebar size", "default": "normal",
+      "description": "Row height and text size in the spaces sidebar.",
+      "choices": [
+        { "value": "compact", "label": "Compact" }, { "value": "normal", "label": "Normal" }, { "value": "roomy", "label": "Roomy" }
+      ]
+    },
     "plan_reminders": {
       "kind": "switch", "label": "Plan reminders", "default": true,
       "description": "When an agent finishes while you are away and its worktree plan is older than its commits or breaks the plan format, ask the agent to put the plan right."
