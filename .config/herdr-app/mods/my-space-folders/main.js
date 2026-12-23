@@ -1053,20 +1053,23 @@ export default class Spaces extends View {
   }
 
   // Agents stuck on a question, over the list, so none hides below the fold.
+  // A small shortcut list, framed and headed as the focused pane is (my-pane),
+  // in red for blue, so it does not read as a part of the tree. A row: space,
+  // session, time waiting.
   needs(t) {
     const list = this.ag.scoped.filter((a) => kind(a) === "blocked");
 
     if (!list.length) return null;
 
-    return v_flex().id("needs-you").flex_none().mx(8).mb(6).py(3).rounded(8).bg(t.blocked + "1a")
-      .child(div().px(8).py(2).text_size(11).font_bold().text_color(t.blocked).child(`Needs you (${list.length})`))
-      .children(list.slice(0, 5).map((a) => h_flex().id(`needs-${a.address}`).h(20 + size().row).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+    return v_flex().id("needs-you").flex_none().mx(10).mb(6).pb(3).rounded(8).border_1().border_color(t.blocked).bg(t.background)
+      .child(h_flex().h(22).mb(2).px(8).items_center().rounded_tl(7).rounded_tr(7).bg(t.blocked + "33").border_b(1).border_color(t.blocked).text_size(11.5).font_medium().text_color(t.foreground).child(`Needs you · ${list.length}`))
+      .children(list.slice(0, 5).map((a) => h_flex().id(`needs-${a.address}`).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5).text_size(11.5 + size().text).cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
-        .child(div().flex_none().max_w(120).truncate().text_color(t.foreground).child(a.space_name))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-          // Characters that fit beside the space name, at this smaller size; truncate() backs it up.
-          .child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 38 - Math.min(120, (a.space_name?.length ?? 0) * 6.4)) / 5.5)))))))
+        .child(div().flex_none().max_w(110).truncate().text_color(t.foreground).child(a.space_name ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim)
+          .child(middle(agentLabel(a), this.room(64 + Math.min(110, (a.space_name?.length ?? 0) * 6)))))
+        .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""))))
       .when(list.length > 5, (el) => el.child(div().px(8).text_size(11).text_color(t.dim).child(`+${list.length - 5} more`)));
   }
 
