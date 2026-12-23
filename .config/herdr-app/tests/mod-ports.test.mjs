@@ -776,6 +776,54 @@ test("in a shell beside an agent, the agent of that tab is lit, else the space",
   press(view.render());
 });
 
+test("a line sits between folders, none over the first", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "One" }, { id: "f2", name: "Two" }], of: { s1: "f1", s2: "f2" } } };
+  const { root } = sidebar([]);
+  assert.equal(walk(root).filter((node) => node.styles.h?.[0] === 9).length, 1);
+});
+
+test("a focused folder keeps the machines it takes in", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Remote", match: "vps" }], of: {} } };
+  const { view } = sidebar([], {
+    machines: [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }],
+    spaces: [{ id: "vps/r1", machine: "vps", name: "delta", active: true, tabs: [] }],
+  });
+  view.toggleFolderFocus(null, "f1");
+  assert.ok(find(view.render(), "space-vps/r1"));
+});
+
+test("a repo heading is searched and dragged out by the folder kept for its repo", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Helpers" }], of: {}, repos: { "/r/.git": "f1" } } };
+  const { view } = sidebar([]);
+  data.spaces = [{ id: "s9", name: "leaf", folder: "/wt/leaf", tabs: [] }];
+  view.git[JSON.stringify([null, "/wt/leaf"])] = { repo: JSON.stringify([null, "/r/.git"]), linked: true, name: "r", branch: "leaf" };
+  assert.ok(find(type(view, "Helpers"), "space-s9"), "the folder's name finds it");
+  type(view, "");
+  view.pressed = 0;
+  assert.ok(find(view.render(), "folder-out"));
+});
+
+const scheduled = () => ({ terminals: [{ address: "t2", state: "live", labels: { "herdr.space": "s2", automation: "Morning" } }] });
+
+test("the list shows an automation's run only in a search or with Automations focused", () => {
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", Date.now())], scheduled());
+  const press = (from) => find(from, "agents-view").events.on_click({}, { notify() {} });
+  press(root);
+  assert.equal(find(view.render(), "agent-t2"), undefined);
+  view.toggleFolderFocus(null, "automations");
+  assert.ok(find(view.render(), "agent-t2"));
+  view.toggleFolderFocus(null, "automations");
+  press(view.render());
+});
+
+test("the sticky Automations header opens the runs", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
+  view.scroll = { ...view.scroll, offset: () => ({ y: 40 }) };
+  find(view.render(), "sticky-head").events.on_click({}, { notify() {} });
+  const [, options] = calls.findLast(([name]) => name === "openOverlay");
+  assert.deepEqual(options.props, { runs: true });
+});
+
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];

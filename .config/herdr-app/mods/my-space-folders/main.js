@@ -1500,7 +1500,9 @@ export default class Spaces extends View {
     };
     const f = folders(machine);
     const ps = panes();
-    const list = this.focusFolder ? f.list.filter((x) => x.id === this.focusFolder.id) : f.list;
+    // A machine inside the focused folder comes whole: the focus picked it, not its own folders.
+    const focus = nested ? null : this.focusFolder;
+    const list = focus ? f.list.filter((x) => x.id === focus.id) : f.list;
     let parent = null;
     const placed = rows.map((r) => {
 
@@ -1543,7 +1545,7 @@ export default class Spaces extends View {
         ];
       }),
     ];
-    const loose = this.focusFolder ? [] : placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden));
+    const loose = focus ? [] : placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden));
     if (loose.length) this.heads.set(loose[0], null);
 
     return [...folded, ...loose];
