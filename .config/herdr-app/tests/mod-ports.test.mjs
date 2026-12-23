@@ -758,10 +758,14 @@ test("the list keeps the agent you are on, whatever the filters say", () => {
   press(view.render(), "agents-view");
 });
 
-test("in a shell beside an agent, the space is lit in the tree and the tab's agent in the list", () => {
+test("in a shell beside an agent, the agent of that tab is lit, else the space", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1)], { focused: { terminal: "shell", tab: "tb1" } });
   const press = (from) => find(from, "agents-view").events.on_click({}, { notify() {} });
-  assert.deepEqual(find(root, "space-s1").styles.bg, ["selected"]);
+  assert.ok(find(root, "agent-t1").styles.bg);
+  assert.equal(find(root, "space-s1").styles.bg, undefined, "the agent row has it");
+  data.focused = { terminal: "shell", tab: "other" };
+  assert.deepEqual(find(view.render(), "space-s1").styles.bg, ["selected"]);
+  data.focused = { terminal: "shell", tab: "tb1" };
   data.agents = data.agents.map((a) => ({ ...a, focused: true }));
   assert.equal(find(view.render(), "space-s1").styles.bg, undefined, "the agent row has it");
   data.agents = data.agents.map((a) => ({ ...a, focused: false }));

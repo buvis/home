@@ -2,7 +2,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { focused, run, shared } from "herdr";
+import { run, shared } from "herdr";
 import { agentLabel, duration, tucksAway } from "./agents.js";
 import { byState, middle } from "./comfort.js";
 import { MARK, STEP, nameInk, programIcon, size } from "./look.js";
@@ -28,8 +28,6 @@ export const listView = {
     // `out`: what the filters and the search leave out. As in the tree, never the agent you are on.
     const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address));
 
-    // No space rows here: in a shell beside an agent, the agent of the tab you are on is lit.
-    this.here = list.some((a) => a.focused) ? null : focused()?.tab ?? null;
     const groups = byState(list, this.oldest);
     // Two lines a row, so no name is cut short, while the whole list fits without scrolling.
     const two = list.length * (42 + size().row) + groups.length * 40 + 5 <= this.scroll.viewport_size().height;
@@ -70,7 +68,7 @@ export const listView = {
         session.flex_1().child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
 
     return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
-      .when(a.focused || a.tab === this.here, (el) => el.bg(t.hover))
+      .when(this.lit(a), (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))

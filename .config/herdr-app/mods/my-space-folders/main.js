@@ -1211,6 +1211,11 @@ export default class Spaces extends View {
     cx.notify();
   }
 
+  // The agent you are on. From a shell pane, the agents of that shell's tab.
+  lit(a) {
+    return a.focused || (a.tab === focused()?.tab && !this.ag.scoped.some((b) => b.focused));
+  }
+
   // Called as the tab bar calls its tab (agentLabel); `crowded`: its tab holds
   // more of the space's agents.
   agentRow(a, inset, crowded, t) {
@@ -1219,7 +1224,7 @@ export default class Spaces extends View {
     const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
-      .when(a.focused, (el) => el.bg(t.hover))
+      .when(this.lit(a), (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", { pane: a.pane }))
@@ -1865,8 +1870,8 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree, folder, nested, automation }, t, mine = []) {
-    // The agent row you are on carries the highlight. In a shell beside the agents, the space does.
-    const on = w.active && !this.showing(mine).some((a) => a.focused || a.held);
+    // A lit agent row carries the highlight. A shell tab with no agent lights its space.
+    const on = w.active && !this.showing(mine).some((a) => this.lit(a));
     const inFocus = this.focusSpace === w.id;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
