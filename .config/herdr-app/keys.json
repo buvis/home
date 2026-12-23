@@ -60,7 +60,8 @@
     "ctrl-shift-pagedown": "my-space-folders.next",
     "ctrl-shift-pageup": "my-space-folders.prev",
     "ctrl-space shift-n": "my-space-folders.next",
-    "ctrl-space shift-p": "my-space-folders.prev"
+    "ctrl-space shift-p": "my-space-folders.prev",
+    "alt-shift-up": "my-space-folders.solo"
   },
   "layout:buvis-preview": {
     "cmd-ctrl-left": "nav.tab-left",
@@ -71,7 +72,8 @@
     "ctrl-shift-pagedown": "my-space-folders.next",
     "ctrl-shift-pageup": "my-space-folders.prev",
     "ctrl-space shift-n": "my-space-folders.next",
-    "ctrl-space shift-p": "my-space-folders.prev"
+    "ctrl-space shift-p": "my-space-folders.prev",
+    "alt-shift-up": "my-space-folders.solo"
   },
   "terminal": {
     "cmd-a": "terminal.select_all",

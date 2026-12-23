@@ -20,8 +20,8 @@
 // machine's name or the folder one of its spaces works in.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { SIZES, stale, middle, lastMessage, topHead, ageSince, byAge } from "./comfort.js";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
+import { SIZES, stale, middle, lastMessage, topHead, ageSince, byAge, byState } from "./comfort.js";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking } from "herdr";
 import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
 import { focusRows } from "./space-focus.js";
@@ -334,7 +334,8 @@ export default class Spaces extends View {
     this.clearing = new Set(); // waiting marks on their way off
     const off = localStorage.getItem("hide.states"); // the states it leaves out, "a,b"
     this.off = off === null || off === undefined ? QUIET : off.split(",").filter((s) => STATES.includes(s));
-    this.byTabs = localStorage.getItem("agents.order") === "tabs"; // else youngest age first
+    this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
+    this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
     this.typed = ""; // the search box's text
     this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
     this.search = InputState.new({ placeholder: "Search" });
@@ -380,7 +381,7 @@ export default class Spaces extends View {
 
         if (c === "solo") this.solo();
 
-        if (c === "sort") this.toggleOrder();
+        if (c === "view") this.toggleView();
 
         if (c === "decisions") openDecisions();
         cx.notify();
@@ -388,10 +389,64 @@ export default class Spaces extends View {
     });
   }
 
-  // A space's agents by age, or as its tabs go.
-  toggleOrder() {
-    this.byTabs = !this.byTabs;
-    localStorage.setItem("agents.order", this.byTabs ? "tabs" : "age");
+  // The tree of spaces and tabs, or the plain list of agents.
+  toggleView() {
+    this.flat = !this.flat;
+    localStorage.setItem("agents.view", this.flat ? "list" : "tree");
+  }
+
+  // Youngest or oldest agents first: within a group of the list, within a space of the tree.
+  toggleAge() {
+    this.oldest = !this.oldest;
+    localStorage.setItem("agents.age", this.oldest ? "oldest" : "youngest");
+  }
+
+  // What the plain list draws from, before the state filter: automation runs
+  // tuck away as in the tree, and a focused folder holds its own spaces only.
+  listable(seen) {
+    const ids = this.focusFolder && new Set(seen.map((s) => s.id));
+    const runs = new Set(this.query ? [] : this.runs().map((r) => r.w.id));
+
+    return this.ag.scoped.filter((a) => (!ids || ids.has(a.space)) && !(runs.has(a.space) && tucksAway(a)));
+  }
+
+  // The plain list: every agent the filter and the search leave, grouped by
+  // state, by age, each group under a band in its state's color.
+  flatList(t, seen) {
+    // Stricter than the tree: the agent in front goes too when its state is off. A pin still holds.
+    const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || !this.off.includes(kind(a))));
+
+    return byState(list, this.oldest).flatMap(({ state, agents: group }, i) => {
+      const color = t[state] ?? t.muted;
+
+      return [
+        h_flex().id(`group-${state}`).h(26).mt(i ? 12 : 2).mb(2).flex_none().px(8).gap(6).items_center().rounded(6).bg(color + "26")
+          .text_size(12).font_bold().text_color(color)
+          .child(state === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12).flex_none() : this.mark({ status: state }, t))
+          .child(`${state[0].toUpperCase()}${state.slice(1)} (${group.length})`),
+        ...group.map((a) => this.flatRow(a, t)),
+      ];
+    });
+  }
+
+  // A row of the plain list: the agent, its space, its time in this state.
+  flatRow(a, t) {
+    this.order.push(a.address);
+
+    return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(8).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+      .when(a.focused, (el) => el.bg(t.hover))
+      .hover((s) => s.bg(t.hover))
+      .on_hover((over, cx) => this.hover(a.address, over, cx))
+      .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
+      // As wide with no icon, so the names stay in one column.
+      .child(div().w(14).flex_none().flex().justify_center().when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground))))
+      // Space first, then the session, as the "Needs you" rows read.
+      .child(div().flex_none().max_w(120).truncate().text_color(nameInk(a, t)).child(a.space_name ?? ""))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
+        .child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - Math.min(120, (a.space_name?.length ?? 0) * 6.4)) / 5.5)))))
+      .child(this.card(a, t))
+      .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
   }
 
   // Folds every folder but the one of the space in front; again unfolds them all.
@@ -849,11 +904,9 @@ export default class Spaces extends View {
   }
 
   // The agents of a space that show: all of them, less those the filter and the search leave out,
-  // youngest first unless switched to tab order. Spaces stay where the person put them.
+  // by age. Spaces stay where the person put them.
   showing(mine) {
-    const left = mine.filter((a) => !this.ag.out.has(a.address));
-
-    return this.byTabs ? left : byAge(left);
+    return byAge(mine.filter((a) => !this.ag.out.has(a.address)), this.oldest);
   }
 
   // With the filter or a search on, a folder or a machine whose spaces all went
@@ -967,7 +1020,9 @@ export default class Spaces extends View {
   stateToggles(t) {
     // Counts are of what the focus and the search leave in view. A focused folder's spaces are the ones just listed.
     const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
-    const counted = this.ag.scoped.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
+    // Over the plain list the counts are of what it holds.
+    const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
+    const counted = from.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
 
     return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
       const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state).length;
@@ -983,12 +1038,6 @@ export default class Spaces extends View {
           : this.mark({ status: state }, t))
         .child(String(count));
     }))
-      .child(div().id("agents-order").flex_none().h(22).px(5).flex().items_center().rounded(6).cursor_pointer()
-        .text_size(11).border_1().border_color(t.border).text_color(t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(this.byTabs ? "Agents in tab order. Click to sort by age." : "Agents by age, youngest first. Click for tab order.")
-        .on_click((_e, cx) => { this.toggleOrder(); cx.notify(); })
-        .child(this.byTabs ? "tabs" : "age"))
       // Only while something is off: one click shows all again.
       .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")
@@ -1057,8 +1106,12 @@ export default class Spaces extends View {
 
     else if (this.hovered === address) this.hovered = null;
     cx.notify();
+  }
 
-    if (!over || checking()) return;
+  // Reads the last thing an agent said, for its card.
+  look(address, cx) {
+
+    if (checking()) return;
     cx.spawn(async (cx) => {
       const r = await hc(["read", address, "--lines", "80"]).catch(() => null);
 
@@ -1067,16 +1120,20 @@ export default class Spaces extends View {
     });
   }
 
-  // The card beside an agent's row: all the row has no room for.
-  card(a, row, t) {
+  // The "i" on an agent's row, seen under the pointer; a press opens the card with
+  // all the row has no room for. It stays in place unseen, so an open card stays.
+  card(a, t) {
     const pane = this.ps.find((p) => p.pane === a.pane);
     const space = spaces().find((s) => s.id === a.space);
     const branch = space ? this.git[where(space, this.ps)]?.branch : null;
     const line = (text, color) => text ? div().w_full().text_size(11.5).text_color(color).child(text) : null;
     const age = a.since ? ` · ${duration(Date.now() - a.since)}` : "";
 
-    return HoverCard.new(`card-${a.address}`).open_delay(500).close_delay(100).anchor("top_left")
-      .trigger(row)
+    const shown = this.hovered === a.address;
+    const icon = div().id(`info-${a.address}`).size(14).flex_none().flex().items_center().justify_center().cursor_pointer()
+      .child(svg("mods/my-space-folders/info.svg").size(13).text_color(shown ? t.muted : "#00000000"));
+    const pop = Popover.new(`card-${a.address}`).anchor("top_left")
+      .trigger(icon)
       .content(v_flex().w(340).p(10).gap(4).rounded(8).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground)
         .children([
           div().w_full().font_semibold().text_size(12.5).child(agentLabel(a)),
@@ -1086,6 +1143,12 @@ export default class Spaces extends View {
           line(`${a.waiting ? "waiting" : a.status}${age}`, t.muted),
           line(this.peek[a.address], t.foreground),
         ].filter(Boolean)));
+
+    // The press stops here: the row under it goes to the pane.
+    return div().id(`card-press-${a.address}`).flex_none()
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.look(a.address, cx); })
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(pop);
   }
 
   // An agent's state, last on its row so names start at the indent. Idle and long
@@ -1206,7 +1269,7 @@ export default class Spaces extends View {
     const owned = (el) => el.on_mouse_move((_e, cx) => this.dragOver(i, w, cx)).on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx));
 
     return this.showing(mine).flatMap((a) => [
-      ...(mine.length > 0 ? [this.tall(26 + size().row, this.card(a, owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t)), t))] : []),
+      ...(mine.length > 0 ? [this.tall(26 + size().row, owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t)))] : []),
       ...(this.tucked(a) ? [] : a.helpers.map((h) => this.tall(26 + size().row, owned(this.helperRow(h, inset, t))))),
     ]);
   }
@@ -1221,11 +1284,12 @@ export default class Spaces extends View {
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .on_mouse_down("right", () => this.menu(w))
-      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(w.name, this.room(inset + 80))))
+      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(w.name, this.room(inset + 102))))
+      .child(this.card(a, t))
       .children(this.agentEnd(a, t, false, true))
       .child(this.stateSlot(a, t));
 
-    return [this.tall(28 + size().row, this.card(a, line, t)),
+    return [this.tall(28 + size().row, line),
       ...(this.tucked(a) ? [] : a.helpers.map((h) => this.tall(26 + size().row, this.helperRow(h, inset + STEP, t))))];
   }
 
@@ -1260,7 +1324,7 @@ export default class Spaces extends View {
   agentRow(a, inset, crowded, t) {
     const label = agentLabel(a, crowded);
     const more = a.pane_name && a.pane_name !== label ? a.pane_name : "";
-    const used = inset + 84 + (more ? Math.min(84, more.length * 6) + 8 : 0);
+    const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.hover))
@@ -1270,6 +1334,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(label, this.room(used))))
       .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).truncate().text_size(11).text_color(t.dim).child(more)))
+      .child(this.card(a, t))
       .children(this.agentEnd(a, t, false, true))
       .child(this.stateSlot(a, t));
   }
@@ -1972,8 +2037,12 @@ export default class Spaces extends View {
     this.ps = panes();
     this.heights = new Map();
     this.heads = new Map();
-    const rows = this.grouped(t, collapsed, seen);
-    const sticky = collapsed ? null : topHead(rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) })), this.scroll.offset().y);
+    const tree = this.grouped(t, collapsed, seen);
+    const flat = this.flat && !collapsed; // the rail keeps the tree
+
+    if (flat) this.order = [];
+    const rows = flat ? this.flatList(t, seen) : tree;
+    const sticky = collapsed || flat ? null : topHead(rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) })), this.scroll.offset().y);
     this.seen = seen;
     setAgentOrder(this.order);    // A row that went while the pointer was on it (the filter, a fold) gets no leave.
 
@@ -1988,9 +2057,20 @@ export default class Spaces extends View {
       .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground))
       .when(Boolean(this.typed), el => el.child(div().id("agents-search-clear").flex_none().px(2).text_size(13).cursor_pointer()
         .hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.clearSearch(); cx.notify(); }).child("×")));
+    const toggle = (id, icon, tip, flip) => h_flex().id(id).flex_none().h(22).px(5).items_center().rounded(6).cursor_pointer()
+      .border_1().border_color(t.border).text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip)
+      .on_click((_e, cx) => { flip(); cx.notify(); })
+      .child(svg(`mods/my-space-folders/${icon}.svg`).size(13).flex_none());
+    // The view's icon is where a click goes; the order's is the order now.
+    const view = toggle("agents-view", this.flat ? "view-tabs" : "view-list", this.flat ? "Switch to spaces and tabs" : "Switch to the agent list", () => this.toggleView());
+    const age = toggle("agents-age", this.oldest ? "sort-oldest" : "sort-youngest",
+      this.oldest ? "Oldest first. Click for youngest first." : "Youngest first. Click for oldest first.", () => this.toggleAge());
+
     return v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text)
-      .child(h_flex().h(31).pl(collapsed ? 6 : 16).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child(search))
+      .child(h_flex().h(31).pl(collapsed ? 6 : 10).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
+        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age)).child(search))
         .child(h_flex().gap(2)
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
@@ -2003,7 +2083,8 @@ export default class Spaces extends View {
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
           .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)
           .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
-      .when(!collapsed, el => { const block = this.needs(t); return block ? el.child(block) : el; })
+      // The plain list starts with its blocked group, so it needs no block over it.
+      .when(!collapsed && !flat, el => { const block = this.needs(t); return block ? el.child(block) : el; })
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         .on_size_change((s, cx) => { const width = s.width - 16; if (width !== this.width) { this.width = width; cx.notify(); } })

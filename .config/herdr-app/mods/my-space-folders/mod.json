@@ -4,6 +4,8 @@
   "palette": [
     { "title": "Next agent that needs you", "command": "my-space-folders.attend", "words": "agents attention waiting oldest done blocked" },
     { "title": "Search spaces and agents", "command": "my-space-folders.search", "words": "sidebar find filter" },
+    { "title": "Collapse all folders but this one", "command": "my-space-folders.solo", "words": "sidebar fold unfold solo" },
+    { "title": "Switch between spaces and agent list", "command": "my-space-folders.view", "words": "sidebar tabs list flat status age sort toggle" },
     { "title": "Toggle project focus", "command": "my-space-folders.focus", "words": "space worktree sidebar isolate show all" },
     { "title": "Decisions", "command": "my-space-folders.decisions", "words": "agent questions decision inbox replies" }
   ],

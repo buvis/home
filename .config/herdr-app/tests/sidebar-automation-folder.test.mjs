@@ -31,7 +31,7 @@ const hooks = registerHooks({
     const mock = "globalThis.automationFolderTest";
     let stub;
     if (name === "gpui-kit") stub = `export class View {}; export const div = ${mock}.element, svg = div, image = div;`;
-    else if (name === "gpui-base") stub = `export const v_flex = ${mock}.element, h_flex = v_flex, InputState = null, Input = null, ScrollHandle = null, HoverCard = null;`;
+    else if (name === "gpui-base") stub = `export const v_flex = ${mock}.element, h_flex = v_flex, InputState = null, Input = null, ScrollHandle = null, Popover = null;`;
     else if (name === "herdr") {
       const names = "spaces machines panes agents terminals focused run openOverlay closeOverlay props exec hc theme shared setShared setAgentOrder watchFolder window layout layoutOptions pickFolder pickFiles home nextCommand notify appHome checking";
       stub = names.split(" ").map((name) => `export const ${name} = ${mock}.${name};`).join("\n");

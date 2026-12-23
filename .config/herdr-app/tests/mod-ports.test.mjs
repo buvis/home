@@ -46,6 +46,10 @@ const modules = {
     export const svg = path => globalThis.modPortTest.element("svg").asset(path);`,
   "gpui-base": `export const v_flex = () => globalThis.modPortTest.element("column"), h_flex = () => globalThis.modPortTest.element("row");
     export const Scrollbar = { horizontal: () => h_flex() };
+    // The card stays out of the fake tree: its trigger, the "i", is what shows.
+    export const Popover = { new: () => { let icon;
+      const card = { anchor: () => card, trigger: given => { icon = given; return card; }, content: () => icon };
+      return card; } };
     export const ScrollHandle = { new: () => ({
       viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
       offset: () => ({ y: 0 }), scroll_to_item() {},
@@ -643,7 +647,43 @@ test("every agent gets a row of its own under its space, in the order agent.next
   assert.ok(find(root, "agent-t1"));
   assert.ok(find(root, "agent-t2"));
   assert.ok(find(root, "agent-t3"));
-  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t2", "t3"]);
+  // Spaces keep their place; within one, the youngest is first.
+  assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t3", "t2"]);
+});
+
+test("the age button turns both views oldest first", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
+  const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
+  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  press(root, "agents-age");
+  view.render();
+  assert.deepEqual(order(), ["t1", "t2", "t3"]);
+  press(view.render(), "agents-view");
+  view.render();
+  assert.deepEqual(order(), ["t1", "t2", "t3"]);
+  press(view.render(), "agents-age");
+  view.render();
+  assert.deepEqual(order(), ["t3", "t2", "t1"]);
+  press(view.render(), "agents-view");
+});
+
+test("the view button switches between spaces and the list by state and age", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
+  const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
+  find(root, "agents-view").events.on_click({}, { notify() {} });
+  const list = view.render();
+  assert.ok(find(list, "group-blocked"));
+  assert.equal(find(list, "needs-you"), undefined);
+  assert.deepEqual(order(), ["t3", "t2", "t1"]);
+  // A state switched off leaves the list too, the agent in front included.
+  data.agents = data.agents.map((a) => (a.address === "t2" ? { ...a, focused: true } : a));
+  find(list, "show-done").events.on_click({}, { notify() {} });
+  assert.equal(find(view.render(), "group-done"), undefined);
+  assert.deepEqual(order(), ["t3"]);
+  find(view.render(), "show-done").events.on_click({}, { notify() {} });
+  find(list, "agents-view").events.on_click({}, { notify() {} });
+  view.render();
+  assert.deepEqual(order(), ["t1", "t3", "t2"]);
 });
 test("working agents show elapsed time where the core provides a start time", () => {
   const since = Date.now() - 49 * 60 * 60 * 1000;
@@ -770,6 +810,10 @@ test("in a focused folder the toggles count only its agents, and a bar names it 
   assert.match(text(find(root, "focus-exit")), /Focusing Helpers/);
   find(root, "focus-exit").events.on_click({}, cx);
   assert.equal(text(find(view.render(), "show-idle")).trim(), "2");
+});
+test("a row under Needs you starts with the space name", () => {
+  const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta" }]);
+  assert.equal(text(find(root, "needs-t2").kids[0]), "beta");
 });
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => node.styles.spin);
