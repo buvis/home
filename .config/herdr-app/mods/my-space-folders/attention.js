@@ -1,0 +1,254 @@
+// Agent state, filtering, focus and waiting. Methods of the sidebar (main.js).
+
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { byAge, outByAge } from "./comfort.js";
+import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
+import { WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway } from "./agents.js";
+import { remembered } from "./space-focus.js";
+import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
+
+export const attention = {
+  // ---- agents ----
+
+  // The agents the list shows, each with what agents.js asks for (see there),
+  // and by space. A kept helper (one with a pane) is in agents() too: it shows
+  // under its parent, not as an agent of its own. `rows`: ordered()'s, for the
+  // repo each space is in.
+  agentState(rows, all) {
+    const raw = agents();
+    const listed = new Map(raw.map((a) => [a.address, a.status]));
+    const since = new Map(raw.map((a) => [a.address, a.since ?? 0]));
+    // In front: an agent, or a helper's pane whose program is no agent.
+    const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
+    const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
+    const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
+    const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
+    const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
+    const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
+    // Herdr calls a finished agent idle the moment you look at it. Here it stays
+    // done while you are on it: leaving makes it idle, a new prompt makes it working.
+    for (const a of raw) {
+      const on = a.status === "idle" && front.has(a.address) && (this.was.get(a.address) === "done" || this.reading.has(a.address));
+      if (on) this.reading.add(a.address);
+      else this.reading.delete(a.address);
+    }
+    this.was = listed;
+    const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
+      const mine = kids.get(a.address), own = a.status === "blocked" || a.status === "done";
+      // Its helpers with a pane that need you (only such a helper is "done": finished,
+      // not looked at). The finished ones first, a look ends that; then the longest wait.
+      const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
+        .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
+      // The helper's pane the walk goes to, when the agent needs you only through it.
+      const ask = own ? null : asks[0] ?? null;
+
+      return {
+        ...a,
+        status: this.reading.has(a.address) ? "done" : a.status,
+        named: tabs.get(a.tab)?.named ?? true,
+        // Work again ends the wait (the mark comes off below).
+        waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
+        // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
+        // Needing you only through a helper: since that helper did, not since its own work began.
+        at: ask ? since.get(ask) : a.since ?? 0,
+        project: project.get(a.space) ?? a.space,
+        helpers: mine,
+        stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
+        ask,
+        // "In front" for the walk: the pane it would go to.
+        facing: ask ? front.has(ask) : a.focused,
+        held: mine.some((h) => front.has(h.t.address)),
+      };
+    });
+    const bySpace = new Map();
+    for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
+    // Each mark is taken off once in a turn of work: a failed try is not made
+    // again on every render, but the next turn of work tries again.
+    for (const address of this.clearing) if (!notes.get(address) || listed.get(address) !== "working") this.clearing.delete(address);
+    for (const a of raw) {
+
+      if (a.status !== "working" || !notes.get(a.address) || this.clearing.has(a.address)) continue;
+      this.clearing.add(a.address);
+      this.wait(a.address, "");
+    }
+
+    return { list, bySpace, listed, project };
+  },
+
+  // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
+  // spaces). With the filter on, agents in a state that is off go (stays in
+  // agents.js). The search keeps what has every typed word: a space by its own
+  // words (`hit`: its name, repo, branch, machine, folder), with all its
+  // agents; an agent by its own words and its space's. A space with no agent
+  // left to show goes, but not one the search hits, nor, with the filter on,
+  // any but the one in front. A checkout stays while a worktree of it shows.
+  sift(rows, all) {
+    this.ag = this.agentState(rows, all);
+    const query = this.query, ps = panes();
+    this.ag.scoped = this.ag.list;
+    if (this.focusSpace) {
+      const ids = new Set(rows.map((r) => r.w.id));
+      this.ag.scoped = this.ag.list.filter((a) => ids.has(a.space));
+    }
+    // The clock filter works on top of the states, with the same exceptions.
+    const now = Date.now();
+    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
+    this.ag.out = new Set(quiet.map((a) => a.address));
+    this.ag.missed = new Set(); // what the search leaves out
+    let folder = "", main = null;
+    const automationFolder = folders(null).list.find((item) => item.id === AUTOMATIONS.id);
+    const housing = new Map(); // another machine -> the name of the folder here that takes it in
+    const out = rows.map((r) => {
+      const mine = this.ag.bySpace.get(r.w.id) ?? [], m = r.w.machine;
+
+      // A worktree is in its checkout's folder (see foldered).
+      if (r.automation) folder = automationFolder.name;
+      else if (query && (!r.tree || r.lead)) {
+        const f = folders(m ?? null), kept = r.lead ? remembered(f, r.g.repo) : undefined;
+        folder = f.list.find((x) => x.id === (kept !== undefined ? kept : folderOf(r.w, f, ps)))?.name ?? "";
+      }
+
+      if (query && m && !r.automation && !housing.has(m)) housing.set(m, folders(null).list.find((x) => x.id === machineFolder(m, rows.filter((k) => !k.automation && k.w.machine === m), ps))?.name ?? "");
+      const words = [r.w.name, r.automation, r.g?.name, r.g?.branch, m, folder, r.automation ? null : housing.get(m)].filter(Boolean).join(" ");
+      const hit = matches(query, words);
+      for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) { this.ag.out.add(a.address); this.ag.missed.add(a.address); }
+
+      // Automation runs stay out of the tree (the folder's popup lists them),
+      // but for one that is blocked, pinned or in front, and a search.
+      const away = Boolean(r.automation) && !r.w.active && mine.every(tucksAway) && !query && !this.focusSpace
+        && this.focusFolder?.id !== AUTOMATIONS.id;
+
+      return { ...r, hit, gone: away || (!this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
+    });
+    for (const r of out) {
+
+      // A repo heading's first worktree has no checkout row to keep.
+      if (!r.tree || r.lead) main = r.lead ? null : r;
+
+      else if (!r.gone && main) main.gone = false;
+    }
+
+    return out;
+  },
+
+  // The agents of a space that show: all of them, less those the filter and the search leave out,
+  // by age. Spaces stay where the person put them.
+  showing(mine) {
+    return byAge(mine.filter((a) => !this.ag.out.has(a.address)), this.oldest);
+  },
+
+  // With the filter or a search on, a folder or a machine whose spaces all went
+  // goes too. One with no spaces stays under the filter (a new folder must
+  // show, to put spaces in); a search has no match in it.
+  // ponytail: with the filter on, a folder that went is no place to drop a space; switch the filter off to sort spaces.
+  bare(rows) {
+    return rows.length ? Boolean(this.filtering || this.query) && rows.every((r) => r.gone) : Boolean(this.query);
+  },
+
+  // Enter in the search: to the first space it found, or to the first agent it
+  // found when the space's own words do not match. Not to a checkout that only
+  // stays above its worktree.
+  go() {
+    const shows = (s) => this.showing(this.ag?.bySpace.get(s.id) ?? []);
+    const first = this.query && this.seen.find((s) => s.shown && (s.hit || shows(s).length));
+
+    if (!first) return;
+    this.search.blur();
+
+    if (first.hit) run("space.select", { id: first.id });
+
+    else run("pane.focus", { pane: shows(first)[0].pane });
+  },
+
+  clearSearch() {
+    this.typed = "";
+    this.search.set_value("");
+    this.search.blur();
+  },
+
+  // The search box takes the keyboard. The rail has no box: the sidebar unfolds
+  // first, to the width that its button (workspace-chrome) unfolds it to.
+  focusSearch(cx) {
+    if (narrow()) run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
+    this.search.focus();
+    // Again, twice. Soon: a sidebar that unfolds draws its box a frame later, and
+    // the call above is lost there (measured 2026-12-12; a shown or a hidden
+    // sidebar keeps it). Later, as the dialogs do: the popup that sent this may
+    // take the keyboard back as it closes.
+    for (const ms of [60, 300]) cx.timer.after(ms, () => this.search.focus());
+  },
+
+  // Pinned, an agent stays in view with the filter on. On its terminal (Herdr's own pin).
+  pin(a) {
+    run("terminal.pin", { terminal: a.address, pinned: !a.pinned });
+  },
+
+  // While one folder or space is in focus: says which, and a click anywhere on it shows all.
+  focusBar(t, collapsed) {
+    const folder = this.focusFolder;
+    const name = folder ? folders(folder.machine).list.find((f) => f.id === folder.id)?.name : spaces().find((s) => s.id === this.focusSpace)?.name;
+
+    return h_flex().id("focus-exit").flex_none().mx(collapsed ? 4 : 10).mb(4).h(24).px(collapsed ? 0 : 8).gap(6).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(t.accent + "26").text_size(12).text_color(t.foreground).hover((s) => s.bg(t.accent + "40")).tooltip("Show all spaces")
+      .on_click((_e, cx) => { folder ? this.toggleFolderFocus(folder.machine, folder.id) : this.toggleFocus(this.focusSpace); cx.notify(); })
+      .when(!collapsed, (el) => el.child(div().flex_1().min_w(0).truncate().child(`Focusing ${name}`)).child(div().flex_none().text_color(t.accent).child("Show all")))
+      .child(div().flex_none().text_size(13).text_color(t.accent).child("×"));
+  },
+
+  // Only one folder of spaces shows, open; again to show all.
+  toggleFolderFocus(machine, id) {
+    const same = this.focusFolder?.id === id && (this.focusFolder.machine ?? null) === (machine ?? null);
+    this.focusFolder = same ? null : { machine: machine ?? null, id };
+    this.focusSpace = null;
+  },
+
+  toggleFocus(id) {
+    this.focusFolder = null;
+    this.focusSpace = this.focusSpace === id ? null : id ?? null;
+    if (this.focusSpace && !spaces().some((s) => s.id === id && s.active)) run("space.select", { id });
+  },
+
+  // To the agent that has needed you longest, the project in front first
+  // (queue in agents.js): "my-space-folders.attend".
+  attend() {
+
+    if (!this.ag) return;
+    const front = spaces().find((s) => s.active);
+    const next = nextAgent(this.ag.scoped, this.ag.project.get(front?.id) ?? front?.id ?? null, this.passed);
+
+    // To its helper's pane when that is what needs you: looking at it there ends its "done".
+    if (next) run("pane.focus", next.ask ? { terminal: next.ask } : { pane: next.pane });
+    else notify({ title: "No other agent needs you" });
+  },
+
+  // Marks an agent as waiting for something else (`note`), or ends that (""):
+  // a label on its terminal, so it stays through restarts and goes with it.
+  wait(address, note) {
+
+    if (checking()) return Promise.resolve();
+
+    return hc(["label", address, `${WAITING}=${note}`])
+      .then((r) => { if (r.code !== 0) throw new Error(r.stderr.trim()); })
+      .catch((e) => notify({ title: "Could not change the waiting mark", body: e?.message || "hc label failed.", level: "error",
+        action: { name: "pane.focus", args: { terminal: address } } }));
+  },
+
+  saveWait() {
+    const { address, overlay } = this.waitFor;
+    this.wait(address, this.note.value().trim() || NO_NOTE).finally(() => closeOverlay(overlay));
+  },
+
+  waitView(t) {
+    const { address, overlay } = this.waitFor, a = agents().find((x) => x.address === address);
+
+    return v_flex().id("agent-wait").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
+      .child(div().text_size(15).font_semibold().child(a ? `${a.space_name} · ${a.tab_name} waits` : "The agent waits"))
+      .child(dialogField(t, "Waiting for", this.note, "Until it works again, it does not count as needing you and the walk passes it."))
+      .child(h_flex().pt(4).gap(8).justify_end()
+        .child(dialogButton(t, "wait-cancel", "Cancel", false, () => closeOverlay(overlay)))
+        .child(dialogButton(t, "wait-save", "Wait", true, () => this.saveWait())));
+  },
+};
