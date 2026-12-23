@@ -313,6 +313,14 @@
       "align": "start"
     },
     {
+      "id": "space-switch",
+      "content": {
+        "mod": "space-switch"
+      },
+      "edge": "bottom",
+      "align": "start"
+    },
+    {
       "id": "reaper",
       "content": {
         "mod": "reaper"

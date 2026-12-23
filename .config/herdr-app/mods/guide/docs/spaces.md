@@ -112,6 +112,8 @@ The list keys need a visible sidebar.
 - Press Ctrl-Q Shift-Tab to see cards of the last ten spaces.
 - Move with h j k l, the arrows, Tab or Shift-Tab.
 - Press Enter or click a card to go there. Press Esc to close.
+- A card shows the state, tab, branch, agents and the last lines of one terminal.
+- Spaces you did not visit yet come after the visited ones.
 
 ## Worktrees
 

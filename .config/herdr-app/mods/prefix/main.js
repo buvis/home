@@ -15,6 +15,11 @@ const SIDEBAR_SEARCH = [["layout.show", { id: "sidebar" }], ["my-space-folders.s
 const MODS = "mods";
 const RESIZE = "resize";
 const FOCUS = "focus";
+// Tab and Shift-Tab never reach on_key_down (Herdr's focus traversal takes
+// them), so they are bound as actions in this key context.
+const CONTEXT = "Prefix";
+const PREVIOUS_SPACE = ["space-switch.back"];
+const RECENT_SPACES = [OVERLAY, { mod: "space-switch", kind: "dialog", width: 920 }];
 // Focus mode: only the terminals stay (the tab bar stays: it keeps the window buttons clear). Blocks hidden by it are shown again on exit;
 // blocks that were already hidden stay hidden.
 const FOCUS_BLOCKS = ["sidebar", "ship-it", "status-row", "panel"];
@@ -56,6 +61,8 @@ const COLUMNS = [
       [["("], "previous", ["space.prev"]],
       [["@"], "rename", ["space.rename"]],
       [["/"], "search", SIDEBAR_SEARCH],
+      [["tab"], "last used", PREVIOUS_SPACE],
+      [["shift-tab"], "recent …", RECENT_SPACES],
     ]],
   ],
   [
@@ -133,6 +140,18 @@ export default class Prefix extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     cx.timer.after(600, () => this.handle.focus());
+    // Optional call: the node tests run this with a bare cx.
+    cx.bind_keys?.([
+      { keystroke: "tab", action: "prefix::tab", context: CONTEXT },
+      { keystroke: "shift-tab", action: "prefix::shift_tab", context: CONTEXT },
+    ]);
+  }
+
+  act(hit) {
+    closeOverlay(props().overlay);
+    if (hit === FOCUS) toggleFocus();
+    else if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
+    else if (hit) for (const [name, args] of Array.isArray(hit[0]) ? hit : [hit]) run(name, args ?? {});
   }
 
   key(e, cx) {
@@ -151,10 +170,7 @@ export default class Prefix extends View {
       cx.notify();
       return;
     }
-    closeOverlay(props().overlay);
-    if (hit === FOCUS) toggleFocus();
-    else if (hit?.[0] === OVERLAY) openOverlay(hit[1]);
-    else if (hit) for (const [name, args] of Array.isArray(hit[0]) ? hit : [hit]) run(name, args ?? {});
+    this.act(hit);
   }
 
   group(t, title, items) {
@@ -177,6 +193,9 @@ export default class Prefix extends View {
     return v_flex()
       .id("prefix")
       .track_focus(this.handle)
+      .key_context(CONTEXT)
+      .on_action("prefix::tab", () => this.sub || this.act(PREVIOUS_SPACE))
+      .on_action("prefix::shift_tab", () => this.sub || this.act(RECENT_SPACES))
       .on_key_down((e, cx) => this.key(e, cx))
       .w_full()
       .p(14)

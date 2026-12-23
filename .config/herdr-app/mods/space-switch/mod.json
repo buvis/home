@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Space switcher",
+  "overlay": { "width": 920, "height": 640 },
+  "palette": [
+    { "title": "Previous space", "command": "space-switch.back", "words": "last alt tab" },
+    { "title": "Recent spaces", "command": "mod.open", "args": { "name": "space-switch" }, "words": "switch cards mru" }
+  ]
+}

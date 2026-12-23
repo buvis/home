@@ -230,11 +230,39 @@ not in a tab note, so that every tab, every agent and the phone see it.
   second press shows them again. A block that was hidden before stays hidden.
   The tab bar stays: it keeps the window buttons clear. The saved list is the
   shared key `focus.hidden`. Ctrl-Q `F` toggles the right panel.
+- Space switching, as Alt-Tab (asked and confirmed working 2026-12-23,
+  `mods/space-switch`; see "Switching spaces").
 - The mods list (`MOD_ITEMS`) is mirrored in `mods/prefix/mod.json`
   `palette`. `node --test mods/prefix/palette.test.mjs` fails when they drift.
 - Agent's note, 2026-11-24. `keys.json` holds no direct shortcut that opens a
   mod. A new mod gets a Ctrl-Q `m` entry and its palette mirror, not the
   global key that it ships (walkthrough: Ctrl-Q `m` `w`, not cmd-shift-k).
+
+## Switching spaces
+
+`mods/space-switch`, our own mod (not from the gallery). Herdr keeps no
+history of visited spaces, so the mod records it.
+
+| Keys | Palette | What happens |
+|---|---|---|
+| Ctrl-Q Tab | Previous space | Goes to the space used before. Again: comes back |
+| Ctrl-Q Shift-Tab | Recent spaces | Cards of the last ten spaces |
+
+- A card shows the state, name, machine (`here` for the shown space), tab,
+  branch, agents and the last 5 lines of one terminal: an agent of the shown
+  tab, else its first terminal. An agent's input box and footer are cut off
+  (`tailOf` in `mru.js`). The text has no colors and is read once, at open.
+- The cards open with the previous space selected. `h j k l`, arrows, Tab and
+  Shift-Tab move; Enter or a click goes; Esc closes.
+- Spaces that were never visited follow the visited ones, in their own order.
+  A closed space drops out.
+- An empty floating block `space-switch` in `layouts/buvis.json` (and
+  `buvis-preview.json`) records the shown space every 300 ms in the shared key
+  `space-switch.mru`, which survives restarts. It also answers
+  `space-switch.back`. Without the block, a layout has no history and Ctrl-Q
+  Tab does nothing.
+- The keys are in `mods/prefix/main.js`. Tests:
+  `node --test mods/space-switch/mru.test.mjs`.
 
 ## Guide
 
@@ -310,6 +338,9 @@ panel in each space you touched.
 - `exec(cmd, args, {cwd})` rejects with an empty reason when `cwd` is gone.
   Give error text a fallback.
 - `focus()` inside `render` throws. Call it from a timer, a task or a handler.
+- Tab and Shift-Tab never reach `on_key_down`: Herdr's focus traversal takes
+  them. Bind them with `cx.bind_keys` and handle them with `on_action` in a
+  `key_context` (`mods/space-switch`, `mods/prefix`).
 - A `"focusable": true` mod gets `"focus"` only from `pane.go`, not when its
   tab opens. `mods/sudoku` (`takeKeyboard`) shows the way to handle that.
 - `overlay.close` does not close an `openOverlay({kind: "window"})`. Give a
@@ -370,5 +401,5 @@ Run from this folder with `node --test <file>`:
 `tests/*.test.mjs`, `mods/my-worktree/remove.test.mjs`,
 `mods/prefix/*.test.mjs`, `mods/folio/*.test.mjs`, `mods/beeline/link.test.mjs`,
 `mods/tab-notes/*.test.mjs`, `mods/pager/step.test.mjs`,
-`mods/runway/*.test.mjs`. They load the real
+`mods/runway/*.test.mjs`, `mods/space-switch/mru.test.mjs`. They load the real
 mod code against stand-ins for `herdr`, `gpui-kit` and `gpui-base`.
