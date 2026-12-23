@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, shared, openOverlay, nextCommand, checking } from "herdr";
+import { spaces, agents, terminals, machines, theme, run, window, keys, shared, setShared, openOverlay, nextCommand, checking } from "herdr";
+import { prune } from "./prune.js";
 
 const openLog = () => openOverlay({ mod: "my-toast", kind: "dialog", width: 760, height: 520, props: { log: true } });
 const SEVERITIES = [
@@ -15,6 +16,18 @@ export default class WorkspaceStatus extends View {
   init(_props, cx) {
     if (checking()) return;
     cx.spawn(async (cx) => { for (;;) { if (await nextCommand() === "log") openLog(); } });
+    this.gone = new Set();
+    cx.timer.every(15000, () => this.sweep());
+  }
+
+  sweep() {
+    const list = shared("alerts.log") ?? [];
+    // terminals() also has helpers without a pane, which agents() can leave out.
+    const live = new Set([...agents(), ...terminals().filter((t) => t.status)].map((a) => a.address));
+    const ready = new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name));
+    const { kept, gone } = prune(list, live, ready, this.gone);
+    this.gone = gone;
+    if (kept.length < list.length) setShared("alerts.log", kept);
   }
 
   // The palette key as actually bound, not a hardcoded one; without a
