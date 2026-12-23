@@ -1605,7 +1605,12 @@ export default class Spaces extends View {
       if (!r.under || collapsed || headed.has(r.g.repo)) return [];
       headed.add(r.g.repo);
 
-      return [this.tall(24, h_flex().id(`repo-${r.g.repo}`).h(24).flex_none().pl(indent(this.focusSpace ? null : r.folder, r.nested)).pr(8).items_center().text_color(t.dim)
+      // Drawn as a space row: the repo's icon (read in a worktree; no tabs, so no
+      // program icon), else its letter, in a color that stays the repo's.
+      const hues = Object.values(MARK), fill = hues[[...r.g.repo].reduce((sum, c) => sum + c.charCodeAt(0), 0) % hues.length];
+
+      return [this.tall(rowHeight({}), h_flex().id(`repo-${r.g.repo}`).h(rowHeight({})).flex_none().pl(indent(this.focusSpace ? null : r.folder, r.nested)).pr(8).gap(9).items_center().rounded(8).text_color(fill)
+        .hover((s) => s.bg(t.hover))
         // A handle for the whole group, and the same target as its spaces.
         .on_mouse_down("left", () => { this.pressed = r.i; this.over = r.i; })
         .on_mouse_up("left", (_e, cx) => {
@@ -1614,7 +1619,8 @@ export default class Spaces extends View {
           cx.stop_propagation();
           cx.notify();
         })
-        .child(div().min_w(0).truncate().child(r.under)))];
+        .child(this.avatar({ ...r.w, tabs: [], name: r.under }, r.g, t, fill))
+        .child(div().flex_1().min_w(0).truncate().child(r.under)))];
     };
     const draw = (r, folded) => {
       const away = folded || r.gone, mine = this.ag.bySpace.get(r.w.id) ?? [];
