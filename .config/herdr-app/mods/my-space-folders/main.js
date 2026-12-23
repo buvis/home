@@ -1858,8 +1858,8 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree, folder, nested, automation }, t, mine = []) {
-    // With agent rows below, the selected one carries the highlight, not the space.
-    const on = w.active && this.showing(mine).length === 0;
+    // The agent row you are on carries the highlight. In a shell beside the agents, the space does.
+    const on = w.active && !this.showing(mine).some((a) => a.focused || a.held);
     const inFocus = this.focusSpace === w.id;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";

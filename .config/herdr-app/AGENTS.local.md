@@ -121,6 +121,8 @@ led to agents that were still at work.
   covered the rows below).
 - Rejected by the person: one merged row for a space with one agent; condensed
   fonts.
+- Something is always lit for where you are. In a shell pane beside agents, the
+  tree lights the space row and the list lights the agent of that tab.
 - A right-click on an agent row pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
   its state off. A pin moves nothing to the top.
 - The search box in the header shows only what has all typed words. Ctrl-Q

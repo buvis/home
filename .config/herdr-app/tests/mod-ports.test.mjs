@@ -758,6 +758,20 @@ test("the list keeps the agent you are on, whatever the filters say", () => {
   press(view.render(), "agents-view");
 });
 
+test("in a shell beside an agent, the space is lit in the tree and the tab's agent in the list", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1)], { focused: { terminal: "shell", tab: "tb1" } });
+  const press = (from) => find(from, "agents-view").events.on_click({}, { notify() {} });
+  assert.deepEqual(find(root, "space-s1").styles.bg, ["selected"]);
+  data.agents = data.agents.map((a) => ({ ...a, focused: true }));
+  assert.equal(find(view.render(), "space-s1").styles.bg, undefined, "the agent row has it");
+  data.agents = data.agents.map((a) => ({ ...a, focused: false }));
+  press(view.render());
+  assert.ok(find(view.render(), "agent-t1").styles.bg);
+  data.focused = { terminal: "shell", tab: "tb2" };
+  assert.equal(find(view.render(), "agent-t1").styles.bg, undefined);
+  press(view.render());
+});
+
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
