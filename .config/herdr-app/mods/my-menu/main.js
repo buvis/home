@@ -70,7 +70,7 @@ function items(p, git) {
         ["Rename", "space.rename", { id: tg.id }],
         ...(s ? [["Copy path", "copy", { text: place(s) }]] : []),
         ...(s?.branch ? [["Copy branch name", "copy", { text: s.branch }]] : []),
-        ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
+        ...(git ? [["Worktrees…", "worktree", { space: tg.id, action: "open" }]] : []),
         ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
         ["Close", "space.close", { id: tg.id }],
       ];
