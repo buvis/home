@@ -22,209 +22,15 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { middle, lastMessage, topHead, byAge, fade, outByAge } from "./comfort.js";
-import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking, settings } from "herdr";
+import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking, settings } from "herdr";
 import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, guest, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { MARK, STEP, nameInk, size } from "./look.js";
 import { listView } from "./list.js";
 import { filterRow } from "./filters.js";
+import { AUTOMATIONS, key, all, folders, localId, URGENT, indent, readFolders, newSpaceIn, folderOf, machineFolder, saveFolders, narrow, rowHeight, where, base, FALLBACK, glyph, tone, NEW_FOLDER, isPicture, lastPart, helperChoices, openDecisions, dialogButton, dialogField } from "./model.js";
 
-// A machine's folders live in a file in its home, so every screen showing its
-// spaces shows the same folders: { list: [{ id, name, folded, icon }], of: { spaceId:
-// folderId }, at }, with space ids as that machine knows them. While this runs,
-// shared state holds them per machine ("" is this computer), so the sidebar, a
-// folder's menu and its edit dialog see a change at once.
-const FILE = "~/.config/herdr-space-folders.json";
-const AUTOMATIONS = { id: "automations", name: "Automations" };
-const key = (machine) => machine ?? "";
-const all = () => shared("space-folders") ?? {};
-function folders(machine) {
-  const saved = all()[key(machine)] ?? { list: [], of: {} };
-  if (machine || saved.list.some((folder) => folder.id === AUTOMATIONS.id)) return saved;
-  // Use the previous fold state until the folder is first saved in the list.
-  const automatic = { ...AUTOMATIONS, folded: localStorage.getItem("automations.folded") === "1" };
-  return { ...saved, list: [automatic, ...saved.list] };
-}
-const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
-const URGENT = ["blocked", "done", "working"];
-// Left padding of a row: 8 at the top, a step of 10 under a folder; a machine
-// in a folder has its header at 18 and what's under it a step further, at 28.
-const indent = (folder, nested) => 8 + (nested ? 2 * STEP : 0) + (folder ? STEP : 0);
-
-async function readFolders(machine) {
-  const r = await exec("sh", ["-c", `cat ${FILE} 2>/dev/null`], { on: machine });
-
-  try {
-    const d = JSON.parse(r.stdout);
-
-    return { list: d.list ?? [], of: d.of ?? {}, repos: d.repos ?? {}, at: d.at ?? 0 };
-
-  } catch { return null; }
-}
-
-// A machine's home, asked once, for a start folder written with "~".
-const homes = {};
-async function expand(machine, path) {
-
-
-  if (!path?.startsWith("~")) return path;
-  homes[key(machine)] ??= (await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine })).stdout.trim();
-
-  return homes[key(machine)] + path.slice(1);
-}
-
-// A new space for a folder, in its start folder; with no folder (id null), one
-// in none, whichever space is in front. Herdr names no id back, so the sidebar
-// gives the first space that appears (on that machine, for a folder) its place
-// (see adopt).
-async function newSpaceIn(machine, id) {
-  setShared("space-folders.new", { machine, id, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
-  const path = id && folders(machine).list.find((f) => f.id === id)?.path;
-  const folder = path ? await expand(machine, path).catch(() => null) : null;
-  run("space.new", { ...(machine ? { machine } : {}), ...(folder ? { folder } : {}) });
-}
-
-// A rule of "Collect spaces from" takes a folder and everything in it. "~" is
-// any home, "*" any one folder name, and a rule starting with neither "/" nor
-// "~" is a folder name at any depth ("my-project").
-export function rule(pattern) {
-  const p = pattern.trim().replace(/\/+$/, "");
-
-
-  if (!p) return null;
-  const body = p.replace(/^~/, "\u0000").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")
-    .replace("\u0000", "(?:/home/[^/]+|/Users/[^/]+|/root)");
-
-  return new RegExp(`${/^[/~]/.test(p) ? "^" : "(?:^|/)"}${body}(?:/|$)`);
-}
-
-const collects = (f, path) => Boolean(path) && (f.match ?? "").split(",").some((p) => rule(p)?.test(path));
-
-// How deep into the path a folder's rules reach: 0 when none match. A rule
-// that takes ~/code/client wins over one that takes ~/code; a bare "*" reaches
-// least (it matches the first slash) but still counts.
-const reach = (f, path) => !path ? 0 : Math.max(0, ...(f.match ?? "").split(",").map((p) => {
-  const m = rule(p)?.exec(path);
-
-  return m ? 1 + m.index + m[0].replace(/\/$/, "").length : 0;
-}));
-
-// The folder whose rules reach deepest; the first one on a tie.
-function deepest(list, score) {
-  let best = null, most = 0;
-
-  for (const f of list) { const n = score(f); if (n > most) { best = f; most = n; } }
-
-  return best?.id ?? null;
-}
-
-// Where a space goes: where it was dragged (or "" for out of every folder), else
-// the folder whose rules reach deepest into the folder it works in.
-function folderOf(s, { list, of }, ps) {
-  const id = of[localId(s)];
-
-
-  if (id !== undefined) return list.some((f) => f.id === id) ? id : null;
-
-  return deepest(list, (f) => reach(f, place(s, ps)));
-}
-
-// The folder on this computer that takes in another machine: the first whose
-// rules match its name ("vm-*") or the folder one of its spaces works in. Not
-// the deepest: a machine's name is no path, so its depth says nothing.
-function machineFolder(m, rows, ps) {
-
-  return folders(null).list.find((f) => collects(f, m) || rows.some((r) => collects(f, place(r.w, ps))))?.id ?? null;
-}
-
-function saveFolders(machine, data) {
-  const next = { list: data.list, of: data.of, repos: data.repos ?? all()[key(machine)]?.repos ?? {}, at: Date.now() };
-  setShared("space-folders", { ...all(), [key(machine)]: next });
-  exec("sh", ["-c", `mkdir -p ~/.config && printf '%s\\n' "$1" > ${FILE}.tmp && mv ${FILE}.tmp ${FILE}`, "sh", JSON.stringify(next)], { on: machine })
-    .catch(() => null);
-}
-
-function find(node, id) {
-
-
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-
-
-    if (found) return found;
-  }
-
-  return null;
-}
-
-// The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// Where a space is now: its first terminal's live folder, else where it was made.
-// `ps`: panes(), read once by the caller (each read copies every pane).
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
-const rowHeight = ({ tree }) => (tree ? 28 : 30) + size().row;
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
-const base = (path) => path.replace(/\/+$/, "").split("/").pop();
-// Changes made outside Herdr (an editor's save, a commit in another app): looked
-// for this often, in repos the list shows, while the window is in front.
-const FALLBACK = 60000;
-
-// A space speaks up only when something in it needs you.
-export function glyph(status) {
-
-  return status === "blocked" || status === "done" ? "●" : "·";
-}
-
-export function tone(t, status) {
-
-  return t[status] ?? t.unknown;
-}
-
-const NEW_FOLDER = "New folder";
-
-// A folder's icon is an emoji, or the path of a picture (png, svg, ico, jpg, gif, webp, bmp).
-const PICTURE = /^[~/].*\.(png|svg|ico|jpe?g|gif|webp|bmp)$/i;
-const isPicture = (icon) => typeof icon === "string" && PICTURE.test(icon.trim());
-
-// A path's last folder name: "~/Projects/herdr/" gives "herdr"; "~" or "/" give "".
-const lastPart = (p) => {
-  const part = p.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
-
-  return part === "~" ? "" : part;
-};
-
-// Each agent's own choice to fold its helpers, kept across restarts.
-function helperChoices() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
-
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
-  } catch { }
-
-  return {};
-}
-
-// The decision inbox's dialog is my-agents'; its poller (the layout's unseen
-// "agents" block) keeps the count in shared "decisions.pending".
-const openDecisions = () => openOverlay({ mod: "my-agents", kind: "dialog", width: 660, height: 480, props: { decisions: true } });
-
-// A dialog's button and its labelled input: the folder's dialog and the wait's.
-const dialogButton = (t, key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
-  .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-  .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
-const dialogField = (t, label, input, hint, extra = null) => v_flex().gap(6)
-  .child(div().text_size(12).font_medium().text_color(t.muted).child(label))
-  .child(h_flex().gap(8)
-    .child(div().flex_1().min_w(0).h(34).px(10).flex().items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-      .child(Input.new(input).w_full().text_size(13).text_color(t.foreground)))
-    .when(Boolean(extra), (el) => el.child(extra)))
-  .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint)));
+export { rule, glyph, tone } from "./model.js";
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -233,7 +39,6 @@ export default class Spaces extends View {
     const { folderMenu, edit, wait, runs, machine = null, fresh = false, overlay } = props() ?? {};
 
     if (runs) { this.popup = overlay; return; }
-
 
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
 
@@ -408,14 +213,12 @@ export default class Spaces extends View {
   step(dir) {
     const seen = this.seen, len = seen.length;
 
-
     if (!len) return;
     const at = seen.findIndex((s) => s.id === spaces().find((w) => w.active)?.id);
     const from = at >= 0 ? at : dir > 0 ? -1 : len;
 
     for (let n = 1; n <= len; n++) {
       const s = seen[(((from + dir * n) % len) + len) % len];
-
 
       if (s.shown) { run("space.select", { id: s.id }); return; }
     }
@@ -471,7 +274,6 @@ export default class Spaces extends View {
     for (const m of machines()) {
       const ready = m.layout === "ready";
 
-
       if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
       this.ready[m.name] = ready;
     }
@@ -497,7 +299,6 @@ export default class Spaces extends View {
   refreshMachines(cx) {
     cx.spawn(async cx => {
 
-
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch { }
       cx.notify();
     });
@@ -506,7 +307,6 @@ export default class Spaces extends View {
   // One look at a time, each place once however often it was asked for meanwhile.
   refreshGit(keys, cx) {
     for (const k of keys) this.pending.add(k);
-
 
     if (this.refreshing) return;
     this.refreshing = true;
@@ -565,7 +365,6 @@ export default class Spaces extends View {
 
   watch(repo, cx) {
 
-
     if (this.watching.has(repo)) return;
     this.watching.add(repo);
     cx.spawn(async (cx) => {
@@ -613,24 +412,20 @@ export default class Spaces extends View {
   // A space's folder icon: the first of its folders (or its git root) that has one.
   spaceIcon(s, ps) {
 
-
     if ((s.machine ?? null) !== null) return null;
     for (const dir of this.spaceFolders(s, ps)) {
       const found = this.folderIcon[dir];
-
 
       if (found) return found;
     }
     for (const top of this.spaceTops(s, ps)) {
       const found = this.folderIcon[top];
 
-
       if (found) return found;
     }
 
     return null;
   }
-
 
   // or `.herdr/icon.png` (full color), whether or not it is a git repo. svg()/image()
   // only resolve paths under the app's own folder, so a found file is copied there once
@@ -677,9 +472,7 @@ export default class Spaces extends View {
 
   findFolderIcon(dir, cx) {
 
-
     if (!dir) return;
-
 
     if (this.folderIconBusy.has(dir)) return;
     // A found icon stays cached (its mtime versions the copy, so an edit is a new file
@@ -688,10 +481,8 @@ export default class Spaces extends View {
     // already showed makes the icon appear without restarting the app.
     const prev = this.folderIcon[dir];
 
-
     if (prev) return;
     const RETRY = 10000;
-
 
     if (dir in this.folderIcon && Date.now() - (this.folderIconAt?.[dir] ?? 0) < RETRY) return;
     (this.folderIconAt ??= {})[dir] = Date.now();
@@ -1281,7 +1072,6 @@ export default class Spaces extends View {
   reorder(machine, from, to) {
     const f = folders(machine), list = [...f.list], i = list.findIndex((x) => x.id === from), j = list.findIndex((x) => x.id === to);
 
-
     if (i < 0 || j < 0) return;
     list.splice(j, 0, ...list.splice(i, 1));
     saveFolders(machine, { ...f, list });
@@ -1303,7 +1093,6 @@ export default class Spaces extends View {
   drop(index, id) {
     const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
 
-
     if (!s || (id && !f.list.some((x) => x.id === id)) || automationNames(terminals()).has(s.id)) return;
     const of = { ...f.of };
 
@@ -1322,14 +1111,12 @@ export default class Spaces extends View {
   adopt(sp, now) {
     const want = shared("space-folders.new");
 
-
     if (!want) return null;
     // In no folder, Herdr picks the machine (the one in front): any will do.
     const on = (s) => !want.id || (s.machine ?? null) === (want.machine ?? null);
     const before = new Set(want.before), fresh = sp.find((s) => !before.has(s.id) && on(s));
 
     if (fresh || now > want.until) setShared("space-folders.new", null);
-
 
     if (!fresh) return null;
     const f = folders(want.machine);
@@ -1398,7 +1185,6 @@ export default class Spaces extends View {
   closed(sp) {
     const was = this.front;
 
-
     if (!was?.id || sp.some((s) => s.id === was.id)) return;
     this.front = null;
 
@@ -1437,7 +1223,6 @@ export default class Spaces extends View {
   choose(cx) {
     cx.spawn(async (cx) => {
       const picked = await pickFolder({ prompt: "Start new spaces in" });
-
 
       if (!picked) return;
       this.path.set_value(picked.startsWith(home()) ? `~${picked.slice(home().length)}` : picked);
@@ -1600,7 +1385,6 @@ export default class Spaces extends View {
       .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(14) : null)
         : f.icon ? div().max_w(19).overflow_hidden().text_size(11).text_color("#ffffff").child(f.icon)
         : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
-
 
     if (collapsed) return head.justify_center().child(tile);
     // The inbox counts its runs that wait to be read, folded or not.
@@ -1966,14 +1750,11 @@ export default class Spaces extends View {
     // Dim text is too faint to read on this list: it takes the muted color.
     const base = theme(), t = { ...base, dim: base.muted };
 
-
     if (this.folderMenu) return this.folderMenuView(t);
 
     if (this.popup !== undefined) return this.runsView(t);
 
-
     if (this.editing) return this.editView(t);
-
 
     if (this.waitFor) return this.waitView(t);
     const collapsed = narrow();
