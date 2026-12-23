@@ -85,10 +85,14 @@ led to agents that were still at work.
   longest. The project in front comes first. A project is completed before
   the next one starts. The header has no count for it (the person did not
   use the "N need you" chip, 2026-12-11).
-- Code: `main.js` (tree, header, folders), `list.js` (flat list), `filters.js`
-  (filter row), `look.js` (shared looks), `comfort.js` (age, fade and fit
-  rules, no herdr imports), `agents.js`, `space-focus.js`. The last lines of
-  `main.js` attach `list.js` and `filters.js` to the sidebar class.
+- Code: `main.js` (init, render, header), `model.js` (folder files, rules,
+  places, shared helpers), `tree.js` (folders, machines, space rows), `repos.js`
+  (git state, icons), `attention.js` (filter, focus, waiting), `agent-rows.js`,
+  `folder-actions.js`, `list.js` (flat list), `filters.js` (filter row),
+  `look.js` (shared looks), `comfort.js` (age, fade and fit rules, no herdr
+  imports), `agents.js`, `space-focus.js`. The last lines of `main.js` attach
+  the method files to the sidebar class. No new file imports `main.js`, and
+  each has 800 lines or fewer (`tests/sidebar-files.test.mjs`).
 - The header has two rows with two jobs (asked 2026-12-23; keep them apart).
   Row 1 changes the view: list or tree (the icon is the view a click goes to),
   youngest or oldest first (both views), the funnel. Row 2 filters.
