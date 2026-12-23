@@ -1570,7 +1570,7 @@ export default class Spaces extends View {
         if (f.id === AUTOMATIONS.id) this.openRuns();
         else if (!this.query) this.toggleFolder(machine, f.id);
       })
-      .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 210,
+      .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 280,
         height: f.id === AUTOMATIONS.id ? 130 : 160, props: { folderMenu: f.id, machine } }));
     this.tall(collapsed ? 36 : 31, head);
     this.heads.set(head, { f, machine });

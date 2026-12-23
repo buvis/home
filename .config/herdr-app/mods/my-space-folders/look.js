@@ -8,7 +8,10 @@ export const STEP = 10;
 
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
-export const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+// In hue order, as the folder menu shows them; red, yellow and olive are
+// Solarized's own accents.
+export const MARK = { red: "#dc322f", ansi3: "#e3814f", yellow: "#b58900", olive: "#859900", ansi2: "#3fae6a",
+  ansi6: "#22a99a", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi1: "#d9649a" };
 // An agent's name says its state: red asks for you, yellow runs, bright is freshly finished.
 export const nameInk = (a, t) => a.focused ? t.foreground
   : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
