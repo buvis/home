@@ -23,7 +23,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { middle, lastMessage, topHead, byAge, fade, outByAge } from "./comfort.js";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking, settings } from "herdr";
-import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
+import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, guest, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { MARK, STEP, nameInk, size } from "./look.js";
 import { listView } from "./list.js";
@@ -1172,6 +1172,7 @@ export default class Spaces extends View {
     const inset = indent(this.focusSpace ? null : folder, nested);
     const line = h_flex().id(`run-${w.id}`).h(28 + size().row).flex_none().pl(inset).pr(8).gap(9).items_center().rounded(8).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.selected))
+      .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", { pane: a.pane }))
@@ -1216,6 +1217,11 @@ export default class Spaces extends View {
     return a.focused || (a.tab === focused()?.tab && !this.ag.scoped.some((b) => b.focused));
   }
 
+  // Dimmed: the filter would take this agent, but you are on it.
+  dim(a) {
+    return guest(a, this.off, outByAge(a, this.old, Date.now()));
+  }
+
   // Called as the tab bar calls its tab (agentLabel); `crowded`: its tab holds
   // more of the space's agents.
   agentRow(a, inset, crowded, t) {
@@ -1225,6 +1231,7 @@ export default class Spaces extends View {
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(this.lit(a), (el) => el.bg(t.hover))
+      .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", { pane: a.pane }))

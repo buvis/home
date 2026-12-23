@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, kind, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
 
 test("automation spaces use their job labels and distinguish machines with the same space ID", () => {
   const terminals = [
@@ -116,6 +116,16 @@ test("the filter hides just the states that are off; a helper that needs you cou
   assert.equal(stays(agent("w", "working", 1), ["idle"]), true);
   assert.equal(stays(agent("d", "done", 1), ["done"]), false);
   assert.equal(stays(agent("p", "done", 1, "p", { pinned: true }), ["done"]), true);
+});
+
+test("an agent in view only because you are on it is a guest, and dimmed; a pinned one is not", () => {
+  const on = (status, more) => agent("a", status, 1, "p", { focused: true, ...more });
+  assert.equal(guest(on("working")), true);
+  assert.equal(guest(on("idle")), false);
+  assert.equal(guest(on("idle"), ["working"], true), true); // too old for the clock filter
+  assert.equal(guest(on("working", { pinned: true })), false);
+  assert.equal(guest(agent("h", "working", 1, "p", { held: true })), true);
+  assert.equal(guest(on("working"), []), false);
 });
 
 test("the search wants every typed word, in any order and case", () => {

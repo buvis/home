@@ -89,6 +89,11 @@ export const kind = (a) => a.waiting ? "waiting" : a.status === "done" ? "done" 
 export const QUIET = ["working", "waiting"];
 export const stays = (a, off = QUIET) => !off.includes(kind(a)) || Boolean(a.held || a.focused || a.pinned);
 
+// In view only because you are on it (or on its helper): the filter would
+// take it, by its state or its age (`aged`). Its row is dimmed. A pinned one
+// was put there on purpose, so it is not.
+export const guest = (a, off = QUIET, aged = false) => !a.pinned && Boolean(a.held || a.focused) && (aged || off.includes(kind(a)));
+
 // An automation's agent that stays out of the sidebar's tree: all but a
 // blocked one, a pinned one and the one in front. The folder's popup lists all.
 export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused || a.pinned);

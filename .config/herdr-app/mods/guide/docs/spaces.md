@@ -77,7 +77,7 @@ In the filter row:
 - Click the clock to hide agents older than 4 hours. Right-click it to show only those.
 - Click **×** to show all states and ages.
 
-At first, working and waiting agents are hidden. The agent you are on always shows.
+At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
 
 The flat list groups agents by state. Click a row to go to the agent. Right-click to pin it.
 

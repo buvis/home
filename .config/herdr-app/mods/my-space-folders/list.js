@@ -69,6 +69,7 @@ export const listView = {
 
     return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(this.lit(a), (el) => el.bg(t.hover))
+      .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
