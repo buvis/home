@@ -5,8 +5,9 @@
 //
 // Agents show here too, in place of a second list: a space's one agent on the
 // space's own row, several as rows under it, each with its helpers. The header
-// has a search (only what has the typed words shows) and a filter (agents at
-// work or waiting do not show; a right-click pins an agent, and it stays).
+// has a search (only what has the typed words shows) and a filter row (by state;
+// at first agents at work or waiting do not show; a right-click pins an agent,
+// and it stays).
 // "attend" goes to the next agent that needs you (agents.js has the order); an
 // agent can be marked as waiting for something else, with a note.
 //
@@ -21,7 +22,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking } from "herdr";
-import { WAITING, NO_NOTE, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, urgent } from "./agents.js";
+import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, urgent } from "./agents.js";
 import { focusRows } from "./space-focus.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
@@ -323,8 +324,8 @@ export default class Spaces extends View {
     this.hovered = null; // the agent whose row the pointer is on
     this.passed = new Set(); // agents gone to in this round of "next that needs you"
     this.clearing = new Set(); // waiting marks on their way off
-    this.hidden = 0; // agents that the filter leaves out
-    this.hideBusy = localStorage.getItem("hide.busy") === "1";
+    const off = localStorage.getItem("hide.states"); // the states it leaves out, "a,b"
+    this.off = off === null || off === undefined ? QUIET : off.split(",").filter((s) => STATES.includes(s));
     this.typed = ""; // the search box's text
     this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
     this.search = InputState.new({ placeholder: "Search" });
@@ -352,8 +353,6 @@ export default class Spaces extends View {
         if (c === "next" || c === "prev") this.step(c === "next" ? 1 : -1);
 
         if (c === "attend") this.attend();
-
-        if (c === "filter") this.toggleFilter();
 
         if (c === "focus") this.toggleFocus(this.focusSpace ?? spaces().find((s) => s.active)?.id);
 
@@ -752,7 +751,7 @@ export default class Spaces extends View {
   }
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
-  // spaces). With the filter on, agents at work or waiting go (stays in
+  // spaces). With the filter on, agents in a state that is off go (stays in
   // agents.js). The search keeps what has every typed word: a space by its own
   // words (`hit`: its name, repo, branch, machine, folder), with all its
   // agents; an agent by its own words and its space's. A space with no agent
@@ -766,9 +765,9 @@ export default class Spaces extends View {
       const ids = new Set(rows.map((r) => r.w.id));
       this.ag.scoped = this.ag.list.filter((a) => ids.has(a.space));
     }
-    const quiet = this.hideBusy ? this.ag.scoped.filter((a) => !stays(a)) : [];
-    this.hidden = quiet.length;
+    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off));
     this.ag.out = new Set(quiet.map((a) => a.address));
+    this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;
     const automationFolder = folders(null).list.find((item) => item.id === AUTOMATIONS.id);
     const housing = new Map(); // another machine -> the name of the folder here that takes it in
@@ -782,9 +781,9 @@ export default class Spaces extends View {
       if (query && m && !r.automation && !housing.has(m)) housing.set(m, folders(null).list.find((x) => x.id === machineFolder(m, rows.filter((k) => !k.automation && k.w.machine === m), ps))?.name ?? "");
       const words = [r.w.name, r.automation, r.g?.name, r.g?.branch, m, folder, r.automation ? null : housing.get(m)].filter(Boolean).join(" ");
       const hit = matches(query, words);
-      for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) this.ag.out.add(a.address);
+      for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) { this.ag.out.add(a.address); this.ag.missed.add(a.address); }
 
-      return { ...r, hit, gone: !this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.hideBusy)) };
+      return { ...r, hit, gone: !this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering)) };
     });
     for (const r of out) {
 
@@ -806,7 +805,7 @@ export default class Spaces extends View {
   // show, to put spaces in); a search has no match in it.
   // ponytail: with the filter on, a folder that went is no place to drop a space; switch the filter off to sort spaces.
   bare(rows) {
-    return rows.length ? Boolean(this.hideBusy || this.query) && rows.every((r) => r.gone) : Boolean(this.query);
+    return rows.length ? Boolean(this.filtering || this.query) && rows.every((r) => r.gone) : Boolean(this.query);
   }
 
   // Enter in the search: to the first space it found, or to the first agent it
@@ -847,10 +846,91 @@ export default class Spaces extends View {
     run("terminal.pin", { terminal: a.address, pinned: !a.pinned });
   }
 
-  // The header's funnel and "my-space-folders.filter"; the caller redraws.
-  toggleFilter() {
-    this.hideBusy = !this.hideBusy;
-    localStorage.setItem("hide.busy", this.hideBusy ? "1" : "0");
+  // A filter set by hand: nothing left to go back to from a right-click.
+  setOff(off) {
+    this.off = off;
+    localStorage.setItem("hide.states", off.join(","));
+    localStorage.removeItem("hide.before");
+  }
+
+  toggleState(state) {
+    this.setOff(this.off.includes(state) ? this.off.filter((s) => s !== state) : [...this.off, state]);
+  }
+
+  resetStates() {
+    this.setOff([]);
+  }
+
+  // While one folder or space is in focus: says which, and a click anywhere on it shows all.
+  focusBar(t, collapsed) {
+    const folder = this.focusFolder;
+    const name = folder ? folders(folder.machine).list.find((f) => f.id === folder.id)?.name : spaces().find((s) => s.id === this.focusSpace)?.name;
+
+    return h_flex().id("focus-exit").flex_none().mx(collapsed ? 4 : 10).mb(4).h(24).px(collapsed ? 0 : 8).gap(6).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(t.accent + "26").text_size(12).text_color(t.foreground).hover((s) => s.bg(t.accent + "40")).tooltip("Show all spaces")
+      .on_click((_e, cx) => { folder ? this.toggleFolderFocus(folder.machine, folder.id) : this.toggleFocus(this.focusSpace); cx.notify(); })
+      .when(!collapsed, (el) => el.child(div().flex_1().min_w(0).truncate().child(`Focusing ${name}`)).child(div().flex_none().text_color(t.accent).child("Show all")))
+      .child(div().flex_none().text_size(13).text_color(t.accent).child("×"));
+  }
+
+  // Right-click on a toggle: only this state, until Back (the bar, or a second
+  // right-click). "hide.before" keeps the filter to go back to, also across
+  // right-clicks on other states.
+  soloState(state) {
+    const others = STATES.filter((s) => s !== state);
+
+    if (!this.off.includes(state) && others.every((s) => this.off.includes(s))) return this.back();
+    const keep = localStorage.getItem("hide.before") ?? this.off.join(",");
+    this.setOff(others);
+    localStorage.setItem("hide.before", keep);
+  }
+
+  back() {
+    const before = localStorage.getItem("hide.before") ?? null;
+    this.setOff(before === null ? QUIET : before.split(",").filter((s) => STATES.includes(s)));
+  }
+
+  // While only one state shows after a right-click: says which, and the way back.
+  onlyBar(t) {
+    const state = STATES.find((s) => !this.off.includes(s));
+
+    return h_flex().id("states-back").flex_none().mx(10).mb(4).h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+      .bg(t.accent + "26").text_size(12).text_color(t.foreground).hover((s) => s.bg(t.accent + "40")).tooltip("Back to your filter")
+      .on_click((_e, cx) => { this.back(); cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().child(`Only ${state}`))
+      .child(div().flex_none().text_color(t.accent).child("Back ↩"));
+  }
+
+  // With every state on, nothing is filtered: all spaces and folders show.
+  get filtering() {
+    return this.off.length > 0;
+  }
+
+  // Under the header: a toggle for each state, with its
+  // row mark and how many agents are in it.
+  stateToggles(t) {
+    // Counts are of what the focus and the search leave in view. A focused folder's spaces are the ones just listed.
+    const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
+    const counted = this.ag.scoped.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
+
+    return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
+      const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state).length;
+
+      return h_flex().id(`show-${state}`).flex_1().h(22).gap(4).items_center().justify_center().rounded(6).cursor_pointer()
+        .text_size(11).border_1().border_color(t.border).text_color(on ? t.foreground : t.dim)
+        .when(!on, (el) => el.opacity(0.5))
+        .hover((s) => s.bg(t.hover))
+        .tooltip(`${state[0].toUpperCase()}${state.slice(1)}: ${on ? "shown. Click to hide." : "hidden. Click to show."} Right-click: only this.`)
+        .on_click((_e, cx) => { this.toggleState(state); cx.notify(); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.soloState(state); cx.notify(); })
+        .child(state === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12).flex_none() : state === "working" && !count ? svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working) // none at work: it stands still
+          : this.mark({ status: state }, t))
+        .child(String(count));
+    }))
+      // Only while something is off: one click shows all again.
+      .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
+        .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")
+        .on_click((_e, cx) => { this.resetStates(); cx.notify(); }).child("×")));
   }
 
   // Only one folder of spaces shows, open; again to show all.
@@ -1352,7 +1432,7 @@ export default class Spaces extends View {
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_bold().child(f.name))
       // Folded, it still says when something in it is running (not with the filter on) or needs you.
-      .when(f.folded && status === "working" && !this.hideBusy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+      .when(f.folded && status === "working" && !this.off.includes("working"), (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
       .when(inFocus || this.hoveredFolder === f.id, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
         .text_color(inFocus ? t.accent : t.dim)
@@ -1636,8 +1716,8 @@ export default class Spaces extends View {
   }
 
   compact({ w, i, automation }, t) {
-    // With the filter on, work is not news.
-    const status = this.hideBusy && w.status === "working" ? null : w.status;
+    // With work filtered out, it is not news.
+    const status = this.off.includes("working") && w.status === "working" ? null : w.status;
 
     return h_flex()
       .id(`space-${w.id}`)
@@ -1705,26 +1785,17 @@ export default class Spaces extends View {
       .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground))
       .when(Boolean(this.typed), el => el.child(div().id("agents-search-clear").flex_none().px(2).text_size(13).cursor_pointer()
         .hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.clearSearch(); cx.notify(); }).child("×")));
-    const filter = h_flex().id("agents-filter").h(26).px(6).gap(3).flex_none().items_center().rounded(6).cursor_pointer()
-      .when(this.hideBusy, el => el.text_color(t.accent))
-      .hover(s => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(this.hideBusy ? `${this.hidden} ${this.hidden === 1 ? "agent is" : "agents are"} at work or waiting and not shown. Click to show all.` : "Hide the agents that are at work or waiting")
-      .on_click((_e, cx) => { this.toggleFilter(); cx.notify(); })
-      .child(svg("mods/my-space-folders/filter.svg").size(14))
-      .when(this.hideBusy && this.hidden > 0, el => el.child(String(this.hidden)));
-    const exitFocus = () => button("focus-exit", "x", (_e, cx) => { this.focusFolder ? this.toggleFolderFocus(this.focusFolder.machine, this.focusFolder.id) : this.toggleFocus(this.focusSpace); cx.notify(); })
-      .text_color(t.accent).cursor_pointer().tooltip("Show all spaces");
-
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(h_flex().h(31).pl(collapsed ? 6 : 16).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child(search))
         .child(h_flex().gap(2)
-          .when(!collapsed, el => el.child(filter))
-          .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(exitFocus()))
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
+      .when(!collapsed, el => el.child(this.stateToggles(t)))
+      .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
+      .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
           .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)

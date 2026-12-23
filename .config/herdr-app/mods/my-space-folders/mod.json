@@ -3,7 +3,6 @@
   "title": "Space folders",
   "palette": [
     { "title": "Next agent that needs you", "command": "my-space-folders.attend", "words": "agents attention waiting oldest done blocked" },
-    { "title": "Hide agents at work or waiting, or show all", "command": "my-space-folders.filter", "words": "agents filter funnel busy working idle spaces" },
     { "title": "Search spaces and agents", "command": "my-space-folders.search", "words": "sidebar find filter" },
     { "title": "Toggle project focus", "command": "my-space-folders.focus", "words": "space worktree sidebar isolate show all" },
     { "title": "Decisions", "command": "my-space-folders.decisions", "words": "agent questions decision inbox replies" }

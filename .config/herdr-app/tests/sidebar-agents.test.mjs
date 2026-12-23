@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, kind, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
 
 test("automation spaces use their job labels and distinguish machines with the same space ID", () => {
   const terminals = [
@@ -109,6 +109,13 @@ test("with the filter on, agents at work and agents that wait for something else
   assert.equal(stays(agent("w", "working", 1)), false);
   assert.equal(stays(agent("parked", "done", 1, "p", { waiting: "PR 252" })), false);
   assert.equal(stays(agent("parked", "idle", 1, "p", { waiting: "PR 252" })), false);
+});
+
+test("the filter hides just the states that are off; a helper that needs you counts as blocked", () => {
+  assert.equal(kind(agent("s", "working", 1, "p", { stuck: true })), "blocked");
+  assert.equal(stays(agent("w", "working", 1), ["idle"]), true);
+  assert.equal(stays(agent("d", "done", 1), ["done"]), false);
+  assert.equal(stays(agent("p", "done", 1, "p", { pinned: true }), ["done"]), true);
 });
 
 test("the search wants every typed word, in any order and case", () => {
