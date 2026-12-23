@@ -1,0 +1,138 @@
+<!-- covers: my-agents, attn-next, harpoon, recall, revive, muster, reaper, agent-summary -->
+# Agents
+
+These tools help you find the agent that needs you, return to places you used and bring back lost sessions.
+
+## Agent states
+
+- **Working**: the agent is busy.
+- **Blocked**: the agent waits for your answer.
+- **Done**: the agent finished and you did not look yet. In the sidebar it stays done until you leave it.
+- **Idle**: the agent can take new work.
+- **Waiting**: you marked it as waiting for something else. It does not count as needing you.
+
+## Walk the agents that need you
+
+- Press Alt-Shift-Down to go to the next agent that is blocked or done.
+- The current project comes first. Then comes the project with the longest wait.
+- Press again to continue. A notice tells you when no other agent needs you.
+- The command palette name is **Next agent that needs you**.
+- Press Cmd-] or Cmd-[ to go to the next or previous agent in list order.
+
+The sidebar must be visible for Alt-Shift-Down.
+
+## Agent switcher
+
+Press Ctrl-Q a. The switcher sorts blocked, done, working, then idle when an agent is blocked or done.
+
+- If the Command key is not down, it goes to the preselected agent at once.
+- The preselected agent is the first that needs you, or the next one in order.
+- While it stays open: Up and Down move, Enter or click goes, Esc closes.
+- While it stays open: Cmd-Shift-J and Cmd-Shift-K also move. Release Cmd to go.
+
+## Decision inbox
+
+Agents can send you questions that need judgment. They do not block a terminal.
+
+- Ask an agent to "use the decision inbox".
+- A notice says **Decision requested**.
+- Click **Decisions (n)** in the sidebar, or run **Decisions** from the command palette.
+- Choose a request on the left. Read the thread.
+- Type a reply and click **Reply**. The agent reads it later.
+- Click **Dismiss** to close a request. The agent sees that you dismissed it.
+- Click **Close** to leave. Your draft stays.
+
+Use each tool's own prompt for permissions, not this inbox.
+
+## Harpoon (marks)
+
+A short numbered list of the places you use often. It works across spaces and tabs.
+
+Press Ctrl-Q g. Then:
+
+- **a**: mark what has focus now.
+- **1** to **9**: jump to that mark.
+- **j** / **k** or arrows: move. **g** / **G**: first or last.
+- **Enter**, **l** or click: jump.
+- **J** / **K**: move the mark down or up.
+- **d**, **x**, Backspace or Delete: remove the mark.
+- **q** or Esc: close.
+
+A mark shows **gone** when its terminal ended.
+
+## Recall (recent items)
+
+A search window for recent spaces, tabs, panes and agents.
+
+Press Ctrl-Q e. Press it again to close.
+
+- Categories: All, Spaces, Tabs, Closed, Panes, Agents, Clues.
+- Click a category, or press Tab and Shift-Tab.
+- Type to search. Press Up / Down or Ctrl-P / Ctrl-N to move.
+- Press Enter or click to open.
+- Press Esc to clear the text, then to close. Ctrl-C closes at once.
+- Drag a column edge to resize it. Double-click the edge to reset it.
+- In **Agents**, press Ctrl-S or click to sort: Recent, Priority, Grouped.
+
+**Closed** reopens a tab you closed. It resumes the agent session when a saved record allows it. If not, you get a shell.
+
+**Clues** finds a pane by what it runs or shows.
+
+- Start with `cmd `, `ssh `, `file `, `term `, `port ` or `pid ` to narrow the search.
+- Start with `.` to search only the pane text.
+- Example: `port 3000` finds the pane that listens on port 3000.
+
+## Revive (sessions)
+
+Revive records agent sessions and brings them back after a reboot or a core restart. It works on this computer only.
+
+Press Ctrl-Q m r.
+
+The focused terminal card:
+
+- **F**: fork the session to the right. **D**: below. **T**: new tab.
+- **Enter**: resume a lost session.
+- **Remember**: record a running session that has no record.
+
+Other sessions:
+
+- Click a row to go to its terminal.
+- **Resume** restarts a lost, interrupted or failed session.
+- **Auto** turns automatic resume on or off for that terminal.
+
+Press **R** to refresh and Esc to close. Not all agent types can fork.
+
+If the footer says setup is not complete, check your setup notes (GALLERY.md) before you click **Install**.
+
+## Muster (automatic)
+
+Muster has no window. Every 10 minutes, while the window shows, it records running sessions that Revive missed. A warning names what it recorded. Find it in the notification log.
+
+## Reaper (automatic)
+
+Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi) that have no viewer. It acts only while you are at this computer. Terminals keep running.
+
+## Agent summary
+
+See what each agent did since the last summary.
+
+Press Ctrl-Q A.
+
+- Each open sends up to 4,000 characters of terminal text per changed agent to a Claude Haiku model.
+- **New** cards have a fresh summary. **Old** cards show the last one.
+- **Needs you** shows the question the agent waits on.
+- Click a card to go to the agent.
+- Click outside the panel or press Esc to close.
+
+If you close it while it runs, the next open asks again.
+
+## Quick reference
+
+- Alt-Shift-Down : next agent that needs you
+- Cmd-] / Cmd-[ : next or previous agent
+- Ctrl-Q a : agent switcher
+- Ctrl-Q A : agent summary
+- Ctrl-Q g : Harpoon marks
+- Ctrl-Q e : Recall
+- Ctrl-Q m r : Revive
+- Palette "Decisions" : decision inbox

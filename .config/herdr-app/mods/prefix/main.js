@@ -91,7 +91,7 @@ const COLUMNS = [
     ]],
     ["Other", [
       [["["], "search", ["terminal.search"]],
-      [["?"], "help", ["app.help"]],
+      [["?"], "guide", open("guide")],
       [["K"], "keep awake", KEEP_AWAKE],
       [["m"], "mods …", MODS],
     ]],

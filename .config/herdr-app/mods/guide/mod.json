@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Guide",
+  "overlay": { "width": 1100, "height": 760 },
+  "palette": [
+    { "title": "Guide and cheatsheet", "command": "mod.open", "args": { "name": "guide" }, "words": "help keys shortcuts manual how to" }
+  ]
+}

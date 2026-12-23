@@ -1,0 +1,68 @@
+<!-- covers: runway -->
+# Runway
+
+Runway shows the planned work of a repository: PRDs, specs and ideas. From a card you can open the file, make a worktree or start an agent.
+
+## Open and close
+
+- Click the **Runway** button in the ship-it strip. The number on it counts the items that are not parked.
+- Click it again to close the panel.
+
+## Header
+
+- **This repo** or **All repos** selects the scope.
+- All repos reads the repository list from `~/.config/gita/repos.csv`.
+- **?** opens the help "How to read Runway". Press `Esc` to close it.
+
+## Groups and cards
+
+- Cards come from the PRD folders `backlog`, `wip`, `hold` and `done` under `docs/dev/project-management/prds/`. Done cards are hidden.
+- Ideas and unfinished specs also show.
+- Groups: PRDs, Specs, Ideas, Waiting, Parked. Click a folded group header to open it.
+- A card shows its number, stage, progress ring, title, task count and review cycle.
+- An orange clock shows what the card waits for.
+- **checked at Build**: click to run the check now. A failed check stops the card.
+- Click a card to open its file in nvim in a new tab.
+
+## Chips on a card
+
+- Branch or worktree chip: go to its space. If no worktree exists, a dialog creates one.
+- Issue or PR chip: show it in the Issues or PRs panel. `Cmd-click` or `Ctrl-click` opens the browser.
+- `#number` chip: open the browser.
+
+## Card buttons
+
+- **Go to worktree**: show the space of the card.
+- **Worktree**: make a new worktree. Change the branch name if necessary. `Enter` creates, `Esc` cancels.
+- **Move to worktree**: for work started on the main checkout. Read the list, then click Move.
+  - It moves **all** uncommitted files and unpushed commits.
+  - It resets the main branch to its upstream.
+- **Un-park** or **Resume**: take a parked item back.
+- **Create PRD**, **Spec**, **Elicit**: turn an idea into the next document.
+- **Build**, **Continue**, **Review**, **Finish** and similar: open the agent picker.
+
+## Agent picker
+
+- Choose a row. The label says which workflow runs, or "direct".
+- A greyed row shows the reason when you hover.
+- **No sandbox** is off each time you open the picker.
+- The agent starts in a new tab of the checkout space, or in a new space.
+
+## Implement
+
+The **Implement** button is in the repository header. It builds every eligible backlog PRD.
+
+- Choose Claude (`autoclaude`) or Codex (`autocodex`).
+- It warns you when the branch is not `master` or `main`.
+
+## Refresh
+
+The panel refreshes only while it shows: every 30 seconds, or every 2 minutes for All repos and remote repositories.
+
+## Quick reference
+
+- Runway button: open or close.
+- Card click: open the file.
+- Green button: start an agent.
+- Worktree: isolate the work first.
+- Move to worktree: moves everything from the main checkout.

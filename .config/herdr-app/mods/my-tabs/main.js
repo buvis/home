@@ -121,7 +121,7 @@ export default class Tabs extends View {
       .on_mouse_down("left", stop).on_click(() => run("tab.select", { id: shown[index].id }))
       .tooltip(`${n} hidden tab${n === 1 ? "" : "s"}`).child(label);
     const captions = w?.buttons ? 3 * 29 : 0;
-    const available = (this.rowWidth ?? Infinity) / settings().zoom - lightsPadding - 10 - captions - 29;
+    const available = (this.rowWidth ?? Infinity) / settings().zoom - lightsPadding - 10 - captions - 2 * 29; // the + and ? buttons
     // Keep a readable active tab before spending width on the two panel captions.
     const labels = available >= 145 + 205;
     const tabRoom = Math.max(0, available - (focusMode ? 0 : labels ? 205 : 66));
@@ -190,6 +190,7 @@ export default class Tabs extends View {
       .when(!focusMode, el => el
         .child(panelButton("projects", "Projects", "mods/bim-projects/projects.svg"))
         .child(panelButton("automations", "Automations", "mods/automations/automations.svg")))
+      .child(button("guide", "?", () => run("mod.open", { name: "guide" })).tooltip("Guide and cheatsheet (⌘/)"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/my-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/my-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

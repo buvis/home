@@ -1,0 +1,146 @@
+<!-- covers: my-space-folders, space-switch, my-worktree, workspace-chrome -->
+# Spaces and the sidebar
+
+The sidebar shows all spaces and their agents in one list. You can sort them into folders, filter them, search them and switch between them fast.
+
+## Sidebar header and footer
+
+- Click the magnifier next to "Herdr" to open the picker.
+- Click the sidebar button to fold the sidebar to a narrow rail, or to open it again.
+- Press Ctrl-Q b to hide or show the sidebar.
+- On the macOS rail, use the sidebar button at the top of the list to open it again.
+- Click **Settings** at the bottom. A dot shows that an app update waits.
+- Click **Add machine** at the bottom to add a remote machine.
+- Set row size and helper folding in Settings > Look (**Sidebar size**, **Helpers**).
+
+## Space rows
+
+- Click a space to show it.
+- Right-click a space for its menu: Rename, Copy path, Copy branch name, Worktrees, Remove worktree, Close.
+- Point at a space to see its buttons: **+** (new tab), branch (worktrees, main checkouts only) and focus.
+- Drag a space to move it. Drop it on a folder header to put it in that folder.
+- Drop it on **Drop here to take it out of its folder** to remove it from a folder.
+- Worktrees show below their main checkout.
+- If no space has the main checkout, its worktrees show under a heading with the repo name.
+- Click that heading to open a space on the main checkout. Drag it to move the group to a folder.
+- To give a folder its own icon, add `.herdr/icon.svg` or `.herdr/icon.png` to it (this computer only).
+
+## Agent rows
+
+Each agent has its own row below its space.
+
+- Click a row to go to the agent.
+- Right-click a row to pin or unpin it. A pinned agent stays in view when a filter hides its state.
+- Point at a row and click **i** to see its folder, branch, state and last message.
+- Point at a row of an agent that is not working and click the hourglass to mark it as waiting.
+- Click the hourglass on a waiting agent to end the wait. New work also ends it.
+- Click the chevron to fold or show helpers.
+- Click a helper to go to its pane. A helper without a pane opens in a peek window.
+
+Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting). Idle marks are faint. A done mark fades as it gets older.
+
+## Folders
+
+- Click the folder-plus button in the header to make a folder.
+- Click a folder header to fold or open it.
+- Drag a folder header onto another folder to change the order.
+- Click **+** on a folder to make a space in it.
+- Point at a folder and click the focus button to show only that folder.
+- Right-click a folder for colors, **New space here**, **Edit folder** and **Delete folder**.
+
+In **Edit folder**:
+
+- **Name** and **Icon**: the icon is an emoji or a picture file path.
+- **Start new spaces in**: the folder for new spaces.
+- **Collect spaces from**: comma separated names or paths, for example `my-project, ~/code/client-*`.
+- Press Enter or click **Save**. Press Esc or click **Cancel** to stop.
+
+The **Automations** folder is one line. Click it to see the runs. Click a run to go to it, or **×** to close it.
+
+## Machines
+
+A machine header shows when a remote machine has spaces that are not in a local folder.
+
+- Click the header to fold the machine.
+- Use its folder-plus button to make a folder there, and **+** to make a space there.
+
+## Filters
+
+- The first header button switches between the tree and the flat agent list.
+- The second button switches between youngest first and oldest first.
+- The funnel hides or shows the filter row. It is lit when a filter is on. Right-click it to show everything.
+
+In the filter row:
+
+- Click a state (blocked, done, idle, working, waiting) to hide or show it.
+- Right-click a state to show only that state. Right-click again, or click **Back**, to return.
+- Click the clock to hide agents older than 4 hours. Right-click it to show only those.
+- Click **×** to show all states and ages.
+
+At first, working and waiting agents are hidden. The agent you are on always shows.
+
+The flat list groups agents by state. Click a row to go to the agent. Right-click to pin it.
+
+## Search
+
+- Press Ctrl-Q / or click the search box.
+- Type words. The list keeps only items that have all words.
+- Search by space name, repo, branch, machine, folder or agent title.
+- Search by state: `idle`, `working`, `blocked`, `done`, `waiting`, `pinned`.
+- Press Enter to go to the first result. Press Esc or click **×** to clear.
+
+## Focus and move through the list
+
+- Click the focus button on a space to show only that space and its worktrees.
+- Click the **Focusing** bar or its **×** to show all again.
+- Press Alt-Up or Alt-Down to go to the previous or next space in the list.
+- Ctrl-Shift-PageUp and Ctrl-Shift-PageDown do the same.
+- Press Alt-Shift-Up to fold all folders except the current one. Press again to open all.
+- Press Ctrl-1 to Ctrl-9 to select a space by number.
+- Press Cmd-N for a new space.
+
+The list keys need a visible sidebar.
+
+## Needs you and Decisions
+
+- **Needs you** at the top lists blocked agents. Click one to go to it.
+- **Decisions (n)** opens the questions that agents sent to you. See the agents guide.
+
+## Space switcher
+
+- Press Ctrl-Q Tab to go to the space you used before. Press again to come back.
+- Press Ctrl-Q Shift-Tab to see cards of the last ten spaces.
+- Move with h j k l, the arrows, Tab or Shift-Tab.
+- Press Enter or click a card to go there. Press Esc to close.
+
+## Worktrees
+
+A worktree is a second checkout of a repo on its own branch.
+
+Open the dialog from the branch button on a space, the space menu (**Worktrees**) or the **+** tab menu.
+
+- Type to filter the list, or type a new branch name.
+- Press Up or Down to choose. Press Enter or click to open.
+- An existing checkout opens its space, or gets a new one.
+- Choose **+ New worktree** to create the branch from the current HEAD and open a space.
+- Press Esc to close.
+
+New checkouts go to `~/.herdr/worktrees/<repo>/<branch>`, unless settings.json names another directory.
+
+To remove one, right-click its space and choose **Remove worktree**. Press Enter to confirm.
+
+- This closes the space and deletes the checkout folder. The branch stays.
+- The dialog warns you about uncommitted changes and unpushed submodule commits. These are lost.
+- A locked worktree and the main checkout cannot be removed.
+
+## Quick reference
+
+- Ctrl-Q / : search the sidebar
+- Ctrl-Q Tab : previous space
+- Ctrl-Q Shift-Tab : recent spaces
+- Ctrl-Q b : sidebar on or off
+- Alt-Up / Alt-Down : previous or next space
+- Alt-Shift-Up : fold other folders
+- Alt-Shift-Down : next agent that needs you
+- Ctrl-1..9 : select space
+- Cmd-N : new space

@@ -236,6 +236,16 @@ not in a tab note, so that every tab, every agent and the phone see it.
   mod. A new mod gets a Ctrl-Q `m` entry and its palette mirror, not the
   global key that it ships (walkthrough: Ctrl-Q `m` `w`, not cmd-shift-k).
 
+## Guide
+
+`mods/guide` is the in-app help (asked 2026-12-23): the **?** button in
+`my-tabs`, Cmd-/ and Ctrl-Q `?`. The cheatsheet reads `keys.json` and the
+Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
+
+- When you add, remove or change a mod or its keys, update its guide.
+- `node --test tests/guide.test.mjs` fails for a mod that no `covers` line names.
+- Do not name a guide `agents.md`: macOS reads it as `AGENTS.md`.
+
 ## Rules and decisions of the person
 
 - **One busy indicator.** Each slow action or loading state shows the shared
