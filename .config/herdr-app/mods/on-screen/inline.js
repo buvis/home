@@ -206,6 +206,13 @@ export const onScreenOnly = (p) => p?.via === "key";
 // ponytail: fixed at 20, no scrolling. Make the list scroll if a short window clips it.
 export const rowLimit = (p) => (onScreenOnly(p) ? 20 : 9);
 
+/** The key that selects each of `count` rows: 1-9, then the letters that are neither an
+ *  action key of a listed row (`taken`) nor j/k (move). "" when the letters run out. */
+export function rowKeys(count, taken = []) {
+  const free = [..."123456789", ..."abcdefghilmnopqrstuvwxyz"].filter((k) => !taken.includes(k));
+  return Array.from({ length: count }, (_, i) => free[i] ?? "");
+}
+
 /** argv for "Run in a split": the command inside the person's interactive login shell, as if
  *  typed there (the profile and rc files run first: GPG_TTY for this pane, functions,
  *  aliases), then a login shell so the pane stays. A bare `sh -c` skipped all of that. */

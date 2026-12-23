@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandLabel, commandLines, firstRunnable, inlineCommands, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowLimit, runInShell, unwrapRows, wrappedRows } from "../mods/on-screen/inline.js";
+import { commandLabel, commandLines, firstRunnable, inlineCommands, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowKeys, rowLimit, runInShell, unwrapRows, wrappedRows } from "../mods/on-screen/inline.js";
 
 const ID = "06527425bb6b6721f4a75b6034963dc3";
 const APPROVE = `~/bin/warrant approve ${ID}`;
@@ -320,4 +320,11 @@ test("the first three distinct commands follow the screen across prompts, plain 
     assert.deepEqual(mergeRows(standalone, commands, { wrapped }).map((r) => r.path),
       ["printf first", "git diff --stat", "git status"]);
   } finally { delete globalThis.onScreenTest; }
+});
+
+test("every row of a long list has its own selection key, clear of action keys and j/k", () => {
+  const keys = rowKeys(20, ["y", "o", "z", "b", "enter"]);
+  assert.equal(new Set(keys).size, 20);
+  assert.equal(keys.slice(0, 9).join(""), "123456789");
+  for (const k of ["y", "o", "z", "b", "j", "k", ""]) assert.ok(!keys.includes(k), k);
 });

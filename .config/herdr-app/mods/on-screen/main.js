@@ -8,8 +8,8 @@
 // runs one in a new terminal beside the pane (config.json picks the Enter action), `n` pastes it there instead, `p`
 // pastes it into the pane, `y` copies it; `y` copies a path or link as well. Only paths under
 // home are listed unless config.json says otherwise. Hovering a path row selects it. Cmd+Shift+O (`mod.open:on-screen`) opens the same menu for the
-// focused terminal, so the whole flow works from the keyboard: 1-9 select a path (the first
-// is selected already), Enter opens it, a letter picks an action (config.json: o reveal,
+// focused terminal, so the whole flow works from the keyboard: j/k or ↑/↓ move, 1-9 (then
+// free letters) select a row (the first is selected already), Enter opens it, a letter picks an action (config.json: o reveal,
 // z Zed, v Neovim or Vim, ...), Esc closes. Without paths on screen it is Herdr's menu.
 // Local change: opened by the key, the menu lists only what is on screen (and says so when
 // nothing is); Herdr's pane items show on a right-click only.
@@ -22,7 +22,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, hc, window, home, notify, shared, setShared, focused, readTextFile, appHome } from "herdr";
 import { pathsOnScreen } from "./paths.js";
-import { commandLabel, commandLines, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowLimit, runInShell } from "./inline.js";
+import { commandLabel, commandLines, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowKeys, rowLimit, runInShell } from "./inline.js";
 import { FOUND, detectEditors, editorsFound, browsersFound, openIn, openPreview, isMarkdown } from "./editors.js";
 
 const MOD = "on-screen";
@@ -40,9 +40,9 @@ const HEAD_CHARS = 22;
 const WIDE_LEFT = 480, WIDE_RIGHT = 270, WIDE_HEAD_CHARS = 34, KEY_WIDE = WIDE_LEFT + WIDE_RIGHT + 19;
 // Local change: the Tab key as a binding in the menu's own key context. Herdr's Tab focus
 // traversal takes the key before any on_key_down sees it (mods/recall binds its keys the
-// same way). The keymap is the app's, so one install for each loaded version is enough.
+// same way). Bound on every open, as mods/space-switch
+// does: a binding made once per loaded version was lost later, and Tab did nothing.
 const KEY_CONTEXT = "OnScreenMenu", NEXT_PLACE = "on_screen::next_place";
-let tabBound = false;
 const CONTEXT_HEIGHT = 260;
 const TILES = ["#5b8def", "#22a99a", "#8b7cf6", "#e3814f", "#3fae6a", "#d9649a"];
 
@@ -151,7 +151,8 @@ function actions(f) {
     all[first][3] = "enter";
     return [all[first], ...Object.keys(all).filter((k) => k !== first).map((k) => all[k])];
   }
-  const taken = new Set(f.url ? [km.copy] : [km.reveal, km.copy]);
+  // Local change: j and k move the selection, so no action gets them.
+  const taken = new Set(["j", "k", ...(f.url ? [km.copy] : [km.reveal, km.copy])]);
   const letter = (e) => { const k = km[e.id] && !taken.has(km[e.id]) ? km[e.id] : null; if (k) taken.add(k); return k; };
   if (f.url) return [["Open in browser", "open", f, "enter"], ["Copy link", "copy", f, km.copy], ...(browsersFound() ?? []).map((b) => [b.name, "editor", b, letter(b)])];
   const list = [
@@ -197,6 +198,9 @@ function openPath(f, reveal) {
 const shortPath = (p) => { const h = home(); return p === h ? "~" : p.startsWith(h + "/") ? "~" + p.slice(h.length) : p; };
 const dirname = (p) => p.replace(/\/[^/]*$/, "") || "/";
 
+// Local change: each row's selection key, clear of every listed row's action keys.
+const keysFor = (paths) => rowKeys(paths.length, paths.flatMap((path) => actions(path).map((a) => a[3])));
+
 // Pixel heights: rows, dividers, headings and padding, so the popup fits what it shows.
 function leftHeight(list) {
   const rows = list.length * 31, dividers = list.filter((it, i) => i > 0 && (it[1].endsWith(".close") || it[1] === "pane.split" && list[i - 1][1] === "pick")).length * 9;
@@ -239,7 +243,7 @@ export default class Menu extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     // Local change: see KEY_CONTEXT. No catch: a refused binding must fail `herdr-app check`.
-    if (!tabBound) { cx.bind_keys([{ keystroke: "tab", action: NEXT_PLACE, context: KEY_CONTEXT }]); tabBound = true; }
+    cx.bind_keys([{ keystroke: "tab", action: NEXT_PLACE, context: KEY_CONTEXT }]);
     // Opened by the key (mod.open, no props): act on the focused terminal, as a right-click on it would.
     const o = props() ?? {};
     if (!o.tab) {
@@ -396,6 +400,7 @@ export default class Menu extends View {
     if (this.sel >= n) this.sel = 0;
     const f = paths[this.sel];
     const acts = f ? actions(f) : [];
+    const picks = keysFor(paths);
     // Local change: reopened wide by the key, the columns use the room (see WIDE_LEFT).
     const wide = Boolean(p.wide);
     const leftW = wide ? WIDE_LEFT : LEFT, rightW = wide ? WIDE_RIGHT : RIGHT;
@@ -406,7 +411,7 @@ export default class Menu extends View {
         .when(it[1] === "pick" && it[2].cmd && !(list[i - 1]?.[1] === "pick" && list[i - 1][2].cmd), (el) => el.child(this.heading("Commands", t)))
         .child(
           it[1] === "pick"
-            ? this.row(`mi-${i}`, svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted), it[0], i < 9 ? String(i + 1) : "", i === this.sel, t)
+            ? this.row(`mi-${i}`, svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted), it[0], picks[i], i === this.sel, t)
                 .tooltip(it[2].path)
                 .on_hover((h, cx) => { if (h && this.sel !== i) { this.sel = i; this.at = i; cx.notify(); } })
                 .on_click((_e, cx) => this.choose(i, cx))
@@ -429,11 +434,11 @@ export default class Menu extends View {
         const k = String(e.key).toLowerCase();
         // Local change: the key's menu can be empty; only Escape does something then.
         if (!list.length) { if (k === "escape") closeOverlay(p.overlay); return; }
-        if (k === "down") { this.at = (this.at + 1) % list.length; if (this.at < n) this.sel = this.at; }
-        else if (k === "up") { this.at = (this.at + list.length - 1) % list.length; if (this.at < n) this.sel = this.at; }
+        if (k === "down" || k === "j") { this.at = (this.at + 1) % list.length; if (this.at < n) this.sel = this.at; }
+        else if (k === "up" || k === "k") { this.at = (this.at + list.length - 1) % list.length; if (this.at < n) this.sel = this.at; }
         else if (k === "escape") closeOverlay(p.overlay);
         else if (k === "enter") { if (n && this.at < n) this.act(acts[0], p, cx); else this.choose(this.at, cx); }
-        else if (n && /^[1-9]$/.test(k) && +k <= n) { this.sel = +k - 1; this.at = this.sel; }
+        else if (picks.includes(k)) { this.sel = picks.indexOf(k); this.at = this.sel; }
         else if (n) { const a = acts.find((a) => a[3] === k); if (!a) return; this.act(a, p, cx); }
         else return;
         cx.notify();
@@ -444,7 +449,7 @@ export default class Menu extends View {
       .when(!f, (el) => el.children(left))
       // With paths: the list on the left, the selected path's actions on the right.
       .when(f, (el) => el.child(h_flex().items_start()
-        .child(v_flex().w(leftW).flex_none().when(!paths[0]?.cmd, (el) => el.child(this.heading("On screen", t))).children(left))
+        .child(v_flex().w(leftW).flex_none().when(!paths[0]?.cmd, (el) => el.child(this.heading("On screen · j/k move, y copies", t))).children(left))
         .child(div().w(1).mx(4).self_stretch().bg(t.border))
         .child(v_flex().w(rightW).flex_none().min_w(0)
           .child(v_flex().id("head").px(8).pt(4).pb(6).tooltip(f.path)
