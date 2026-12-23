@@ -411,7 +411,7 @@ export default class Spaces extends View {
   }
 
   // The plain list: every agent the filter and the search leave, grouped by
-  // state, by age, each group under a band in its state's color.
+  // state, by age, each group parted and headed as a folder of the tree is.
   flatList(t, seen) {
     // Stricter than the tree: the agent in front goes too when its state is off. A pin still holds.
     const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || !this.off.includes(kind(a))));
@@ -419,11 +419,19 @@ export default class Spaces extends View {
     return byState(list, this.oldest).flatMap(({ state, agents: group }, i) => {
       const color = t[state] ?? t.muted;
 
+      // The state's mark, in white on a tile of its color, where a folder has its icon.
+      const glyph = state === "blocked" ? div().text_size(11).font_bold().text_color("#ffffff").child("!")
+        : state === "done" ? div().size(9).rounded(5).bg("#ffffff")
+        : state === "idle" ? div().size(10).rounded(5).border(2).border_color("#ffffff")
+        : state === "working" ? svg("mods/workspace-chrome/spinner.svg").size(11).text_color("#ffffff").spin(900)
+        : svg("mods/my-space-folders/hourglass.svg").size(11).text_color("#ffffff");
+
       return [
-        h_flex().id(`group-${state}`).h(26).mt(i ? 12 : 2).mb(2).flex_none().px(8).gap(6).items_center().rounded(6).bg(color + "26")
-          .text_size(12).font_bold().text_color(color)
-          .child(state === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12).flex_none() : this.mark({ status: state }, t))
-          .child(`${state[0].toUpperCase()}${state.slice(1)} (${group.length})`),
+        ...(i > 0 ? [div().h(9).flex_none().flex().items_center().px(4).child(div().w_full().h(1).bg(t.border))] : []),
+        h_flex().id(`group-${state}`).h(31).flex_none().px(8).gap(9).items_center()
+          .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(color).child(glyph))
+          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(color).child(`${state[0].toUpperCase()}${state.slice(1)}`))
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.length))),
         ...group.map((a) => this.flatRow(a, t)),
       ];
     });
@@ -433,7 +441,7 @@ export default class Spaces extends View {
   flatRow(a, t) {
     this.order.push(a.address);
 
-    return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(8).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+    return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(a.focused, (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
@@ -444,7 +452,7 @@ export default class Spaces extends View {
       // Space first, then the session, as the "Needs you" rows read.
       .child(div().flex_none().max_w(120).truncate().text_color(nameInk(a, t)).child(a.space_name ?? ""))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-        .child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - Math.min(120, (a.space_name?.length ?? 0) * 6.4)) / 5.5)))))
+        .child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.4)) / 5.5)))))
       .child(this.card(a, t))
       .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
   }
@@ -1639,10 +1647,10 @@ export default class Spaces extends View {
     this.tall(collapsed ? 36 : 31, head);
     this.heads.set(head, { f, machine });
     // Built like a space's avatar, with the folder's emoji or the standard mark.
-    const tile = h_flex().size(24.7).flex_none().rounded(6.2).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : f.icon && !isPicture(f.icon) ? "#073642" : t.dim)
-      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(17) : null)
-        : f.icon ? div().max_w(23).overflow_hidden().text_size(13.3).text_color("#ffffff").child(f.icon)
-        : svg("mods/workspace-chrome/folder.svg").size(13.3).text_color("#ffffff"));
+    const tile = h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : f.icon && !isPicture(f.icon) ? "#073642" : t.dim)
+      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(14) : null)
+        : f.icon ? div().max_w(19).overflow_hidden().text_size(11).text_color("#ffffff").child(f.icon)
+        : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
 
 
     if (collapsed) return head.justify_center().child(tile);
@@ -1652,7 +1660,7 @@ export default class Spaces extends View {
 
     return head
       .child(tile)
-      .child(div().flex_1().min_w(0).truncate().font_bold().text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
+      .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
       // Folded, it still says when something in it is running (not with the filter on) or needs you.
       .when((f.folded || inbox) && status === "working" && !this.off.includes("working"), (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
       .when(!inbox && f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
@@ -2105,7 +2113,7 @@ export default class Spaces extends View {
           .child("Drop here to take it out of its folder"))))
         // The folder whose rows are at the top keeps its name in view.
         .when(Boolean(sticky), el => el.child(h_flex().id("sticky-head").absolute().top(0).left(0).right(12).h(28).px(16).gap(9).items_center()
-          .bg(t.chrome).border_b(1).border_color(t.border).font_bold().cursor_pointer()
+          .bg(t.chrome).border_b(1).border_color(t.border).font_bold().text_size(12 + size().text).cursor_pointer()
           .text_color(sticky.f.color ? (MARK[sticky.f.color] ?? sticky.f.color) : t.foreground)
           .on_click(() => { if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })
           .child(div().flex_1().min_w(0).truncate().child(sticky.f.name)))));
