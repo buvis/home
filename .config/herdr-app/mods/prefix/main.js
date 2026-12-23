@@ -8,7 +8,7 @@ const open = (name) => ["mod.open", { name }];
 // An action that opens a mod with props, which mod.open cannot pass.
 const OVERLAY = "overlay";
 const KEEP_AWAKE = [OVERLAY, { mod: "jig-keep-awake", kind: "popup", width: 320, height: 236, props: { menu: true } }];
-const BROWSE = ["pane.split", { direction: "right", argv: ["/Users/bob/.config/herdr-app/bin/browse"] }];
+const BROWSE = ["pane.split", { direction: "right", argv: ["sh", "-c", 'exec "$HOME/.config/herdr-app/bin/browse"'] }];
 // Commands in a row: the sidebar shows when it is hidden, then its search box
 // takes the keyboard (the box unfolds the sidebar from its rail itself).
 const SIDEBAR_SEARCH = [["layout.show", { id: "sidebar" }], ["my-space-folders.search"]];

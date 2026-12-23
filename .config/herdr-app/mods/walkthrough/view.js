@@ -158,7 +158,7 @@ export class Walkthrough {
     this.openFiles = new Set();
     this.openContracts = new Set();
     this.openContractChanges = new Set();
-    this.comments = [];
+    try { this.comments = JSON.parse(localStorage.getItem("comments")) ?? []; } catch { this.comments = []; } // kept when the dialog closes
     this.target = null; // { sk, scope, path, line, kind, code }: the line a comment is being written on
     this.agentTo = null;
     this.picking = null; // "base" | "commit" | "pr" | "model" | "language" | "agent"
@@ -793,6 +793,10 @@ export class Walkthrough {
     return list.find((a) => a.address === this.agentTo) ?? list[0] ?? null;
   }
 
+  // Every change of the list is written, so closing the dialog loses nothing.
+  get comments() { return this.kept; }
+  set comments(list) { this.kept = list; localStorage.setItem("comments", JSON.stringify(list.slice(-200))); }
+
   saveComment() {
     const text = this.input.value().trim();
     if (!this.target || !text) return;
@@ -806,6 +810,11 @@ export class Walkthrough {
     const agent = this.agent();
     const mine = this.ownComments();
     if (!agent || !mine.length) return;
+    // hc send ends with Enter: in a permission prompt that would answer it.
+    if (agent.status === "blocked") {
+      this.flash("The agent waits for an answer. Answer it, then send again.");
+      return cx.notify();
+    }
     const mixed = new Set(this.diff?.files.map((f) => f.scope)).size > 1;
     const r = await hc(["send", agent.address, formatComments(mine, this.diff?.what ?? "a change", { mixed })]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
     if (r.code === 0) {

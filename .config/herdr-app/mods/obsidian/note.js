@@ -379,6 +379,7 @@ export class Note {
           .child(this.button("revert", "undo", "Revert", (cx) => this.discard(cx)))
           .child(this.button("save", "save", "Save", (cx) => cx.spawn((cx) => this.save(cx)), t.accent)))
         .child(this.button("view", "eye", "View", () => this.leave())))
+      .when(!editing, (el) => el.child(this.button("edit", "pencil", this.dirty ? "Edit •" : "Edit", () => this.edit())))
       .child(this.button("editor", "square-pen", "Editor", () => vault.open(path, "editor")))
       .child(this.button("app", "external", "Obsidian", () => vault.open(path, "obsidian")));
     if (editing) {

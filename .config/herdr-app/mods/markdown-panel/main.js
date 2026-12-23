@@ -252,7 +252,7 @@ export default class MarkdownPanel extends View {
       .child(div().flex_none().truncate().child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(sub));
     const heading = (text) => div().flex_none().px(10).pt(8).pb(2).text_size(11).text_color(t.dim).child(text);
-    const empty = this.files === null ? "Looking for Markdown…" : "No Markdown files in this folder. Cmd-click a .md path in a terminal to read it here.";
+    const empty = this.files === null ? "Looking for Markdown…" : "No Markdown files in this folder.";
     return div().id("md-files").flex_1().min_h(0).overflow_y_scrollbar().p(6)
       .when(waiting.length > 0, (el) => el.child(heading("Waiting for your review"))
         .children(waiting.map((p, i) => row(`md-waiting-${i}`, nameOf(p), tildePath(folderOf(p), null), (cx) => this.open(p, cx)))))

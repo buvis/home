@@ -53,7 +53,7 @@ export async function addWorktree(root, on, pr, expectedHead) {
   const branch = localBranch(pr);
   const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], "git rev-parse");
   const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
-  const raw = expectedHead ? await readTextFile(`${appHome()}/settings.json`) : null;
+  const raw = await readTextFile(`${appHome()}/settings.json`);
   let directory = JSON.parse(raw ?? "{}")?.worktrees?.directory ?? "~/.herdr/worktrees";
   if (typeof directory !== "string") throw new Error("Set a valid worktree directory.");
   directory = directory.replace(/\\/g, "/");

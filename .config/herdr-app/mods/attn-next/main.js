@@ -24,14 +24,12 @@ export default class AttnNext extends View {
     this.rows = sortAgents(live);
     this.at = initialIndex(live);
     this.done = false;
-    this.seen = false; // any event with its modifiers has reached us
+    this.held = false; // Cmd is known to be down: releasing it jumps
     this.handle = cx.focus_handle();
     this.handle.focus();
-    // Ask once now; once the popup has the keyboard, ask again (released in between). Held: events take over.
+    // Opened without Cmd (Ctrl-Q a, the palette): the list stays until Enter, a click or Esc.
     cx.spawn(async () => {
-      if (!(await cmdHeld()) && !this.seen) return this.go();
-      if (this.done || this.seen || !this.handle.is_focused()) return;
-      if (!(await cmdHeld()) && !this.seen) this.go();
+      if (await cmdHeld()) this.held = true;
     });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -40,8 +38,8 @@ export default class AttnNext extends View {
         if (c === "focus") this.handle.focus();
         else if (c === "next" || c === "prev") {
           // A command from keys.json means cmd+shift were down when it fired.
-          this.seen = true;
-                this.at = move(this.at, c === "next" ? 1 : -1, this.rows.length);
+          this.held = true;
+          this.at = move(this.at, c === "next" ? 1 : -1, this.rows.length);
           cx.notify();
         }
       }
@@ -50,8 +48,8 @@ export default class AttnNext extends View {
 
   // Every key/modifier event carries the modifiers: cmd up means go, cmd down proves they are held.
   observe(e) {
-    this.seen = true;
-    if (!e.modifiers.platform) this.go();
+    if (e.modifiers.platform) this.held = true;
+    else if (this.held) this.go();
   }
 
   cleanup() {

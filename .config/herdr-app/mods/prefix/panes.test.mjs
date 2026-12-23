@@ -86,11 +86,11 @@ test("Ctrl-Q punctuation opens the rename dialog for each target", () => {
   }
 });
 
-test("Ctrl-Q / shows the sidebar, then puts the keyboard in its search box, and ? still opens the help", () => {
+test("Ctrl-Q / shows the sidebar, then puts the keyboard in its search box, and ? opens the guide", () => {
   props = { overlay: "prefix" };
   for (const [character, commands] of [
     ["/", [["layout.show", { id: "sidebar" }], ["my-space-folders.search", {}]]],
-    ["?", [["app.help", {}]]],
+    ["?", [["mod.open", { name: "guide" }]]],
   ]) {
     calls = [];
     new Prefix().key({ key: "/", key_char: character }, { stop_propagation() {} });

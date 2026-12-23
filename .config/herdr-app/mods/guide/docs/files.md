@@ -108,6 +108,7 @@ Viewer:
 - Back returns to the previous note.
 - Path copies the file path. Content copies the text.
 - PDF exports to Downloads. It needs extra bundle files in the mod folder.
+- Edit changes the note in place. `Cmd-S` saves. `Esc` shows the note again and keeps unsaved text.
 - Editor opens Neovim. Obsidian opens the app.
 - Click a `[[link]]` to follow it. "LINKED FROM" lists notes that link here.
 - Press `/` to find text in the note. `Esc` closes the search.

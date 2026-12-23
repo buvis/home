@@ -25,10 +25,9 @@ The sidebar must be visible for Alt-Shift-Down.
 
 Press Ctrl-Q a. The switcher sorts blocked, done, working, then idle when an agent is blocked or done.
 
-- If the Command key is not down, it goes to the preselected agent at once.
-- The preselected agent is the first that needs you, or the next one in order.
-- While it stays open: Up and Down move, Enter or click goes, Esc closes.
-- While it stays open: Cmd-Shift-J and Cmd-Shift-K also move. Release Cmd to go.
+- The first agent that needs you is selected, or the next one in order.
+- Up and Down move, Enter or click goes, Esc closes.
+- Cmd-Shift-J and Cmd-Shift-K also move. Release Cmd to go.
 
 ## Decision inbox
 

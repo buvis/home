@@ -7,7 +7,7 @@
     { "title": "Obsidian panel", "command": "pane.split", "args": { "direction": "right", "mod": "obsidian", "props": { "view": "panel" } }, "words": "vault notes bim" },
     { "title": "Markdown", "command": "mod.open", "args": { "name": "markdown-panel" }, "words": "md preview panel" },
     { "title": "Ciupaga", "command": "mod.open", "args": { "name": "ciupaga" }, "words": "tasks run" },
-    { "title": "Browse", "command": "pane.split", "args": { "direction": "right", "argv": ["/Users/bob/.config/herdr-app/bin/browse"] }, "words": "browser web" },
+    { "title": "Browse", "command": "pane.split", "args": { "direction": "right", "argv": ["sh", "-c", "exec \"$HOME/.config/herdr-app/bin/browse\""] }, "words": "browser web" },
     { "title": "Projects", "command": "tab.new", "args": { "name": "projects", "mod": "bim-projects" }, "words": "bim gtd notes" },
     { "title": "Revive", "command": "mod.open", "args": { "name": "revive" }, "words": "resume agent sessions" },
     { "title": "Mod updates", "command": "mod.open", "args": { "name": "mod-updater" }, "words": "updater hmod gallery" },

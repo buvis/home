@@ -125,6 +125,16 @@ Local edit 2026-12-13: strip count badges use the theme's foreground and
 background for legibility. An accent border marks nonzero counts. Keep this
 in `badge` when merging ship-it.
 
+## Local fixes (2026-12-23)
+
+Kept by `node --test tests/guide-fixes-local.test.mjs`. Redo after a merge.
+
+- attn-next: the list stays open when Cmd is not held (Ctrl-Q `a`, palette).
+- ship-it-prs `prs.js`: every new worktree uses `worktrees.directory`.
+- walkthrough `view.js`: line comments are stored; Send refuses a blocked agent.
+- obsidian `note.js`: the viewer's Edit button is back.
+- markdown-panel: the empty list no longer promises Cmd-click (folio takes it).
+
 ## Notification history (updated 2026-12-06)
 
 The buvis layout sets `"toast": "my-toast"` (clone of `toast`) and its status

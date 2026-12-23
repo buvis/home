@@ -80,7 +80,8 @@ Click **Generate**. The diff goes to the model. The work runs in the background,
 
 - Click a code line, type, then press `Enter`.
 - Choose the agent in the footer, then click **Send**. Send pastes the comments and presses Enter at once.
-- Comments are lost when you close the dialog. Send them first.
+- Comments stay when you close the dialog. They show again for the same diff.
+- Send does nothing while the agent waits for an answer. Answer it first.
 - **Copy as Markdown** copies the walkthrough.
 - **Post to #N** adds it to the pull request after you confirm.
 
