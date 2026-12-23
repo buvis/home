@@ -1,0 +1,24 @@
+// Looks that the tree (main.js), the plain list (list.js) and the filter row share.
+
+import { svg, image } from "gpui-kit";
+import { layoutOptions } from "herdr";
+import { SIZES, stale } from "./comfort.js";
+
+export const STEP = 10;
+
+// What a stored color name looks like on an avatar (the same in every mod
+// that draws space avatars): one strong color per hue, light and dark alike.
+export const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+// An agent's name says its state: red asks for you, yellow runs, bright is freshly finished.
+export const nameInk = (a, t) => a.focused ? t.foreground
+  : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
+    : a.status === "done" && !stale(a, Date.now()) ? t.foreground : t.muted;
+export const size = () => SIZES[layoutOptions().sidebar_size] ?? SIZES.normal;
+
+// A program's icon from the app's table: a one-color glyph or a picture.
+export function programIcon(p, size, color) {
+
+  if (!p?.icon) return null;
+
+  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
+}

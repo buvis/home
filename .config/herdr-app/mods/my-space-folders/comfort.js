@@ -67,13 +67,15 @@ export function lastMessage(screen, max = 280) {
 }
 
 // The folder header that has scrolled off above `offset`. `items`: the list's
-// rows in order, each { h: its height, head: what a folder header row is, else null }.
+// rows in order, each { h: its height, head: what a folder header row is, null where
+// the rows under it are in no folder, else undefined }.
 export function topHead(items, offset) {
   let y = 0, head = null;
 
   for (const item of items) {
     if (y >= offset) break;
-    if (item.head) head = item.head;
+    // null: rows in no folder start here, so the header above no longer counts.
+    if (item.head !== undefined) head = item.head;
     y += item.h;
   }
 

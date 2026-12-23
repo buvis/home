@@ -83,18 +83,44 @@ led to agents that were still at work.
   longest. The project in front comes first. A project is completed before
   the next one starts. The header has no count for it (the person did not
   use the "N need you" chip, 2026-12-11).
-- A filter row under the header is always there, with a toggle for each state:
-  blocked, done, idle, working, waiting (asked 2026-12-23; it replaced the
-  funnel button). A right-click on a toggle leaves only that state on; again
-  brings back the filter from before, also after right-clicks on other states.
-  While only one state shows that way, a bar "Only <state> ... Back" shows. No
-  Shift clicks (the person, 2026-12-23: too much to remember). While a state is
-  off, an x ends the row and turns all on. The choice is kept. The counts are of
+- Code: `main.js` (tree, header, folders), `list.js` (flat list), `filters.js`
+  (filter row), `look.js` (shared looks), `comfort.js` (age, fade and fit
+  rules, no herdr imports), `agents.js`, `space-focus.js`. The last lines of
+  `main.js` attach `list.js` and `filters.js` to the sidebar class.
+- The header has two rows with two jobs (asked 2026-12-23; keep them apart).
+  Row 1 changes the view: list or tree (the icon is the view a click goes to),
+  youngest or oldest first (both views), the funnel. Row 2 filters.
+- The funnel hides or shows row 2; hidden filters still apply. It is lit while
+  something is filtered. A right-click on it resets all filters.
+- The same looks mean the same on every filter: normal is shown, dim is hidden,
+  lit is "only this".
+- Row 2 has a toggle for each state: blocked, done, idle, working, waiting. A
+  right-click on a toggle leaves only that state on; again brings back the
+  filter from before, also after right-clicks on other states. While only one
+  state shows that way, a bar "Only <state> ... Back" shows. No Shift clicks
+  (the person, 2026-12-23: too much to remember). The clock after the states
+  works on agents older than 4 hours in ANY state: a click hides them, a
+  right-click shows only them. While something is filtered, an x ends the row
+  and resets the states and the clock. The choice is kept. The counts are of
   what focus and search leave in view. In focus, a bar under the row says
   "Focusing <name>"; a click on it shows all. At first, working and waiting are
   off: idle agents show, because they can take new work (asked 2026-12-12). With
   a toggle off, a space without an agent that shows does not show; the space and
   the agent in front stay. With all toggles on, everything shows.
+- Every agent row has a state mark and an age (the person, 2026-12-23: a missing
+  status is worse than many marks). Reduce noise by fading, never by hiding:
+  idle is faint, an unread done fades in steps (`fade` in `comfort.js`).
+- A finished agent you are on stays `done` in the sidebar until you leave it;
+  a new prompt makes it `working` (asked 2026-12-23). Herdr itself turns it
+  `idle` at once, so the tab bar and pane header differ.
+- The flat list groups by state, with headings and lines like the folders.
+  A row is space, then session, with the program icon. It takes two lines (space
+  in its color, session in JetBrains Mono) while the whole list fits without
+  scrolling, else one line.
+- The session card opens only from the `i` on a hovered row (a card on hover
+  covered the rows below).
+- Rejected by the person: one merged row for a space with one agent; condensed
+  fonts.
 - A right-click on an agent row pins it: Herdr's own pin, `terminal.pin`. A pinned agent stays in view with
   its state off. A pin moves nothing to the top.
 - The search box in the header shows only what has all typed words. Ctrl-Q

@@ -33,7 +33,7 @@ const hooks = registerHooks({
     if (name === "gpui-kit") stub = `export class View {}; export const div = ${mock}.element, svg = div, image = div;`;
     else if (name === "gpui-base") stub = `export const v_flex = ${mock}.element, h_flex = v_flex, InputState = null, Input = null, ScrollHandle = null, Popover = null;`;
     else if (name === "herdr") {
-      const names = "spaces machines panes agents terminals focused run openOverlay closeOverlay props exec hc theme shared setShared setAgentOrder watchFolder window layout layoutOptions pickFolder pickFiles home nextCommand notify appHome checking";
+      const names = "spaces machines panes agents terminals focused run openOverlay closeOverlay props exec hc theme shared setShared setAgentOrder watchFolder window layout layoutOptions pickFolder pickFiles home nextCommand notify appHome checking settings";
       stub = names.split(" ").map((name) => `export const ${name} = ${mock}.${name};`).join("\n");
     } else return next(name, context);
     return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };

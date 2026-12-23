@@ -724,6 +724,40 @@ test("a finished agent stays done while you are on it, and turns idle when you l
   assert.deepEqual(look("idle", "t1")[0], "idle");
 });
 
+test("the list names a blocked agent its filters leave out, and the chips count what the clock leaves", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "blocked", 1), agent("t2", "s2", "tb2", "done", 1), agent("t3", "s2", "tb3", "done", Date.now())]);
+  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  press(root, "agents-view");
+  assert.ok(!find(view.render(), "needs-you"), "the list shows it itself");
+  press(view.render(), "agents-old");
+  const hidden = view.render();
+  assert.ok(find(hidden, "needs-you"));
+  assert.equal(text(find(hidden, "show-done")).trim(), "1");
+  press(view.render(), "agents-old");
+  press(view.render(), "agents-view");
+});
+
+test("names are fitted to the list's width in unzoomed px", () => {
+  const { view, root } = sidebar([]);
+  data.settings = { zoom: 2 };
+  find(root, "space-list").events.on_size_change({ width: 632, height: 800 }, { notify() {} });
+  assert.equal(view.width, 300);
+});
+
+test("the list keeps the agent you are on, whatever the filters say", () => {
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", Date.now())]);
+  const press = (from, id, event = "on_click") => find(from, id).events[event]({}, { notify() {}, stop_propagation() {} });
+  press(root, "agents-view");
+  press(view.render(), "agents-old", "on_mouse_down");
+  press(view.render(), "show-done");
+  assert.ok(!find(view.render(), "agent-t2"));
+  data.agents = data.agents.map((a) => ({ ...a, focused: a.address === "t2" }));
+  data.focused = { terminal: "t2" };
+  assert.ok(find(view.render(), "agent-t2"), "neither its state nor its age takes it away");
+  press(view.render(), "states-reset");
+  press(view.render(), "agents-view");
+});
+
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
@@ -748,11 +782,11 @@ test("the view button switches between spaces and the list by state and age", ()
   assert.ok(find(list, "group-blocked"));
   assert.equal(find(list, "needs-you"), undefined);
   assert.deepEqual(order(), ["t3", "t2", "t1"]);
-  // A state switched off leaves the list too, the agent in front included.
+  // A state switched off leaves the list too, but for the agent in front.
   data.agents = data.agents.map((a) => (a.address === "t2" ? { ...a, focused: true } : a));
   find(list, "show-done").events.on_click({}, { notify() {} });
-  assert.equal(find(view.render(), "group-done"), undefined);
-  assert.deepEqual(order(), ["t3"]);
+  assert.equal(find(view.render(), "agent-t1"), undefined);
+  assert.deepEqual(order(), ["t3", "t2"]);
   find(view.render(), "show-done").events.on_click({}, { notify() {} });
   find(list, "agents-view").events.on_click({}, { notify() {} });
   view.render();

@@ -51,4 +51,6 @@ test("the sticky header is the folder whose rows are at the top", () => {
   assert.equal(topHead(items, 0), null);
   assert.equal(topHead(items, 40), "A");
   assert.equal(topHead(items, 70), "B");
+  // Rows in no folder end the folder above them.
+  assert.equal(topHead([...items, { h: 26, head: null }, { h: 26 }], 130), null);
 });

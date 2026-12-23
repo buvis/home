@@ -21,10 +21,13 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
-import { SIZES, stale, middle, lastMessage, topHead, byAge, byState, fade, isOld, outByAge } from "./comfort.js";
-import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking } from "herdr";
+import { middle, lastMessage, topHead, byAge, fade, outByAge } from "./comfort.js";
+import { spaces, machines, panes, agents, terminals, focused, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, setAgentOrder, watchFolder, window, layout, layoutOptions, pickFolder, pickFiles, home, nextCommand, notify, appHome, checking, settings } from "herdr";
 import { WAITING, NO_NOTE, QUIET, STATES, kind, agentLabel, agentText, attend as nextAgent, automationNames, duration, helperStatus, helpers, matches, needsYou, stays, tucksAway, urgent } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
+import { MARK, STEP, nameInk, size } from "./look.js";
+import { listView } from "./list.js";
+import { filterRow } from "./filters.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
 // spaces shows the same folders: { list: [{ id, name, folded, icon }], of: { spaceId:
@@ -46,7 +49,6 @@ const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
 const URGENT = ["blocked", "done", "working"];
 // Left padding of a row: 8 at the top, a step of 10 under a folder; a machine
 // in a folder has its header at 18 and what's under it a step further, at 28.
-const STEP = 10;
 const indent = (folder, nested) => 8 + (nested ? 2 * STEP : 0) + (folder ? STEP : 0);
 
 async function readFolders(machine) {
@@ -173,15 +175,6 @@ const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-// An agent's name says its state: red asks for you, yellow runs, bright is freshly finished.
-const nameInk = (a, t) => a.focused ? t.foreground
-  : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
-    : a.status === "done" && !stale(a, Date.now()) ? t.foreground : t.muted;
-const size = () => SIZES[layoutOptions().sidebar_size] ?? SIZES.normal;
-
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
 
@@ -205,15 +198,6 @@ const lastPart = (p) => {
 
   return part === "~" ? "" : part;
 };
-
-// A program's icon from the app's table: a one-color glyph or a picture.
-function programIcon(p, size, color) {
-
-  if (!p?.icon) return null;
-
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
-
 
 // Each agent's own choice to fold its helpers, kept across restarts.
 function helperChoices() {
@@ -395,88 +379,10 @@ export default class Spaces extends View {
   }
 
   // The tree of spaces and tabs, or the plain list of agents.
-  toggleView() {
-    this.flat = !this.flat;
-    localStorage.setItem("agents.view", this.flat ? "list" : "tree");
-  }
-
-  toggleFilterRow() {
-    this.noChips = !this.noChips;
-    localStorage.setItem("agents.filters", this.noChips ? "hidden" : "shown");
-  }
-
   // Youngest or oldest agents first: within a group of the list, within a space of the tree.
   toggleAge() {
     this.oldest = !this.oldest;
     localStorage.setItem("agents.age", this.oldest ? "oldest" : "youngest");
-  }
-
-  // What the plain list draws from, before the state filter: automation runs
-  // tuck away as in the tree, and a focused folder holds its own spaces only.
-  listable(seen) {
-    const ids = this.focusFolder && new Set(seen.map((s) => s.id));
-    const runs = new Set(this.query ? [] : this.runs().map((r) => r.w.id));
-
-    return this.ag.scoped.filter((a) => (!ids || ids.has(a.space)) && !(runs.has(a.space) && tucksAway(a)));
-  }
-
-  // The plain list: every agent the filter and the search leave, grouped by
-  // state, by age, each group parted and headed as a folder of the tree is.
-  flatList(t, seen) {
-    // Stricter than the tree: the agent in front goes too when its state is off. A pin still holds.
-    const now = Date.now();
-    const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address) && (a.pinned || (!this.off.includes(kind(a)) && !outByAge(a, this.old, now))));
-
-    const groups = byState(list, this.oldest);
-    // Two lines a row, so no name is cut short, while the whole list fits without scrolling.
-    const two = list.length * (42 + size().row) + groups.length * 40 + 5 <= this.scroll.viewport_size().height;
-
-    return groups.flatMap(({ state, agents: group }, i) => {
-      const color = t[state] ?? t.muted;
-
-      // The state's mark, in white on a tile of its color, where a folder has its icon.
-      const glyph = state === "blocked" ? div().text_size(11).font_bold().text_color("#ffffff").child("!")
-        : state === "done" ? div().size(9).rounded(5).bg("#ffffff")
-        : state === "idle" ? div().size(10).rounded(5).border(2).border_color("#ffffff")
-        : state === "working" ? svg("mods/workspace-chrome/spinner.svg").size(11).text_color("#ffffff").spin(900)
-        : svg("mods/my-space-folders/hourglass.svg").size(11).text_color("#ffffff");
-
-      return [
-        ...(i > 0 ? [div().h(9).flex_none().flex().items_center().px(4).child(div().w_full().h(1).bg(t.border))] : []),
-        h_flex().id(`group-${state}`).h(31).flex_none().px(8).gap(9).items_center()
-          .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(color).child(glyph))
-          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(color).child(`${state[0].toUpperCase()}${state.slice(1)}`))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.length))),
-        ...group.map((a) => this.flatRow(a, t, two)),
-      ];
-    });
-  }
-
-  // A row of the plain list: the agent, its space, its time in this state.
-  flatRow(a, t, two) {
-    this.order.push(a.address);
-    // The space in its own color, as in the tree; the session in a monospace face under it, so the two read apart.
-    const hue = (shared("space.colors") ?? {})[a.space] ?? "ansi6";
-    const space = div().font_semibold().text_color(hue.startsWith("#") ? hue : (MARK[hue] ?? t[hue])),
-      session = div().min_w(0).truncate().font_family("JetBrains Mono").text_size(10.5 + size().text).text_color(a.focused ? t.foreground : t.muted);
-    // Space first, then the session, as the "Needs you" rows read.
-    const names = two
-      ? [v_flex().flex_1().min_w(0).child(space.min_w(0).truncate().child(a.space_name ?? ""))
-        .child(session.child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]
-      : [space.flex_none().max_w(120).truncate().child(a.space_name ?? ""),
-        session.flex_1().child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
-
-    return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
-      .when(a.focused, (el) => el.bg(t.hover))
-      .hover((s) => s.bg(t.hover))
-      .on_hover((over, cx) => this.hover(a.address, over, cx))
-      .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
-      // As wide with no icon, so the names stay in one column.
-      .child(div().w(14).flex_none().flex().justify_center().when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground))))
-      .children(names)
-      .child(this.card(a, t))
-      .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
   }
 
   // Folds every folder but the one of the space in front; again unfolds them all.
@@ -935,7 +841,10 @@ export default class Spaces extends View {
 
       // A worktree is in its checkout's folder (see foldered).
       if (r.automation) folder = automationFolder.name;
-      else if (query && (!r.tree || r.lead)) { const f = folders(m ?? null); folder = f.list.find((x) => x.id === folderOf(r.w, f, ps))?.name ?? ""; }
+      else if (query && (!r.tree || r.lead)) {
+        const f = folders(m ?? null), kept = r.lead ? remembered(f, r.g.repo) : undefined;
+        folder = f.list.find((x) => x.id === (kept !== undefined ? kept : folderOf(r.w, f, ps)))?.name ?? "";
+      }
 
       if (query && m && !r.automation && !housing.has(m)) housing.set(m, folders(null).list.find((x) => x.id === machineFolder(m, rows.filter((k) => !k.automation && k.w.machine === m), ps))?.name ?? "");
       const words = [r.w.name, r.automation, r.g?.name, r.g?.branch, m, folder, r.automation ? null : housing.get(m)].filter(Boolean).join(" ");
@@ -1012,27 +921,6 @@ export default class Spaces extends View {
     run("terminal.pin", { terminal: a.address, pinned: !a.pinned });
   }
 
-  // A filter set by hand: nothing left to go back to from a right-click.
-  setOff(off) {
-    this.off = off;
-    localStorage.setItem("hide.states", off.join(","));
-    localStorage.removeItem("hide.before");
-  }
-
-  toggleState(state) {
-    this.setOff(this.off.includes(state) ? this.off.filter((s) => s !== state) : [...this.off, state]);
-  }
-
-  resetStates() {
-    this.setOff([]);
-    this.setOld("");
-  }
-
-  setOld(old) {
-    this.old = old;
-    localStorage.setItem("agents.old", old);
-  }
-
   // While one folder or space is in focus: says which, and a click anywhere on it shows all.
   focusBar(t, collapsed) {
     const folder = this.focusFolder;
@@ -1043,86 +931,6 @@ export default class Spaces extends View {
       .on_click((_e, cx) => { folder ? this.toggleFolderFocus(folder.machine, folder.id) : this.toggleFocus(this.focusSpace); cx.notify(); })
       .when(!collapsed, (el) => el.child(div().flex_1().min_w(0).truncate().child(`Focusing ${name}`)).child(div().flex_none().text_color(t.accent).child("Show all")))
       .child(div().flex_none().text_size(13).text_color(t.accent).child("×"));
-  }
-
-  // Right-click on a toggle: only this state, until Back (the bar, or a second
-  // right-click). "hide.before" keeps the filter to go back to, also across
-  // right-clicks on other states.
-  soloState(state) {
-    const others = STATES.filter((s) => s !== state);
-
-    if (!this.off.includes(state) && others.every((s) => this.off.includes(s))) return this.back();
-    const keep = localStorage.getItem("hide.before") ?? this.off.join(",");
-    this.setOff(others);
-    localStorage.setItem("hide.before", keep);
-  }
-
-  back() {
-    const before = localStorage.getItem("hide.before") ?? null;
-    this.setOff(before === null ? QUIET : before.split(",").filter((s) => STATES.includes(s)));
-  }
-
-  // While only one state shows after a right-click: says which, and the way back.
-  onlyBar(t) {
-    const state = STATES.find((s) => !this.off.includes(s));
-
-    return h_flex().id("states-back").flex_none().mx(10).mb(4).h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-      .bg(t.accent + "26").text_size(12).text_color(t.foreground).hover((s) => s.bg(t.accent + "40")).tooltip("Back to your filter")
-      .on_click((_e, cx) => { this.back(); cx.notify(); })
-      .child(div().flex_1().min_w(0).truncate().child(`Only ${state}`))
-      .child(div().flex_none().text_color(t.accent).child("Back ↩"));
-  }
-
-  // With every state and age on, nothing is filtered: all spaces and folders show.
-  get filtering() {
-    return this.off.length > 0 || this.old !== "";
-  }
-
-  // Under the header: a toggle for each state, with its
-  // row mark and how many agents are in it.
-  stateToggles(t) {
-    // Counts are of what the focus and the search leave in view. A focused folder's spaces are the ones just listed.
-    const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
-    // Over the plain list the counts are of what it holds.
-    const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
-    const counted = from.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
-
-    const olds = counted.filter((a) => isOld(a, Date.now())).length;
-    // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
-    const only = this.old === "only", hidden = this.old === "hide";
-    const clock = div().id("agents-old").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
-      .border_1().border_color(only ? t.accent : t.border).text_color(only ? t.accent : hidden ? t.dim : t.foreground)
-      .when(only, (el) => el.bg(t.accent + "26"))
-      .when(hidden, (el) => el.opacity(0.5))
-      .hover((s) => s.bg(t.hover))
-      .tooltip(`Older than 4 hours (${olds}): ${only ? "only these. Click to show all." : hidden ? "hidden. Click to show." : "shown. Click to hide."} Right-click: only these.`)
-      .on_click((_e, cx) => { this.setOld(this.old ? "" : "hide"); cx.notify(); })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
-      .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
-
-    return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
-      const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state).length;
-
-      // Lit like the clock when it is the only one shown.
-      const solo = on && this.off.length === STATES.length - 1;
-
-      return h_flex().id(`show-${state}`).flex_1().h(22).gap(4).items_center().justify_center().rounded(6).cursor_pointer()
-        .text_size(11).border_1().border_color(solo ? t.accent : t.border).text_color(solo ? t.accent : on ? t.foreground : t.dim)
-        .when(solo, (el) => el.bg(t.accent + "26"))
-        .when(!on, (el) => el.opacity(0.5))
-        .hover((s) => s.bg(t.hover))
-        .tooltip(`${state[0].toUpperCase()}${state.slice(1)}: ${on ? "shown. Click to hide." : "hidden. Click to show."} Right-click: only this.`)
-        .on_click((_e, cx) => { this.toggleState(state); cx.notify(); })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.soloState(state); cx.notify(); })
-        .child(state === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12).flex_none() : state === "working" && !count ? svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working) // none at work: it stands still
-          : this.mark({ status: state }, t))
-        .child(String(count));
-    }))
-      .child(clock)
-      // Only while something is off: one click shows all again.
-      .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
-        .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")
-        .on_click((_e, cx) => { this.resetStates(); cx.notify(); }).child("×")));
   }
 
   // Only one folder of spaces shows, open; again to show all.
@@ -1642,6 +1450,13 @@ export default class Spaces extends View {
         .on_mouse_down("left", () => { this.pressed = r.i; this.over = r.i; })
         .on_mouse_up("left", (_e, cx) => {
           if (this.pressed !== null && this.pressed !== r.i) this.drop(this.pressed, r.folder);
+          // A click: a space on the main checkout takes the heading's place, in
+          // its folder (see adopt).
+          else if (this.pressed === r.i) {
+            const on = r.w.machine ?? null;
+            setShared("space-folders.new", { machine: on, id: r.folder, before: spaces().map((s) => s.id), until: Date.now() + 60000 });
+            run("space.new", { ...(on ? { machine: on } : {}), name: r.under, folder: repoPath(r.g.repo).replace(/\/\.git$/, "") });
+          }
           this.pressed = null; this.over = null; this.overFolder = null;
           cx.stop_propagation();
           cx.notify();
@@ -1684,7 +1499,8 @@ export default class Spaces extends View {
 
     if (this.focusSpace) return placed.flatMap((r) => draw(r, false));
 
-    return [
+    let drawn = false; // a folder is out, so the next one needs a line over it
+    const folded = [
       ...list.flatMap((f, n) => {
         const inside = placed.filter((r) => r.folder === f.id);
         const visitors = guests.filter((g) => g.folder === f.id);
@@ -1693,18 +1509,25 @@ export default class Spaces extends View {
         // A search looks into a folded folder.
         const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || (open.folded && f.id !== AUTOMATIONS.id);
 
+        const headless = hidden || (f.id === AUTOMATIONS.id ? this.bare(counted) && Boolean(this.query) : this.bare(counted));
+        const line = drawn && !collapsed;
+        if (!headless) drawn = true;
+
         return [
-          ...(hidden || (f.id === AUTOMATIONS.id ? this.bare(counted) && Boolean(this.query) : this.bare(counted)) ? [] : [
+          ...(headless ? [] : [
             // A gap and a thin line show where the folder above ends.
-            ...(n > 0 && !collapsed ? [this.tall(9, div().h(9).flex_none().flex().items_center().px(4).child(div().w_full().h(1).bg(t.border)))] : []),
+            ...(line ? [this.tall(9, div().h(9).flex_none().flex().items_center().px(4).child(div().w_full().h(1).bg(t.border)))] : []),
             this.folderHead(open, n, machine, counted, t, collapsed, nested),
           ]),
           ...inside.flatMap((r) => draw(r, away)),
           ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
         ];
       }),
-      ...(this.focusFolder ? [] : placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden))),
     ];
+    const loose = this.focusFolder ? [] : placed.filter((r) => !r.folder).flatMap((r) => draw(r, hidden));
+    if (loose.length) this.heads.set(loose[0], null);
+
+    return [...folded, ...loose];
   }
 
   folderHead(f, n, machine, inside, t, collapsed, nested = false) {
@@ -1941,6 +1764,7 @@ export default class Spaces extends View {
       : [this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : empty];
 
     this.tall(26, head);
+    this.heads.set(head, null);
     // The one row under a machine with no spaces.
     if (!mine.length && !guests.length) this.tall(28, body[0]);
 
@@ -1954,9 +1778,15 @@ export default class Spaces extends View {
     const all = terminals(), rowsInOrder = this.ordered(automationNames(all));
     const ordered = this.sift(focusRows(rowsInOrder, this.focusSpace), all);
     if (this.focusFolder) {
-      const { machine } = this.focusFolder;
+      const { machine, id } = this.focusFolder, ps = panes();
+      const away = machine ? [] : ordered.filter((r) => !r.automation && r.w.machine);
+      const guests = [...new Set(away.map((r) => r.w.machine))].sort().map((m) => {
+        const mine = away.filter((r) => r.w.machine === m);
 
-      return this.foldered(ordered.filter((r) => (r.w.machine ?? null) === machine), machine, t, collapsed, { seen });
+        return { m, rows: mine, folder: machineFolder(m, mine, ps) };
+      }).filter((g) => g.folder === id);
+
+      return this.foldered(ordered.filter((r) => (r.w.machine ?? null) === machine), machine, t, collapsed, { guests, seen });
     }
     if (this.focusSpace) {
       const anchor = ordered.find((r) => r.w.id === this.focusSpace);
@@ -2144,7 +1974,8 @@ export default class Spaces extends View {
     if (changed) setShared("space.colors", kept);
     // While a space in a folder is dragged, a place to drop it out of the folder.
     const dragged = this.pressed !== null ? spaces()[this.pressed] : null;
-    const leaving = Boolean(dragged && folderOf(dragged, folders(dragged.machine ?? null), panes()));
+    const out = dragged && folders(dragged.machine ?? null), repo = dragged && this.git[where(dragged, panes())]?.repo;
+    const leaving = Boolean(dragged && (folderOf(dragged, out, panes()) || (repo && remembered(out, repo))));
     const button = (id, icon, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
       .hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(`mods/workspace-chrome/${icon}.svg`).size(14));
     const seen = [];
@@ -2204,10 +2035,10 @@ export default class Spaces extends View {
           .tooltip(`Decisions (${pending})`).hover(s => s.bg(t.hover)).on_click(openDecisions)
           .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
       // The plain list starts with its blocked group, so it needs no block over it.
-      .when(!collapsed && !flat, el => { const block = this.needs(t); return block ? el.child(block) : el; })
+      .when(!collapsed && (!flat || this.ag.scoped.some((a) => kind(a) === "blocked" && !this.order.includes(a.address))), el => { const block = this.needs(t); return block ? el.child(block) : el; })
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
-        .on_size_change((s, cx) => { const width = s.width - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })
+        .on_size_change((s, cx) => { const width = s.width / (settings()?.zoom ?? 1) - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
 
@@ -2227,7 +2058,10 @@ export default class Spaces extends View {
         .when(Boolean(sticky), el => el.child(h_flex().id("sticky-head").absolute().top(0).left(0).right(12).h(28).px(16).gap(9).items_center()
           .bg(t.chrome).border_b(1).border_color(t.border).font_bold().text_size(12 + size().text).cursor_pointer()
           .text_color(sticky.f.color ? (MARK[sticky.f.color] ?? sticky.f.color) : t.foreground)
-          .on_click(() => { if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })
+          .on_click(() => { if (sticky.f.id === AUTOMATIONS.id) this.openRuns(); else if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })
           .child(div().flex_1().min_w(0).truncate().child(sticky.f.name)))));
   }
 }
+
+// The other view and the filter row live in files of their own.
+for (const part of [listView, filterRow]) Object.defineProperties(Spaces.prototype, Object.getOwnPropertyDescriptors(part));
