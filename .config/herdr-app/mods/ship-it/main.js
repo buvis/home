@@ -311,10 +311,11 @@ export default class ShipIt extends View {
     if (open) warn.push(`${open} open thread${open > 1 ? "s" : ""}`);
     this.pendingMerge = { root: g.root, on: g.on, number: pr.number, sha: pr.headRefOid, method, at: Date.now() };
     const how = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" }[method];
-    openOverlay({ mod: "confirm", kind: "dialog", width: 560, height: 230, props: {
+    // Local edit: ship-confirm in place of confirm, to offer the walkthrough first.
+    openOverlay({ mod: "ship-confirm", kind: "dialog", width: 560, height: 260, props: {
       title: `Ship #${pr.number}?`,
       detail: `${how} ${pr.headRefName} into ${pr.baseRefName}.${warn.length ? ` Note: ${warn.join(", ")}.` : ""} Then use Clean up.`,
-      command: { name: "ship-it.merge" },
+      folder: g.on ? null : g.root,
     } });
   }
 

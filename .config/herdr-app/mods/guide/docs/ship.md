@@ -1,4 +1,4 @@
-<!-- covers: ship-it, ship-it-prs, ship-it-issues, ship-it-review, ship-it-file -->
+<!-- covers: ship-it, ship-it-prs, ship-it-issues, ship-it-review, ship-it-file, ship-confirm -->
 # Ship it: pull requests and issues
 
 The ship-it strip is the row below the tabs. It follows the focused pane. It shows the folder, the changes, the pull request and the buttons to open the panels.
@@ -33,6 +33,8 @@ A second click on the button of the open panel closes the panel. In a narrow win
 
 - Ship is off when the pull request cannot merge. Hover to read the reason.
 - Click Ship. Read the warnings in the dialog. Confirm within 120 seconds.
+- The dialog recommends the walkthrough. **Read walkthrough** opens it for this pull request and merges nothing. Click Ship again after it.
+- A repository on another machine has no walkthrough button.
 - The method is squash if allowed, else merge, else rebase.
 - After the merge, **Clean up** shows for a linked worktree.
 - Clean up removes the worktree, the local branch and the **remote branch**. It also closes the space and its terminals.

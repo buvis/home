@@ -135,6 +135,12 @@ Kept by `node --test tests/guide-fixes-local.test.mjs`. Redo after a merge.
 - obsidian `note.js`: the viewer's Edit button is back.
 - markdown-panel: the empty list no longer promises Cmd-click (folio takes it).
 
+## Walkthrough before Ship (2026-12-23)
+
+ship-it's Ship opens `mods/ship-confirm` (ours), not the shipped `confirm`:
+same question, plus **Read walkthrough** (scope Pull request, this computer
+only). Kept by `node --test tests/ship-confirm-local.test.mjs`.
+
 ## Notification history (updated 2026-12-06)
 
 The buvis layout sets `"toast": "my-toast"` (clone of `toast`) and its status
