@@ -1,0 +1,279 @@
+// The rows of agents, runs and helpers. Methods of the sidebar (main.js).
+
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, Popover } from "gpui-base";
+import { middle, lastMessage, fade, outByAge } from "./comfort.js";
+import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
+import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, urgent } from "./agents.js";
+import { STEP, nameInk, size } from "./look.js";
+import { indent, where, helperChoices } from "./model.js";
+
+export const agentRowViews = {
+  hover(address, over, cx) {
+
+    if (over) this.hovered = address;
+
+    else if (this.hovered === address) this.hovered = null;
+    cx.notify();
+  },
+
+  // Reads the last thing an agent said, for its card.
+  look(address, cx) {
+
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      const r = await hc(["read", address, "--lines", "80"]).catch(() => null);
+
+      if (r?.code === 0) this.peek[address] = lastMessage(r.stdout);
+      cx.notify();
+    });
+  },
+
+  // The "i" on an agent's row, seen under the pointer; a press opens the card with
+  // all the row has no room for. It stays in place unseen, so an open card stays.
+  card(a, t) {
+    const pane = this.ps.find((p) => p.pane === a.pane);
+    const space = spaces().find((s) => s.id === a.space);
+    const branch = space ? this.git[where(space, this.ps)]?.branch : null;
+    const line = (text, color) => text ? div().w_full().text_size(11.5).text_color(color).child(text) : null;
+    const age = a.since ? ` · ${duration(Date.now() - a.since)}` : "";
+
+    const shown = this.hovered === a.address;
+    const icon = div().id(`info-${a.address}`).size(14).flex_none().flex().items_center().justify_center().cursor_pointer()
+      .child(svg("mods/my-space-folders/info.svg").size(13).text_color(shown ? t.muted : "#00000000"));
+    const pop = Popover.new(`card-${a.address}`).anchor("top_left")
+      .trigger(icon)
+      .content(v_flex().w(340).p(10).gap(4).rounded(8).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground)
+        .children([
+          div().w_full().font_semibold().text_size(12.5).child(agentLabel(a)),
+          line([a.space_name, a.tab_name, a.pane_name].filter(Boolean).join(" · "), t.muted),
+          line(pane?.cwd, t.dim),
+          line(branch ? `branch ${branch}` : null, t.dim),
+          line(`${a.waiting ? "waiting" : a.status}${age}`, t.muted),
+          line(this.peek[a.address], t.foreground),
+        ].filter(Boolean)));
+
+    // The press stops here: the row under it goes to the pane.
+    return div().id(`card-press-${a.address}`).flex_none()
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.look(a.address, cx); })
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(pop);
+  },
+
+  // An agent's state, last on its row so names start at the indent, in one width
+  // for every state, so the ages stay in one column.
+  stateSlot(a, t) {
+    // A waiting agent shows the hourglass instead.
+    return div().w(14).flex_none().flex().justify_center().opacity(fade(a, Date.now())).when(!a.waiting, (el) => el.child(this.mark(a, t)));
+  },
+
+  // The characters a name has room for, after `used` px of everything else.
+  room(used) {
+    return Math.max(8, Math.floor((this.width - used) / (6.3 + size().text / 2)));
+  },
+
+  // Agents stuck on a question, over the list, so none hides below the fold.
+  // A small shortcut list, framed and headed as the focused pane is (my-pane),
+  // in red for blue, so it does not read as a part of the tree. A row: space,
+  // session, time waiting.
+  needs(t) {
+    const list = this.ag.scoped.filter((a) => kind(a) === "blocked");
+
+    if (!list.length) return null;
+
+    return v_flex().id("needs-you").flex_none().mx(10).mb(6).pb(3).rounded(8).border_1().border_color(t.blocked).bg(t.background)
+      .child(h_flex().h(22).mb(2).px(8).items_center().rounded_tl(7).rounded_tr(7).bg(t.blocked + "33").border_b(1).border_color(t.blocked).text_size(11.5).font_medium().text_color(t.foreground).child(`Needs you · ${list.length}`))
+      .children(list.slice(0, 5).map((a) => h_flex().id(`needs-${a.address}`).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5).text_size(11.5 + size().text).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
+        .child(div().flex_none().max_w(110).truncate().text_color(t.foreground).child(a.space_name ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim)
+          .child(middle(agentLabel(a), this.room(64 + Math.min(110, (a.space_name?.length ?? 0) * 6)))))
+        .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""))))
+      .when(list.length > 5, (el) => el.child(div().px(8).text_size(11).text_color(t.dim).child(`+${list.length - 5} more`)));
+  },
+
+  // An agent's helpers fold by its own saved choice, else the layout's; never
+  // while one of them needs you (`stuck`).
+  tucked(a) {
+
+    if (!a.helpers.length || a.stuck) return false;
+    const saved = helperChoices()[a.address];
+
+    return typeof saved === "boolean" ? saved : layoutOptions().helpers === "folded";
+  },
+
+  // The fold chevron; folded, the count too, colored by the most urgent helper.
+  helperFold(a, t) {
+    const open = !this.tucked(a);
+    const top = urgent(a.helpers.map((h) => helperStatus(h.t, this.ag.listed)));
+
+    return div().id(`fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4).text_size(11)
+      .text_color(open ? t.dim : (t[top] ?? t.dim)).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+
+        if (a.stuck) return;
+        localStorage.setItem("helpers.folded", JSON.stringify({ ...helperChoices(), [a.address]: open }));
+        cx.notify();
+      })
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
+      .when(!open, (el) => el.child(String(a.helpers.length)));
+  },
+
+  // An agent's state: the one busy ring at work, "!" when blocked, a dot when
+  // it finished, a ring when idle.
+  mark(a, t) {
+
+    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+
+    if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+
+    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+
+    return div().size(7).mx(3).flex_none().rounded(4).bg(t[a.status] ?? t.dim);
+  },
+
+  // What ends an agent's row: its helpers' fold, time at work or waiting for you
+  // (under the pointer, the button that makes it wait), its state. A waiting
+  // agent shows the hourglass in place of its state: a click ends the wait.
+  agentEnd(a, t, inline = false, led = false) {
+    const wait = div().id(`wait-${a.address}`).flex_none().p(2).rounded(4).cursor_pointer()
+      .text_color(a.waiting ? t.muted : t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(a.waiting ? `Waiting${a.waiting === NO_NOTE ? "" : `: ${a.waiting}`}. Click to end the wait.` : "Wait for something else")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+
+        if (a.waiting) this.wait(a.address, "");
+
+        else openOverlay({ mod: "my-space-folders", kind: "dialog", width: 420, props: { wait: a.address } });
+      })
+      .child(svg("mods/my-space-folders/hourglass.svg").size(13));
+    const working = a.status === "working";
+    // Every row has an age, as in the plain list, which also sorts by it.
+    const since = (working ? a.since : a.at) || null;
+    const age = since ? div().flex_none().text_size(11).text_color(t.dim)
+      .when(working, (el) => el.tooltip("Time since the agent reported working"))
+      .child(duration(Date.now() - since)) : null;
+    // On a space's own row the state goes to the agent: the row goes to the space.
+    const state = !inline ? this.mark(a, t) : div().id(`state-${a.address}`).flex_none().cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => run("pane.focus", { pane: a.pane })).child(this.mark(a, t));
+
+    // An agent at work gets no button: work ends a wait at once.
+    return [
+      a.pinned ? div().id(`pin-${a.address}`).flex_none().text_color(t.dim).tooltip("Pinned: it stays in view with the filter on. Right-click to unpin.")
+        .child(svg("mods/workspace-chrome/pin.svg").size(11)) : null,
+      a.helpers.length ? this.helperFold(a, t) : null,
+      a.waiting || (this.hovered === a.address && a.status !== "working") ? wait : age,
+      a.waiting || led ? null : state,
+    ].filter(Boolean);
+  },
+
+  // Under a space's row: its agents when it has several (one shows on the
+  // space's own row), and each agent's helpers.
+  agentRows({ w, i, tree, folder, nested }, t, mine) {
+    // A short step in from the space's avatar, or from a worktree's branch mark.
+    const inset = indent(this.focusSpace ? null : folder, nested) + (tree ? 12 : 0) + STEP;
+    // A space dragged onto these rows lands as on their space's own row, not out of its folder.
+    const owned = (el) => el.on_mouse_move((_e, cx) => this.dragOver(i, w, cx)).on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx));
+
+    return this.showing(mine).flatMap((a) => [
+      ...(mine.length > 0 ? [this.tall(26 + size().row, owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t)))] : []),
+      ...(this.tucked(a) ? [] : a.helpers.map((h) => this.tall(26 + size().row, owned(this.helperRow(h, inset, t))))),
+    ]);
+  },
+
+  // An automation's run on one line: the automation's name, how long ago, its
+  // state. A click goes to it; a right-click is the space's menu (close it there).
+  runRows({ w, folder, nested }, t, a) {
+    const inset = indent(this.focusSpace ? null : folder, nested);
+    const line = h_flex().id(`run-${w.id}`).h(28 + size().row).flex_none().pl(inset).pr(8).gap(9).items_center().rounded(8).cursor_pointer()
+      .when(a.focused, (el) => el.bg(t.selected))
+      .when(this.dim(a), (el) => el.opacity(0.5))
+      .hover((s) => s.bg(t.hover))
+      .on_hover((over, cx) => this.hover(a.address, over, cx))
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", () => this.menu(w))
+      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(w.name, this.room(inset + 102))))
+      .child(this.card(a, t))
+      .children(this.agentEnd(a, t, false, true))
+      .child(this.stateSlot(a, t));
+
+    return [this.tall(28 + size().row, line),
+      ...(this.tucked(a) ? [] : a.helpers.map((h) => this.tall(26 + size().row, this.helperRow(h, inset + STEP, t))))];
+  },
+
+  // A pressed space over space `w` (place `i`), or over its agents' rows: where it would land.
+  dragOver(i, w, cx) {
+    const source = spaces()[this.pressed];
+    const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
+
+    if (this.pressed !== null && (this.over !== over || this.overFolder !== null)) {
+      this.over = over;
+      this.overFolder = null;
+      cx.notify();
+    }
+  },
+
+  // The button let go on space `w`, or on its agents' rows.
+  dragEnd(i, w, folder, cx) {
+    const from = this.pressed;
+    const over = this.over;
+    this.pressed = null;
+    this.over = null;
+    // Dropped on a space: it goes to that place, and into that space's folder.
+
+    if (from !== null && over === i && from !== i) { this.drop(from, folder); run("space.move", { id: spaces()[from].id, index: i + 1 }); }
+
+    else if (from === i) run("space.select", { id: w.id });
+    cx.notify();
+  },
+
+  // The agent you are on. From a shell pane, the agents of that shell's tab.
+  lit(a) {
+    return a.focused || (a.tab === focused()?.tab && !this.ag.scoped.some((b) => b.focused));
+  },
+
+  // Dimmed: the filter would take this agent, but you are on it.
+  dim(a) {
+    return guest(a, this.off, outByAge(a, this.old, Date.now()));
+  },
+
+  // Called as the tab bar calls its tab (agentLabel); `crowded`: its tab holds
+  // more of the space's agents.
+  agentRow(a, inset, crowded, t) {
+    const label = agentLabel(a, crowded);
+    const more = a.pane_name && a.pane_name !== label ? a.pane_name : "";
+    const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
+
+    return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+      .when(this.lit(a), (el) => el.bg(t.hover))
+      .when(this.dim(a), (el) => el.opacity(0.5))
+      .hover((s) => s.bg(t.hover))
+      .on_hover((over, cx) => this.hover(a.address, over, cx))
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
+      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(label, this.room(used))))
+      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).truncate().text_size(11).text_color(t.dim).child(more)))
+      .child(this.card(a, t))
+      .children(this.agentEnd(a, t, false, true))
+      .child(this.stateSlot(a, t));
+  },
+
+  // A helper: a click goes to its pane when it has one, else peeks at it.
+  helperRow({ t: k, lines }, inset, t) {
+    const status = helperStatus(k, this.ag.listed);
+
+    return h_flex().id(`sub-${k.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(0).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => run(this.ag.listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .children(lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(this.stateSlot({ status }, t));
+  },
+};
