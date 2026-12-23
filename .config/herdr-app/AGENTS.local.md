@@ -6,6 +6,8 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
 
 ## Where things are
 
+- **After any change here, update the in-app help** (`mods/guide/docs/`). The
+  rule is in "Guide".
 - The shown layout is `layouts/buvis.json`, not `main`.
 - This folder is not a git repository. Its files are tracked in the bare
   dotfiles repo `~/.buvis` (work-tree `$HOME`, branch `master`). The agent
@@ -270,7 +272,11 @@ history of visited spaces, so the mod records it.
 `my-tabs`, Cmd-/ and Ctrl-Q `?`. The cheatsheet reads `keys.json` and the
 Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
 
-- When you add, remove or change a mod or its keys, update its guide.
+- **Update the help after every change** (the person, 2026-12-23). This covers
+  any change that the person can see or use: a mod, a key, a command, a layout,
+  a setting, a script, or how one of them behaves. Update the guide in the same
+  change, before you report it done. A new key also goes in the guide's "Quick
+  reference". If no guide text changes, say so in the report.
 - `node --test tests/guide.test.mjs` fails for a mod that no `covers` line names.
 - Do not name a guide `agents.md`: macOS reads it as `AGENTS.md`.
 
