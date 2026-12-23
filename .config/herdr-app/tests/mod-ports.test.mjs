@@ -705,6 +705,25 @@ test("the agent list takes two lines a row only while all of it fits", () => {
   assert.equal(list(12), 26);
 });
 
+test("a finished agent stays done while you are on it, and turns idle when you leave", () => {
+  const { view } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "idle", 1)]);
+  const look = (status, on) => {
+    data.agents = data.agents.map((a) => ({ ...a, status: a.address === "t1" ? status : a.status, focused: on === a.address }));
+    data.focused = { terminal: on };
+    view.render();
+    return view.ag.list.map((a) => a.status);
+  };
+  assert.deepEqual(look("idle", "t1"), ["done", "idle"]);
+  assert.deepEqual(look("idle", "t1"), ["done", "idle"]);
+  assert.deepEqual(look("idle", "t2"), ["idle", "idle"]);
+  assert.deepEqual(look("idle", "t1"), ["idle", "idle"]);
+  // A new prompt ends it too.
+  look("done", "t2");
+  assert.deepEqual(look("idle", "t1")[0], "done");
+  assert.deepEqual(look("working", "t1")[0], "working");
+  assert.deepEqual(look("idle", "t1")[0], "idle");
+});
+
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];

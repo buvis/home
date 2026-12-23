@@ -337,6 +337,9 @@ export default class Spaces extends View {
     this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
     this.old = ["hide", "only"].find((m) => m === localStorage.getItem("agents.old")) ?? ""; // the clock filter, see outByAge
+    // Finished agents you are on stay "done" until you leave (see agentState).
+    this.reading = new Set();
+    this.was = new Map();
     this.noChips = localStorage.getItem("agents.filters") === "hidden"; // the filter row is put away; its filters still apply
     this.typed = ""; // the search box's text
     this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
@@ -854,6 +857,14 @@ export default class Spaces extends View {
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
     const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
+    // Herdr calls a finished agent idle the moment you look at it. Here it stays
+    // done while you are on it: leaving makes it idle, a new prompt makes it working.
+    for (const a of raw) {
+      const on = a.status === "idle" && front.has(a.address) && (this.was.get(a.address) === "done" || this.reading.has(a.address));
+      if (on) this.reading.add(a.address);
+      else this.reading.delete(a.address);
+    }
+    this.was = listed;
     const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
       const mine = kids.get(a.address), own = a.status === "blocked" || a.status === "done";
       // Its helpers with a pane that need you (only such a helper is "done": finished,
@@ -865,6 +876,7 @@ export default class Spaces extends View {
 
       return {
         ...a,
+        status: this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
         // Work again ends the wait (the mark comes off below).
         waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
