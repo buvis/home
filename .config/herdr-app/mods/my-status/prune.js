@@ -1,24 +1,33 @@
-// Agent alerts ("needs you", "finished") of closed sessions leave the log.
+// Stale agent alerts leave the log: every alert of a closed session, and
+// "needs you" (level error) once the agent is no longer blocked.
 // Only agent.focus entries: for other entries the source can be only what had
 // the focus when they were posted.
+const source = (a) => (a.action?.name === "agent.focus" ? a.action.args?.terminal : null);
 
-// The alert's terminal when its session looks closed, else null. A machine
-// that is loading or offline lists no agents, so its alerts stay.
-function closed(alert, live, ready) {
-  const terminal = alert.action?.name === "agent.focus" ? alert.action.args?.terminal : null;
-  if (!terminal || live.has(terminal)) return null;
+// A machine that is loading or offline lists no agents, so its alerts stay.
+function stale(alert, terminal, status, ready) {
+  if (status.has(terminal)) return alert.level === "error" && status.get(terminal) !== "blocked";
   const slash = terminal.indexOf("/");
-  return ready.has(slash < 0 ? null : terminal.slice(0, slash)) ? terminal : null;
+  return ready.has(slash < 0 ? null : terminal.slice(0, slash));
 }
 
-// A terminal must be closed on two sweeps in a row (`before` = the last one's
-// result), so a status that is late after a restart does not empty the log.
-export function prune(list, live, ready, before) {
+// `status` maps each live agent's terminal to its status; `list` is newest
+// first. A terminal must be stale on two sweeps in a row (`before` = the last
+// one's result), so a status that is late after a restart does not empty the
+// log. An older "needs you" of the same terminal goes at once.
+export function prune(list, status, ready, before) {
   const gone = new Set();
+  const asked = new Set();
   const kept = list.filter((a) => {
-    const terminal = closed(a, live, ready);
-    if (terminal) gone.add(terminal);
-    return !terminal || !before.has(terminal);
+    const terminal = source(a);
+    if (!terminal) return true;
+    if (a.level === "error") {
+      if (asked.has(terminal)) return false;
+      asked.add(terminal);
+    }
+    if (!stale(a, terminal, status, ready)) return true;
+    gone.add(terminal);
+    return !before.has(terminal);
   });
   return { kept, gone };
 }

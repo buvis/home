@@ -23,9 +23,9 @@ export default class WorkspaceStatus extends View {
   sweep() {
     const list = shared("alerts.log") ?? [];
     // terminals() also has helpers without a pane, which agents() can leave out.
-    const live = new Set([...agents(), ...terminals().filter((t) => t.status)].map((a) => a.address));
+    const status = new Map([...terminals().filter((t) => t.status), ...agents()].map((a) => [a.address, a.status]));
     const ready = new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name));
-    const { kept, gone } = prune(list, live, ready, this.gone);
+    const { kept, gone } = prune(list, status, ready, this.gone);
     this.gone = gone;
     if (kept.length < list.length) setShared("alerts.log", kept);
   }
