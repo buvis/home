@@ -2,7 +2,7 @@
 """wicket: the small door into Herdr, for a phone-sized terminal.
 
 Shows the agents as Herdr's sidebar does (folders or states, filters, focus,
-pins), opens one with `hc attach` (ctrl+\\ comes back here), starts an agent or a
+pins), opens one with `hc attach` (ctrl+\\ comes back here, ctrl+q on a phone), starts an agent or a
 shell as a Herdr tab, and hands pending requests to `~/bin/warrant approve`.
 Every step works from a phone's arrow keys, Enter, Tab and Esc.
 
@@ -26,6 +26,8 @@ import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
+from functools import cache
+from itertools import groupby
 from pathlib import Path
 from typing import NamedTuple
 
@@ -43,12 +45,15 @@ FOLDERS_MAX = 100  # and as many rules in each: more would only slow the list
 # The sidebar's folders. Agents can write both files, so they are read as data and checked.
 FOLDERS = HOME / ".config/herdr-space-folders.json"
 VIEW = HOME / ".local/state/wicket.json"
+KEEP_AFTER_SEC = 3
 OLD_MS = 4 * 3600 * 1000  # the sidebar's clock filter
 PHONE_COLUMNS = 70
+# hc's settings for a phone: only its detach_key, ctrl+q. A phone has "\\" on another keyboard page.
+PHONE_CONFIG = HOME / ".config/wicket"
 CALL_TIMEOUT_SEC = 20
 # run-agent lets an agent write its folder. These hold the PIN's guards and wicket's own tools.
 GUARDS = (HOME / "bin", HOME / ".config/seatbelt", HOME / ".config/warrant")
-TOOLS = HOME / ".local/bin"
+TOOLS = (HOME / ".local/bin", HOME / ".local/share/mise", PHONE_CONFIG)
 
 # Herdr's launcher does not expand aliases: a bare `claude` would run without the
 # sandbox. Same commands as ~/.config/herdr-app/programs.json and the bash aliases;
@@ -136,6 +141,11 @@ def is_listed(terminal: dict, own: str | None) -> bool:
     return not is_helper or kind(terminal) == "blocked"
 
 
+def short(space: str) -> str:
+    """Without the branch type that a worktree's name starts with."""
+    return re.sub(r"^(feature|bugfix|hotfix|release|support)-", "", space)
+
+
 def label(terminal: dict, width: int, in_space: bool = False, crowded: bool = False) -> str:
     """`space / tab`, the space cut first; a tab without a name goes by its terminal's title.
 
@@ -152,8 +162,7 @@ def label(terminal: dict, width: int, in_space: bool = False, crowded: bool = Fa
     if in_space:
         return clip(title if by_title else tab, width)
     tail = f" · {title}" if by_title else f" / {tab}"
-    space = re.sub(r"^(feature|bugfix|hotfix|release|support)-", "", space)
-    space = clip(space, max(width - len(tail), width // 2))
+    space = clip(short(space), max(width - len(tail), width // 2))
     return clip(space + tail, width)
 
 
@@ -175,6 +184,12 @@ def row(
     room = width - 4 - len(when) - (2 if pin else 0)
     name = label(terminal, room, in_space, crowded)
     return f" {MARKS[kind(terminal)]} {pin}{name:<{room}} {when}"
+
+
+def beside(shown: str, width: int, *words: str) -> str:
+    """Words to search by, past the edge of the screen."""
+    plain = re.sub(r"\033\[[0-9;]*m", "", shown)
+    return shown + " " * (max(width - len(plain), 0) + 4) + " ".join(words)
 
 
 def read_bytes(path: Path, limit: int = FILE_MAX_BYTES) -> bytes:
@@ -205,34 +220,34 @@ def pending(spool: Path, now: float) -> list[dict]:
 
 
 def is_guarded(folder: Path) -> bool:
-    """An agent started here could rewrite what stands between it and the PIN."""
-    if any(folder == g or g in folder.parents or folder in g.parents for g in GUARDS):
+    """An agent started here could rewrite what stands between it and the PIN.
+
+    Compares the folders themselves: ~/BIN and /System/Volumes/Data/... are other names of ~/bin.
+    """
+    def same(path: Path) -> object:
+        try:
+            facts = os.stat(path)
+        except OSError:  # missing or closed to us: its name is all there is
+            return path
+        return facts.st_dev, facts.st_ino
+
+    try:
+        folder = Path(os.path.realpath(folder))
+        os.stat(folder)
+    except (OSError, ValueError):
         return True
-    return folder == TOOLS or TOOLS in folder.parents
+    inside = {same(p) for p in (folder, *folder.parents)}
+    above = {same(p) for g in GUARDS for p in g.parents}
+    return same(folder) in above or any(same(g) in inside for g in (*GUARDS, *TOOLS))
 
 
-def places(spaces: list[dict], terminals: list[dict], repos: list[Path]) -> list[dict]:
-    """Where a tab can go: this Mac's open spaces, last used first, then repos with no space."""
-    by_address = {t["address"]: t for t in terminals}
-    found = []
-    for space in spaces:
-        if space.get("machine"):
-            continue
-        held = held_by(space, by_address)
-        if held:
-            folder = live_folder(held[0])
-            used = max(changed_ms(t) for t in held)
-            found.append(
-                {"name": space["name"], "space": space["id"], "folder": folder, "used": used}
-            )
-    found.sort(key=lambda p: -p["used"])
-    taken = {p["folder"] for p in found}
-    new = [
-        {"name": f"{r.parent.name}/{r.name}", "space": None, "folder": str(r)}
-        for r in sorted(repos)
-        if str(r) not in taken
-    ]
-    return [*found, {"name": "~", "space": None, "folder": str(HOME)}, *new]
+class Target(NamedTuple):
+    """Where a new session can go."""
+
+    name: str
+    space: str | None  # None: a new space
+    folder: str
+    keep: str = ""  # the sidebar folder of its worktrees, for a new space on a checkout
 
 
 # --- the sidebar's view ---
@@ -249,7 +264,7 @@ class View:
 
 
 class Focus(NamedTuple):
-    """A heading, and what "only this" shows: a folder, a space with its worktrees, or a state."""
+    """A heading, and what "only this" shows: a folder, a project with its worktrees, or a state."""
 
     by: str
     id: str
@@ -274,10 +289,19 @@ class Place(NamedTuple):
     id: str
     name: str
     folder: str  # "" for none
-    repo: str
-    automation: bool
+    project: str  # its repo; a space without one, or on a second checkout, is its own project
+    title: str  # the project's name
+    automation: bool = False
     linked: bool = False  # a worktree
+    root: str = ""  # the top of its checkout or worktree: where a new session starts
+    main: str = ""  # the repo's checkout, when no space is in it
+    used: float = 0
     rank: int = 0
+
+    @property
+    def target(self) -> Target:
+        name = short(self.name)
+        return Target(f"{self.title} › {name}" if self.linked else self.name, self.id, self.root)
 
 
 def load_view(path: Path) -> View:
@@ -295,18 +319,24 @@ def load_view(path: Path) -> View:
     return view if valid else View()
 
 
-def save_view(path: Path, view: View) -> None:
+def write_json(path: Path, body: dict) -> None:
     """Through a new file: writing to `path` would follow a link that an agent put there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(body)
+    file = tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False)
+    try:
+        with file:
+            file.write(text)
+        os.replace(file.name, path)
+    except OSError:
+        os.unlink(file.name)
+        raise
+
+
+def save_view(path: Path, view: View) -> None:
     body = {"by": view.by, "oldest": view.oldest, "off": sorted(view.off), "old": view.old}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as file:
-            json.dump(body, file)
-        try:
-            os.replace(file.name, path)
-        except OSError:
-            os.unlink(file.name)
-            raise
+        write_json(path, body)
     except OSError as exc:
         raise Failed(f"could not keep the filter: {exc}") from exc
 
@@ -333,6 +363,21 @@ def read_folders(path: Path) -> Folders:
     if all(f.id != AUTOMATIONS for f in found):
         found.insert(0, Folder(AUTOMATIONS, "Automations", ""))
     return Folders(found, texts(saved.get("of")), texts(saved.get("repos")))
+
+
+def keep_folder(path: Path, space: str, repo: str, folder: str) -> None:
+    """Puts a new space in a sidebar folder, as a click on the repo's heading does there.
+
+    The sidebar reads the file again within 15 seconds and takes it if `at` is newer than its own.
+    """
+    try:
+        saved = json.loads(read_bytes(path))
+        saved["of"] = {**saved["of"], space: folder}
+        saved["repos"] = {**saved["repos"], repo: folder}
+        saved["at"] = int(time.time() * 1000)
+        write_json(path, saved)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        pass  # the space is there; only its place in the sidebar follows the rules instead
 
 
 def reach(match: str, folder: str) -> int:
@@ -362,24 +407,27 @@ def folder_of(space: str, path: str, saved: Folders) -> str:
     return best.id if reach(best.match, path) else ""
 
 
-def repo_of(folder: Path) -> tuple[str, bool]:
-    """The repo's git folder, and whether `folder` is a worktree of it.
+class Repo(NamedTuple):
+    git: str = ""  # its git folder; a worktree has that of its checkout
+    linked: bool = False  # a worktree
+    top: str = ""
 
-    Read, not asked: `git` runs what a repo's config says, and agents can write that.
-    """
+
+def repo_of(folder: Path) -> Repo:
+    """Read, not asked: `git` runs what a repo's config says, and agents can write that."""
     for parent in (folder, *folder.parents):
         git = parent / ".git"
         if os.path.isdir(git):
-            return os.path.realpath(git), False
+            return Repo(os.path.realpath(git), False, str(parent))
         try:
             said = read_bytes(git, GIT_FILE_MAX_BYTES).decode()
             target = Path(os.path.realpath(parent / said.removeprefix("gitdir:").strip()))
         except (OSError, ValueError):
             continue
         if target.parent.name == "worktrees":
-            return str(target.parent.parent), True
-        return str(target), False
-    return "", False
+            return Repo(str(target.parent.parent), True, str(parent))
+        return Repo(str(target), False, str(parent))
+    return Repo()
 
 
 def list_spaces(terminals: list[dict]) -> list[dict]:
@@ -415,32 +463,77 @@ def settle(spaces: list[dict], terminals: list[dict], saved: Folders) -> list[Pl
     Worktrees without a checkout space stay together, in the folder kept for their repo.
     """
     by_address = {t["address"]: t for t in terminals}
-    facts = []
+    facts: list[tuple[dict, list[dict], str, Repo, bool]] = []
     for space in spaces:
         held = [] if space.get("machine") else held_by(space, by_address)
         if held:
             path = live_folder(held[0])
             automation = any("automation" in (t.get("labels") or {}) for t in held)
-            facts.append((space, path, *repo_of(Path(path)), automation))
+            facts.append((space, held, path, repo_of(Path(path)), automation))
     leads: dict[str, int] = {}  # repo -> the checkout's place, else its first worktree's
     for linked_too in (False, True):
-        for i, (_, _, repo, linked, automation) in enumerate(facts):
-            if repo and not automation and linked is linked_too:
-                leads.setdefault(repo, i)
+        for i, (_, _, _, repo, automation) in enumerate(facts):
+            if repo.git and not automation and repo.linked is linked_too:
+                leads.setdefault(repo.git, i)
     found = []
-    for i, (space, path, repo, linked, automation) in enumerate(facts):
-        lead = leads[repo] if linked and not automation else i
-        first = facts[lead]
+    for i, (space, held, path, repo, automation) in enumerate(facts):
+        lead = leads[repo.git] if repo.linked and not automation else i
+        first, _, first_path, first_repo, _ = facts[lead]
+        orphan = first_repo.linked and not automation
         if automation:
             folder = AUTOMATIONS
-        elif first[3] and saved.repos.get(repo) in ("", *(f.id for f in saved.list)):
-            folder = saved.repos[repo]
+        elif orphan and saved.repos.get(repo.git) in ("", *(f.id for f in saved.list)):
+            folder = saved.repos[repo.git]
         else:
-            folder = folder_of(first[0]["id"], first[1], saved)
-        place = Place(space["id"], clean(space["name"]), folder, repo, automation, linked)
-        found.append(((lead, linked, i), place))
+            folder = folder_of(first["id"], first_path, saved)
+        git = Path(repo.git)
+        main = str(git.parent) if orphan and git.name == ".git" else ""
+        # The first terminal can be outside the repo that the space is for.
+        root = repo.top or next(filter(None, (repo_of(Path(live_folder(t))).top for t in held)), path)
+        place = Place(
+            id=space["id"],
+            name=clean(space["name"]),
+            folder=folder,
+            project=f"repo {repo.git}" if not automation and leads.get(repo.git) == lead else space["id"],
+            title=clean(Path(main).name if main else git.stem if orphan else first["name"]),
+            automation=automation,
+            linked=repo.linked and not automation,
+            root=root,
+            main=main,
+            used=max(changed_ms(t) for t in held),
+        )
+        found.append(((lead, repo.linked, i), place))
     found.sort(key=lambda f: f[0])
     return [place._replace(rank=n) for n, (_, place) in enumerate(found)]
+
+
+def in_focus(place: Place | None, focus: Focus) -> bool:
+    if focus.by == "folder":
+        return (place.folder if place else "") == focus.id
+    return place is not None and place.project == focus.id
+
+
+def targets(places: list[Place], focus: Focus | None, repos: list[Path]) -> list[Target]:
+    """In a focus its checkouts and worktrees; else all spaces, last used first, then the repos."""
+    if focus and focus.by != "state":
+        found: list[Target] = []
+        for place in places:
+            if in_focus(place, focus) and not place.automation:
+                checkout = Target(place.title, None, place.main, place.folder)
+                if place.main and checkout not in found:
+                    found.append(checkout)
+                found.append(place.target)
+        if found:
+            return found
+    recent = sorted((p for p in places if not p.automation), key=lambda p: -p.used)
+    taken = {p.root for p in recent}
+    kept = {p.main: p.folder for p in places if p.main}
+    new = [
+        Target(f"{r.parent.name}/{r.name}", None, str(r), kept.get(str(r), ""))
+        for r in sorted(repos)
+        if str(r) not in taken
+    ]
+    return [*(p.target for p in recent), Target("~", None, str(HOME)), *new]
 
 
 class Item(NamedTuple):
@@ -472,27 +565,17 @@ def list_items(
     return [Item(t, by_id.get(home(t["address"]))) for t in terminals if is_listed(t, own)]
 
 
-def narrow(items: list[Item], places: list[Place], focus: Focus | None) -> list[Item]:
+def narrow(items: list[Item], focus: Focus | None) -> list[Item]:
     if focus is None:
         return items
     if focus.by == "state":
         return [i for i in items if kind(i.terminal) == focus.id]
-    if focus.by == "folder":
-        return [i for i in items if i.folder == focus.id]
-    if not focus.id:
-        return [i for i in items if i.place is None]
-    space = next(p for p in places if p.id == focus.id)
-    together = {space.id}
-    if space.repo and not space.automation:
-        repo = [p for p in places if p.repo == space.repo and not p.automation]
-        checkout = next((p for p in repo if not p.linked), space) if space.linked else space
-        together |= {checkout.id, *(p.id for p in repo if p.linked)}
-    return [i for i in items if i.place and i.place.id in together]
+    return [i for i in items if in_focus(i.place, focus)]
 
 
 def is_tucked(item: Item, focus: Focus | None) -> bool:
     """The scheduler's runs show only when you focus on them, as in the sidebar."""
-    picked = focus is not None and (focus.by == "space" or focus.id == AUTOMATIONS)
+    picked = focus is not None and (focus.by == "project" or focus.id == AUTOMATIONS)
     return item.place is not None and item.place.automation and not picked
 
 
@@ -511,54 +594,62 @@ def is_shown(item: Item, view: View, focus: Focus | None, now: float, keep: obje
     return state == "blocked" or not is_tucked(item, focus)
 
 
-def headings(
-    view: View, focus: Focus | None, folders: Folders, places: list[Place]
-) -> list[Focus]:
-    if view.by == "state":
-        return [Focus("state", s, s.capitalize()) for s in STATES]
-    if focus and focus.id == AUTOMATIONS:  # each run has a space of its own: no heading for each
-        return [focus]
-    if focus and focus.by in ("folder", "space"):
-        return [Focus("space", p.id, p.name) for p in places] + [Focus("space", "", "Other")]
-    return [Focus("folder", f.id, f.name) for f in folders.list] + [Focus("folder", "", "Other")]
-
-
-def under(item: Item, heading: Focus) -> bool:
-    if heading.by == "state":
-        return kind(item.terminal) == heading.id
-    if heading.by == "folder":
-        return item.folder == heading.id
-    return (item.place.id if item.place else "") == heading.id
-
-
 def list_rows(
-    scoped: list[Item], shown: list[Item], heads: list[Focus], view: View, width: int, now: float
+    scoped: list[Item],
+    shown: list[Item],
+    view: View,
+    focus: Focus | None,
+    folders: Folders,
+    width: int,
+    now: float,
 ) -> list[tuple[object, str]]:
-    """Each heading with something under it, then its agents."""
-    def tab(terminal: dict) -> object:
-        return (terminal.get("labels") or {}).get("herdr.tab")
+    """States, or folders with their projects; under each heading its agents."""
+    def tab(item: Item) -> object:
+        return (item.terminal.get("labels") or {}).get("herdr.tab")
 
-    in_tab = Counter(tab(i.terminal) for i in shown)
+    in_tab = Counter(tab(i) for i in shown)
+    names = {f.id: f.name for f in folders.list}
+
+    def agents(group: list[Item], in_project: bool) -> list[tuple[object, str]]:
+        rows = []
+        for item in group:
+            place, crowded = item.place, bool(tab(item)) and in_tab[tab(item)] > 1
+            in_space = in_project and not place.linked
+            text = row(item.terminal, width - in_project, now, in_space, crowded)
+            words = [names.get(item.folder, ""), kind(item.terminal)]
+            words += [place.title, place.name] if place else []
+            words += ["pinned"] if is_pinned(item.terminal) else []
+            rows.append((item.terminal["address"], beside(" " * in_project + text, width, *words)))
+        return rows
+
+    def heading(focus: Focus, look: str, note: str = "") -> tuple[object, str]:
+        return focus, f"\033[{look}m{clip(focus.name, width - 14)}\033[0m \033[2m{note}\033[0m"
+
+    shown = sorted(shown, key=lambda i: age_key(i.terminal, view.oldest))
     rows: list[tuple[object, str]] = []
-    for head in heads:
-        mine = [i for i in shown if under(i, head)]
-        mine.sort(key=lambda i: age_key(i.terminal, view.oldest))
-        if head.by == "folder":  # a space's agents stay together
-            mine.sort(key=lambda i: i.place.rank if i.place else float("inf"))
-        note = f"{len(mine)}"
-        runs = []
-        if head.id == AUTOMATIONS:  # one line in the sidebar too: its runs show in its focus
-            runs = [i.terminal for i in scoped if i.place and i.place.automation]
-            new = sum(kind(t) in ("blocked", "done") for t in runs)
-            note = f"{new} new of {len(runs)}" if runs else note
+    if view.by == "state":
+        for state in STATES:
+            mine = [i for i in shown if kind(i.terminal) == state]
+            if mine:
+                rows.append(heading(Focus("state", state, state.capitalize()), "1;36", str(len(mine))))
+                rows += agents(mine, False)
+        return rows
+    for folder in (*folders.list, Folder("", "Other", "")):
+        mine = [i for i in shown if i.folder == folder.id]
+        runs = [i for i in scoped if i.place and i.place.automation and i.folder == folder.id]
         if not mine and not runs:
             continue
-        rows.append((head, f"\033[1;36m{clip(head.name, width - 14)}\033[0m \033[2m{note}\033[0m"))
-        in_space = head.by == "space" and bool(head.id)
-        rows += [
-            (t["address"], row(t, width, now, in_space, bool(tab(t)) and in_tab[tab(t)] > 1))
-            for t in (i.terminal for i in mine)
-        ]
+        if not focus or focus.by == "state" or folder.id == AUTOMATIONS:
+            new = sum(kind(i.terminal) in ("blocked", "done") for i in runs)
+            note = f"{new} new of {len(runs)}" if runs else str(len(mine))
+            rows.append(heading(Focus("folder", folder.id, folder.name), "1;36", note))
+        flat = [i for i in mine if i.place is None or i.place.automation]  # a run has no project
+        rows += agents(flat, False)
+        placed = sorted((i for i in mine if i not in flat), key=lambda i: i.place.rank)
+        for (project, title), group in groupby(placed, key=lambda i: (i.place.project, i.place.title)):
+            value, text = heading(Focus("project", project, title), "1")
+            rows.append((value, beside(f" {text}", width, folder.name)))
+            rows += agents(list(group), True)
     return rows
 
 
@@ -613,6 +704,24 @@ def list_terminals() -> list[dict]:
     raise Failed("hc: the core gave no answer")
 
 
+def is_phone(env: dict[str, str], columns: int) -> bool:
+    """A login from a phone. This Mac's sshd drops Moshi's own mark, so a narrow screen counts too."""
+    if env.get("HC_TERMINAL_ID") or env.get("TMUX") or not env.get("SSH_CONNECTION"):
+        return False
+    return bool(env.get("MOSHI_CLIENT")) or columns < PHONE_COLUMNS
+
+
+@cache
+def on_phone() -> bool:
+    """Asked once: turning the phone must not change the keys that the list shows."""
+    return is_phone(dict(os.environ), shutil.get_terminal_size().columns)
+
+
+def leave_key() -> str:
+    phone = on_phone() and (PHONE_CONFIG / "herdr-core/config.toml").is_file()
+    return "ctrl+q" if phone else "ctrl+\\"
+
+
 class Answer(NamedTuple):
     value: object  # None: nothing matched what was typed
     key: str  # the key of `keys` that ended it, "" for Enter
@@ -631,11 +740,13 @@ def ask(
     lines = "\n".join(f"{i}\t{text}" for i, (_, text) in enumerate(rows))
     env = {k: v for k, v in os.environ.items() if not k.startswith("FZF_")}
     argv = [
-        FZF, "--ansi", "--no-sort", "--layout=reverse", "--info=inline-right",
+        FZF, "--ansi", "--no-sort", "--exact", "--ignore-case", "--no-hscroll", "--ellipsis=", "--layout=reverse", "--info=inline-right",
         "--delimiter=\t", "--with-nth=2..", f"--prompt={prompt} ", f"--header={header}",
         "--gutter= ", "--pointer=›", "--no-scrollbar", "--bind=left-click:accept",
-        "--bind=esc:cancel", "--print-query", f"--query={query}",
+        "--bind=esc:cancel", "--bind=ctrl-q:ignore", "--print-query", f"--query={query}",
         *([f"--expect={','.join(keys)}"] if keys else []),
+        # A wheel moves the row you are on; under a finger that goes the wrong way.
+        *(["--bind=scroll-up:down,scroll-down:up"] if on_phone() else []),
     ]
     start = next((i for i, (value, _) in enumerate(rows) if at is not None and value == at), 0)
     if start and not query:
@@ -670,8 +781,11 @@ def pick(
 
 
 def attach(address: str) -> None:
-    code = subprocess.run([HC, "attach", address], check=False).returncode
-    if code:  # ctrl+\\ and a program that ends both give 0
+    env = dict(os.environ)
+    if leave_key() == "ctrl+q":
+        env["XDG_CONFIG_HOME"] = str(PHONE_CONFIG)
+    code = subprocess.run([HC, "attach", address], env=env, check=False).returncode
+    if code:  # leaving it and a program that ends both give 0
         raise Failed(f"hc attach {address}: exit {code}")
     # You have just looked at it. Herdr's screens share this mark, so it stops asking there too.
     try:
@@ -682,33 +796,47 @@ def attach(address: str) -> None:
         pass  # it ended while you were there: nothing left to mark
 
 
-def start(terminals: list[dict]) -> None:
-    spaces = call([HERDR, "ls"])["spaces"]
-    repos = [p.parent for p in REPOS.glob("*/*/.git")]
-    options = places(spaces, terminals, repos)
+def start(options: list[Target]) -> str | None:
+    """A new tab or space, opened here. Gives its address. One option needs no question."""
     width = shutil.get_terminal_size().columns - 4
-    rows = [
-        (str(i), clip(clean(p["name"]) if p["space"] else f"+ {clean(p['name'])}", width))
-        for i, p in enumerate(options)
-    ]
-    chosen = pick(rows, "where", "+ makes a new space")
-    if chosen is None:
-        return
-    place = options[int(chosen)]
+    rows = [(o, clip(clean(o.name) if o.space else f"+ {clean(o.name)}", width)) for o in options]
+    place = options[0] if len(options) == 1 else pick(rows, "where", "+ makes a new space")
+    if place is None:
+        return None
     # An agent decides where its terminal is, so show the real folder, not only the space's name.
-    folder = Path(place["folder"]).resolve()
+    folder = Path(os.path.realpath(place.folder))
     programs = [] if is_guarded(folder) else list(PROGRAMS)
     note = "" if programs else "\nshell only: an agent here could change warrant"
-    program = pick([(p, p) for p in ("shell", *programs)], "run", clean(folder) + note)
+    where = clean(folder).replace(str(HOME), "~", 1)
+    where = where if len(where) <= width else "…" + where[1 - width :]  # its end tells the most
+    program = pick([(p, p) for p in ("shell", *programs)], "run", where + note)
     if program is None:
-        return
-    command = "tab.new" if place["space"] else "space.new"
-    argv = [HERDR, "do", command, "--folder", str(folder), "--focus", "false"]
-    if place["space"]:
-        argv += ["--space", place["space"]]
+        return None
+    if program != "shell" and is_guarded(folder):  # it can have changed while you chose
+        raise Failed(f"{where}: an agent here could change warrant")
+    argv = [HERDR, "do", "tab.new" if place.space else "space.new"]
+    argv += ["--folder", str(folder), "--focus", "false"]
+    if place.space:
+        argv += ["--space", place.space]
     if program != "shell":
         argv += ["--argv", json.dumps(PROGRAMS[program])]
-    attach(call(argv)["terminal"])
+    made = call(argv)
+    if place.space is None and place.keep:
+        # Later: at once, the sidebar would write its own idea of the new space's folder over it.
+        repo = str(folder / ".git")
+        later = threading.Timer(KEEP_AFTER_SEC, keep_folder, (FOLDERS, made["space"], repo, place.keep))
+        later.start()
+        try:
+            attach(made["terminal"])
+        finally:
+            later.join()
+    else:
+        attach(made["terminal"])
+    return made["terminal"]
+
+
+def find_repos() -> list[Path]:
+    return [p.parent for p in REPOS.glob("*/*/.git")]
 
 
 def approve() -> None:
@@ -770,13 +898,14 @@ def set_filters(view: View, items: list[Item], now: float) -> tuple[View, Focus 
             problem = f"\n{exc}"
 
 
-def act_on(item: Item, folders: Folders, focus: Focus | None) -> Focus | None:
-    """What a right-click and the focus buttons do in the sidebar. Gives the focus to go on with."""
+def act_on(item: Item, folders: Folders) -> object:
+    """An agent's menu: "new", the focus to go on with, or None."""
     terminal, place = item.terminal, item.place
     pinned = is_pinned(terminal)
     rows: list[tuple[object, str]] = [("pin", "Unpin" if pinned else "Pin: always in the list")]
     if place:
-        rows.append((Focus("space", place.id, place.name), f"Only space {place.name}"))
+        rows.append(("new", f"New session or shell in {short(place.name)}"))
+        rows.append((Focus("project", place.project, place.title), f"Only project {place.title}"))
         folder = next((f for f in folders.list if f.id == place.folder), None)
         if folder:
             rows.append((Focus("folder", folder.id, folder.name), f"Only folder {folder.name}"))
@@ -784,14 +913,16 @@ def act_on(item: Item, folders: Folders, focus: Focus | None) -> Focus | None:
     chosen = pick(rows, "do", label(terminal, width))
     if chosen == "pin":
         call([HC, "label", terminal["address"], f"herdr.pinned={'' if pinned else '1'}"])
-    return chosen if isinstance(chosen, Focus) else focus
+        return None
+    return chosen
 
 
-def is_phone(env: dict[str, str], columns: int) -> bool:
-    """A login from a phone. This Mac's sshd drops Moshi's own mark, so a narrow screen counts too."""
-    if env.get("HC_TERMINAL_ID") or env.get("TMUX") or not env.get("SSH_CONNECTION"):
-        return False
-    return bool(env.get("MOSHI_CLIENT")) or columns < PHONE_COLUMNS
+def act_on_heading(heading: Focus, focus: Focus | None) -> object:
+    """The same for a heading; the focus it is in already stands for "show all"."""
+    if heading.by == "state" or not heading.id or heading.id == AUTOMATIONS:
+        return heading
+    only = "Show all" if heading == focus else "Only this"
+    return pick([("new", "New session or shell here"), (heading, only)], "do", heading.name)
 
 
 def show(view: View) -> int:
@@ -803,24 +934,27 @@ def show(view: View) -> int:
             terminals, folders = list_terminals(), read_folders(FOLDERS)
             spaces = list_spaces(terminals)
             places = settle(spaces, terminals, folders)
-            ids = {"", *(p.id for p in places), *(f.id for f in folders.list), *STATES}
-            if focus and focus.id not in ids:  # its last terminal ended
+            if focus and focus.by == "project":  # gone with its last terminal, or with a new name
+                named = (Focus("project", p.project, p.title) for p in places)
+                focus = next((f for f in named if f.id == focus.id), None)
+            elif focus and focus.id not in {"", *(f.id for f in folders.list), *STATES}:
                 focus = None
             now, width = time.time(), shutil.get_terminal_size().columns - 4
             items = list_items(terminals, spaces, places, os.environ.get("HC_TERMINAL_ID"))
-            scoped = narrow(items, places, focus)
+            scoped = narrow(items, focus)
             shown = [i for i in scoped if everything or is_shown(i, view, focus, now, last)]
             count = len(pending(SPOOL, now))
             hidden = hidden_note(scoped, shown, focus)
             notes = [
-                "Tab: filter · →: pin, focus · ctrl+\\: leave",
+                f"Tab: filter · →: more · {leave_key()}: back here",
                 f"Only {focus.name} · Esc: show all" if focus else "",
                 f"hidden: {hidden}" if hidden else "",
             ]
+            here = f" in {focus.name}" if focus and focus.by != "state" and focus.id else ""
             rows = [
-                ("new", "+ New session or shell"),
+                ("new", clip(f"+ New session or shell{here}", width)),
                 ("warrant", f"\033[1;31m! Warrant ({count})\033[0m" if count else "  Warrant"),
-                *list_rows(scoped, shown, headings(view, focus, folders, places), view, width, now),
+                *list_rows(scoped, shown, view, focus, folders, width, now),
             ]
             header = "\n".join(clip(n, width) for n in notes if n)
             listed = [value for value, _ in rows]
@@ -846,19 +980,32 @@ def show(view: View) -> int:
                 if answer.key == "right":  # it has no menu, and must not open these by mistake
                     last = answer.value
                 elif answer.value == "new":
-                    start(terminals)
+                    last = start(targets(places, focus, find_repos())) or last
                 else:
                     approve()
-            elif isinstance(answer.value, Focus):
-                last, focus = None, (None if answer.value == focus else answer.value)
-                everything = False
             else:
-                last, everything = answer.value, False
-                if answer.key == "right":
-                    item = next(i for i in items if i.terminal["address"] == last)
-                    focus = act_on(item, folders, focus)
+                # A heading or an agent: Enter opens it, the right arrow asks what to do with it.
+                chosen, everything = answer.value, False
+                place = None
+                if isinstance(chosen, Focus):
+                    inside = chosen
+                    if answer.key == "right":
+                        last = inside
+                        chosen = act_on_heading(inside, focus)
+                    if chosen == "new":
+                        last = start(targets(places, inside, find_repos())) or last
                 else:
-                    attach(last)
+                    last = chosen
+                    if answer.key == "right":
+                        item = next(i for i in items if i.terminal["address"] == last)
+                        place, chosen = item.place, act_on(item, folders)
+                    else:
+                        attach(last)
+                    if chosen == "new":
+                        last = start([place.target]) or last
+                if isinstance(chosen, Focus):
+                    last = last if place else None
+                    focus = None if chosen == focus and place is None else chosen
         except Failed as exc:
             print(f"wicket: {exc}", file=sys.stderr)
             input("Enter: try again, ctrl+c: quit ")
@@ -868,9 +1015,7 @@ def main(args: list[str]) -> int:
     if args not in ([], ["--if-phone"]):
         print("usage: wicket [--if-phone]", file=sys.stderr)
         return 2
-    if args and not (
-        sys.stdin.isatty() and is_phone(dict(os.environ), shutil.get_terminal_size().columns)
-    ):
+    if args and not (sys.stdin.isatty() and on_phone()):
         return 0
     if not sys.stdin.isatty():
         print("wicket: needs a terminal", file=sys.stderr)

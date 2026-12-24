@@ -287,6 +287,16 @@ does not have our order, filters or keys.
   wicket too. It reads `.git` files itself and never runs `git`, because a
   repo's config can run commands and wicket is outside the sandbox. Its filter
   is its own (`~/.local/state/wicket.json`), pins are Herdr's.
+- Under a folder it groups by project: a checkout space with its worktrees
+  (asked 2026-12-24). A new session starts at the top of the checkout or
+  worktree, so that the person need not `cd` on the phone.
+- On a phone login it swaps fzf's wheel direction (the person, 2026-12-24:
+  reversed). A row's search words (project, folder, state) are past the right
+  edge of the screen.
+- On a phone login Ctrl-Q leaves an agent, not Ctrl-\ (the person, 2026-12-24:
+  Ctrl-\ did nothing on the iPhone). wicket gives `hc attach` its own settings
+  for that, `~/.config/wicket/herdr-core/config.toml` (`detach_key`). A desktop
+  keeps Ctrl-\, because Ctrl-Q opens `mods/prefix` there.
 - It must work without taps: Moshi's docs say a tap does nothing by default.
   Moshi's key bar has Ctrl, Esc, Tab and the arrows.
 - The last block of `~/.bash_profile` starts it (`--if-phone`) for a login over

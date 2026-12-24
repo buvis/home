@@ -1,0 +1,3 @@
+# herdr-core's settings while ~/bin/wicket shows a terminal on a phone (XDG_CONFIG_HOME).
+# The default, ctrl+\, needs the symbols page of a phone's keyboard.
+detach_key = "ctrl+q"

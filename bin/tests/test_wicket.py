@@ -53,7 +53,7 @@ def terminal(
 def item(
     address: str, state: str | None = None, folder: str = "", space: str = "s", **more: object
 ) -> object:
-    place = wicket.Place(space, space, folder, "", folder == wicket.AUTOMATIONS)
+    place = wicket.Place(space, space, folder, space, space, folder == wicket.AUTOMATIONS)
     return wicket.Item(terminal(address, state, **more), place)
 
 
@@ -81,7 +81,7 @@ class Kind(unittest.TestCase):
 
     def test_a_blocked_helper_is_in_the_space_of_its_parent(self) -> None:
         helper = {**terminal("h", "blocked", parent="t1"), "labels": {}}
-        place = wicket.Place("s1", "s1", "f", "", False)
+        place = wicket.Place("s1", "s1", "f", "s1", "s1")
         found = wicket.list_items([terminal("t1"), helper], [space("s1", "t1")], [place], None)
         self.assertEqual([i.place for i in found], [place, place])
 
@@ -127,26 +127,13 @@ class Filter(unittest.TestCase):
         items = [item("a", "working"), item("b"), item("c"), item("r", "idle", "automations")]
         self.assertEqual(wicket.hidden_note(items, [], None), "1 working, 2 shell, 1 runs")
 
-    def test_focus_on_a_space_takes_the_worktrees_of_its_repo(self) -> None:
-        places = [
-            wicket.Place("main", "gems", "f", "/r/.git", False),
-            wicket.Place("tree", "fix", "f", "/r/.git", False, True),
-            wicket.Place("main2", "gems 2", "f", "/r/.git", False),
-            wicket.Place("else", "docs", "f", "/d/.git", False),
-        ]
-        items = [wicket.Item(terminal(p.id), p) for p in places]
-        for sid in ("main", "tree"):
-            with self.subTest(sid):
-                found = wicket.narrow(items, places, wicket.Focus("space", sid, sid))
-                self.assertEqual([i.terminal["address"] for i in found], ["main", "tree"])
-
     def test_focus_on_other_holds_the_terminals_without_a_space(self) -> None:
-        items = [wicket.Item(terminal("loose"), None), item("a", "idle")]
-        found = wicket.narrow(items, [], wicket.Focus("space", "", "Other"))
+        items = [wicket.Item(terminal("loose"), None), item("a", "idle", "f")]
+        found = wicket.narrow(items, wicket.Focus("folder", "", "Other"))
         self.assertEqual([i.terminal["address"] for i in found], ["loose"])
 
     def test_a_plain_space_dragged_to_automations_is_not_hidden(self) -> None:
-        plain = wicket.Item(terminal("a", "idle"), wicket.Place("s", "s", "automations", "", False))
+        plain = wicket.Item(terminal("a", "idle"), wicket.Place("s", "s", "automations", "s", "s"))
         self.assertEqual(self.shown(wicket.View(), plain), ["a"])
 
     def test_a_filter_that_cannot_be_kept_still_changes(self) -> None:
@@ -201,20 +188,56 @@ class Groups(unittest.TestCase):
         (self.root / name / ".git").write_text(f"gitdir: {self.root}/{of}/.git/worktrees/{name}\n")
         return str(self.root / name / "deep")
 
-    def settle(self, folders: dict[str, str], saved: object) -> list[tuple[str, str]]:
+    def settle(self, folders: dict[str, str], saved: object) -> list:
         terminals = [terminal(f"t-{sid}", cwd=cwd) for sid, cwd in folders.items()]
-        spaces = [space(sid, f"t-{sid}") for sid in folders]
-        return [(p.id, p.folder) for p in wicket.settle(spaces, terminals, saved)]
+        return wicket.settle([space(sid, f"t-{sid}") for sid in folders], terminals, saved)
 
-    def test_worktree_goes_behind_its_checkout_and_in_its_folder(self) -> None:
+    def test_a_project_holds_its_worktrees_in_the_folder_of_its_checkout(self) -> None:
         saved = wicket.Folders([wicket.Folder("f", "F", f"{self.root}/repo")], {}, {})
         found = self.settle(
             {"tree": self.worktree("tree", "repo"), "other": self.checkout("other"),
-             "main": self.checkout("repo")}, saved,
+             "main": self.checkout("repo"), "main2": f"{self.root}/repo"}, saved,
         )
-        self.assertEqual(found, [("other", ""), ("main", "f"), ("tree", "f")])
+        repo, other = (f"repo {self.root}/{name}/.git" for name in ("repo", "other"))
+        self.assertEqual(
+            [(p.id, p.folder, p.project) for p in found],
+            [("other", "", other), ("main", "f", repo), ("tree", "f", repo), ("main2", "f", "main2")],
+        )
 
-    def test_worktrees_without_a_checkout_stay_together_in_the_kept_folder(self) -> None:
+    def test_a_project_is_the_same_one_after_its_checkout_opens(self) -> None:
+        saved = wicket.Folders([wicket.Folder("f", "F", "")], {}, {})
+        tree, main = self.worktree("one", "repo"), self.checkout("repo")
+        before = self.settle({"one": tree}, saved)
+        after = self.settle({"one": tree, "main": main}, saved)
+        self.assertEqual({p.project for p in before}, {p.project for p in after})
+
+    def test_a_repo_with_only_an_automation_run_can_still_be_chosen(self) -> None:
+        repo = self.checkout("repo")
+        run = terminal("t1", cwd=repo, labels={"automation": "x"})
+        found = wicket.settle([space("run", "t1")], [run], wicket.Folders([wicket.Folder("f", "", "")], {}, {}))
+        self.assertIn(repo, [o.folder for o in wicket.targets(found, None, [Path(repo)])])
+
+    def test_a_new_checkout_space_is_kept_in_the_folder_of_its_worktrees(self) -> None:
+        path = self.root / "folders.json"
+        path.write_text(json.dumps({"list": [{"id": "f", "color": "x"}], "of": {"a": "g"}, "repos": {}, "at": 1}))
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="shell"),
+              mock.patch.object(wicket, "attach", autospec=True),
+              mock.patch.object(wicket, "FOLDERS", path), mock.patch.object(wicket, "KEEP_AFTER_SEC", 0),
+              mock.patch.object(wicket, "call", autospec=True, return_value={"terminal": "t7", "space": "s7"})):
+            wicket.start([wicket.Target("repo", None, str(self.root / "repo"), "f")])
+        saved = json.loads(path.read_text())
+        self.assertEqual(saved["of"], {"a": "g", "s7": "f"})
+        self.assertEqual(saved["repos"], {f"{self.root}/repo/.git": "f"})
+        self.assertEqual(saved["list"], [{"id": "f", "color": "x"}])
+        self.assertGreater(saved["at"], 1)
+        path.write_text(json.dumps({"list": [{"name": "\ud83d"}], "of": {}, "repos": {}}))
+        wicket.keep_folder(path, "s", "r", "f")
+        self.assertEqual(json.loads(path.read_text())["of"], {"s": "f"})
+        path.write_text("[]")
+        wicket.keep_folder(path, "s", "r", "f")
+        self.assertEqual(path.read_text(), "[]")
+
+    def test_worktrees_without_a_checkout_space_are_a_project_named_after_the_repo(self) -> None:
         saved = wicket.Folders(
             [wicket.Folder("f", "F", "")], {}, {f"{self.root}/repo/.git": "f"}
         )
@@ -222,7 +245,44 @@ class Groups(unittest.TestCase):
             {"one": self.worktree("one", "repo"), "other": self.checkout("other"),
              "two": self.worktree("two", "repo")}, saved,
         )
-        self.assertEqual(found, [("one", "f"), ("two", "f"), ("other", "")])
+        self.assertEqual([(p.id, p.folder, p.title) for p in found],
+                         [("one", "f", "repo"), ("two", "f", "repo"), ("other", "", "other")])
+        self.assertEqual(found[0].project, found[1].project)
+
+    def test_a_new_session_starts_at_the_top_of_its_checkout_or_worktree(self) -> None:
+        tree, repo = self.worktree("tree", "repo"), self.checkout("repo")
+        held = [terminal("t1", cwd="/"), terminal("t2", cwd=repo + "/src")]
+        found = wicket.settle([space("late", "t1", "t2")], held, wicket.Folders(
+            [wicket.Folder("f", "F", "")], {}, {}))
+        self.assertEqual(found[0].root, repo)
+        self.assertEqual(wicket.repo_of(Path(tree)).top, str(self.root / "tree"))
+
+    def test_in_a_focus_a_session_goes_to_its_checkouts_and_worktrees_only(self) -> None:
+        saved = wicket.Folders([wicket.Folder("f", "F", "")], {}, {f"{self.root}/repo/.git": "f"})
+        found = self.settle({"feature-one": self.worktree("one", "repo"), "other": self.checkout("other")}, saved)
+        checkout = wicket.Target("repo", None, str(self.root / "repo"), "f")
+        tree = wicket.Target("repo › one", "feature-one", str(self.root / "one"))
+        for focus in (wicket.Focus("folder", "f", "F"), wicket.Focus("project", found[0].project, "repo")):
+            with self.subTest(focus):
+                self.assertEqual(wicket.targets(found, focus, []), [checkout, tree])
+        everywhere = [o.name for o in wicket.targets(found, None, [self.root / "new"])]
+        self.assertEqual(sorted(everywhere), sorted(["repo › one", "other", "~", f"{self.root.name}/new"]))
+
+    def test_a_checkout_from_the_full_list_also_joins_its_worktrees(self) -> None:
+        saved = wicket.Folders([wicket.Folder("f", "F", "")], {}, {f"{self.root}/repo/.git": "f"})
+        found = self.settle({"one": self.worktree("one", "repo")}, saved)
+        options = wicket.targets(found, None, [self.root / "repo", self.root / "new"])
+        self.assertEqual({o.folder: o.keep for o in options if o.space is None},
+                         {str(self.root / "repo"): "f", str(self.root / "new"): "", str(wicket.HOME): ""})
+
+    def test_a_checkout_without_a_known_folder_is_left_to_the_rules(self) -> None:
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="shell"),
+              mock.patch.object(wicket, "attach", autospec=True),
+              mock.patch.object(wicket, "KEEP_AFTER_SEC", 0),
+              mock.patch.object(wicket, "keep_folder", autospec=True) as keep,
+              mock.patch.object(wicket, "call", autospec=True, return_value={"terminal": "t7", "space": "s7"})):
+            wicket.start([wicket.Target("repo", None, str(self.root))])
+        keep.assert_not_called()
 
     def test_a_dragged_space_beats_the_rules_and_the_deepest_rule_wins(self) -> None:
         saved = wicket.Folders(
@@ -255,29 +315,49 @@ class Groups(unittest.TestCase):
         self.assertEqual(len(wicket.held_by(found[0], {"t1": {}, "t2": {}})), 2)
 
     def rows(self, items: list, view: object, focus: object = None) -> list[object]:
-        folders = wicket.Folders([wicket.Folder("f", "F", "")], {}, {})
-        places = list({i.place.id: i.place for i in items}.values())
-        heads = wicket.headings(view, focus, folders, places)
-        found = wicket.list_rows(items, items, heads, view, 47, NOW)
+        folders = wicket.Folders([wicket.Folder("f", "Fold", "")], {}, {})
+        found = wicket.list_rows(items, items, view, focus, folders, 47, NOW)
+        self.texts = [re.sub(r"\033\[[0-9;]*m", "", text) for _, text in found]
         return [getattr(value, "id", value) for value, _ in found]
 
-    def test_folder_view_keeps_a_space_together_then_sorts_by_age(self) -> None:
-        def at(address: str, sid: str, rank: int, minutes: int) -> object:
-            place = wicket.Place(sid, sid, "f", "", False, rank=rank)
-            return wicket.Item(terminal(address, "idle", minutes), place)
+    def items(self) -> list:
+        def at(address: str, sid: str, project: str, rank: int, minutes: int) -> object:
+            place = wicket.Place(sid, sid, "f", project, project, linked=sid != project, rank=rank)
+            return wicket.Item(terminal(address, "idle", minutes, labels={"where": f"{sid} / tab"}), place)
 
-        items = [at("b1", "b", 1, 90), at("a1", "a", 0, 5), at("a2", "a", 0, 60)]
-        self.assertEqual(self.rows(items, wicket.View()), ["f", "a2", "a1", "b1"])
-        self.assertEqual(self.rows(items, wicket.View(oldest=False)), ["f", "a1", "a2", "b1"])
+        return [at("w1", "feature-x", "gems", 1, 99), at("b1", "bim", "bim", 2, 90),
+                at("a1", "gems", "gems", 0, 5), at("a2", "gems", "gems", 0, 60)]
 
-    def test_state_view_puts_blocked_first_and_a_focused_folder_shows_its_spaces(self) -> None:
+    def test_folders_hold_projects_and_projects_their_worktrees(self) -> None:
+        self.assertEqual(self.rows(self.items(), wicket.View()),
+                         ["f", "gems", "a2", "a1", "w1", "bim", "b1"])
+        self.assertIn("○ tab ", self.texts[2])
+        self.assertIn("○ x / tab", self.texts[4])
+        self.assertEqual(self.rows(self.items(), wicket.View(oldest=False))[2:4], ["a1", "a2"])
+
+    def test_a_focused_folder_needs_no_heading_of_its_own(self) -> None:
+        focus = wicket.Focus("folder", "f", "Fold")
+        self.assertEqual(self.rows(self.items(), wicket.View(), focus)[0], "gems")
+
+    def test_search_words_are_there_but_past_the_edge(self) -> None:
+        self.rows(self.items(), wicket.View())
+        for text in self.texts[2:5]:
+            seen, beyond = text[:47], text[47:]
+            self.assertIn("gems", beyond)
+            self.assertIn("Fold", beyond)
+            self.assertIn("idle", beyond)
+            self.assertNotIn("Fold", seen)
+
+    def test_state_view_puts_blocked_first(self) -> None:
         items = [item("i", "idle", "f", "s1"), item("b", "blocked", "f", "s2")]
         self.assertEqual(self.rows(items, wicket.View(by="state")), ["blocked", "b", "idle", "i"])
-        focus = wicket.Focus("folder", "f", "F")
-        self.assertEqual(self.rows(items, wicket.View(), focus), ["s1", "i", "s2", "b"])
+
+    def test_automation_runs_are_listed_without_projects(self) -> None:
         runs = [item("r1", "idle", "automations", "s1"), item("r2", "idle", "automations", "s2")]
+        folders = wicket.Folders([wicket.Folder("automations", "Automations", "")], {}, {})
         focus = wicket.Focus("folder", "automations", "Automations")
-        self.assertEqual(self.rows(runs, wicket.View(), focus), ["automations", "r1", "r2"])
+        found = wicket.list_rows(runs, runs, wicket.View(), focus, folders, 47, NOW)
+        self.assertEqual([getattr(v, "id", v) for v, _ in found], ["automations", "r1", "r2"])
 
 
 class Menu(unittest.TestCase):
@@ -292,6 +372,7 @@ class Menu(unittest.TestCase):
               mock.patch.object(wicket, "read_folders", autospec=True,
                                 return_value=wicket.Folders([wicket.Folder("f", "F", "")], {"s": "f"}, {})),
               mock.patch.object(wicket, "pending", autospec=True, return_value=[]),
+              mock.patch.object(wicket, "find_repos", autospec=True, return_value=[]),
               mock.patch.object(wicket, "ask", autospec=True, side_effect=given) as ask,
               mock.patch.multiple(wicket, **{n: mock.DEFAULT for n in names}) as did):
             self.assertEqual(wicket.show(wicket.View()), 0)
@@ -328,8 +409,26 @@ class Menu(unittest.TestCase):
         self.assertEqual(ask.call_count, 3)
 
     def test_a_focus_on_a_space_that_ended_goes_away(self) -> None:
-        ask, _ = self.run_show((wicket.Focus("space", "gone", "Gone"), "", ""), None)
+        ask, _ = self.run_show((wicket.Focus("project", "gone", "Gone"), "", ""), None)
         self.assertNotIn("Only", ask.call_args.args[2])
+
+    def test_right_arrow_opens_a_session_in_that_project(self) -> None:
+        focus = wicket.Focus("folder", "f", "F")
+        for row in (focus, "t1"):
+            _, did = self.run_show((row, "right", ""), ("new", "", ""), None)
+            (options,), _ = did["start"].call_args
+            self.assertEqual([(o.space, o.folder) for o in options], [("s", "/none")])
+            did["attach"].assert_not_called()
+
+    def test_only_this_project_holds_when_you_are_in_it_already(self) -> None:
+        only = wicket.Focus("project", "s", "s")
+        ask, _ = self.run_show((only, "", ""), ("t1", "right", ""), (only, "", ""), None, None)
+        self.assertIn("Only s", ask.call_args_list[3].args[2])
+
+    def test_the_cursor_stays_on_a_heading_after_its_menu(self) -> None:
+        head = wicket.Focus("project", "s", "s")
+        ask, _ = self.run_show((head, "right", ""), None, None)
+        self.assertEqual(ask.call_args.args[5], head)
 
     def test_pin_sets_and_removes_the_mark_herdr_uses(self) -> None:
         folders = wicket.Folders([], {}, {})
@@ -337,7 +436,7 @@ class Menu(unittest.TestCase):
             with (self.subTest(expected),
                   mock.patch.object(wicket, "pick", autospec=True, return_value="pin"),
                   mock.patch.object(wicket, "call", autospec=True) as call):
-                self.assertIsNone(wicket.act_on(item("t9", "idle", labels=labels), folders, None))
+                self.assertIsNone(wicket.act_on(item("t9", "idle", labels=labels), folders))
             self.assertEqual(call.call_args.args[0][1:], ["label", "t9", expected])
 
 
@@ -356,6 +455,38 @@ class Phone(unittest.TestCase):
                 self.assertEqual(wicket.is_phone(env, columns), expected)
 
 
+    def test_turning_the_phone_does_not_change_its_keys(self) -> None:
+        self.addCleanup(wicket.on_phone.cache_clear)
+        wicket.on_phone.cache_clear()
+        found = []
+        for columns in (51, 110):
+            with (mock.patch.dict(os.environ, {"SSH_CONNECTION": "1 2 3 4"}, clear=True),
+                  mock.patch.object(wicket.shutil, "get_terminal_size",
+                                    return_value=os.terminal_size((columns, 34)))):
+                found.append(wicket.on_phone())
+        self.assertEqual(found, [True, True])
+
+    def test_a_phone_leaves_an_agent_with_a_letter_and_a_desktop_does_not(self) -> None:
+        with tempfile.TemporaryDirectory() as holder:
+            (Path(holder) / "herdr-core").mkdir()
+            (Path(holder) / "herdr-core/config.toml").write_text('detach_key = "ctrl+q"')
+            for phone, key in ((True, "ctrl+q"), (False, "ctrl+\\")):
+                with (self.subTest(phone),
+                      mock.patch.object(wicket, "PHONE_CONFIG", Path(holder)),
+                      mock.patch.object(wicket, "on_phone", autospec=True, return_value=phone),
+                      mock.patch.object(wicket, "call", autospec=True, return_value={}),
+                      mock.patch.object(wicket.subprocess, "run", autospec=True) as run):
+                    run.return_value.returncode = 0
+                    self.assertEqual(wicket.leave_key(), key)
+                    wicket.attach("t1")
+                    self.assertEqual(run.call_args.kwargs["env"].get("XDG_CONFIG_HOME") == holder, phone)
+
+    def test_without_its_settings_a_phone_is_told_the_key_that_works(self) -> None:
+        with (mock.patch.object(wicket, "PHONE_CONFIG", Path("/none")),
+              mock.patch.object(wicket, "on_phone", autospec=True, return_value=True)):
+            self.assertEqual(wicket.leave_key(), "ctrl+\\")
+
+
 class Hostile(unittest.TestCase):
     def test_a_seen_label_that_is_no_number_counts_as_unseen(self) -> None:
         for seen in ("²", "", "x"):
@@ -368,20 +499,47 @@ class Hostile(unittest.TestCase):
         for folder in ("bin", "bin/tests", ".config", ".config/seatbelt", ".local/bin", "."):
             with self.subTest(folder):
                 self.assertTrue(wicket.is_guarded((home / folder).resolve()))
-        for folder in (".config/herdr-app", ".local", "git/src/github.com/buvis/gems", "binary"):
+        for folder in (".config/herdr-app", ".local", "git/src"):
             with self.subTest(folder):
-                self.assertFalse(wicket.is_guarded((home / folder).resolve()))
+                self.assertFalse(wicket.is_guarded(home / folder))
+
+    def test_the_folder_with_the_phone_settings_is_guarded(self) -> None:
+        self.assertIn(wicket.PHONE_CONFIG, wicket.TOOLS)
+
+    def test_another_spelling_of_a_guarded_folder_is_guarded_too(self) -> None:
+        with tempfile.TemporaryDirectory() as holder:
+            root = Path(holder).resolve()
+            (root / "conf/guard/sub").mkdir(parents=True)
+            (root / "free").mkdir()
+            (root / "link").symlink_to(root / "conf/guard/sub")
+            (root / "loop").symlink_to(root / "loop")
+            names = ["conf", "conf/guard", "link", "loop", "missing"]
+            if (root / "CONF").exists():  # a disk that ignores case, as a Mac's does
+                names += ["CONF", "conf/GUARD", "CONF/Guard/SUB"]
+            with (mock.patch.object(wicket, "GUARDS", (root / "conf/guard",)),
+                  mock.patch.object(wicket, "TOOLS", ())):
+                for name in names:
+                    with self.subTest(name):
+                        self.assertTrue(wicket.is_guarded(root / name))
+                self.assertFalse(wicket.is_guarded(root / "free"))
+        data = Path("/System/Volumes/Data") / str(wicket.HOME / "bin").lstrip("/")
+        if data.exists():
+            self.assertTrue(wicket.is_guarded(data))
 
     def test_a_guarded_folder_offers_only_a_shell(self) -> None:
-        place = {"name": "gems", "space": "s", "folder": str(Path.home() / "bin")}
-        with (mock.patch.object(wicket, "call", autospec=True, return_value={"spaces": []}),
-              mock.patch.object(wicket, "places", autospec=True, return_value=[place]),
-              mock.patch.object(wicket, "pick", autospec=True, side_effect=["0", None]) as pick):
-            wicket.start([])
+        with mock.patch.object(wicket, "pick", autospec=True, return_value=None) as pick:
+            wicket.start([wicket.Target("gems", "s", str(Path.home() / "bin"))])
         rows, _, header = pick.call_args.args
         self.assertEqual([key for key, _ in rows], ["shell"])
-        self.assertIn(str(Path.home() / "bin"), header)
+        self.assertIn("~/bin\n", header)
 
+    def test_a_long_folder_shows_its_end(self) -> None:
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value=None) as pick,
+              mock.patch.object(wicket, "is_guarded", autospec=True, return_value=False),
+              mock.patch.object(wicket.shutil, "get_terminal_size", return_value=os.terminal_size((51, 34)))):
+            wicket.start([wicket.Target("x", "s", "/r/" + "deep/" * 20 + "end")])
+        self.assertTrue(pick.call_args.args[2].endswith("deep/end"))
+        self.assertEqual(len(pick.call_args.args[2]), 47)
 
     def test_a_hostile_git_file_does_not_stop_the_list(self) -> None:
         with tempfile.TemporaryDirectory() as holder:
@@ -412,7 +570,7 @@ class Hostile(unittest.TestCase):
     def test_a_submodule_in_a_worktree_is_no_worktree_of_the_outer_repo(self) -> None:
         with tempfile.TemporaryDirectory() as holder:
             (Path(holder) / ".git").write_text("gitdir: /r/.git/worktrees/x/modules/sub")
-            self.assertEqual(wicket.repo_of(Path(holder)), ("/r/.git/worktrees/x/modules/sub", False))
+            self.assertEqual(wicket.repo_of(Path(holder))[:2], ("/r/.git/worktrees/x/modules/sub", False))
 
 
 class Look(unittest.TestCase):
@@ -512,41 +670,31 @@ class Start(unittest.TestCase):
                 self.assertEqual(argv[0], str(Path.home() / "bin/run-agent"))
                 self.assertNotIn("--no-sandbox", argv)
 
-    def test_places_follow_the_terminal_not_the_folder_of_birth(self) -> None:
-        spaces = [
-            {
-                "id": "s1",
-                "name": "old",
-                "machine": None,
-                "tabs": [{"terminals": [{"terminal": "t1"}]}],
-            },
-            {
-                "id": "s2",
-                "name": "new",
-                "machine": None,
-                "tabs": [{"terminals": [{"terminal": "t2"}]}],
-            },
-            {
-                "id": "s3",
-                "name": "far",
-                "machine": "hall",
-                "tabs": [{"terminals": [{"terminal": "hall/t1"}]}],
-            },
-        ]
-        terminals = [
-            terminal("t1", minutes=50, cwd="/born", foreground={"cwd": "/r/a/one"}),
-            terminal("t2", minutes=5, cwd="/r/a/two"),
-        ]
-        found = wicket.places(spaces, terminals, [Path("/r/a/one"), Path("/r/a/three")])
-        self.assertEqual(
-            [(p["name"], p["folder"]) for p in found],
-            [
-                ("new", "/r/a/two"),
-                ("old", "/r/a/one"),
-                ("~", str(Path.home())),
-                ("a/three", "/r/a/three"),
-            ],
-        )
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.folder = os.path.realpath(holder.name)
+
+    def test_an_agent_starts_in_the_chosen_space_and_folder(self) -> None:
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="claude"),
+              mock.patch.object(wicket, "attach", autospec=True) as attach,
+              mock.patch.object(wicket, "call", autospec=True, return_value={"terminal": "t7"}) as call):
+            self.assertEqual(wicket.start([wicket.Target("gems", "s1", self.folder)]), "t7")
+        argv = call.call_args.args[0]
+        self.assertEqual(argv[2:], ["tab.new", "--folder", self.folder, "--focus", "false", "--space", "s1",
+                                    "--argv", json.dumps(wicket.PROGRAMS["claude"])])
+        attach.assert_called_once_with("t7")
+
+
+class Scroll(unittest.TestCase):
+    def test_only_a_phone_turns_the_wheel_around(self) -> None:
+        for phone in (True, False):
+            with (self.subTest(phone),
+                  mock.patch.object(wicket, "on_phone", autospec=True, return_value=phone),
+                  mock.patch.object(wicket.subprocess, "run", autospec=True) as run):
+                run.return_value.returncode = 130
+                wicket.ask([("a", "a")], "›", "")
+            self.assertEqual("--bind=scroll-up:down,scroll-down:up" in run.call_args.args[0], phone)
 
 
 if __name__ == "__main__":
