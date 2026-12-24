@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, unlistedLoops } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, loopAgents } from "../mods/my-space-folders/agents.js";
 
 test("the filter badges do not count agents of automation spaces", () => {
   const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);
@@ -40,15 +40,21 @@ test("a loop goes by its name, and the search finds it", () => {
   assert.ok(matches("loop", agentText(a)));
 });
 
-test("a running loop with no row gets the shell pane in its folder, not an agent's", () => {
-  const panes = [{ pane: "p1", terminal: "t1", cwd: "/r/a" }, { pane: "p2", terminal: "t2", cwd: "/r/a" }];
-  const [a, b] = unlistedLoops([{ root: "/r/a" }, { root: "/r/ab" }], panes, [{ address: "t1", pane: "p1" }]);
-  assert.deepEqual([a.name, a.pane, b.pane], ["r/a", "p2", null]);
+const loopPanes = [{ pane: "p1", terminal: "t1", tab: "tb", title: "bash", focused: false }];
+const loopSpaces = [{ id: "s1", name: "repo", tabs: [{ id: "tb", name: "step" }] }];
+
+test("a running loop with no status becomes a working agent of its terminal's space", () => {
+  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: "t1" }], loopPanes, loopSpaces, []);
+  assert.deepEqual([added[0].space, added[0].pane, added[0].tab_name, added[0].status, unlisted.length], ["s1", "p1", "step", "working", 0]);
 });
 
 test("a loop that reports its status is not listed twice", () => {
-  const panes = [{ pane: "p1", terminal: "t1", cwd: "/r/a/sub" }];
-  assert.deepEqual(unlistedLoops([{ root: "/r/a" }], panes, [{ address: "t1", pane: "p1", loop: "autoclaude" }]), []);
+  assert.deepEqual(loopAgents([{ root: "/r/a", terminal: "t1" }], loopPanes, loopSpaces, [{ address: "t1" }]), { added: [], unlisted: [] });
+});
+
+test("a running loop whose terminal no tab shows stays a line of its own", () => {
+  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: null }], loopPanes, loopSpaces, []);
+  assert.deepEqual([added.length, unlisted[0].name], [0, "r/a"]);
 });
 
 test("the walk takes the agent that has waited longest first", () => {

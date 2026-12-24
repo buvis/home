@@ -109,20 +109,29 @@ export const LOOP = "buvis.loop";
 // "Loops only" overrides the states and the age: a running loop is "working".
 export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
 
-// Running loops with no row of their own (an older shell, a detached tracon).
-// `entries`: autopilot's registry, live ones. Each gets the pane in its folder
-// that is no agent's, else null. One with a labelled agent there is left out.
-export function unlistedLoops(entries, panes, agents) {
-  const inside = (pane, root) => pane.cwd === root || Boolean(pane.cwd?.startsWith(`${root}/`));
+// Running loops that report no status (an older shell, a detached tracon),
+// as agents of their terminal, so they sit in their folder and space like any
+// other. `entries`: autopilot's registry, live ones, each with its `terminal`.
+// One whose terminal no tab shows comes back in `unlisted`.
+export function loopAgents(entries, panes, spaces, agents) {
   const listed = new Set(agents.map((a) => a.address));
-  const looped = new Set(agents.filter((a) => a.loop).map((a) => a.pane));
+  const tabs = new Map(spaces.flatMap((s) => (s.tabs ?? []).map((tab, i) => [tab.id, { s, tab, i }])));
+  const added = [], unlisted = [];
 
-  return entries.filter((e) => !panes.some((p) => looped.has(p.pane) && inside(p, e.root)))
-    .map((e) => ({
-      ...e,
-      name: e.root.split("/").slice(-2).join("/"),
-      pane: panes.find((p) => p.terminal && !listed.has(p.terminal) && inside(p, e.root))?.pane ?? null,
-    }));
+  for (const e of entries) {
+    if (listed.has(e.terminal)) continue;
+
+    const pane = panes.find((p) => p.terminal === e.terminal), at = pane && tabs.get(pane.tab);
+
+    if (!at) unlisted.push({ ...e, name: e.root.split("/").slice(-2).join("/") });
+    else added.push({
+      address: e.terminal, pane: pane.pane, space: at.s.id, space_name: at.s.name, tab: pane.tab,
+      tab_index: at.i + 1, tab_name: at.tab.name, status: "working", since: Date.parse(e.started_at) || null,
+      app: null, program: pane.program, title: pane.title, pane_name: pane.name, seq: 0, pinned: false, focused: pane.focused,
+    });
+  }
+
+  return { added, unlisted };
 }
 
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.

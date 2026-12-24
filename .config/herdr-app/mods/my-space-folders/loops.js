@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { exec, home, run } from "herdr";
+import { exec, home } from "herdr";
 import { size } from "./look.js";
 
 async function readLoops() {
@@ -13,10 +13,13 @@ async function readLoops() {
   const entries = await Promise.all(names.filter((n) => n.endsWith(".json")).map(async (name) => {
     try {
       const entry = JSON.parse(await fs.readFile(`${dir}/${name}`, "utf8"));
+      // `ps eww` prints the loop's environment, which names its terminal. It holds
+      // secrets too: take the id and drop the rest.
       // ponytail: a reused pid reads as alive; autopilot prunes it at its next start.
-      const alive = (await exec("kill", ["-0", String(entry.pid)])).code === 0;
+      const ps = await exec("ps", ["eww", "-o", "command=", "-p", String(entry.pid)]);
+      const terminal = / HC_TERMINAL_ID=(\S+)/.exec(ps.stdout)?.[1] ?? null;
 
-      return alive && typeof entry.root === "string" ? entry : null;
+      return ps.code === 0 && typeof entry.root === "string" ? { ...entry, terminal } : null;
     } catch { return null; } // written or removed under us: the next read has it
   }));
 
@@ -39,8 +42,7 @@ export const loopViews = {
 
     return v_flex().id("loops-running").flex_none().mx(10).mb(6).gap(1)
       .children(list.map((l) => h_flex().id(`loop-${l.pid}`).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5).text_size(11.5 + size().text)
-        .when(Boolean(l.pane), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => run("pane.focus", { pane: l.pane })))
-        .tooltip(l.pane ? `${l.root}. Click to go to its terminal.` : `${l.root}. No terminal of a tab is in this folder.`)
+        .tooltip(`${l.root}. No tab shows its terminal.`)
         .child(div().flex_none().text_color(t.working).child("↻"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(l.name))
         .child(div().flex_none().text_size(10.5).text_color(t.dim).child("running"))))

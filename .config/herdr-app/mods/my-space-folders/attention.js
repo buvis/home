@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, unlistedLoops } from "./agents.js";
+import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -16,13 +16,16 @@ export const attention = {
   // under its parent, not as an agent of its own. `rows`: ordered()'s, for the
   // repo each space is in.
   agentState(rows, all) {
-    const raw = agents();
+    const loop = loopAgents(this.running ?? [], panes(), spaces(), agents());
+    const raw = [...agents(), ...loop.added];
     const listed = new Map(raw.map((a) => [a.address, a.status]));
     const since = new Map(raw.map((a) => [a.address, a.since ?? 0]));
     // In front: an agent, or a helper's pane whose program is no agent.
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
     const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
+    // The registry doesn't say autoclaude or autocodex.
+    for (const e of this.running ?? []) if (e.terminal && !loops.get(e.terminal)) loops.set(e.terminal, "loop");
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
@@ -75,7 +78,7 @@ export const attention = {
       this.wait(a.address, "");
     }
 
-    return { list, bySpace, listed, project, unlisted: unlistedLoops(this.running ?? [], panes(), list) };
+    return { list, bySpace, listed, project, unlisted: loop.unlisted };
   },
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
