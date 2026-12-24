@@ -89,6 +89,29 @@ autopilot() {
   python3 "$_skill/cli/__main__.py" "$@"
 }
 
+# Loop status in Herdr's agents list (OSC 7501).
+_loop_visible() { [ -n "$HC_TERMINAL_ID" ] && [ -t 0 ] && [ -t 1 ]; }
+
+_loop_report() {   # $1=state, $2=app
+  _loop_visible || return 0
+  printf '\033]7501;state=%s:app=%s\007' "$1" "$2"
+}
+
+# _loop_hold <app> <rc> [dir] — Herdr drops a status once the prompt returns, so
+# a child holds the final one until Enter. 129/130: you stopped it yourself.
+_loop_hold() {
+  _loop_visible || return 0
+  case "$2" in 129|130) return 0 ;; esac
+  local _state=blocked _dir="${3:-$PWD}" _skill _ap_dir
+  _skill=$(_autopilot_skill_root 2>/dev/null)
+  _ap_dir=$(cd "$_dir" 2>/dev/null && python3 "$_skill/scripts/_walk_up.py" --bash 2>/dev/null)
+  [ -n "$_ap_dir" ] || _ap_dir="$_dir/docs/dev/project-management/autopilot"
+  # rc 0 is both a drained backlog and a pause; only the pause leaves the stamp.
+  [ "$2" -eq 0 ] && [ ! -e "$_ap_dir/paused-by-operator" ] && _state=done
+  sh -c 'printf "\033]7501;state=%s:app=%s\007\nloop stopped (%s, rc %s), press Enter\n" "$0" "$1" "$0" "$2"; read -r _' \
+    "$_state" "$1" "$2"
+}
+
 # _autoclaude_tracon <args...> — foreground the tracon TUI while the loop runs
 # backgrounded as a process-group leader. See autoclaude's presentation
 # branch (_AUTOPILOT_TRACON=0/1/auto) for the routing decision.
@@ -124,6 +147,7 @@ _autoclaude_tracon() {
     printf 'autoclaude: a loop is already running for %s (pid %s; registry: %s). Refusing to start a second loop on the same repo.\n' \
       "$_root" "$_live_pid" "${_AUTOPILOT_LOOPS_DIR:-$HOME/.claude/autopilot-loops}" >&2
     printf 'Attach:  uv run --no-project %s --root %s\n' "$_tracon_py" "$_root" >&2
+    _LOOP_NO_HOLD=1
     return 1
   fi
 
@@ -178,6 +202,7 @@ _autoclaude_tracon() {
   # background job in THIS shell's own process group (no new pgrp), so it
   # still reads the tty exactly as a foreground command would — no SIGTTIN.
   set +m
+  _loop_report working claude-code   # after the last foreground command, or Herdr clears it
   uv run --quiet --no-project "$_tracon_py" --root "$_root" --wrapper-pid "$_loop" <&0 &
   wait $!
   _rc=$?
@@ -201,6 +226,7 @@ _autoclaude_tracon() {
     [ "$_rc" -eq 0 ] || printf 'autoclaude: tracon exited rc=%s; loop still running.\n' "$_rc" >&2
     printf 'autoclaude: detached. Loop running (pid %s) as a job of THIS shell — closing this\n' "$_loop"
     printf 'terminal ends it. Reattach:\n  uv run --no-project %s --root %s\n' "$_tracon_py" "$_root"
+    _LOOP_NO_HOLD=1
     return 0
   fi
   wait "$_loop"                            # already ended: surface its exit code
@@ -358,6 +384,15 @@ autoclaude() {
     approve-fable|reject-fable) _autopilot_fable_decide "$1" "${2:-}"; return $? ;;
   esac
 
+  # Outermost call only: the tracon paths call autoclaude again.
+  if [ -z "$_LOOP_HELD" ] && [ -z "$_AUTOPILOT_TRACON_CHILD" ] && _loop_visible; then
+    local _LOOP_HELD=1 _LOOP_NO_HOLD='' _held_rc
+    autoclaude "$@"
+    _held_rc=$?
+    [ -n "$_LOOP_NO_HOLD" ] || _loop_hold claude-code "$_held_rc"
+    return "$_held_rc"
+  fi
+
   local _tracon=0
   case "${_AUTOPILOT_TRACON:-auto}" in
     0) _tracon=0 ;;                                                    # escape hatch
@@ -404,6 +439,7 @@ autoclaude() {
   # the refresh window since 2026-10-24, parking healthy PRDs as wrapper_died;
   # a setup-token never refreshes. rate_limit_event detection is unchanged
   # (verified 2026-10-26: the stream still carries both windows' utilization).
+  _loop_report working claude-code
   if [ -r "$_oat" ]; then
     CLAUDE_CODE_OAUTH_TOKEN="$(<"$_oat")" caffeinate -is run-agent python3 "$_skill/cli/__main__.py" loop
   else
@@ -423,7 +459,20 @@ autocodex() {
   # codex inherits ~/.gitconfig's 1Password signer, which fails for agents
   # (AP 00012 task 2 paused on "1Password: agent returned an error", 2026-10-26).
   # Resolve/install project tools before Seatbelt makes mise's installs read-only.
+  local _arg _prev='' _dir="$PWD" _loop=1 _rc
+  for _arg; do
+    case "$_arg" in
+      status|pause|review-route|review-stall-snapshot|reviewer|--dry-run|-h|--help) _loop='' ;;
+      --cd=*) _dir="${_arg#--cd=}" ;;
+    esac
+    [ "$_prev" = --cd ] && _dir="$_arg"
+    _prev="$_arg"
+  done
+  [ -z "$_loop" ] || _loop_report working codex
   caffeinate -is mise exec -- run-agent python3 "$HOME/.config/autocodex/driver.py" "$@"
+  _rc=$?
+  [ -z "$_loop" ] || _loop_hold codex "$_rc" "$_dir"
+  return "$_rc"
 }
 
 start_qwen() {
