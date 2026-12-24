@@ -6,7 +6,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Attended, no autopilot loop here. The PRD is in prds/backlog.
 - [x] Commit the focused-folder fix and its tests (waiting for the user)
       `~/bin/warrant approve 7ed6244ed600f3f3615301300e2c7dcd`
->>> 3a. [ ] Approve the two commit requests of PRD 00009 (waiting for the user)
+3a. [x] Approve the two commit requests of PRD 00009 (waiting for the user)
       Why: request 3b952b51 commits the shared index as it is staged. Its staged form of
       `mods/tab-notes/run.test.mjs` lacks the icon order test of commit f1445480
       (found 2026-12-24). Request 3cf56e4b stages that file again from the work tree.
@@ -17,7 +17,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       file again from the work tree.
       Order: the commit of PRD 00009 (the next step) must not land with the old staged file.
       Done 2026-12-24: HEAD holds the icon order test, and `feed327d` is pushed.
-- [ ] Run PRD 00009 shared-mod-lib (attended), then its click list (waiting for the user)
+>>> - [ ] Run PRD 00009 shared-mod-lib (attended), then its click list (waiting for the user)
       PRD: `prds/wip/00009-shared-mod-lib-v1.md`.
       Done: the build is committed as `feed327d` and pushed.
       Do: run the 8 rows of the click list in `autopilot/reports/00009-acceptance.md`.
