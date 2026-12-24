@@ -38,7 +38,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
 - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
       PRD: `prds/hold/00014-gallery-mods-shared-lib-v1.md`. Starts when 00013 is in `prds/done`.
       Build as step 00009.
-- [ ] Commit the finished PRDs and the PRD 00013 fix (waiting for the user)
+- [x] Commit the finished PRDs and the PRD 00013 fix (waiting for the user)
       Why: `prds/done` was never committed. PRD 00013 named `main.js` for lines now in `tree.js`.
       Do: approve the warrant request that runs `docs/dev/tmp/commit-followups.sh`.
       Check: `git ls-files` lists `prds/done`. The script ticks this step and commits the plan.
