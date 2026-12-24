@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway } from "./agents.js";
+import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -22,6 +22,7 @@ export const attention = {
     // In front: an agent, or a helper's pane whose program is no agent.
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
+    const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
@@ -47,6 +48,7 @@ export const attention = {
         ...a,
         status: this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
+        loop: loops.get(a.address) ?? null,
         // Work again ends the wait (the mark comes off below).
         waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
         // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
@@ -93,7 +95,8 @@ export const attention = {
     }
     // The clock filter works on top of the states, with the same exceptions.
     const now = Date.now();
-    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
+    const quiet = this.ag.scoped.filter((a) => this.loopsOnly ? outOfLoops(a)
+      : !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
     this.ag.out = new Set(quiet.map((a) => a.address));
     this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;

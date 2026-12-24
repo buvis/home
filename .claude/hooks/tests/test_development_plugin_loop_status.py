@@ -8,7 +8,7 @@ from pathlib import Path
 
 from test_development_plugin_skill_root import _run
 
-_VISIBLE = "_loop_visible() { true; };"
+_VISIBLE = '_loop_visible() { true; }; hc() { echo "$3" >>"$HOME/labels"; };'
 
 
 class LoopStatusTests(unittest.TestCase):
@@ -37,6 +37,14 @@ class LoopStatusTests(unittest.TestCase):
 
     def test_loop_you_interrupted_is_not_held(self) -> None:
         self.assertEqual(self._hold(130), "")
+
+    def test_the_tab_is_labelled_as_a_loop_until_dismissed(self) -> None:
+        _run(
+            self.home,
+            f"{_VISIBLE} _loop_report working codex; _loop_hold codex 0 </dev/null",
+        )
+        labels = (self.home / "labels").read_text().splitlines()
+        self.assertEqual(labels, ["buvis.loop=autocodex", "buvis.loop="])
 
     def test_autoclaude_holds_once_with_the_loop_exit_code(self) -> None:
         body = (

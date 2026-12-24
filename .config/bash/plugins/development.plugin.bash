@@ -92,8 +92,14 @@ autopilot() {
 # Loop status in Herdr's agents list (OSC 7501).
 _loop_visible() { [ -n "$HC_TERMINAL_ID" ] && [ -t 0 ] && [ -t 1 ]; }
 
+# The buvis.loop terminal label is what the sidebar's loop filter reads.
+# Empty removes it. Set it before the status: a command that ends clears that.
+# strunk: an aborted shell function leaves the label; clear it on shell prompt if seen.
+_loop_label() { hc label "$HC_TERMINAL_ID" "buvis.loop=$1" >/dev/null 2>&1; }
+
 _loop_report() {   # $1=state, $2=app
   _loop_visible || return 0
+  if [ "$2" = codex ]; then _loop_label autocodex; else _loop_label autoclaude; fi
   printf '\033]7501;state=%s:app=%s\007' "$1" "$2"
 }
 
@@ -101,7 +107,7 @@ _loop_report() {   # $1=state, $2=app
 # a child holds the final one until Enter. 129/130: you stopped it yourself.
 _loop_hold() {
   _loop_visible || return 0
-  case "$2" in 129|130) return 0 ;; esac
+  case "$2" in 129|130) _loop_label ''; return 0 ;; esac
   local _state=blocked _dir="${3:-$PWD}" _skill _ap_dir
   _skill=$(_autopilot_skill_root 2>/dev/null)
   _ap_dir=$(cd "$_dir" 2>/dev/null && python3 "$_skill/scripts/_walk_up.py" --bash 2>/dev/null)
@@ -110,6 +116,7 @@ _loop_hold() {
   [ "$2" -eq 0 ] && [ ! -e "$_ap_dir/paused-by-operator" ] && _state=done
   sh -c 'printf "\033]7501;state=%s:app=%s\007\nloop stopped (%s, rc %s), press Enter\n" "$0" "$1" "$0" "$2"; read -r _' \
     "$_state" "$1" "$2"
+  _loop_label ''
 }
 
 # _autoclaude_tracon <args...> — foreground the tracon TUI while the loop runs

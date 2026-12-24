@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outsideAutomations, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays } from "../mods/my-space-folders/agents.js";
 
 test("the filter badges do not count agents of automation spaces", () => {
   const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);
@@ -26,6 +26,19 @@ test("automation spaces use their job labels and distinguish machines with the s
 
 const agent = (address, status, at, project = "p", more = {}) => ({ address, status, at, project, waiting: null, ...more });
 const order = (list, here) => queue(list, here).map((a) => a.address);
+
+test("loops only keeps a working loop and drops every other agent", () => {
+  assert.equal(outOfLoops({ loop: "autoclaude", status: "working" }), false);
+  assert.equal(outOfLoops({ loop: null, status: "blocked" }), true);
+  assert.equal(outOfLoops({ loop: null, focused: true }), false);
+});
+
+test("a loop goes by its name, and the search finds it", () => {
+  const a = { loop: "autocodex", named: false, tab_index: 1, status: "working" };
+  assert.equal(agentLabel(a), "↻ autocodex");
+  assert.equal(agentLabel({ ...a, named: true, tab_name: "jink" }), "↻ autocodex · jink");
+  assert.ok(matches("loop", agentText(a)));
+});
 
 test("the walk takes the agent that has waited longest first", () => {
   const list = [agent("new", "done", 300, "a"), agent("old", "blocked", 100, "b"), agent("mid", "done", 200, "c")];

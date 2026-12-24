@@ -66,6 +66,8 @@ function telling(a) {
 // doesn't tell it apart, so its pane's name leads, else its title, in a named
 // tab too.
 export function agentLabel(a, crowded = false) {
+  if (a.loop) return `↻ ${a.named && a.tab_name !== a.loop ? `${a.loop} · ${a.tab_name}` : a.loop}`;
+
   const own = (crowded && a.pane_name) || telling(a), position = a.tab_name || String(a.tab_index);
 
   if (own && (crowded || !a.named)) return own;
@@ -100,13 +102,20 @@ export const guest = (a, off = QUIET, aged = false) => !a.pinned && Boolean(a.he
 // blocked one, a pinned one and the one in front. The folder's popup lists all.
 export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused || a.pinned);
 
+// The terminal label of an autopilot loop: "autoclaude" or "autocodex", set by
+// the shell functions of that name.
+export const LOOP = "buvis.loop";
+
+// "Loops only" overrides the states and the age: a running loop is "working".
+export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
+
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.
 export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
 
 // What the search reads of an agent, besides its space's words: its names, and
 // its state as a word ("idle", "blocked", "waiting", "pinned"), so the search
 // can show one kind of agent.
-export const agentText = (a) => [a.named ? a.tab_name : "", a.pane_name, a.title, a.program?.name, a.status,
+export const agentText = (a) => [a.loop && `loop ${a.loop}`, a.named ? a.tab_name : "",a.pane_name, a.title, a.program?.name, a.status,
   a.waiting && `waiting ${a.waiting}`, a.pinned && "pinned"].filter(Boolean).join(" ");
 
 // The order to attend in. Projects by their longest-waiting agent, so nothing

@@ -13,7 +13,13 @@ export const filterRow = {
   },
 
   // A filter set by hand: nothing left to go back to from a right-click.
+  setLoopsOnly(only) {
+    this.loopsOnly = only;
+    localStorage.setItem("agents.loops", only ? "only" : "");
+  },
+
   setOff(off) {
+    this.setLoopsOnly(false);
     this.off = off;
     localStorage.setItem("hide.states", off.join(","));
     localStorage.removeItem("hide.before");
@@ -63,7 +69,7 @@ export const filterRow = {
 
   // With every state and age on, nothing is filtered: all spaces and folders show.
   get filtering() {
-    return this.off.length > 0 || this.old !== "";
+    return this.off.length > 0 || this.old !== "" || this.loopsOnly;
   },
 
   // Under the header: a toggle for each state, with its
@@ -89,6 +95,15 @@ export const filterRow = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
+    const loops = counted.filter((a) => a.loop).length;
+    const loop = div().id("agents-loops").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .text_size(13).border_1().border_color(this.loopsOnly ? t.accent : t.border).text_color(this.loopsOnly ? t.accent : loops ? t.foreground : t.dim)
+      .when(this.loopsOnly, (el) => el.bg(t.accent + "26"))
+      .hover((s) => s.bg(t.hover))
+      .tooltip(`Autopilot loops (${loops}): ${this.loopsOnly ? "only these. Click to show all." : "click to show only these, running ones too."}`)
+      .on_click((_e, cx) => { this.setLoopsOnly(!this.loopsOnly); cx.notify(); })
+      .child("↻");
+
     return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
       const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state && !outByAge(a, this.old, Date.now())).length;
 
@@ -108,6 +123,7 @@ export const filterRow = {
         .child(String(count));
     }))
       .child(clock)
+      .child(loop)
       // Only while something is off: one click shows all again.
       .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")

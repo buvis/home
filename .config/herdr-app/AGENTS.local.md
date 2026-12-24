@@ -115,6 +115,11 @@ led to agents that were still at work.
   off: idle agents show, because they can take new work (asked 2026-12-12). With
   a toggle off, a space without an agent that shows does not show; the space and
   the agent in front stay. With all toggles on, everything shows.
+- The ↻ button after the clock shows only autopilot loops, in every state,
+  running ones too (asked 2026-12-24). A loop is a terminal with the label
+  `buvis.loop`, set by `autoclaude` and `autocodex` in
+  `~/.config/bash/plugins/development.plugin.bash`. Its row reads
+  `↻ autoclaude`. A click on a state toggle leaves this view.
 - Every agent row has a state mark and an age (the person, 2026-12-23: a missing
   status is worse than many marks). Reduce noise by fading, never by hiding:
   idle is faint, an unread done fades in steps (`fade` in `comfort.js`).

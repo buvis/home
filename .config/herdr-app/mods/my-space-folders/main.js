@@ -131,6 +131,7 @@ export default class Spaces extends View {
     this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
     this.old = ["hide", "only"].find((m) => m === localStorage.getItem("agents.old")) ?? ""; // the clock filter, see outByAge
+    this.loopsOnly = localStorage.getItem("agents.loops") === "only";
     // Finished agents you are on stay "done" until you leave (see agentState).
     this.reading = new Set();
     this.was = new Map();
