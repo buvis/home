@@ -264,7 +264,7 @@ class View:
 
 
 class Focus(NamedTuple):
-    """A heading, and what "only this" shows: a folder, a project with its worktrees, or a state."""
+    """A heading, and what a focus on it shows: a folder, a project with its worktrees, or a state."""
 
     by: str
     id: str
@@ -874,7 +874,7 @@ def set_filters(view: View, items: list[Item], now: float) -> tuple[View, Focus 
             ("order", f"Order: {'oldest' if view.oldest else 'youngest'} first"),
             ("all", "Show everything"),
         ]
-        header = "Enter: on or off · →: only this · Esc: done" + problem
+        header = "Enter: on or off · →: focus · Esc: done" + problem
         answer = ask(rows, "show", header, ("right",), at=at)
         if answer is None:
             return view, None
@@ -905,10 +905,10 @@ def act_on(item: Item, folders: Folders) -> object:
     rows: list[tuple[object, str]] = [("pin", "Unpin" if pinned else "Pin: always in the list")]
     if place:
         rows.append(("new", f"New session or shell in {short(place.name)}"))
-        rows.append((Focus("project", place.project, place.title), f"Only project {place.title}"))
+        rows.append((Focus("project", place.project, place.title), f"Focus project {place.title}"))
         folder = next((f for f in folders.list if f.id == place.folder), None)
         if folder:
-            rows.append((Focus("folder", folder.id, folder.name), f"Only folder {folder.name}"))
+            rows.append((Focus("folder", folder.id, folder.name), f"Focus folder {folder.name}"))
     width = shutil.get_terminal_size().columns - 4
     chosen = pick(rows, "do", label(terminal, width))
     if chosen == "pin":
@@ -921,8 +921,8 @@ def act_on_heading(heading: Focus, focus: Focus | None) -> object:
     """The same for a heading; the focus it is in already stands for "show all"."""
     if heading.by == "state" or not heading.id or heading.id == AUTOMATIONS:
         return heading
-    only = "Show all" if heading == focus else "Only this"
-    return pick([("new", "New session or shell here"), (heading, only)], "do", heading.name)
+    switch = "Show all" if heading == focus else "Focus"
+    return pick([("new", "New session or shell here"), (heading, switch)], "do", heading.name)
 
 
 def show(view: View) -> int:
@@ -947,7 +947,7 @@ def show(view: View) -> int:
             hidden = hidden_note(scoped, shown, focus)
             notes = [
                 f"Tab: filter · →: more · {leave_key()}: back here",
-                f"Only {focus.name} · Esc: show all" if focus else "",
+                f"Focus: {focus.name} · Esc: show all" if focus else "",
                 f"hidden: {hidden}" if hidden else "",
             ]
             here = f" in {focus.name}" if focus and focus.by != "state" and focus.id else ""

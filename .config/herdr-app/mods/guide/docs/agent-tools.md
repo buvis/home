@@ -123,10 +123,10 @@ The list has the folders of the sidebar, in the same order. In a folder, each pr
 
 Keys (all are on the key bar of Moshi):
 
-- Up, Down, Enter: open an agent. On a heading, Enter shows only that folder, project or state.
-- Right arrow on a project: start a session or a shell in it, or show only this project.
-- Right arrow on an agent: pin it, start a session or a shell in the same place, or show only its project or folder. A pin is the pin of the sidebar.
-- Tab: the filter. Enter switches a state on or off, the right arrow shows only that state. Here you can also group by folder or by state, change the order, and hide what is older than 4 hours. The phone keeps its own filter.
+- Up, Down, Enter: open an agent. On a heading, Enter puts the focus on that folder, project or state: the list shows nothing else.
+- Right arrow on a project: start a session or a shell in it, or focus it.
+- Right arrow on an agent: pin it, start a session or a shell in the same place, or focus its project or folder. A pin is the pin of the sidebar.
+- Tab: the filter. Enter switches a state on or off, the right arrow focuses that state. Here you can also group by folder or by state, change the order, and hide what is older than 4 hours. The phone keeps its own filter.
 - Type a part of a name to search. A project, a folder and a state (`idle`, `done`, `pinned`) are also found. If nothing matches, Enter also searches what is hidden.
 - Esc: goes one step back. In the full list it ends wicket.
 - Ctrl-Q on the phone, Ctrl-\ on a computer: leaves a terminal and goes back to the list. The terminal keeps running. The top of the list shows the key.

@@ -393,7 +393,7 @@ class Menu(unittest.TestCase):
         focus = wicket.Focus("folder", "f", "F")
         ask, _ = self.run_show((focus, "", ""), None, None)
         headers = [call.args[2] for call in ask.call_args_list]
-        self.assertEqual(["Only F" in h for h in headers], [False, True, False])
+        self.assertEqual(["Focus: F" in h for h in headers], [False, True, False])
 
     def test_a_search_without_a_match_looks_in_what_the_filter_hides(self) -> None:
         ask, _ = self.run_show((None, "", "busy"), None, None)
@@ -410,7 +410,7 @@ class Menu(unittest.TestCase):
 
     def test_a_focus_on_a_space_that_ended_goes_away(self) -> None:
         ask, _ = self.run_show((wicket.Focus("project", "gone", "Gone"), "", ""), None)
-        self.assertNotIn("Only", ask.call_args.args[2])
+        self.assertNotIn("Focus", ask.call_args.args[2])
 
     def test_right_arrow_opens_a_session_in_that_project(self) -> None:
         focus = wicket.Focus("folder", "f", "F")
@@ -420,10 +420,10 @@ class Menu(unittest.TestCase):
             self.assertEqual([(o.space, o.folder) for o in options], [("s", "/none")])
             did["attach"].assert_not_called()
 
-    def test_only_this_project_holds_when_you_are_in_it_already(self) -> None:
+    def test_focus_project_holds_when_you_are_in_it_already(self) -> None:
         only = wicket.Focus("project", "s", "s")
         ask, _ = self.run_show((only, "", ""), ("t1", "right", ""), (only, "", ""), None, None)
-        self.assertIn("Only s", ask.call_args_list[3].args[2])
+        self.assertIn("Focus: s", ask.call_args_list[3].args[2])
 
     def test_the_cursor_stays_on_a_heading_after_its_menu(self) -> None:
         head = wicket.Focus("project", "s", "s")
