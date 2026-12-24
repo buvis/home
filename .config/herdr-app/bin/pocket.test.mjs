@@ -49,13 +49,20 @@ test("the plan starts at the current step and says how far it is", () => {
   assert.match(s.rows[s.at].text, /► 2\. Two …/);
 });
 
-test("a tick writes the plan, commits that file alone and goes back to it", () => {
+// The screen that is shown after a change.
+const shown = (answer) => { assert.equal(answer.error, undefined); return answer.way.at(-1).screen; };
+const cursor = (screen) => screen.rows[screen.at]?.text;
+
+test("a tick writes the plan, commits that file alone and goes on at the next step", () => {
   const c = checkout({ [PLAN_FILE]: PLAN });
   c.write("a.txt", "changed");
   c.git("add", "a.txt");
   const step = c.ask(row(c.ask({ view: "plan" }), "2. Two").go);
   assert.ok(step.rows.some((r) => r.text === "detail of two"));
-  assert.deepEqual(c.ask(row(step, "Mark it done").act), { said: "Marked", back: 99 });
+  const done = c.ask(row(step, "Mark it done").act);
+  assert.equal(done.said, "Marked");
+  assert.deepEqual(done.way.map((w) => w.request), [{ view: "plan" }]);
+  assert.match(cursor(shown(done)), /► 3\. Three/);
   assert.match(c.read(PLAN_FILE), /2\. \[x\] Two\n {3}detail of two\n>>> 3\. \[ \] Three/);
   assert.equal(c.git("show", "--name-only", "--format=", "HEAD"), PLAN_FILE);
   assert.equal(c.git("diff", "--cached", "--name-only"), "a.txt");
@@ -85,9 +92,128 @@ test("a step can be added to a plan, before a step, and to no plan at all", () =
 test("a step runs in a new session with its text and details, a done one does not", () => {
   const c = checkout({ [PLAN_FILE]: PLAN }), plan = c.ask({ view: "plan" });
   const { start } = row(c.ask(row(plan, "2. Two").go), "Run it");
+  assert.deepEqual(row(plan, "2. Two").right, start); // the same from the list, on one key
+  assert.equal(row(plan, "1. One").right, undefined);
   assert.equal(start.folder, c.dir);
-  assert.match(start.tasks.claude, /^Work on step 2 of the worktree plan docs\/.*\n\n[^]*Two[^]*detail of two/);
+  assert.match(start.task, /^Work on step 2 of the worktree plan docs\/.*\n\n[^]*Two[^]*detail of two/);
   assert.equal(row(c.ask(row(plan, "1. One").go), "Run it"), undefined);
+});
+
+const DEEP = "# Plan\n\n>>> 1. [ ] One\n   - [ ] Sub a\n   - [ ] Sub b\n   Say `x`\n\n     deeper\n2. [ ] Two\n3. [ ] Three\n";
+
+test("the tick key marks a step from the list and opens it again, and the cursor stays there", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP });
+  const on = shown(c.ask(row(c.ask({ view: "plan" }), "3. Three").tab));
+  assert.match(c.read(PLAN_FILE), /^3\. \[x\] Three/m);
+  assert.match(cursor(on), /✓ 3\. Three/);
+  shown(c.ask(on.rows[on.at].tab));
+  assert.equal(c.read(PLAN_FILE), DEEP);
+});
+
+test("the tick key on a sub-step stays in the step, so the next one is a key away", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP });
+  const first = c.ask(row(c.ask(row(c.ask({ view: "plan" }), "1. One").go), "Sub a").tab), one = shown(first);
+  assert.match(row(one, "Sub b").right.task, /^Work on one sub-step of step 1 of .*\n\nSub b$/);
+  assert.deepEqual(first.way.map((w) => [w.request.view, w.request.cursor]), [["plan", 2], ["step", 3]]);
+  assert.match(cursor(one), /✓ 1\. Sub a/);
+  shown(c.ask(row(one, "Sub b").tab)); // with the sum of the new text
+  assert.match(c.read(PLAN_FILE), /\[x\] Sub a\n {3}- \[x\] Sub b/);
+});
+
+test("the text and each line of the details can be changed, removed and added, and nothing else moves", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP }), step = c.ask(row(c.ask({ view: "plan" }), "1. One").go);
+  const edit = row(step, "Edit the text").ask;
+  assert.equal(edit.given, "One");
+  let now = shown(c.ask({ ...edit, text: "One, better" }));
+  assert.equal(row(now, "Edit the text").ask.given, "One, better");
+  assert.equal(row(now, "deeper").ask.given, "deeper");
+  assert.equal(row(now, "deeper").ask.drop, true); // no text removes a line, but not a step
+  assert.equal(row(now, "Edit the text").ask.drop, undefined);
+  now = shown(c.ask({ ...row(now, "deeper").ask, text: "deep" }));
+  now = shown(c.ask({ ...row(now, "Say `x`").ask, text: "" }));
+  now = shown(c.ask({ ...row(now, "+ Add a line").ask, text: "last" }));
+  assert.equal(c.read(PLAN_FILE), DEEP.replace("One", "One, better").replace("   Say `x`\n", "").replace("deeper\n", "deep\n   last\n"));
+  assert.match(c.ask({ ...edit, text: "late" }).error, /changed meanwhile/);
+});
+
+// Tabs, a blank line below the step, the pointer in column 0, two blanks at an end, no box.
+const RAW = "# Plan\n\n1. [ ] One\n\n   ```\n\t\tcc x.c\n   ```\n   break  \n>>>    - [ ] Sub\n      - [ ] Deep\n   end\n2. [x] Two\n   - [ ] left\n   - [x] ticked\n3. [ ] Three\n";
+
+test("a change of one line of the details leaves each other line as it was written", () => {
+  const c = checkout({ [PLAN_FILE]: RAW }), one = c.ask(row(c.ask({ view: "plan" }), "1. One").go);
+  let now = shown(c.ask({ ...row(one, "break").ask, text: "broke" }));
+  assert.match(cursor(now), /^ *broke {2}$/);
+  now = shown(c.ask({ ...row(now, "+ Add a line").ask, text: "more" }));
+  assert.equal(cursor(now), "+ Add a line of details");
+  now = shown(c.ask({ ...row(now, "end").ask, text: "" }));
+  assert.equal(cursor(now).trim(), "more"); // the line that took its place
+  assert.equal(c.read(PLAN_FILE), RAW.replace("break", "broke").replace("   end\n", "   more\n"));
+  assert.match(c.ask({ ...row(now, "more").ask, at: 99, text: "x" }).error, /line is gone/);
+});
+
+test("a line of details can be added below a pointer in column 0 alone, and to a step without details", () => {
+  const c = checkout({ [PLAN_FILE]: "1. [ ] One\n>>>    - [ ] Sub\n2. [ ] Two\n" });
+  shown(c.ask({ ...row(c.ask(row(c.ask({ view: "plan" }), "1. One").go), "+ Add a line").ask, text: "a" }));
+  shown(c.ask({ ...row(c.ask(row(c.ask({ view: "plan" }), "2. Two").go), "+ Add a line").ask, text: "b" }));
+  assert.equal(c.read(PLAN_FILE), "1. [ ] One\n>>>    - [ ] Sub\n   a\n2. [ ] Two\n   b\n");
+});
+
+test("a step three levels down names the outermost step, and Esc from it goes out level by level", () => {
+  const c = checkout({ [PLAN_FILE]: `${RAW}   - [ ] Mid\n     - [ ] Low\n     - [ ] Last\n` });
+  const three = c.ask(row(c.ask({ view: "plan" }), "3. Three").go), low = c.ask(row(three, "Low").go);
+  assert.match(row(low, "Run it").start.task, /^Work on one sub-step of step 3 of /);
+  assert.equal(row(low, "Run it").start.name, "Step 3");
+  const { way } = c.ask({ ...row(low, "Edit the text").ask, text: "Lower" });
+  assert.deepEqual(way.map((w) => [w.request.line, w.request.cursor]), [[undefined, 14], [14, 15], [15, 16], [16, undefined]]);
+  assert.match(cursor(c.ask(way[0].request)), /3\. Three/);
+  assert.match(cursor(c.ask(way[2].request)), /Lower/);
+  // Its own buttons end in the step that holds it, at the place where the person was.
+  const mid = shown(c.ask(row(c.ask(row(c.ask(way[2].request), "Lower").go), "Mark it done").act));
+  assert.equal(mid.title, "Step 1");
+  assert.match(cursor(mid), /✓ 1\. Lower/);
+});
+
+test("adding before and deleting a sub-step stay in the step that holds it", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP }), open = (screen, name) => c.ask(row(screen, name).go);
+  const sub = open(open(c.ask({ view: "plan" }), "1. One"), "Sub b");
+  const added = shown(c.ask({ ...row(sub, "Add a step before").ask, text: "New" }));
+  assert.equal(added.title, "Step 1");
+  assert.match(cursor(added), /New/);
+  const left = shown(c.ask(row(open(open(added, "New"), "Delete it"), "Delete it").act));
+  assert.equal(left.title, "Step 1");
+  assert.match(cursor(left), /Sub b/);
+  assert.equal(c.read(PLAN_FILE), DEEP);
+});
+
+test("an open sub-step of a finished step has no tick that nobody would see", () => {
+  const c = checkout({ [PLAN_FILE]: RAW }), two = c.ask(row(c.ask({ view: "plan" }), "2. Two").go);
+  assert.equal(row(two, "left").tab, undefined);
+  assert.ok(row(two, "ticked").tab);
+  assert.equal(row(c.ask(row(two, "left").go), "Mark it done"), undefined);
+});
+
+test("deleting the only step of a plan without a title removes the file, as the panel does", () => {
+  const c = checkout({ [PLAN_FILE]: "- [ ] One\n" }), ask = c.ask(row(c.ask(row(c.ask({ view: "plan" }), "One").go), "Delete it").go);
+  assert.match(row(shown(c.ask(row(ask, "Delete it").act)), "No plan").text, /No plan/);
+  assert.equal(c.git("ls-files", PLAN_FILE), "");
+  assert.throws(() => c.read(PLAN_FILE), /ENOENT/);
+});
+
+test("a step moves up and down as often as you like, and its place is told", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP }), step = c.ask(row(c.ask({ view: "plan" }), "3. Three").go);
+  assert.equal(row(step, "Move it down"), undefined);
+  const once = shown(c.ask(row(step, "Move it up").act));
+  assert.equal(cursor(once), "Move it up");
+  assert.ok(once.notes.includes("now after: One"));
+  assert.ok(shown(c.ask(once.rows[once.at].act)).notes.includes("now the first"));
+  assert.match(c.read(PLAN_FILE), /^1\. \[ \] Three\n>>> 2\. \[ \] One\n[^]*^3\. \[ \] Two/m);
+});
+
+test("a step is deleted with its details only after a second screen", () => {
+  const c = checkout({ [PLAN_FILE]: DEEP }), ask = c.ask(row(c.ask(row(c.ask({ view: "plan" }), "1. One").go), "Delete it").go);
+  assert.equal(c.read(PLAN_FILE), DEEP);
+  shown(c.ask(row(ask, "Delete it with 4 lines").act));
+  assert.equal(c.read(PLAN_FILE), "# Plan\n\n2. [ ] Two\n3. [ ] Three\n");
 });
 
 test("runway holds a waiting PRD back and starts a ready one with autopilot for Claude alone", () => {
@@ -187,6 +313,7 @@ test("clean up removes a merged worktree and its branch, and never the main chec
   const c = merged();
   assert.match(c.ask({ view: "cleanup.ask" }).error, /Only a merged worktree/);
   const { act } = row(c.ask({ view: "cleanup.ask" }, c.tree), "Remove the worktree");
+  assert.equal(act.near, true); // wicket sends the terminals only for this
   const done = c.ask({ ...act, terminals: [{ cwd: c.tree, own: true }, { cwd: c.dir, own: false }] }, c.tree);
   assert.equal(done.error, undefined);
   assert.equal(done.close, true);

@@ -139,13 +139,15 @@ To start something new, the Herdr window must be open on this computer. The list
 
 Press the right arrow on an agent or a project, then select a panel. Enter opens a row, Esc goes one step back.
 
-- **Plan**: the steps of the worktree plan, at the current step. Enter on a step shows its full text. There you can mark it done or open it again, make it the current step, run it in a new session, or add a step before it. Each change is committed, as in the panel here.
+- **Plan**: the steps of the worktree plan, at the current step. On a step, Tab marks it done or opens it again. The right arrow runs it with an agent that you select. Enter opens the step. There you can edit its text, move it, delete it, make it the current step, or add a step before it. Enter on a line of the details changes that line. Each change is committed, as in the panel here.
 - **Runway**: the PRDs, specs and ideas of the project. Enter shows the text and the ways to start it. A parked PRD can go back to the backlog.
 - **Ship**: the pull request of the branch, its checks and review threads. You can merge it, ask an agent to create it, and remove a merged worktree. The merge and the removal each have a second screen.
 
+To edit, change the text and press Enter. Esc keeps the old text. A line of the details without text is removed. A text is one line of at most 998 characters: do not paste more lines.
+
 A session starts only after you select the agent. The screen shows the folder and the first words of the task. If the agents get different words, each agent shows its own.
 
-These stay on this computer: edit, move or delete a step, make a worktree from a card, Implement for the full backlog, "All repos", and answers to review threads.
+These stay on this computer: make a worktree from a card, Implement for the full backlog, "All repos", and answers to review threads.
 
 Limits on the phone:
 

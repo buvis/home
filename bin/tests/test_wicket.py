@@ -804,6 +804,13 @@ class Panels(unittest.TestCase):
         self.assertEqual(argv, [*wicket.PROGRAMS["copilot"], "-i"])
         self.assertEqual((name, task), ("Step 2", "allow [2J it\nnow"))
 
+    def test_one_message_for_all_offers_each_agent(self) -> None:
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="codex") as pick,
+              mock.patch.object(wicket, "launch", autospec=True) as launch):
+            wicket.start_task({"folder": str(self.repo), "task": "Do it"}, self.place(), [])
+        self.assertEqual([key for key, _ in pick.call_args.args[0]], list(wicket.PROGRAMS))
+        self.assertEqual(launch.call_args.args[4], "Do it")
+
     def test_messages_that_differ_are_shown_with_their_agent(self) -> None:
         asked = {"folder": str(self.repo), "tasks": {"claude": "/create-prd 1", "codex": "Use " + "x" * 30_000}}
         with (mock.patch.object(wicket, "pick", autospec=True, return_value="codex") as pick,
@@ -837,10 +844,13 @@ class Panels(unittest.TestCase):
     def browse(
         self, answers: list, said: object, terminals: list = (), place: object = None
     ) -> tuple[object, mock.Mock, mock.Mock]:
-        """`answers`: the number of the row that Enter takes, None for Esc."""
+        """`answers`: the number of the row that Enter takes, or that with another key; None for Esc."""
         def enter(rows: list, *_: object, **__: object) -> object:
             at = answers.pop(0)
-            return None if at is None else wicket.Answer(next(v for v, _ in rows if v.number == at), "", "")
+            if isinstance(at, str):  # typed
+                return wicket.Answer(None, "", at)
+            at, key = at if isinstance(at, tuple) else (at, "")
+            return None if at is None else wicket.Answer(next(v for v, _ in rows if v.number == at), key, "")
 
         def spaces(live: list) -> list:
             return [space(sid, *(t["address"] for t in live if t["labels"]["herdr.space"] == sid)) for sid in ("s", "other")]
@@ -882,6 +892,98 @@ class Panels(unittest.TestCase):
         with self.assertRaises(wicket.Failed):
             self.browse([], [wicket.Failed("no")])
 
+    def test_the_keys_of_a_row_tick_and_run_it_and_are_named_only_where_they_work(self) -> None:
+        plan = {"rows": [{"text": "+", "ask": {}}, {"text": "1", "go": {"view": "step"}, "tab": {"view": "tick"}, "right": {"task": "x"}}]}
+        with mock.patch.object(wicket, "start_task", autospec=True, return_value="t7") as start:
+            made, ask, pocket = self.browse([(0, "tab"), (1, "tab"), (1, "right")], [plan, {"said": "Marked"}, plan])
+        self.assertEqual((made, start.call_args.args[0]), ("t7", {"task": "x"}))
+        self.assertEqual(pocket.call_args_list[1].args[1], {"view": "tick"})
+        self.assertEqual(ask.call_args.args[3], ("tab", "right"))
+        self.assertIn("Enter: open · Tab: done · →: run · Esc: back", ask.call_args.args[2])
+        _, ask, _ = self.browse([None], [{"rows": [{"text": "1", "go": {}, "tab": 5, "right": []}]}])
+        self.assertEqual(ask.call_args.args[3], ())
+        self.assertNotIn("Tab", ask.call_args.args[2])
+
+    def test_a_change_can_bring_the_screens_to_go_on_with(self) -> None:
+        plan, step = {"rows": [{"text": "1", "go": {"view": "step"}}]}, {"rows": [{"text": "x", "act": {"view": "tick"}}]}
+        fresh = {"said": "Marked", "way": [{"request": {"view": "plan"}}, 7, {"request": {"view": "step", "sum": "new"}, "screen": {**step, "title": "New"}}]}
+        _, ask, pocket = self.browse([0, 0, None, None], [plan, step, fresh, plan])
+        self.assertIn("New", ask.call_args_list[2].args[2])
+        self.assertIn("Marked", ask.call_args_list[2].args[2])
+        self.assertEqual([c.args[1]["view"] for c in pocket.call_args_list], ["plan", "step", "tick", "plan"])  # no second wait
+        for wrong in ([], "x", [{"request": 1}], {"a": 1}):
+            with self.subTest(wrong):
+                self.browse([0, None], [{"rows": [{"text": "x", "act": {}}]}, {"said": "a", "way": wrong}, plan])
+
+    def test_escape_leaves_a_line_to_type_at_once_and_a_tap_does_not_save_it(self) -> None:
+        done = mock.Mock(returncode=130, stdout="")
+        with mock.patch.object(wicket.subprocess, "run", autospec=True, return_value=done) as run:
+            wicket.ask([], "text:", "", query="old")
+            wicket.ask([(1, "row")], "›", "")
+        line, rows = (call.args[0] for call in run.call_args_list)
+        self.assertLess({"--bind=esc:abort", "--bind=left-click:ignore"}, set(line))
+        self.assertLess({"--bind=esc:cancel", "--bind=left-click:accept"}, set(rows))
+
+    def test_a_text_that_would_be_cut_or_lose_a_character_is_not_edited(self) -> None:
+        full = "x" * wicket.TYPED_MAX
+        for given, typed in ((full + "x", None), ("a\tb", None), ("\U0001f469\u200d\U0001f4bb", None), ("old", full + "x"), ("", full + "x")):
+            answer = mock.Mock(query=typed)
+            with (self.subTest((given[:9], typed)), mock.patch.object(wicket, "ask", autospec=True, return_value=answer) as ask,
+                  self.assertRaises(wicket.Failed)):
+                wicket.type_text(given, drop=True)
+            self.assertEqual(ask.called, typed is not None)
+        with mock.patch.object(wicket, "ask", autospec=True, return_value=mock.Mock(query=full)):
+            self.assertEqual(wicket.type_text("", drop=False), full)
+        plan = {"rows": [{"text": "long", "ask": {"given": full + "x"}}]}
+        _, ask, pocket = self.browse([0, None], [plan, plan])
+        self.assertIn("too long", ask.call_args.args[2])
+        self.assertEqual({c.args[1]["view"] for c in pocket.call_args_list}, {"plan"})
+
+    def test_a_row_says_what_it_gives_and_if_no_text_is_an_answer(self) -> None:
+        for body, given, drop in (({"given": "old", "drop": True}, "old", True), ({"given": 5, "drop": 1}, "", False), ({}, "", False)):
+            with self.subTest(body), mock.patch.object(wicket, "type_text", autospec=True, return_value=None) as typing:
+                self.browse([0, None], [{"rows": [{"text": "x", "ask": body}]}])
+            typing.assert_called_once_with(given, drop)
+
+    def test_a_long_text_to_edit_can_be_read_and_every_part_of_it_edits_it(self) -> None:
+        text = " ".join(f"w{n}" for n in range(300))
+        rows = wicket.panel_rows({"rows": [{"text": text, "ask": {"given": text}}, {"text": text, "ask": {}}]})
+        parts = [re.sub(r"\033\[[0-9;]*m", "", shown) for line, shown in rows if line.number == 0]
+        self.assertEqual(" ".join(parts), text)
+        self.assertEqual({line.does for line, _ in rows}, {"ask"})
+        self.assertEqual(len([1 for line, _ in rows if line.number == 1]), 1)
+
+    def test_the_helper_cannot_name_the_terminals_or_ask_for_them_by_accident(self) -> None:
+        act = {"view": "x", "near": 1, "terminals": [{"cwd": "/", "own": True}]}
+        _, _, pocket = self.browse([0, None], [{"rows": [{"text": "x", "act": act}]}, {"said": "a"}, {"rows": []}])
+        self.assertEqual(pocket.call_args_list[1].args[1], {"view": "x", "near": 1})
+
+    def test_the_way_of_an_answer_is_short_and_a_wrong_screen_is_read_again(self) -> None:
+        way = wicket.way_of({"way": [{"request": {"n": n}, "screen": [n]} for n in range(50)]})
+        self.assertEqual([o.screen for o in way], [None] * 10)
+
+    def test_the_cursor_is_in_place_before_the_first_key(self) -> None:
+        with mock.patch.object(wicket.subprocess, "run", autospec=True, return_value=mock.Mock(returncode=130, stdout="")) as run:
+            wicket.ask([(1, "a"), (2, "b")], "›", "", at=2)
+        self.assertLess({"--sync", "--bind=start:pos(2)"}, set(run.call_args.args[0]))
+
+    def test_keys_typed_ahead_press_nothing_in_the_next_list(self) -> None:
+        with mock.patch.object(wicket, "drop_keys", autospec=True) as drop:
+            self.browse([None], [{"rows": []}])
+            drop.assert_called_once_with()
+            with mock.patch.object(wicket, "ask", autospec=True, return_value=None):
+                wicket.type_text("", drop=False)
+        self.assertEqual(drop.call_count, 2)
+
+    def test_a_text_to_change_is_given_and_unchanged_sends_nothing(self) -> None:
+        for given, drop, typed, sent in (("old", False, "new", "new"), ("old", False, "old", None), ("old", False, " ", None),
+                                         ("", False, "", None), ("old", True, "", ""), ("old", True, None, None)):
+            answer = None if typed is None else wicket.Answer(None, "", typed)
+            with self.subTest((typed, drop)), mock.patch.object(wicket, "ask", autospec=True, return_value=answer) as ask:
+                self.assertEqual(wicket.type_text(given, drop), sent)
+            self.assertEqual(ask.call_args.kwargs, {"query": given})
+            self.assertRegex(ask.call_args.args[2], r"never type your\sPIN")
+
     def test_a_failed_action_says_so_and_changes_nothing_on_the_way(self) -> None:
         plan = {"rows": [{"text": "fix", "act": {"view": "plan.fix"}}]}
         _, ask, _ = self.browse([0, None], [plan, wicket.Failed("panel: The plan changed"), plan])
@@ -890,16 +992,16 @@ class Panels(unittest.TestCase):
     def test_a_text_is_asked_for_in_wickets_own_words_and_enter_alone_sends_nothing(self) -> None:
         plan = {"rows": [{"text": "add", "ask": {"view": "plan.add"}}]}
         for typed, count in (("", 1), ("New \x1bstep", 3)):
-            with self.subTest(typed), mock.patch("builtins.input", return_value=typed) as typing:
-                _, _, pocket = self.browse([0, None], [plan, {"said": "Added"}, plan][:count])
-            typing.assert_called_once_with("Enter alone goes back: ")
+            with self.subTest(typed):
+                _, ask, pocket = self.browse([0, typed, None], [plan, {"said": "Added"}, plan][:count])
+            self.assertIn("never type", ask.call_args_list[1].args[2])
             if typed:
                 self.assertEqual(pocket.call_args_list[1].args[1]["text"], "New  step")
 
     def test_a_space_closes_only_after_your_own_yes(self) -> None:
         own = terminal("t1", cwd="/tree")
         helper = {**terminal("t2", cwd="/x"), "labels": {"herdr.space": "other"}}
-        ask = {"rows": [{"text": "Clean up", "act": {"view": "cleanup", "terminals": "mine"}}]}
+        ask = {"rows": [{"text": "Clean up", "act": {"view": "cleanup", "near": True, "terminals": "mine"}}]}
         for chosen in ("keep", None, "close"):
             with (self.subTest(chosen), mock.patch.object(wicket, "pick", autospec=True, return_value=chosen) as pick,
                   mock.patch.object(wicket, "call", autospec=True) as call):
@@ -914,7 +1016,7 @@ class Panels(unittest.TestCase):
 
     def test_the_terminals_are_read_at_the_moment_of_the_action(self) -> None:
         held = [terminal("t1", cwd="/tree")]
-        screens = iter([{"rows": [{"text": "x"}, {"text": "Clean up", "act": {"view": "cleanup"}}]}, {"said": "no"}, {}])
+        screens = iter([{"rows": [{"text": "x"}, {"text": "Clean up", "act": {"view": "cleanup", "near": True}}]}, {"said": "no"}, {}])
 
         def answer(_: str, request: dict) -> dict:
             if request["view"] == "plan" and len(held) == 1:  # it comes while the screen is open

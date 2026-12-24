@@ -26,6 +26,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import textwrap
 import threading
 import time
@@ -84,8 +85,9 @@ NOWHERE = Path("/var/empty")  # root's, and always empty
 PANEL_TIMEOUT_SEC = 120
 PANEL_ROWS_MAX = 3000
 PANEL_TEXT_MAX = 400  # in one row: a longer one would not fit the screen
+TYPED_MAX = 998  # fzf cuts its query line at 1000, without a word
 TASK_MAX = 20_000
-LOOKS = {"head": "1;36", "now": "1;33", "dim": "2", "good": "32", "warn": "33", "bad": "31"}
+LOOKS = {"head": "1;36", "now": "1;33", "dim": "2", "good": "32", "warn": "33", "bad": "31", "plain": "0"}
 
 # The sidebar's states in its order, then the terminals it does not list.
 STATES = ("blocked", "done", "idle", "working", "waiting", "shell")
@@ -785,8 +787,10 @@ def ask(
     argv = [
         FZF, "--ansi", "--no-sort", "--exact", "--ignore-case", "--no-hscroll", "--ellipsis=", "--layout=reverse", "--info=inline-right",
         "--delimiter=\t", "--with-nth=2..", f"--prompt={prompt} ", f"--header={header}",
-        "--gutter= ", "--pointer=›", "--no-scrollbar", "--bind=left-click:accept",
-        "--bind=esc:cancel", "--bind=ctrl-q:ignore", "--print-query", f"--query={query}",
+        "--gutter= ", "--pointer=›", "--no-scrollbar",
+        # Without rows it is a line to type: Esc leaves it, and does not empty it first.
+        *(["--bind=left-click:accept", "--bind=esc:cancel"] if rows else ["--bind=left-click:ignore", "--bind=esc:abort"]),
+        "--bind=ctrl-q:ignore", "--print-query", f"--query={query}",
         *([f"--expect={','.join(keys)}"] if keys else []),
         *(["--wrap=word", "--wrap-sign=  "] if wrap else []),
         # A wheel moves the row you are on; under a finger that goes the wrong way.
@@ -794,7 +798,8 @@ def ask(
     ]
     start = next((i for i, (value, _) in enumerate(rows) if at is not None and value == at), 0)
     if start and not query:
-        argv.append(f"--bind=load:pos({start + 1})")
+        # Not `load`: a key that comes before it would act on the first row, and Tab needs no Enter.
+        argv += ["--sync", f"--bind=start:pos({start + 1})"]
     try:
         done = subprocess.run(
             argv, input=lines, stdout=subprocess.PIPE, text=True, env=env, check=False
@@ -1038,6 +1043,41 @@ class Line(NamedTuple):
     number: int
     does: str
     body: dict
+    tab: dict | None = None  # the act of Tab
+    right: dict | None = None  # the start of the right arrow
+
+    def on(self, key: str) -> tuple[str, dict]:
+        if key == "tab":
+            return ("act", self.tab) if self.tab else ("", {})
+        if key == "right":
+            return ("start", self.right) if self.right else ("", {})
+        return self.does, self.body
+
+
+def drop_keys() -> None:
+    """Forgets what was typed ahead: in the next list it would press keys on rows nobody saw."""
+    if sys.stdin.isatty():
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+
+
+def type_text(given: str, drop: bool) -> str | None:
+    """A line that the person types, or `given` to change. None: they changed nothing."""
+    if len(given) > TYPED_MAX:
+        raise Failed("This text is too long to edit on the phone.")
+    if clean(given) != given:
+        raise Failed("This text has a character that the phone would lose. Edit it on the computer.")
+    # Whatever the panel shows, these words are wicket's: what you type goes to agents.
+    head = ["Agents can read this text: never type your", "PIN here.", "Enter: save · Esc: back"]
+    head += ["No text at all removes the line."] if drop else []
+    # fzf's query line, not input(): the libedit of this Python cannot start with a text. It shows
+    # only a part of a long one.
+    head += ["", *textwrap.wrap(given, shutil.get_terminal_size().columns - 4)[:12]] if given else []
+    answer = ask([], "text:", "\n".join(head), query=given)
+    drop_keys()  # more lines of a paste
+    if answer and len(answer.query) > TYPED_MAX:
+        raise Failed("The text was too long. Nothing changed.")
+    typed = clean(answer.query) if answer else given
+    return None if typed == given or not (typed or drop) else typed
 
 
 def panel_rows(screen: dict) -> list[tuple[Line, str]]:
@@ -1051,9 +1091,11 @@ def panel_rows(screen: dict) -> list[tuple[Line, str]]:
         does = next((d for d in ("go", "act", "ask", "start") if isinstance(line.get(d), dict)), "")
         text = inert(text_of(line.get("text"))).rstrip()
         # A row to press stays one row; a text goes on in the next.
-        parts = [clip(text, PANEL_TEXT_MAX)] if does else textwrap.wrap(text, PANEL_TEXT_MAX) or [""]
+        # But one to edit is there to read too: Enter on any part of it edits all of it.
+        parts = [clip(text, PANEL_TEXT_MAX)] if does and "given" not in line[does] else textwrap.wrap(text, PANEL_TEXT_MAX) or [""]
         look = LOOKS.get(text_of(line.get("look")), "36" if does in ("act", "ask", "start") else "0")
-        rows += [(Line(number, does, line[does] if does else {}), f"\033[{look}m{p}\033[0m") for p in parts]
+        tab, right = (line[k] if isinstance(line.get(k), dict) else None for k in ("tab", "right"))
+        rows += [(Line(number, does, line[does] if does else {}, tab, right), f"\033[{look}m{p}\033[0m") for p in parts]
     return rows
 
 
@@ -1075,7 +1117,9 @@ def task_target(folder: str, place: Place, places: list[Place]) -> tuple[Target,
 def start_task(asked: dict, place: Place, places: list[Place]) -> str | None:
     """A session with a first message. The helper gives the words and the folder; the program is
     one of wicket's own. The person sees the folder and how each message starts, then chooses."""
-    given = asked.get("tasks") if isinstance(asked.get("tasks"), dict) else {}
+    given = asked.get("tasks")
+    if not isinstance(given, dict):
+        given = dict.fromkeys(PROGRAMS, asked.get("task"))
     tasks = {}
     for program in PROGRAMS:
         if isinstance(given.get(program), str):
@@ -1119,6 +1163,15 @@ class Open:
     at: int | None = None
 
 
+def way_of(answer: dict) -> list[Open]:
+    """The screens that the helper wants open after a change, the last one on top."""
+    given = answer.get("way") if isinstance(answer.get("way"), list) else []
+    return [
+        Open(o["request"], o["screen"] if isinstance(o.get("screen"), dict) else None)
+        for o in given[:10] if isinstance(o, dict) and isinstance(o.get("request"), dict)
+    ]
+
+
 def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
     """One side panel, screen by screen. Gives the address of a session that it started."""
     way, note = [Open({"view": panel.view})], ""
@@ -1138,6 +1191,7 @@ def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
             return ask_pocket(place.root, request)
         finally:
             print("\r\033[K", end="", flush=True)
+            drop_keys()
 
     while way:
         here = way[-1]
@@ -1156,12 +1210,14 @@ def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
         heads += [clean(text_of(n)) for n in notes[:4]] if isinstance(notes, list) else []
         head = [clip(h, width) for h in heads]
         head += textwrap.wrap(note, width)[:6]
-        head.append("Enter: open · Esc: back")
         rows = panel_rows(here.screen) or [(Line(0, "", {}), "nothing here")]
+        words = {"tab": "Tab: done", "right": "→: run"}
+        keys = tuple(k for k in words if any(line.on(k)[0] for line, _ in rows))
+        head.append(" · ".join(["Enter: open", *(words[k] for k in keys), "Esc: back"]))
         at = here.screen.get("at") if here.at is None else here.at
         first = next((line for line, _ in rows if line.does), None)
         begin = next((line for line, _ in rows if line.number == at), first)
-        answer = ask(rows, "›", "\n".join(head), at=begin, wrap=True)
+        answer = ask(rows, "›", "\n".join(head), keys, at=begin, wrap=True)
         if answer is None:
             way.pop()
             note = ""
@@ -1170,28 +1226,32 @@ def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
             continue
         line, note = answer.value, ""
         here.at = line.number
-        if line.does == "go":
-            way.append(Open(line.body))
-        elif line.does == "start":
-            made = start_task(line.body, place, places)
+        does, body = line.on(answer.key)
+        if does == "go":
+            way.append(Open(body))
+        elif does == "start":
+            made = start_task(body, place, places)
             if made:
                 return made
-        elif line.does:
-            asked = dict(line.body)
-            if line.does == "ask":
-                # Whatever the panel shows, these words are wicket's: what you type goes to agents.
-                print("\nA text for the panel. Agents can read it: never type your PIN here.")
-                asked["text"] = clean(input("Enter alone goes back: "))
-                if not asked["text"]:
-                    continue
+        elif does:
+            asked = {k: v for k, v in body.items() if k != "terminals"}
             try:
-                done = fetch({**asked, "terminals": near()})
+                if does == "ask":
+                    asked["text"] = type_text(text_of(body.get("given")), body.get("drop") is True)
+                    if asked["text"] is None:
+                        continue
+                if body.get("near") is True:
+                    asked["terminals"] = near()
+                done = fetch(asked)
             except Failed as exc:
                 done = {"said": str(exc)}
             note = clip(clean(text_of(done.get("said"))), PANEL_TEXT_MAX)
             if done.get("close") is True and place.id:
                 close_space(place, "\n".join(textwrap.wrap(note, width)), sum(n["own"] for n in near()))
                 return None
+            if fresh := way_of(done):
+                way = fresh
+                continue
             back = done.get("back")
             for _ in range(min(back, len(way) - 1) if isinstance(back, int) else 0):
                 way.pop()

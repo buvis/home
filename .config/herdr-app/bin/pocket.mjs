@@ -5,12 +5,16 @@
 //   request  { folder, view, ...what the row of the last screen said, text?, terminals? }
 //     folder    what the panel is for; this program does not start in it
 //   screen   { title, notes: [text], rows: [row], at?, text? }
-//   row      { text, look?, go?, act?, ask?, start? }: at most one of the last four
+//   row      { text, look?, go?, act?, ask?, start?, tab?, right? }: at most one of go, act, ask, start for Enter
 //     go     the request of the next screen
-//     act    a request that changes something; its answer is { said, back?, close? } or { error }
-//     ask    the same, with a text that the person types as `text`
-//     start  { folder, name, tasks: { <agent>: task } }: wicket starts the agent
-//   `back`   how many screens the person goes back (more than there are: to the first)
+//     act    a request that changes something; its answer is { said, back?, way?, close? } or { error }.
+//            With `near: true` it gets `terminals`, where the terminals are now
+//     ask    the same, with a text that the person types as `text`. `given`: the text to change;
+//            `drop: true`: no text at all is an answer too
+//     start  { folder, name, task } or { folder, name, tasks: { <agent>: task } }: wicket starts the agent
+//     tab    the `act` of the Tab key; right: the `start` of the right arrow
+//   `back`   how many screens the person goes back
+//   `way`    or all the screens from the first to the one to show: [{ request, screen? }]
 //   `close`  the space is done
 //
 // Agents can write this file, and wicket stands in front of the warrant PIN. So wicket runs it
@@ -73,7 +77,7 @@ globalThis.pocketHost = {
 // The functions of a panel that it keeps to itself. strunk: a line added at load time, because
 // moving them to a module of their own edits panels that PRD 00009 has open. pocket.test.mjs fails
 // if one goes away.
-const LENT = { "runway/main.js": ["buildCards"], "ship-it/data.js": ["prTask"], "tab-notes/main.js": ["commit", "commits", "tidy", "today"] };
+const LENT = { "runway/main.js": ["buildCards"], "ship-it/data.js": ["prTask"], "tab-notes/main.js": ["commit", "commits", "put", "tidy", "today"] };
 const HOST = ["herdr", "gpui-kit", "gpui-base"];
 
 // A host module with just the names that the importing file asks for.
@@ -121,7 +125,33 @@ async function planHere() {
 const stepText = (r) => `${"  ".repeat(Math.ceil(r.indent / 3))}${r.done ? "✓" : r.here ? "►" : "·"} ${r.label} ${r.text}${r.details?.trim() ? " …" : ""}`;
 const stepLook = (r) => (r.here ? "now" : r.done ? "dim" : undefined);
 
-async function plan() {
+const isEmpty = (text) => !text?.trim();
+const numberOf = (r) => r.label.replace(/[.)]$/, "");
+// The lines of the steps that hold this line, the outermost first.
+function around(P, text, line) {
+  const rows = P.parse(text), out = [];
+  for (let i = line - 1, indent = rows[line]?.indent ?? 0; i >= 0 && indent > 0; i--) {
+    if (rows[i].blank || rows[i].indent >= indent) continue;
+    indent = rows[i].indent;
+    if (rows[i].step) out.unshift(i);
+  }
+  return out;
+}
+// The person, 2026-12-24: the play icon of the panel was missed here. So each open step has it on a key.
+function runOf(P, at, text, line) {
+  const rows = P.parse(text), outer = rows[around(P, text, line)[0]], step = numberOf(outer ?? rows[line]);
+  const which = `${outer ? "one sub-step of " : ""}step ${step}`; // a sub-step has a number of its own list
+  return { folder: at.root, name: `Step ${step}`,
+    task: `Work on ${which} of the worktree plan ${at.file.slice(at.root.length + 1)}:\n\n${P.content(text, line)}` };
+}
+// In a finished step an open sub-step counts as done: a tick there would change nothing that shows.
+const canTick = (r) => !r.done || r.own;
+// A step as a row of a list. `of`: the step whose screen shows it; none: the plan.
+const stepRow = (P, at, text, r, line, of) => ({ text: stepText(r), look: stepLook(r), go: { view: "step", line, sum: sumOf(text) },
+  ...(canTick(r) ? { tab: { view: "plan.toggle", line, sum: sumOf(text), of } } : {}), ...(r.done ? {} : { right: runOf(P, at, text, line) }) });
+
+// `cursor`: the line to start on, or the step above it if that line went; none: the current step.
+async function plan({ cursor } = {}) {
   const { P, N, at, text } = await planHere();
   if (!at) return nothing("Plan", "This folder is not in a project.");
   const add = { text: "+ Add a step", ask: { view: "plan.add", sum: sumOf(text) } };
@@ -132,9 +162,8 @@ async function plan() {
   const notes = [`${steps.filter((r) => r.done).length} of ${steps.length} done`];
   if (info?.stale) notes.push(`${s(info.behind, "commit")} since the plan changed`);
   if (info?.dirty && N.commits(at)) notes.push("not committed");
-  const rows = all.map((r) => (r.step ? { text: stepText(r), look: stepLook(r), go: { view: "step", line: r.line, sum: sumOf(text) } }
-    : plain(r.text, r.head ? "head" : "dim")));
-  const now = all.findIndex((r) => r.here);
+  const rows = all.map((r) => (r.step ? stepRow(P, at, text, r, r.line) : plain(r.text, r.head ? "head" : "dim")));
+  const chosen = all.findLastIndex((r) => r.step && r.line <= cursor), now = chosen >= 0 ? chosen : all.findIndex((r) => r.here);
   if (faults.length) {
     rows.push(head(s(faults.length, "format problem")), ...faults.map((f) => plain(f, "bad")));
     if (P.repair(text) !== text) rows.push({ text: "Fix the pointer", act: { view: "plan.fix", sum: sumOf(text) } });
@@ -150,48 +179,120 @@ async function samePlan(sum) {
   return here;
 }
 
-async function step({ line, sum }) {
+// `cursor`: the line of the details to start on, or the nearest one to press; none: the first row.
+async function step({ line, sum, cursor }) {
   const { P, at, text } = await samePlan(sum);
   const rows = P.parse(text), r = rows[line];
   if (!r?.step) throw new Error("This step is gone.");
-  const n = r.label.replace(/[.)]$/, ""), more = P.details(text, line);
-  const act = (view) => ({ view, line, sum });
-  const out = [{ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") }];
+  const more = P.details(text, line);
+  const act = (view, body) => ({ view, line, sum, ...body });
+  const out = r.done ? [] : [{ text: "Run it with an agent", start: runOf(P, at, text, line) }];
+  if (canTick(r)) out.push({ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") });
+  out.push({ text: "Edit the text", ask: act("plan.text", { given: r.text }) });
   if (!r.done && !r.here) out.push({ text: "Make it the current step", act: act("plan.point") });
-  if (!r.done) {
-    out.push({ text: "Run it in a new session", start: { folder: at.root, name: `Step ${n}`,
-      tasks: everyone(`Work on step ${n} of the worktree plan ${at.file.slice(at.root.length + 1)}:\n\n${P.content(text, line)}`) } });
-  }
   out.push({ text: "Add a step before it", ask: act("plan.add") });
+  for (const [name, by] of [["Move it up", -1], ["Move it down", 1]]) {
+    if (P.moved(text, line, by).line !== line) out.push({ text: name, act: act("plan.move", { by }) });
+  }
+  out.push({ text: "Delete it", go: act("step.delete") });
   out.push(plain(""), plain(r.text, r.done ? "dim" : "now"));
-  // A step below this one opens its own screen, so it can be ticked alone.
+  // Enter on a line of the details changes that line. A step below this one has its own screen.
+  let start;
   if (more) {
     more.split("\n").forEach((l, i) => {
       const sub = rows[line + 1 + i];
-      out.push(sub?.step ? { text: stepText({ ...sub, indent: sub.indent - r.indent - 1 }), look: stepLook(sub), go: { view: "step", line: line + 1 + i, sum } } : plain(l));
+      out.push(sub?.step ? stepRow(P, at, text, { ...sub, indent: sub.indent - r.indent - 1 }, line + 1 + i, line)
+        : isEmpty(l) ? plain("") : { text: l, look: "plain", ask: act("plan.line", { at: i, given: l.trim(), drop: true }) });
+      if (!isEmpty(l) && (start === undefined || line + 1 + i <= cursor)) start = out.length - 1;
     });
   }
-  return { title: `Step ${n}`, notes: [r.done ? "done" : r.here ? "the current step" : "open"], rows: out };
+  out.push({ text: "+ Add a line of details", ask: act("plan.line") });
+  return { title: `Step ${numberOf(r)}`, notes: [r.done ? "done" : r.here ? "the current step" : "open"], rows: out,
+    ...(cursor === undefined ? {} : { at: start ?? out.length - 1 }) };
 }
 
-// One change of the plan, written and committed as the panel does it. Then back to the plan itself:
-// every screen on the way holds the sum of the older text.
-const TO_PLAN = 99;
-async function changePlan({ sum }, said, change) {
+async function stepDelete({ line, sum }) {
+  const { P, text } = await samePlan(sum), r = P.parse(text)[line], more = P.details(text, line).split("\n").filter((l) => !isEmpty(l)).length;
+  if (!r?.step) throw new Error("This step is gone.");
+  return { title: `Delete step ${numberOf(r)}?`, notes: [], rows: [
+    { text: more ? `Delete it with ${s(more, "line")} below it` : "Delete it", look: "bad", act: { view: "plan.delete", line, sum } }, plain(r.text)] };
+}
+
+// The screens after a change, in the same answer: a phone should not wait for a second one. They
+// replace all that the person had open, because each of those holds the sum of the older text.
+// Esc goes out step by step, and each screen starts at the step that the person comes from.
+const toPlan = async (cursor) => [{ request: { view: "plan", cursor }, screen: await plan({ cursor }) }];
+async function toStep(P, text, line, { cursor, isAt = () => false }) {
+  const sum = sumOf(text), all = [...around(P, text, line), line], request = { view: "step", line, sum, cursor };
+  const screen = await step(request), at = screen.rows.findIndex(isAt);
+  return [{ request: { view: "plan", cursor: all[0] } },
+    ...all.slice(0, -1).map((l, i) => ({ request: { view: "step", line: l, sum, cursor: all[i + 1] } })),
+    { request, screen: at < 0 ? screen : { ...screen, at } }];
+}
+// To the list that shows a step: the step that holds it (`inside`), or the plan.
+const toList = (P, text, inside, cursor) => (inside === undefined ? toPlan(cursor) : toStep(P, text, inside, { cursor }));
+
+// One change of the plan, written and committed as the panel does it. `then`: the way from the new text.
+async function changePlan({ sum }, said, change, then = () => toPlan()) {
   const { P, N, at, text } = await samePlan(sum);
   const next = N.tidy(change(P, N, text ?? ""));
   if (next === N.tidy(text ?? "")) throw new Error("Nothing changed.");
-  if (text === null) failed(await exec("mkdir", ["-p", dirname(at.file)]), "mkdir");
-  write(at.file, next, text);
-  if (!N.commits(at)) return { said, back: TO_PLAN };
-  try { await N.commit(at); } catch (e) { return { said: `${said}, but not committed: ${e.message}`, back: TO_PLAN }; }
-  return { said, back: TO_PLAN };
+  await N.put(at, next, text);
+  let kept = "";
+  try { if (N.commits(at)) await N.commit(at); } catch (e) { kept = `, but not committed: ${e.message}`; }
+  // The change is made. If an agent wrote the plan since, the person just gets the plan as it is now.
+  const way = await then(next, P, text ?? "").catch(() => [{ request: { view: "plan" } }]);
+  return { said: `${said}${kept}`, way };
 }
 
-const planToggle = (q) => changePlan(q, "Marked", (P, N, text) => P.toggle(text, q.line, N.today()));
-const planPoint = (q) => changePlan(q, "This is the current step now", (P, _N, text) => P.point(text, q.line));
+// A tick on the current step goes on with the next one; any other tick stays where it is.
+const planToggle = (q) => changePlan(q, "Marked", (P, N, text) => P.toggle(text, q.line, N.today()), (next, P, text) => {
+  const inside = q.of ?? around(P, next, q.line).at(-1);
+  const was = P.outline(text).find((r) => r.line === q.line);
+  return toList(P, next, inside, inside === undefined && was?.here && P.current(next) ? undefined : q.line);
+});
+const planPoint = (q) => changePlan(q, "This is the current step now", (P, _N, text) => P.point(text, q.line),
+  (next, P) => toList(P, next, around(P, next, q.line).at(-1), q.line));
 const planFix = (q) => changePlan(q, "Fixed", (P, _N, text) => P.repair(text));
-const planAdd = (q) => changePlan(q, "Added", (P, _N, text) => P.add(text, String(q.text ?? ""), q.line));
+const planAdd = (q) => changePlan(q, "Added", (P, _N, text) => P.add(text, String(q.text ?? ""), q.line),
+  (next, P) => (q.line === undefined ? toPlan(P.outline(next).findLast((r) => r.step)?.line)
+    : toList(P, next, around(P, next, q.line).at(-1), q.line)));
+const planText = (q) => changePlan(q, "Changed", (P, _N, text) => P.retitle(text, q.line, String(q.text ?? "")),
+  (next, P) => toStep(P, next, q.line, { isAt: (r) => r.ask?.view === "plan.text" }));
+const planDelete = (q) => changePlan(q, "Deleted", (P, _N, text) => P.remove(text, q.line),
+  (next, P, text) => toList(P, next, around(P, text, q.line).at(-1), q.line));
+
+// One line of the details: a new text, no text (the line goes), or without `at` a line more. Not
+// through `redetail`: it writes every line anew, and a tab or a blank line of the others would change.
+const planLine = (q) => changePlan(q, "Changed", (P, _N, text) => {
+  const lines = text.split("\n"), typed = String(q.text ?? "").trim(), had = P.details(text, q.line);
+  const first = q.line + 1, count = had ? had.split("\n").length : 0;
+  if (q.at !== undefined) {
+    if (!(q.at >= 0 && q.at < count)) throw new Error("This line is gone.");
+    const old = lines[first + q.at];
+    lines.splice(first + q.at, 1, ...(typed ? [/^\s*/.exec(old)[0] + typed + /\s*$/.exec(old)[0]] : []));
+    return lines.join("\n");
+  }
+  if (!count) return P.redetail(text, q.line, typed);
+  // Below the last line, as deep as the outermost of them. A line with `>>>` has its indent behind it.
+  const rows = P.parse(text).slice(first, first + count), depth = Math.min(...rows.filter((r) => !r.blank).map((r) => r.indent));
+  const like = lines.slice(first, first + count).find((l, i) => rows[i].indent === depth && !l.startsWith(">>>"));
+  lines.splice(first + count, 0, (like ? /^\s*/.exec(like)[0] : " ".repeat(depth)) + typed + (lines[q.line].endsWith("\r") ? "\r" : ""));
+  return lines.join("\n");
+}, (next, P) => toStep(P, next, q.line, q.at === undefined ? { isAt: (r) => r.ask?.view === "plan.line" && r.ask.at === undefined }
+  : { cursor: q.line + 1 + q.at }));
+
+// It stays on the step, so it can go on up or down; the words say where it is now.
+function planMove(q) {
+  let to = q.line;
+  const by = q.by < 0 ? -1 : 1;
+  return changePlan(q, "Moved", (P, _N, text) => { const m = P.moved(text, q.line, by); to = m.line; return m.text; }, async (next, P) => {
+    const me = P.parse(next)[to].indent, above = P.parse(next).slice(0, to).findLast((r) => r.step && r.indent <= me);
+    const way = await toStep(P, next, to, { isAt: (r) => r.act?.view === "plan.move" && r.act.by === by });
+    way.at(-1).screen.notes.push(above && above.indent === me ? `now after: ${above.text}` : "now the first");
+    return way;
+  });
+}
 
 // ---- Runway
 
@@ -406,7 +507,7 @@ async function cleanupAsk() {
   if (!git.worktree || pr.state !== "MERGED") throw new Error("Only a merged worktree can be cleaned up.");
   await checkRemovable(git.root);
   return { title: `Clean up #${pr.number}?`, notes: [], rows: [
-    { text: "Remove the worktree and its branch", look: "bad", act: { view: "cleanup", number: pr.number, sha: pr.headRefOid, branch: pr.headRefName } },
+    { text: "Remove the worktree and its branch", look: "bad", act: { view: "cleanup", near: true, number: pr.number, sha: pr.headRefOid, branch: pr.headRefName } },
     plain(git.root), plain(`Branch ${pr.headRefName}, here and on the remote. Uncommitted work or new commits stop it. The merged tip stays recoverable.`, "dim")] };
 }
 
@@ -426,7 +527,8 @@ async function cleanup({ number, sha, branch, terminals }) {
 
 // ----
 
-const VIEWS = { plan, step, "plan.toggle": planToggle, "plan.point": planPoint, "plan.fix": planFix, "plan.add": planAdd,
+const VIEWS = { plan, step, "step.delete": stepDelete, "plan.toggle": planToggle, "plan.text": planText, "plan.line": planLine,
+  "plan.move": planMove, "plan.delete": planDelete, "plan.point": planPoint, "plan.fix": planFix, "plan.add": planAdd,
   runway, card, unpark, ship, pr, checks, threads, "ship.ask": shipAsk, "ship.merge": shipMerge, "cleanup.ask": cleanupAsk, cleanup };
 
 let answer;
