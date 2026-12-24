@@ -5,7 +5,7 @@
 // failed first read never wipes a machine's notes).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify } from "herdr";
+import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
 import * as fs from "fs/promises";
 import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved } from "./plan.js";
 
@@ -66,9 +66,23 @@ async function put(at, text, base) {
   }
 }
 
+// How a new session of an agent starts: through run-agent, the sandbox launcher, so the No sandbox
+// switch of the agent popup applies to it. Under run-agent Codex needs --no-daemon, and Copilot
+// takes its first prompt after -i.
+// strunk: a copy of `agentArgv(agent, { prompt: true })` of lib/buvis-lib.js, because this mod has
+// no copy of the lib yet. When it gets one (PRD 00011), take `agentArgv` and `installedAgents`
+// from the lib and delete this function and the filter in `launch`.
+function argvOf(agent) {
+  const argv = [...agent.run];
+  if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
+  if (agent.key === "codex" && !argv.includes("--no-daemon")) argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
+  if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
+  return argv;
+}
+
 const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
 const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
-const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash");
+const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play");
 const ring = (t) => svg(shipped("spinner")).size(12).flex_none().text_color(t.working).spin(900);
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
@@ -461,6 +475,33 @@ export default class Notes extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
   }
 
+  // The play icon of a step: a new session of an agent works on the step. The agents are listed
+  // at the click (Herdr keeps that check for a minute), and `listing` drops a second click until
+  // then. The popup is the agent popup of Runway, which a Runway card and an issue open too. It
+  // starts the chosen agent in a new tab of the checkout's space, or in a new space when no space
+  // is in the checkout. `words`: the step as its copy icon gives it. The line above them names
+  // the plan, so the session knows which step it works on and ticks at its end.
+  launch(r, words, cx) {
+    // Not loaded: the panel goes to another plan, and the rows of the plan before it are still drawn. Their steps are not of `this.at`.
+    if (this.listing || !this.loaded) return;
+    const at = this.at, plan = at.plan, n = r.label.replace(/[.)]$/, "");
+    const task = `Work on step ${n} of the worktree plan ${plan.file.slice(plan.root.length + 1)}:\n\n${words}`;
+    this.listing = true;
+    this.act("Listing agents", cx, async () => {
+      try {
+        const list = (await knownAgents({ on: plan.on })).filter((a) => a.installed && a.run?.length).sort((a, b) => (b.key === "claude") - (a.key === "claude"));
+        // The person looks at another plan by now: a popup for a step of this one would start an agent in the wrong project.
+        if (place(this.at) !== place(at)) return;
+        // strunk: no `paths`, so a space in a checkout nested below this one can take the tab (the agent still starts in `plan.root`).
+        // To end that, send the paths of `git worktree list` as Runway does.
+        // 78: the title, and the No sandbox switch with its line. 31: a row for each agent, or the line "No agents available".
+        openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31,
+          props: { picker: { title: `Run step ${n} with`, folder: plan.root, on: plan.on, paths: [],
+            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `Step ${n} ${a.name}`, argv: argvOf(a), task })) } } });
+      } finally { this.listing = false; }
+    });
+  }
+
   // How far the plan is behind, and what waits for a click. `free`: no action runs,
   // so the buttons show; the chips stay while one runs, so the rows below do not jump.
   facts(t, free) {
@@ -511,8 +552,9 @@ export default class Notes extends View {
   // The plan as rows. A step has a box to tick and its number in the list; the arrow and the
   // accent mark the current step, and finished steps fade. The details of a step (the lines
   // below it) stay folded until its icon is clicked. `can`: the person can change the rows.
+  // `runs`: the text is the plan of a checkout, so an open step can start an agent there.
   rows(t, can) {
-    const draw = (text, id, can, keys = folds(text, id)) => outline(text).map((r) => {
+    const draw = (text, id, can, runs = false, keys = folds(text, id)) => outline(text).map((r) => {
       if (r.blank) return div().h(6).flex_none();
       const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i, fold = keys.get(i);
       const open = Boolean(r.details) && this.open.has(fold), copied = this.copied === key;
@@ -535,6 +577,9 @@ export default class Notes extends View {
             : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
             : TextView.markdown(key, literal(r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
           .when(!edited, (e) => e
+            // The first icon, so that the icons of a finished step stay under those of an open one.
+            .when(runs && r.step && !r.done, (e) => e.child(glyph(`${key}-run`, PLAY, t.dim, "Run this step in a new agent session",
+              (cx) => this.launch(r, content(text, i), cx))))
             .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
               (cx) => { if (!this.open.delete(fold)) this.open.add(fold); cx.notify(); })))
             .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.dim, "Copy this step with its details, for a new session",
@@ -548,7 +593,7 @@ export default class Notes extends View {
     // The tab's note from before plans stays readable until the person moves it into the plan.
     const old = this.old ? [div().flex_none().px(14).pt(this.text ? 14 : 2).pb(4).text_size(11).text_color(t.dim).child("Old note of this tab, not in the plan:"), ...draw(this.old, "notes-old", false)] : [];
     // Each row is one child of the list: load scrolls to the current step by its place in outline().
-    return v_flex().id("notes-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).py(8).children([...(this.text ? draw(this.text, "notes-row", can) : []), ...old]);
+    return v_flex().id("notes-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).py(8).children([...(this.text ? draw(this.text, "notes-row", can, Boolean(this.at.plan)) : []), ...old]);
   }
 
   render(cx) {

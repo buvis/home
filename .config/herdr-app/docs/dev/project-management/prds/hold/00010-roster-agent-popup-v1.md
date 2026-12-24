@@ -1,6 +1,6 @@
 ---
 default_model: opus
-model_tier_rationale: new service mod with an invented props and reply contract that three callers consume; keyboard focus in a popup; edits to existing picker tests
+model_tier_rationale: new service mod with an invented props and reply contract that four callers consume; keyboard focus in a popup; edits to existing picker tests
 eligibility: ls docs/dev/project-management/prds/done/00009-*
 ---
 
@@ -29,7 +29,8 @@ The owner of this Herdr setup, who starts agents from Runway, Issues and PRs.
 - `node --test --test-name-pattern "review" tests/ship-it-prs-local.test.mjs` passes.
 - `node --test mods/runway/ui.test.mjs mods/runway/housekeeping.test.mjs mods/runway/housekeeping-actions.test.mjs mods/runway/housekeeping-guards.test.mjs tests/ship-it-issues-local.test.mjs` passes.
 - `rg -c "renderPicker|pickerHeight|ship-it\.pick" mods` finds nothing.
-- `herdr-app check` exits 0 for `mods/roster`, `mods/runway`, `mods/ship-it-issues`, `mods/ship-it-prs`.
+- `herdr-app check` exits 0 for `mods/roster`, `mods/runway`, `mods/ship-it-issues`, `mods/ship-it-prs`, `mods/tab-notes`.
+- `node --test mods/tab-notes/run.test.mjs` passes.
 - The user completes the click list in Phase 3.
 
 ## Functional Decomposition
@@ -93,6 +94,16 @@ The owner of this Herdr setup, who starts agents from Runway, Issues and PRs.
   - The action labels are one word: `Review`; the worktree button `Space` (a space shows the checkout), `Open` (a checkout without a space) or `Worktree` (no checkout), absent on this branch's PR; the forge name from `forgeOf`; `Copy`. A busy button shows the ring beside the same word. The labels come from `main.js`; `treeLook` in `mods/ship-it-prs/prs.js` is upstream text and stays.
   - No installed agent: the popup shows "No agents available". The button "No agent installed" goes.
 
+#### Feature: Plan panel opens roster
+Added 2026-12-24. The play icon of a plan step was built after this PRD was reviewed. It opens Runway's picker mode, which this PRD deletes.
+- **Description**: The play icon of an open step in the Notes panel opens `roster`.
+- **Inputs**: `launch` in `mods/tab-notes/main.js`.
+- **Outputs**: `openOverlay({ mod: "roster", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31, props: { title, tips: [], choices, reply: null, folder: plan.root, on: plan.on, paths: [] } })`, with the title and the choices as today.
+- **Behavior**:
+  - Only the overlay spec changes: its `mod`, and the fields of `props.picker` move to `props`. The height is the value of `rosterHeight(choices, [])`.
+  - The mod has no lib copy before PRD 00011, so it does not call `openRoster`. It keeps `argvOf` and its agent filter until then.
+  - `mods/tab-notes/run.test.mjs`: the test that reads `mods/runway/main.js` for the picker mode goes. A new test (`plan_step_opens_roster`) loads `mods/roster/main.js` with the spec's props, chooses the first row, and expects `tab.new` or `space.new` with that choice's `argv`, `task` and `name_tab`. The assertions on the spec change with the spec. No other assertion changes.
+
 ## Structural Decomposition
 
 ### Repository Structure
@@ -110,6 +121,8 @@ mods/ship-it-issues/main.js              # Maps to: Issues opens roster
 tests/ship-it-issues-local.test.mjs
 mods/ship-it-prs/main.js                 # Maps to: PRs opens roster
 tests/ship-it-prs-local.test.mjs
+mods/tab-notes/main.js                   # Maps to: Plan panel opens roster
+mods/tab-notes/run.test.mjs
 mods/runway/buvis-lib.js                 # re-synced
 mods/ship-it-issues/buvis-lib.js         # re-synced
 mods/ship-it-prs/buvis-lib.js            # re-synced
@@ -141,9 +154,9 @@ New symbols: `openRoster`, `rosterHeight`, `open_roster_sends_height_and_props`
 ### Module: Callers
 - **Maps to capability**: Callers
 - **Responsibility**: Open the popup and act on its answer.
-- **Location**: `mods/runway/main.js`, `mods/ship-it-issues/main.js`, `mods/ship-it-prs/main.js`
+- **Location**: `mods/runway/main.js`, `mods/ship-it-issues/main.js`, `mods/ship-it-prs/main.js`, `mods/tab-notes/main.js`
 - **Exports**: none new.
-New symbols: `roster.pick.issues`, `roster.pick.prs`, `pickingFor`, `asking`, `review_opens_roster_with_a_fresh_agent_list`, `review_reply_starts_the_agent_in_the_pr_checkout`, `review_reply_is_used_once_and_only_while_fresh`, `issues_reply_does_not_start_a_review`, `runway_start_opens_roster`
+New symbols: `roster.pick.issues`, `roster.pick.prs`, `pickingFor`, `asking`, `review_opens_roster_with_a_fresh_agent_list`, `review_reply_starts_the_agent_in_the_pr_checkout`, `review_reply_is_used_once_and_only_while_fresh`, `issues_reply_does_not_start_a_review`, `runway_start_opens_roster`, `plan_step_opens_roster`
 
 ## Dependency Graph
 
@@ -183,7 +196,8 @@ PRD 00009 is done (checked by `eligibility:`).
 - [ ] Runway: use `openRoster`, delete the picker mode. In `mods/runway/ui.test.mjs` and `mods/runway/housekeeping-harness.mjs` the popup helper loads `mods/roster/main.js` with the spec's props, and asserts `spec.mod === "roster"` (`runway_start_opens_roster`). Premise: `rg -c "^test\(" mods/runway/ui.test.mjs` gives the count that PRD 00009 left; keep it plus the one new test. No other assertion changes. (depends on: sync) - Acceptance: `node --test mods/runway/ui.test.mjs mods/runway/housekeeping.test.mjs mods/runway/housekeeping-actions.test.mjs mods/runway/housekeeping-guards.test.mjs` passes; `rg -c "renderPicker|pickerHeight" mods/runway` finds nothing.
 - [ ] Issues: `PICK`, `askAgent`, `takePick` as specified; change the key string in the tests that name it. (depends on: sync) - Acceptance: `node --test tests/ship-it-issues-local.test.mjs mods/runway/ui.test.mjs` passes; `rg -c "ship-it\.pick" mods tests` finds nothing.
 - [ ] PRs: `askAgent`, `takePick`, `worktree`, the one-word buttons; add the four PRs tests named in Module: Callers to `tests/ship-it-prs-local.test.mjs`. (depends on: sync) - Acceptance: `node --test tests/ship-it-prs-local.test.mjs` passes; `rg -c "Review with|No agent installed" mods/ship-it-prs/main.js` finds nothing.
-- [ ] Ledgers: `GALLERY.md` (the paragraph "The agent picker is one popup..." names `roster`, the two keys and the PRs `Review` action); `AGENTS.local.md` ("Who opens whom": `runway`, `ship-it-issues` and `ship-it-prs` open `roster`). Read each file again right before the edit. (depends on: the tasks above) - Acceptance: `rg -c "roster" GALLERY.md AGENTS.local.md` finds both files.
+- [ ] Plan panel: change the overlay spec of `launch` in `mods/tab-notes/main.js` as specified; in `mods/tab-notes/run.test.mjs` replace the picker-mode test with `plan_step_opens_roster`. (depends on: Phase 1) - Acceptance: `node --test mods/tab-notes/run.test.mjs` passes; `rg -c "picker" mods/tab-notes/main.js` finds nothing; `herdr-app check mods/tab-notes` exits 0.
+- [ ] Ledgers: `GALLERY.md` (the paragraph "The agent picker is one popup..." names `roster`, the two keys and the PRs `Review` action); `AGENTS.local.md` ("Who opens whom": `runway`, `ship-it-issues`, `ship-it-prs` and `tab-notes` open `roster`; the play icon bullet of "Worktree plans" names `roster`). Read each file again right before the edit. (depends on: the tasks above) - Acceptance: `rg -c "roster" GALLERY.md AGENTS.local.md` finds both files.
 
 **Exit Criteria**: Once, after the last task: `node --test tests/*.test.mjs mods/*/*.test.mjs mods/runway/test.mjs` passes.
 
@@ -200,6 +214,7 @@ PRD 00009 is done (checked by `eligibility:`).
   5. In PRs, open a PR. There is one `Review` button and no button per agent. The other buttons are one word each.
   6. Click `Review` and press a digit. A tab named `#<n> <agent>` opens in the PR's checkout, and the agent gets the review task for that PR.
   7. Click `Solve` in Issues, do not choose, press Escape, then open the PRs panel. Nothing starts.
+  8. In the Notes panel of a project with a plan, click the play icon of an open step and press a digit. A tab named `Step <n> <agent>` opens in the checkout's space, and the agent gets that step as its task.
 
 **Exit Criteria**: Every step has the result "ok", or a defect is fixed and its step repeated.
 
@@ -214,6 +229,7 @@ PRD 00009 is done (checked by `eligibility:`).
 - **PRs** (`review_reply_starts_the_agent_in_the_pr_checkout`): reply `{ key: "codex", unbound: false }` for PR 7 → argv `["run-agent", "codex", "--no-daemon"]`, folder the PR's checkout, task from `reviewTask`, tab `#7 Codex`.
 - **Error case** (`review_reply_is_used_once_and_only_while_fresh`): the same answer on a second render, or an answer older than 5000 ms, starts nothing.
 - **Error case** (`issues_reply_does_not_start_a_review`): a write to `roster.pick.issues` leaves the PRs panel idle.
+- **Plan panel** (`plan_step_opens_roster`): the spec that the play icon of step 2 sends, loaded into `roster`, first row chosen → `tab.new` or `space.new` in the plan's checkout with the argv `["run-agent", "claude"]`, the task of that step and the tab `Step 2 Claude`.
 
 ## Risks
 

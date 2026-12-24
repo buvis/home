@@ -61,7 +61,9 @@ shipped mod.
 
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
 and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
-`my-menu`, `my-new-menu`, `runway` and `ship-it-issues` open `my-worktree`. Keep this chain when
+`my-menu`, `my-new-menu`, `runway` and `ship-it-issues` open `my-worktree`;
+`runway`, `ship-it-issues` and `tab-notes` open the agent popup, a mode of
+`runway` (`props.picker`, 2026-12-24). Keep this chain when
 you rename or replace one of them.
 
 ## The sidebar
@@ -206,6 +208,14 @@ not in a tab note, so that every tab, every agent and the phone see it.
   pre-commit run stashes the tree under working agents). No commit on a
   detached HEAD or when the checkout changed its branch. Outside a project, a
   tab keeps its note in `tab-notes/`.
+- The play icon of an open step starts a new agent session on that step
+  (asked 2026-12-24: "I need agents selection. Do not reinvent that"). It
+  opens the agent popup of Runway in its direct mode, so the popup starts the
+  agent: a new tab in the space of the checkout, else a new space. The task
+  is the step as the copy icon gives it, under one line that names the plan
+  file and the step. Do not build a second agent list for the panel. Tests:
+  `mods/tab-notes/run.test.mjs`; its last test fails when the popup leaves
+  `mods/runway/main.js` (PRD 00010 moves it to `roster`).
 - `mods/pager` adds "Current step: ..." to the "agent finished" page. When
   commits came after the plan last changed, or a line breaks the format, it
   first asks the agent (`hc send`, one line of text) to put the plan right:

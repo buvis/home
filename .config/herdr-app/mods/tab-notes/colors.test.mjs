@@ -12,7 +12,7 @@ const modules = {
   herdr: `export const theme = () => globalThis.tabNotesTest.theme, settings = () => ({ font_family: "Mono" });
     export const spaces = () => [], machines = () => [], panes = () => [], agents = () => [], appHome = () => "/home";
     export const focused = () => null, window = () => null, exec = async () => ({ code: 1, stdout: "", stderr: "" }), notify = () => {};
-    export const readTextFile = async () => "# note", writeTextFile = async () => {};`,
+    export const readTextFile = async () => "# note", writeTextFile = async () => {}, knownAgents = async () => [], openOverlay = () => null;`,
 };
 const hooks = registerHooks({
   resolve(name, context, next) {

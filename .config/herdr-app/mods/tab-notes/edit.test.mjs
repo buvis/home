@@ -86,7 +86,7 @@ const modules = {
   herdr: `const t = globalThis.editTest;
     export const exec = (...a) => t.exec(...a), readTextFile = (...a) => t.readTextFile(...a), writeTextFile = (...a) => t.writeTextFile(...a), notify = (...a) => t.notify(...a);
     export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => t.world().home, focused = () => null, window = () => null;
-    export const spaces = () => t.world().spaces, machines = () => t.world().machines, panes = () => [], agents = () => [];`,
+    export const spaces = () => t.world().spaces, machines = () => t.world().machines, panes = () => [], agents = () => [], knownAgents = async () => [], openOverlay = () => null;`,
 };
 const hooks = registerHooks({
   resolve: (name, context, next) => (Object.hasOwn(modules, name)

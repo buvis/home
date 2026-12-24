@@ -30,7 +30,8 @@ const modules = {
     export const panes = () => [{ pane: "p1", tab: "tab1", terminal: "t1", cwd: "/repo", branch: "master", status: "idle" }];
     export const agents = () => [], focused = () => ({ pane: "p1", terminal: "t1" }), window = () => ({ visible: true });
     export const exec = async (...a) => { globalThis.renderTest.ran.push(a); return { code: 0, stdout: "", stderr: "" }; };
-    export const notify = () => {}, readTextFile = async (path) => globalThis.renderTest.files[path] ?? null, writeTextFile = async () => null;`,
+    export const notify = () => {}, readTextFile = async (path) => globalThis.renderTest.files[path] ?? null, writeTextFile = async () => null;
+    export const knownAgents = async () => [], openOverlay = () => null;`,
 };
 const hooks = registerHooks({
   resolve: (name, context, next) => (Object.hasOwn(modules, name)

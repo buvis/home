@@ -26,6 +26,14 @@ The header says "Plan" in a project, else "Notes".
 - The **copy icon** copies the step with its details.
 - The **pencil** opens the editor.
 
+## Run a step
+
+- Click the **play icon** of an open step. The agent picker opens, the same one as in Runway and Issues.
+- Choose an agent. It starts in a new tab, in the space of the checkout. With no space there, a new space opens.
+- The agent gets the step and its details as its task. The first line names the plan file and the step.
+- **No sandbox** is a switch in the picker. It is off each time you open it.
+- A finished step has no play icon. A tab note has none.
+
 ## Edit a step
 
 - Change the title and the details.
@@ -67,5 +75,6 @@ A completion notification includes the current step. Settings, Look, Plan remind
 
 - Notes icon: open the plan.
 - Box: done. Number: current. Pencil: edit.
+- Play icon: run the step in a new agent session.
 - Add a step: type, then `Enter`.
 - One step per line, at most 100 characters.
