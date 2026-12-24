@@ -20,7 +20,7 @@ Measured 2026-11-29 (a local line is a line whose text is not in the same file o
 | Clone | Local lines that repeat a lib export |
 |---|---|
 | `my-worktree` | the ring in `mods/my-worktree/main.js` (1 site) |
-| `my-space-folders` | the ring in `mods/my-space-folders/main.js` (2 sites: the folded folder, the machine loading row) |
+| `my-space-folders` | the ring in `mods/my-space-folders/tree.js` (2 sites: the folded folder, the machine loading row) |
 | `my-agents`, `my-menu`, `my-new-menu`, `my-pane`, `my-status`, `my-tabs`, `my-toast` | none |
 
 Not repeats, so they stay: `my-new-menu` lists agents with `knownAgents` but keeps agents that are not installed (`installedAgents` drops them); the `notify` calls of `my-menu` and `my-new-menu` are plain notices; `my-toast` reads the `pane.focus` action that `backTo` writes. The kit is not for these mods: the discovery limits the look change to the side panels.
@@ -53,7 +53,7 @@ The owner of this Herdr setup, and the agent session that carries the clones ont
 
 #### Feature: Rings come from the lib
 - **Description**: The ring sites of two clones call `ring`.
-- **Inputs**: `mods/my-worktree/main.js`, `mods/my-space-folders/main.js`; the lib copy in each folder.
+- **Inputs**: `mods/my-worktree/main.js`, `mods/my-space-folders/tree.js`; the lib copy in each folder.
 - **Outputs**: One new import line per file, `import { ring } from "./buvis-lib.js";`, placed after the last existing import. `my-worktree`: `ring(t)`. `my-space-folders`: `ring(t, 11)` on the folded folder and `ring(t)` on the machine loading row.
 - **Behavior**:
   - Premise: each ring line is a local edit. Re-check with `node bin/local-edits.mjs my-worktree my-space-folders` at execution; a ring line that is in the shipped file is skipped and reported.
@@ -71,7 +71,7 @@ tests/lib-local.test.mjs                 # clone tests added
 mods/my-worktree/buvis-lib.js            # new managed copy
 mods/my-worktree/main.js                 # Maps to: Rings come from the lib
 mods/my-space-folders/buvis-lib.js       # new managed copy
-mods/my-space-folders/main.js
+mods/my-space-folders/tree.js
 AGENTS.local.md
 docs/dev/project-management/autopilot/reports/00013-local-edits-before.json
 docs/dev/project-management/autopilot/reports/00013-acceptance.md
@@ -90,7 +90,7 @@ New symbols: `local-edits.mjs`, `baselineOf`, `localEdits`, `verify`, `local-edi
 ### Module: Clones
 - **Maps to capability**: Adoption in clones
 - **Responsibility**: The ring through the lib.
-- **Location**: `mods/my-worktree/main.js`, `mods/my-space-folders/main.js`
+- **Location**: `mods/my-worktree/main.js`, `mods/my-space-folders/tree.js`
 - **Exports**: none new.
 New symbols: `clone_rings_come_from_the_lib`
 
@@ -122,8 +122,8 @@ PRD 00012 is done (checked by `eligibility:`).
 
 **Tasks**:
 - [ ] `my-worktree`: `bin/sync-lib add lib/buvis-lib.js my-worktree`, the import line, `ring(t)`. (depends on: Phase 0) - Acceptance: `node --test mods/my-worktree/remove.test.mjs` passes; `herdr-app check mods/my-worktree` exits 0.
-- [ ] `my-space-folders`: add the copy, the import line, the two ring calls. (depends on: Phase 0) - Acceptance: `node --test tests/window-hidden.test.mjs tests/mod-ports.test.mjs` passes; `herdr-app check mods/my-space-folders` exits 0.
-- [ ] Add `clone_rings_come_from_the_lib` to `tests/lib-local.test.mjs`: neither `main.js` holds `workspace-chrome/spinner.svg`, and each imports `ring` from `./buvis-lib.js`. (depends on: the two tasks above) - Acceptance: `node --test --test-name-pattern "clone_" tests/lib-local.test.mjs` passes.
+- [ ] `my-space-folders`: add the copy, the import line, the two ring calls. (depends on: Phase 0) - Acceptance: `node --test tests/window-hidden.test.mjs tests/mod-ports.test.mjs tests/sidebar-files.test.mjs` passes; `herdr-app check mods/my-space-folders` exits 0; the diff of `tree.js` shows the import line and the two ring calls only.
+- [ ] Add `clone_rings_come_from_the_lib` to `tests/lib-local.test.mjs`: `my-worktree/main.js` and `my-space-folders/tree.js` hold no `workspace-chrome/spinner.svg`, and each imports `ring` from `./buvis-lib.js`. (depends on: the two tasks above) - Acceptance: `node --test --test-name-pattern "clone_" tests/lib-local.test.mjs` passes.
 - [ ] Verify the scope. (depends on: the tasks above) - Acceptance: `node bin/local-edits.mjs --verify docs/dev/project-management/autopilot/reports/00013-local-edits-before.json` exits 0.
 - [ ] `AGENTS.local.md`: in "Clones of shipped mods", the `my-worktree` row reads "Only local edit: the ring from `buvis-lib.js` (an import line and one call). Rebase it on each release; keep `buvis-lib.js`". Add to "Shared code": "`node bin/local-edits.mjs <mod>` lists a mod's local lines; save a snapshot before a refactoring and verify after." Read the file again right before the edit. (depends on: the tasks above) - Acceptance: `rg -c "local-edits" AGENTS.local.md` finds the file.
 
@@ -157,6 +157,7 @@ PRD 00012 is done (checked by `eligibility:`).
 ## Risks
 
 - **A shipped mod moved on since the clone was made** (`my-space-folders` is from `spaces` 0.1.10): more lines count as local than were edited by hand. The rule still holds in the safe direction: `--verify` protects every line that matches today's shipped file, and the ring sites are named.
+- **The sidebar is split** (PRD 00017, 2026-12-23): the shipped `spaces` mod has `main.js` only, so the tool reports `tree.js` and the other new files as wholly local, and `--verify` protects no line in them. The `tree.js` diff is the proof for the ring edit.
 - **Herdr replaces or renames a clone**: clones are the person's and are never updated by Herdr; click step 3 checks that no `-edited` move happened.
 - **The next Herdr release rebase drops the lib import**: the `my-worktree` note in `AGENTS.local.md` names both lines, and `clone_rings_come_from_the_lib` fails if they are lost.
 - **The scan ages**: Phase 0 runs the tool again and records each new finding with a decision.
