@@ -23,6 +23,8 @@ export function automationNames(terminals) {
   return names;
 }
 
+export const outsideAutomations = (agents, names) => agents.filter((a) => !names.has(a.space));
+
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 export const urgent = (statuses) => statuses.reduce((top, s) => ((RANK[s] ?? 0) > (RANK[top] ?? 0) ? s : top), null);
 

@@ -3,7 +3,13 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outsideAutomations, queue, stays } from "../mods/my-space-folders/agents.js";
+
+test("the filter badges do not count agents of automation spaces", () => {
+  const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);
+  const list = [{ address: "t1", space: "sp1" }, { address: "t2", space: "sp2" }, { address: "hall/t1", space: "hall/sp1" }];
+  assert.deepEqual(outsideAutomations(list, names).map((a) => a.address), ["t2", "hall/t1"]);
+});
 
 test("automation spaces use their job labels and distinguish machines with the same space ID", () => {
   const terminals = [

@@ -2,7 +2,8 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { QUIET, STATES, kind } from "./agents.js";
+import { terminals } from "herdr";
+import { QUIET, STATES, automationNames, kind, outsideAutomations } from "./agents.js";
 import { isOld, outByAge } from "./comfort.js";
 
 export const filterRow = {
@@ -72,7 +73,8 @@ export const filterRow = {
     const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
     // Over the plain list the counts are of what it holds.
     const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
-    const counted = from.filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
+    const counted = outsideAutomations(from, automationNames(terminals()))
+      .filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
 
     const olds = counted.filter((a) => isOld(a, Date.now())).length;
     // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
