@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 // The scratch repo's own config only: no signing and no hooks of the person.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null",
@@ -14,7 +14,7 @@ Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: 
 
 const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 let alerts, editors;
-globalThis.saveTest = {
+globalThis.__herdr = {
   exec: async (cmd, args, { cwd } = {}) => {
     const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
     if (r.error) throw r.error;
@@ -27,20 +27,12 @@ globalThis.saveTest = {
     writeFileSync(path, text);
   },
   notify: (alert) => { alerts.push(alert); },
-  editor: (options) => { editors.push(options); return { value: () => options.value, release() {}, focus() {}, on() {} }; },
+  theme: () => ({}), settings: () => ({}), appHome: () => "/nowhere", focused: () => null, window: () => null,
+  spaces: () => [], machines: () => [], panes: () => [], agents: () => [], knownAgents: async () => [], openOverlay: () => null,
 };
-const modules = {
-  "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": "export const v_flex = null, h_flex = null, Editor = null, TextView = null, Input = null, InputState = { new: () => ({ on() {} }) }, Textarea = null, TextareaState = null, ScrollHandle = { new: () => ({ scroll_to_item() {} }) }; export const EditorState = { new: (o) => globalThis.saveTest.editor(o) };",
-  herdr: `const t = globalThis.saveTest;
-    export const exec = (...a) => t.exec(...a), readTextFile = (...a) => t.readTextFile(...a), writeTextFile = (...a) => t.writeTextFile(...a), notify = (...a) => t.notify(...a);
-    export const theme = () => ({}), settings = () => ({}), appHome = () => "/nowhere", focused = () => null, window = () => null;
-    export const spaces = () => [], machines = () => [], panes = () => [], agents = () => [], knownAgents = async () => [], openOverlay = () => null;`,
-};
-const hooks = registerHooks({
-  resolve: (name, context, next) => (Object.hasOwn(modules, name)
-    ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true } : next(name, context)),
-});
+const hooks = installHost({ kit: {
+  EditorState: { new: (o) => { editors.push(o); return { value: () => o.value, release() {}, focus() {}, on() {} }; } },
+} });
 const { default: Notes } = await import("./main.js");
 const { locate, toggle, remove } = await import("./plan.js");
 hooks.deregister();

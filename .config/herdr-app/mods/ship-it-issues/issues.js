@@ -2,10 +2,10 @@
 // how to list its issues (GitHub and Bitbucket through ghx, GitLab through glab),
 // and the work an issue starts: a branch in its own worktree, then an agent in it.
 //
-// data.js is a copy of ship-it-prs's: keep them the same.
+// buvis-lib.js is a managed copy of lib/buvis-lib.js: edit the source, then run bin/sync-lib.
 
-import { exec, spaces, panes, appHome, knownAgents } from "herdr";
-import { READ } from "./data.js";
+import { exec, appHome } from "herdr";
+import { READ, agentArgv } from "./buvis-lib.js";
 
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 
@@ -115,19 +115,6 @@ export function issueTree(trees, issue, links) {
   return branch === undefined ? null : trees[branch];
 }
 
-export function places(on) {
-  const ps = panes();
-  return spaces().filter((s) => (s.machine ?? null) === (on ?? null)).map((s) => {
-    const tabs = new Set((s.tabs ?? []).map((t) => t.id));
-    return { s, at: ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null };
-  });
-}
-export function spaceAt(path, where, paths = []) {
-  if (!path) return undefined;
-  const inside = (p, dir) => p === dir || p?.startsWith(dir + "/");
-  return where.find(({ at }) => inside(at, path) && !paths.some((c) => c.length > path.length && inside(at, c)))?.s;
-}
-
 export async function existingBranch(root, on, issue, links) {
   const refs = await exec("git", [...READ, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], { cwd: root, on });
   if (refs.code !== 0) throw new Error(refs.stderr.trim() || "Couldn't list branches");
@@ -136,12 +123,6 @@ export async function existingBranch(root, on, issue, links) {
 
 // ---- agents
 
-// The installed agents on a machine, the preferred one (Claude Code) first.
-export async function installedAgents(on) {
-  const all = (await knownAgents({ on })).filter((a) => a.installed && a.run?.length);
-  return all.sort((a, b) => (b.key === "claude") - (a.key === "claude"));
-}
-
 function taskFor(issue) {
   const body = (issue.body || "").trim().slice(0, 6000);
   return `Work on issue #${issue.number}: ${issue.title}\n${issue.url}\n\n${body || "(no description)"}\n\n` +
@@ -149,13 +130,5 @@ function taskFor(issue) {
 }
 
 export function issueStart(issue, agent) {
-  const argv = [...agent.run];
-  if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-  // The shim is argv[0], so supply Codex's terminal-local mode explicitly.
-  if (agent.key === "codex" && !argv.includes("--no-daemon")) {
-    argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
-  }
-  // Copilot takes its first prompt after -i.
-  if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
-  return { tab: `#${issue.number} ${agent.name}`, argv, task: taskFor(issue) };
+  return { tab: `#${issue.number} ${agent.name}`, argv: agentArgv(agent, { prompt: true }), task: taskFor(issue) };
 }

@@ -1,10 +1,8 @@
 // The repo reader: git, the PRD folders, autopilot state and specflow status, per checkout.
-import { exec, readTextFile, home, spaces, panes, focused, layout, knownAgents } from "herdr";
+import { exec, readTextFile, home } from "herdr";
 import { parseWorktrees, parseListing, newestVersion } from "./model.js";
-
-// Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
-// a folder watch would see it, and every refresh would start the next one.
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+import { READ } from "./buvis-lib.js";
+export { location, panelShown, places, spaceAt, installedAgents } from "./buvis-lib.js";
 
 const PM = "docs/dev/project-management";
 // `@specflow` goes last: parseListing takes every line after it as the JSON.
@@ -99,42 +97,6 @@ export async function repos() {
   return (text ?? "").split("\n").filter((l) => l.trim()).map((l) => l.split(",")[0]);
 }
 
-// The focused pane's live folder and the machine it is on. A mod pane has no
-// folder, so the last terminal's stays (`last`).
-export function location(last) {
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  if (pane && !pane.terminal && last && last.space === space?.id) return last;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  // A mod pane focused first in this space: the tab's first terminal, not the space's starting folder.
-  const sibling = pane && !pane.terminal ? panes().find((p) => p.tab === pane.tab && p.terminal && p.cwd) : null;
-  return { cwd: pane?.cwd || sibling?.cwd || f?.cwd || space?.folder || null, on, space: space?.id ?? null };
-}
-
-function findNode(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) { const found = findNode(child, id); if (found) return found; }
-  return null;
-}
-
-export function panelShown(id) {
-  const root = layout(), panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-  return Boolean(panel && !panel.hidden && body?.active === id);
-}
-
-export function places(on) {
-  const ps = panes();
-  return spaces().filter((s) => (s.machine ?? null) === (on ?? null)).map((s) => {
-    const tabs = new Set((s.tabs ?? []).map((t) => t.id));
-    return { s, at: ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null };
-  });
-}
-
-export async function installedAgents(on) {
-  const all = (await knownAgents({ on })).filter((a) => a.installed && a.run?.length);
-  return all.sort((a, b) => (b.key === "claude") - (a.key === "claude"));
-}
-
 // Which hosts have specflow installed on a machine, cached per machine until reload.
 const hostsCache = new Map();
 export function specflowHosts(on) {
@@ -149,10 +111,4 @@ export function specflowHosts(on) {
     return Object.fromEntries(Object.keys(dirs).map((k, i) => [k, found[i]]));
   })());
   return hostsCache.get(on);
-}
-
-export function spaceAt(path, where, paths = []) {
-  if (!path) return undefined;
-  const inside = (p, dir) => p === dir || p?.startsWith(dir + "/");
-  return where.find(({ at }) => inside(at, path) && !paths.some((c) => c.length > path.length && inside(at, c)))?.s;
 }

@@ -1,101 +1,12 @@
 import assert from "node:assert/strict";
-import {registerHooks} from "node:module";
+import {TASK_ERRORS, expand, hasSpinner, installHost, makeCx, norm, settle, walk} from "../../tests/harness.mjs";
 
-// Shared harness for housekeeping*.test.mjs (as in ui.test.mjs): "herdr" forwards every export to
-// globalThis.__herdr; "gpui-kit" and "gpui-base" build a plain tree of fluent elements that the tests read and click.
-const HERDR = ["exec", "hc", "home", "appHome", "checking", "readTextFile", "writeTextFile", "knownAgents",
-  "pickFolder", "playSound", "run", "machines", "spaces", "agents", "panes", "setAgentOrder", "terminals",
-  "focused", "layout", "layouts", "commands", "window", "setWindowTitle", "setBadge", "placement", "theme",
-  "themes", "fonts", "updates", "presentUpdateNotes", "telemetry", "settings", "keys", "openOverlay",
-  "closeOverlay", "notify", "props", "shared", "setShared", "nextCommand", "watchFolder"];
-const HERDR_SOURCE = HERDR.map((n) => `export function ${n}(...a) { return globalThis.__herdr.${n}(...a); }`).join("\n");
-const KIT_SOURCE = `const k = globalThis.__kit; export const View = k.View; export const div = k.div;
-  export const svg = k.svg; export const image = k.image;`;
-const BASE_SOURCE = `
-  const k = globalThis.__kit;
-  export const v_flex = k.v_flex, h_flex = k.h_flex;
-  export const Input = { new: (state) => k.div().input(state) };
-  export const InputState = { new: ({ value }) => ({
-    text: value, value() { return this.text; }, focus() {}, on() {},
-  }) };
-`;
-const MODULES = {herdr: HERDR_SOURCE, "gpui-kit": KIT_SOURCE, "gpui-base": BASE_SOURCE};
-registerHooks({
-  resolve(specifier, context, next) {
-    if (MODULES[specifier]) {
-      return {url: `data:text/javascript,${encodeURIComponent(MODULES[specifier])}`, shortCircuit: true};
-    }
-    // Local imports carry the importer's ?case= query, so every case loads fresh lane/read/model/start modules.
-    const resolved = next(specifier, context);
-    const query = context.parentURL?.startsWith("file:") ? new URL(context.parentURL).search : "";
-    if (query.startsWith("?case=") && specifier.startsWith(".") && resolved.url.startsWith("file:")) {
-      return {...resolved, url: `${resolved.url.split("?")[0]}${query}`};
-    }
-    return resolved;
-  },
-});
-
-const NODE = Symbol("node");
-function element(kind, extra = {}) {
-  const node = {kind, ...extra, kids: [], on: {}, calls: []};
-  const proxy = new Proxy(node, {
-    get(target, name) {
-      if (name === NODE) return target;
-      if (typeof name === "symbol" || name === "then") return undefined;
-      return (...args) => {
-        if (name === "child") target.kids.push(args[0]);
-        else if (name === "children") target.kids.push(...Array.from(args[0] ?? []));
-        else if (name === "when") return args[0] ? args[1](proxy) : (args[2] ? args[2](proxy) : proxy);
-        else if (name.startsWith("on_")) target.on[name] = args.at(-1);
-        else target.calls.push([name, args]);
-        return proxy;
-      };
-    },
-  });
-  return proxy;
-}
-
-globalThis.__kit = {
-  View: class View {},
-  div: () => element("div"),
-  v_flex: () => element("v_flex"),
-  h_flex: () => element("h_flex"),
-  svg: (path) => element("svg", {path}),
-  image: (path) => element("image", {path}),
-};
-
-export const TASK_ERRORS = [];
-// Every native callback gets its own cx. Spawned bodies run at once; each timer fires once.
-export function makeCx() {
-  const spawn = (body) => {
-    Promise.resolve().then(() => body(makeCx())).catch((e) => TASK_ERRORS.push(e));
-    return {cancel() {}};
-  };
-  return {
-    notify() {}, stop_propagation() {}, propagate() {}, bind_keys: () => 0, open_url() {},
-    spawn,
-    sleep: async () => {},
-    timer: {every: (_ms, handler) => spawn(handler), after: (_ms, handler) => spawn(handler)},
-    focus_handle: () => ({focus() {}, is_focused: () => false}),
-    theme: () => ({}),
-    new(Class, props) { const view = new Class(props); view.init?.(props, makeCx()); return {[NODE]: {view}}; },
-  };
-}
-
-function expand(value) {
-  if (value == null || value === false) return null;
-  if (typeof value !== "object" && typeof value !== "function") return String(value);
-  const node = value[NODE];
-  if (!node) return String(value);
-  if (node.view) return expand(node.view.render(makeCx()));
-  return {...node, kids: node.kids.map(expand).filter((k) => k !== null)};
-}
-const textOf = (n) => (n == null ? "" : typeof n === "string" ? n : n.kids.map(textOf).join(" "));
-export const walk = (n, out = []) => {
-  if (n && typeof n === "object") { out.push(n); n.kids.forEach((k) => walk(k, out)); }
-  return out;
-};
-export const norm = (n) => textOf(n).replace(/\s+/g, " ").trim();
+// Shared harness for housekeeping*.test.mjs: the host stand-ins and element tree come from tests/harness.mjs.
+installHost({kit: {
+  Input: {new: (state) => globalThis.__kit.div().input(state)},
+  InputState: {new: ({value}) => ({text: value, value() { return this.text; }, focus() {}, on() {}})},
+}});
+export {TASK_ERRORS, makeCx, walk, norm, settle, hasSpinner};
 
 // An in-memory disk per world: path -> text (null for a folder).
 export const PM = "docs/dev/project-management";
@@ -277,7 +188,6 @@ export function world({on = null, checkouts, spaces, focusedPane, agents, specfl
   return {calls, fs: w.fs};
 }
 
-export const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
 let generation = 0;
 export async function openPanel() {
   TASK_ERRORS.length = 0;
@@ -412,7 +322,6 @@ export async function allRepos(panel, repos) {
   assert.ok(scope, "scope control exists");
   await click(scope);
 }
-export const hasSpinner = (n) => walk(n).some((k) => k.path === "mods/workspace-chrome/spinner.svg");
 export const gitCalls = (calls, ...words) =>
   calls.exec.filter((c) => c.command === "git" && words.every((w) => c.args.includes(w)));
 export const gitWhere = (c) => (c.args.includes("-C") ? c.args[c.args.indexOf("-C") + 1] : c.options?.cwd);

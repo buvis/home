@@ -78,8 +78,15 @@ checkout gets it with `hc send --if idle`, else the first installed agent
 starts in a "Create PR" tab. Both buttons track the same terminal for the branch.
 Closing it enables retry. Each request checks for an open PR before starting an agent. Bitbucket, GitLab and no installed agent: push a branch with no
 upstream, then `gh pr create --web`, failures as a toast (upstream ran gh
-alone and dropped its "you must first push" error). data.js is copied to all
-four ship-it folders. Local edit 2026-11-10: an open PR row in ship-it-prs
+alone and dropped its "you must first push" error). `ship-it/data.js` is the
+source of managed copies in ship-it-prs and ship-it-review (line 1 is the
+`sync-lib` header; run `bin/sync-lib`, never edit a copy; see "Shared code" in
+`AGENTS.local.md`). ship-it-issues no longer carries it. Local edit 2026-12-24
+(PRD 00009): the busy ring in ship-it, ship-it-file, ship-it-review and
+ship-it-prs is `ring` from `buvis-lib.js`; ship-it-prs also takes
+`installedAgents`, `openIn` and `agentArgv` from it, so an agent started from
+the PRs panel now runs through `run-agent`; `addWorktree` reads
+`worktreeDirectory` from it. Local edit 2026-11-10: an open PR row in ship-it-prs
 offers "Review with <agent>" per installed agent (as ship-it-issues does for
 issues): it starts the agent in a `#<n> <agent>` tab in the PR's checkout
 (created if missing) with `reviewTask` in main.js as the prompt. Both panels

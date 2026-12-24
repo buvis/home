@@ -4,8 +4,8 @@
 // type file: a misspelled one would blank the panel in the app.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {};
 const el = () => new Proxy(() => {}, {
@@ -17,26 +17,22 @@ const el = () => new Proxy(() => {}, {
     return el();
   }),
 });
-globalThis.renderTest = { el, ran, drawn, scrolled, files };
-const modules = {
-  "gpui-kit": "const { el } = globalThis.renderTest; export class View {} export const div = el, svg = el;",
-  "gpui-base": `const { el } = globalThis.renderTest;
-    export const v_flex = el, h_flex = el, Editor = { new: el }, Input = { new: el }, Textarea = { new: el };
-    export const TextView = { markdown: (_key, text) => { globalThis.renderTest.drawn.push(text); return el(); } };
-    export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => { globalThis.renderTest.scrolled.push(i); } }) };
-    export const InputState = { new: () => ({ on() {} }) }, TextareaState = null, EditorState = { new: () => ({ on() {} }) };`,
-  herdr: `export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => "/home";
-    export const spaces = () => [{ active: true, machine: null, tabs: [{ id: "tab1", name: "1", active: true }] }], machines = () => [];
-    export const panes = () => [{ pane: "p1", tab: "tab1", terminal: "t1", cwd: "/repo", branch: "master", status: "idle" }];
-    export const agents = () => [], focused = () => ({ pane: "p1", terminal: "t1" }), window = () => ({ visible: true });
-    export const exec = async (...a) => { globalThis.renderTest.ran.push(a); return { code: 0, stdout: "", stderr: "" }; };
-    export const notify = () => {}, readTextFile = async (path) => globalThis.renderTest.files[path] ?? null, writeTextFile = async () => null;
-    export const knownAgents = async () => [], openOverlay = () => null;`,
+const kit = {
+  div: el, svg: el, v_flex: el, h_flex: el, Editor: { new: el }, Input: { new: el }, Textarea: { new: el },
+  TextView: { markdown: (_key, text) => { drawn.push(text); return el(); } },
+  ScrollHandle: { new: () => ({ scroll_to_item: (i) => { scrolled.push(i); } }) },
+  InputState: { new: () => ({ on() {} }) }, EditorState: { new: () => ({ on() {} }) },
 };
-const hooks = registerHooks({
-  resolve: (name, context, next) => (Object.hasOwn(modules, name)
-    ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true } : next(name, context)),
-});
+globalThis.__herdr = {
+  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), appHome: () => "/home",
+  spaces: () => [{ active: true, machine: null, tabs: [{ id: "tab1", name: "1", active: true }] }], machines: () => [],
+  panes: () => [{ pane: "p1", tab: "tab1", terminal: "t1", cwd: "/repo", branch: "master", status: "idle" }],
+  agents: () => [], focused: () => ({ pane: "p1", terminal: "t1" }), window: () => ({ visible: true }),
+  exec: async (...a) => { ran.push(a); return { code: 0, stdout: "", stderr: "" }; },
+  notify: () => {}, readTextFile: async (path) => files[path] ?? null, writeTextFile: async () => null,
+  knownAgents: async () => [], openOverlay: () => null,
+};
+const hooks = installHost({ kit });
 const { default: Notes } = await import("./main.js");
 hooks.deregister();
 

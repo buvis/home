@@ -8,6 +8,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, layout, agents, shared, setShared, spaces, panes, focused, watchFolder, exec, appHome, openOverlay, nextCommand, notify, checking, window } from "herdr";
+import { ring } from "./buvis-lib.js";
 import { cleanupPlan, removeCheckout, checkTerminals } from "./cleanup.js";
 import { mergeBlock } from "./blocked.js";
 import { READ, location, gitFacts, prFacts, PR_DETAIL, checks, threads, tally, baseRef, prLook, reviewLook, forgeOf, Recent, createPr, creatingPr } from "./data.js";
@@ -394,7 +395,7 @@ export default class ShipIt extends View {
 
   // ---- drawing
 
-  spinner(t, size = 13) { return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900); }
+  spinner(t, size = 13) { return ring(t, size); }
 
   icon(name, color, size = 14) { return svg(ICON(name)).size(size).flex_none().text_color(color); }
 

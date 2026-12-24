@@ -184,7 +184,7 @@ not in a tab note, so that every tab, every agent and the phone see it.
   work, agents must write `>>> 2. text`). A `>>>` behind the marker is text,
   not the pointer. `lint` in `plan.js` returns one sentence for each line
   that breaks the format. The panel shows them as the chip "N format
-  problems" (tooltip: the lines) with `Ask agent`, and the pager sends them.
+  problems" (tooltip: the lines) with `Ask agent`. The pager reports the count.
   `Fix` in the panel puts a `>>>` from behind the marker before it
   (`repair`). Such a `>>>` is drawn as written: Markdown made three quote
   bars of it (the person, 2026-12-13: "I saw verticals").
@@ -216,14 +216,10 @@ not in a tab note, so that every tab, every agent and the phone see it.
   file and the step. Do not build a second agent list for the panel. Tests:
   `mods/tab-notes/run.test.mjs`; its last test fails when the popup leaves
   `mods/runway/main.js` (PRD 00010 moves it to `roster`).
-- `mods/pager` adds "Current step: ..." to the "agent finished" page. When
-  commits came after the plan last changed, or a line breaks the format, it
-  first asks the agent (`hc send`, one line of text) to put the plan right:
-  once per HEAD and checkout, and at most twice in a row until the plan is
-  current and sound again. The asked agent's next finish
-  pages. If it starts no new turn, its finish pages after 5 minutes. The
-  switch is Settings > Look > Plan reminders (`plan_reminders` in
-  `layouts/buvis.json`).
+- `mods/pager` adds the current step to each completion notification.
+  Settings > Look > Plan reminders (`plan_reminders` in `layouts/buvis.json`)
+  adds plan status to that same notice. It goes to the desktop or phone
+  and needs no response. Only the panel's `Ask agent` button sends a prompt.
 - `mods/tab-notes/plan.js` is copied byte for byte to `mods/pager/plan.js`,
   because a mod cannot import from another mod's folder. Edit the first, then
   copy it. `mods/tab-notes/plan.test.mjs` compares them.
@@ -355,7 +351,8 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   banner in the mod. `my-toast` records errors and warnings in shared
   `alerts.log`; the status bar count opens it. When you report after an
   `await`, pass `action: {name: "pane.focus", args: {terminal}}` that you
-  captured at the start, so "Go to terminal" leads back.
+  captured at the start, so "Go to terminal" leads back. `my-status` removes
+  the agent alerts of closed sessions (`prune.js`, asked 2026-12-23).
 - **No prebuilt binaries from GitHub.** Before you add a mod, search it for
   `curl`, `releases/download`, `.tar.gz`, `fetch(` and installer scripts.
   Cloning source and copying JavaScript mods is accepted.
@@ -425,6 +422,33 @@ panel in each space you touched.
 - After a check passes, look at the mod in the app (`herdr-app shot`). The
   check renders once, without layout.
 
+## Shared code
+
+A mod cannot import from outside its folder, so shared code is copied
+(PRD 00009, 2026-12-24).
+
+- Sources: `lib/buvis-lib.js` (copied to `mods/<mod>/buvis-lib.js` in runway,
+  ship-it, ship-it-file, ship-it-prs, ship-it-review, ship-it-issues,
+  bim-projects, folio, sudoku) and `mods/ship-it/data.js` (copied to
+  ship-it-prs and ship-it-review).
+- Line 1 of a copy is `// sync-lib: copy of <source> sha256:<hash>. ...`.
+  **Never edit a copy.** Edit the source, then run `bin/sync-lib`. It updates
+  one mod at a time, by one rename per file, and refuses a mod that has an
+  edited copy. `bin/sync-lib status` lists every copy; `bin/sync-lib add
+  <source> <mod>...` makes a new one.
+- A managed source imports no other managed source, so each copy is whole.
+- States: `current`, `stale` (source changed, or body right but header hash
+  old: sync rewrites it), `edited` (body differs from its header hash, or the
+  header is damaged), `orphan` (source gone or path not inside the home).
+  After `hmod-merge` touches a copy it is `edited`: delete that file, then
+  `bin/sync-lib add <source> <mod>`.
+- `node --test tests/lib-local.test.mjs` fails when a copy drifts. sysup runs
+  it after `hmod-merge --auto`. Tests of the tool and the lib:
+  `tests/sync-lib.test.mjs`, `tests/lib.test.mjs`.
+- Tests load mods through `tests/harness.mjs` (`installHost()`: one loader,
+  one fake element tree). Do not add a `registerHooks` call to a test.
+  `tests/harness.test.mjs` tests the harness.
+
 ## Gallery mods
 
 - Update lanes: `bin/hmod` (unedited), `bin/hmod-merge <mod>` (edited, 3-way
@@ -434,8 +458,8 @@ panel in each space you touched.
 - An edit to a gallery mod costs a merge on each upstream release. Prefer the
   mod's own settings or shared state. Keep edits away from lines that
   upstream changes each release (version constants).
-- `mods/ship-it/data.js` is copied byte for byte to `ship-it-prs`,
-  `ship-it-review` and `ship-it-issues`. Edit one, copy to the others.
+- `mods/ship-it/data.js` is the source of the copies in `ship-it-prs` and
+  `ship-it-review`: see "Shared code".
 - Agent's note, checked 2026-11-24. A mod that starts `claude` itself does
   not go through `run-agent`, so it gets no setup token, and the OAuth login
   it would use expires. Make it start `bin/run-claude-pat` in place of

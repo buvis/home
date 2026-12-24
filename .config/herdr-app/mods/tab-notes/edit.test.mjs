@@ -8,10 +8,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 // The scratch repo's own config only: no signing and no hooks of the person.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null",
@@ -50,19 +50,16 @@ const kitField = (options = {}) => {
 };
 
 const scrolled = [];
-globalThis.editTest = {
-  el,
-  scrolled,
-  field: kitField,
-  markdown: (id, text) => { drawn?.markdown.set(id, text); return el(); },
-  world: () => world,
-  // `on` (another machine) is ignored: the fake machine has the same folders as this one.
-  exec: async (cmd, args, { cwd } = {}) => {
-    await stage.exec?.(cmd, args);
-    const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...stage.env } });
-    if (r.error) throw r.error;
-    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
-  },
+// `on` (another machine) is ignored: the fake machine has the same folders as this one.
+const exec = async (cmd, args, { cwd } = {}) => {
+  await stage.exec?.(cmd, args);
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...stage.env } });
+  if (r.error) throw r.error;
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+const editor = (options) => { editors.push(options); return { value: () => options.value, release() {}, focus() {}, on() {} }; };
+globalThis.__herdr = {
+  exec,
   readTextFile: async (path, { on } = {}) => {
     if (on) return remote.get(`${on}:${path}`) ?? null;
     const text = read(path);
@@ -75,23 +72,15 @@ globalThis.editTest = {
     writeFileSync(path, text);
   },
   notify: (alert) => { alerts.push(alert); },
-  editor: (options) => { editors.push(options); return { value: () => options.value, release() {}, focus() {}, on() {} }; },
+  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), appHome: () => world.home, focused: () => null, window: () => null,
+  spaces: () => world.spaces, machines: () => world.machines, panes: () => [], agents: () => [], knownAgents: async () => [], openOverlay: () => null,
 };
-const modules = {
-  "gpui-kit": "const t = globalThis.editTest; export class View {} export const div = t.el, svg = t.el;",
-  "gpui-base": `const t = globalThis.editTest;
-    export const v_flex = t.el, h_flex = t.el, Editor = { new: t.el }, Input = { new: t.el }, Textarea = { new: t.el }, TextView = { markdown: (...a) => t.markdown(...a) };
-    export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => { t.scrolled.push(i); } }) };
-    export const InputState = { new: (o) => t.field(o) }, TextareaState = { new: (o) => t.field(o) }, EditorState = { new: (o) => t.editor(o) };`,
-  herdr: `const t = globalThis.editTest;
-    export const exec = (...a) => t.exec(...a), readTextFile = (...a) => t.readTextFile(...a), writeTextFile = (...a) => t.writeTextFile(...a), notify = (...a) => t.notify(...a);
-    export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => t.world().home, focused = () => null, window = () => null;
-    export const spaces = () => t.world().spaces, machines = () => t.world().machines, panes = () => [], agents = () => [], knownAgents = async () => [], openOverlay = () => null;`,
-};
-const hooks = registerHooks({
-  resolve: (name, context, next) => (Object.hasOwn(modules, name)
-    ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true } : next(name, context)),
-});
+const hooks = installHost({ kit: {
+  div: el, svg: el, v_flex: el, h_flex: el, Editor: { new: el }, Input: { new: el }, Textarea: { new: el },
+  TextView: { markdown: (id, text) => { drawn?.markdown.set(id, text); return el(); } },
+  ScrollHandle: { new: () => ({ scroll_to_item: (i) => { scrolled.push(i); } }) },
+  InputState: { new: (o) => kitField(o) }, TextareaState: { new: (o) => kitField(o) }, EditorState: { new: (o) => editor(o) },
+} });
 const { default: Notes } = await import("./main.js");
 const { locate, remove } = await import("./plan.js");
 hooks.deregister();

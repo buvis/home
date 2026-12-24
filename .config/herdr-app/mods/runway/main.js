@@ -1,9 +1,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { run, exec, appHome, readTextFile, writeTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, focused, checking } from "herdr";
+import { run, exec, appHome, writeTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, checking } from "herdr";
 import { notify, home, window, props, shared, setShared } from "herdr";
 import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf, conditionOf, lookWait } from "./model.js";
-import { snapshot, texts, repos, location, panelShown, places, spaceAt, installedAgents, specflowHosts } from "./read.js";
+import { snapshot, texts, repos, location, panelShown, installedAgents, specflowHosts } from "./read.js";
+import { ring, openIn, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
 import { pickOf, startLabel, startWord, startFor, plainStartFor, actionStartFor } from "./start.js";
 import { laneBranch, planLane, openLane, actionFor, planMove, inspectMove, moveLane } from "./lane.js";
 import { tint, ringOf, renderHelp, HELP_SIZE } from "./help.js";
@@ -15,7 +16,6 @@ const KIND_NOTES = {
   spec: "Spec: a specflow item (requirements, design, tasks). Click the card to open it",
   idea: "Idea: an intake note, not planned yet. Click the card to open it",
 };
-const ring = (t) => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
 const busy = (t, text) => h_flex().p(8).gap(6).items_center().text_color(t.dim).child(ring(t)).child(text);
 const idOf = (s) => s.replace(/[^A-Za-z0-9_-]/g, "_");
 const PRDS = "docs/dev/project-management/prds";
@@ -56,32 +56,15 @@ function stageColor(card, t) {
 
 // The argv a start really runs: every agent goes through run-agent (the sandbox launcher).
 function argvFor(start, agent) {
-  const argv = [...start.argv];
   // autocodex and the whole-queue autoclaude are shell functions that call run-agent themselves.
-  const direct = agent && argv[0] !== "autocodex";
-  if (direct && !/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-  if (direct && agent.key === "codex" && !argv.includes("--no-daemon")) {
-    argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
-  }
-  return argv;
+  const direct = agent && start.argv[0] !== "autocodex";
+  return direct ? agentArgv(agent, { argv: start.argv }) : [...start.argv];
 }
 
 // The picker popup's height: title, one row per agent (or the "none" line), two lines for each row's
 // tip, and the "No sandbox" switch with its divider.
 const pickerHeight = (choices, unbound) =>
   40 + Math.max(1, choices.length) * 31 + choices.filter((c) => c.tip).length * 34 + (unbound ? 38 : 0);
-
-// Starts a program in the checkout's space (a new tab), or in a new space when it has none.
-function launch({ folder, on, paths, name, argv, task }) {
-  const extra = task ? { task } : {};
-  const s = spaceAt(folder, places(on), paths);
-  if (s) {
-    run("space.select", { id: s.id });
-    run("tab.new", { space: s.id, folder, name, argv, ...extra });
-  } else {
-    run("space.new", { folder, tab: name, machine: on ?? "", argv, ...extra });
-  }
-}
 
 // Mutations take paths after "--"; a nonzero exit is an error with the program's message.
 // Only status 1 means absent; any other failure is unknown, never treated as absent.
@@ -327,7 +310,7 @@ export default class Runway extends View {
   }
 
   startAgent(card, start, snap, agent) {
-    launch({ folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path),
+    openIn({ folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path),
       name: start.name, argv: argvFor(start, agent), task: start.task });
   }
 
@@ -392,7 +375,7 @@ export default class Runway extends View {
               if (off) return;
               closeOverlay(props().overlay);
               if (reply) setShared(reply, { key: c.key, unbound: open, at: Date.now() });
-              else launch({ folder, on, paths, name: c.name_tab, task: c.task,
+              else openIn({ folder, on, paths, name: c.name_tab, task: c.task,
                 argv: open ? [c.argv[0], "--no-sandbox", ...c.argv.slice(1)] : c.argv });
             })
             .child(!c.icon ? div().w(14).flex_none()
@@ -478,15 +461,11 @@ export default class Runway extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const raw = await readTextFile(`${appHome()}/settings.json`);
-        const directory = (raw === null ? {} : JSON.parse(raw))?.worktrees?.directory ?? "~/.herdr/worktrees";
-        if (typeof directory !== "string" || !directory.trim()) throw new Error("worktrees.directory must be a non-empty path");
-        const pathRoot = directory === "~" || directory.startsWith("~/") ? home() + directory.slice(1) : directory;
-        if (!pathRoot.startsWith("/")) throw new Error("worktrees.directory must be absolute or start with ~/");
+        const pathRoot = await worktreeDirectory(null);
         const main = snap.checkouts.find((c) => c.main).path;
         const repo = { name: snap.repo, main, branches: snap.branches, worktrees: snap.checkouts };
-        const plan = draft.seen ? planMove(repo, branch, pathRoot.replace(/\/+$/, ""))
-          : planLane(card, repo, home(), branch, pathRoot.replace(/\/+$/, ""));
+        const plan = draft.seen ? planMove(repo, branch, pathRoot)
+          : planLane(card, repo, home(), branch, pathRoot);
         if (plan.error) throw new Error(plan.error);
         const check = await LANE_IO.git(["check-ref-format", "--branch", branch], main);
         if (check.code !== 0 || check.stdout.trim() !== branch) throw new Error("Enter a valid Git branch name");
@@ -566,8 +545,8 @@ export default class Runway extends View {
 
   openRef(chip, card, snap, cx) {
     // Errors lead back to where the click came from (my-toast's Go to terminal).
-    const f = focused(), at = f?.terminal ? { terminal: f.terminal } : f?.pane ? { pane: f.pane } : null;
-    const notify = (n) => notifyRaw({ ...n, ...(at ? { action: { name: "pane.focus", args: at } } : {}) });
+    const back = backTo();
+    const notify = (n) => notifyRaw({ ...n, ...back });
     cx.spawn(async () => {
       const val = String(chip.value);
       if (val.startsWith("http")) {

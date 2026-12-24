@@ -1,99 +1,8 @@
 import assert from "node:assert/strict";
-import {registerHooks} from "node:module";
 import {test} from "node:test";
+import {NODE, TASK_ERRORS, expand, hasSpinner, installHost, makeCx, norm, settle, textOf, walk} from "../../tests/harness.mjs";
 
-// Harness: "herdr" forwards every export to globalThis.__herdr; "gpui-kit" and "gpui-base" build a
-// plain tree of fluent elements that the tests read and click.
-const HERDR = ["exec", "hc", "home", "appHome", "checking", "readTextFile", "writeTextFile", "knownAgents",
-  "pickFolder", "playSound", "run", "machines", "spaces", "agents", "panes", "setAgentOrder", "terminals",
-  "focused", "layout", "layouts", "commands", "window", "setWindowTitle", "setBadge", "placement", "theme",
-  "themes", "fonts", "updates", "presentUpdateNotes", "telemetry", "settings", "keys", "openOverlay",
-  "closeOverlay", "notify", "props", "shared", "setShared", "nextCommand", "watchFolder"];
-const HERDR_SOURCE = HERDR.map((n) => `export function ${n}(...a) { return globalThis.__herdr.${n}(...a); }`).join("\n");
-const KIT_SOURCE = `const k = globalThis.__kit; export const View = k.View; export const div = k.div;
-  export const svg = k.svg; export const image = k.image;`;
-const BASE_SOURCE = `const k = globalThis.__kit; export const v_flex = k.v_flex; export const h_flex = k.h_flex;
-  export const Scrollbar = { horizontal: () => h_flex() };
-  export const ScrollHandle = { new: () => ({scroll_to_item() {}, viewport_size: () => ({width: 0}), offset: () => ({x: 0})}) };
-  export const Input = k.Input; export const InputState = k.InputState;`;
-const MODULES = {herdr: HERDR_SOURCE, "gpui-kit": KIT_SOURCE, "gpui-base": BASE_SOURCE};
-registerHooks({
-  resolve(specifier, context, next) {
-    if (MODULES[specifier]) {
-      return {url: `data:text/javascript,${encodeURIComponent(MODULES[specifier])}`, shortCircuit: true};
-    }
-    // Local imports carry the importer's ?case= query, so every case loads fresh read.js/model.js/start.js.
-    const resolved = next(specifier, context);
-    const query = context.parentURL?.startsWith("file:") ? new URL(context.parentURL).search : "";
-    if (query.startsWith("?case=") && specifier.startsWith(".") && resolved.url.startsWith("file:")) {
-      return {...resolved, url: `${resolved.url.split("?")[0]}${query}`};
-    }
-    return resolved;
-  },
-});
-
-const NODE = Symbol("node");
-function element(kind, extra = {}) {
-  const node = {kind, ...extra, kids: [], on: {}, calls: []};
-  const proxy = new Proxy(node, {
-    get(target, name) {
-      if (name === NODE) return target;
-      if (typeof name === "symbol" || name === "then") return undefined;
-      return (...args) => {
-        if (name === "child") target.kids.push(args[0]);
-        else if (name === "children") target.kids.push(...Array.from(args[0] ?? []));
-        else if (name === "when") return args[0] ? args[1](proxy) : (args[2] ? args[2](proxy) : proxy);
-        else if (name.startsWith("on_")) target.on[name] = args.at(-1);
-        else target.calls.push([name, args]);
-        return proxy;
-      };
-    },
-  });
-  return proxy;
-}
-
-globalThis.__kit = {
-  View: class View {},
-  div: () => element("div"),
-  v_flex: () => element("v_flex"),
-  h_flex: () => element("h_flex"),
-  svg: (path) => element("svg", {path}),
-  image: (path) => element("image", {path}),
-};
-
-const TASK_ERRORS = [];
-// Every native callback gets its own cx. Spawned bodies run at once; each timer fires once.
-function makeCx() {
-  const spawn = (body) => {
-    Promise.resolve().then(() => body(makeCx())).catch((e) => TASK_ERRORS.push(e));
-    return {cancel() {}};
-  };
-  const cx = {
-    notify() {}, stop_propagation() {}, propagate() {}, bind_keys: () => 0, open_url() {},
-    spawn,
-    sleep: async () => {},
-    timer: {every: (_ms, handler) => spawn(handler), after: (_ms, handler) => spawn(handler)},
-    focus_handle: () => ({focus() {}, is_focused: () => false}),
-    theme: () => ({}),
-    new(Class, props) { const view = new Class(props); view.init?.(props, makeCx()); return {[NODE]: {view}}; },
-  };
-  return cx;
-}
-
-// Expand a rendered value into plain nodes, rendering nested views.
-function expand(value) {
-  if (value == null || value === false) return null;
-  if (typeof value !== "object" && typeof value !== "function") return String(value);
-  const node = value[NODE];
-  if (!node) return String(value);
-  if (node.view) return expand(node.view.render(makeCx()));
-  return {...node, kids: node.kids.map(expand).filter((k) => k !== null)};
-}
-const textOf = (n) => (n == null ? "" : typeof n === "string" ? n : n.kids.map(textOf).join(" "));
-const walk = (n, out = []) => {
-  if (n && typeof n === "object") { out.push(n); n.kids.forEach((k) => walk(k, out)); }
-  return out;
-};
+installHost({kit: {Scrollbar: {horizontal: () => globalThis.__kit.h_flex()}}});
 
 // A fake world: checkouts per machine (the first is the repo's main), spaces, and the focused pane.
 const SECTIONS = ["backlog", "wip", "hold", "done", "intake"];
@@ -193,7 +102,6 @@ function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs 
   return (globalThis.__calls = calls);
 }
 
-const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
 let generation = 0;
 async function openPanel() {
   TASK_ERRORS.length = 0;
@@ -250,7 +158,6 @@ const REMOTE = {
 };
 
 const ALL_TITLES = Object.values(TITLES);
-const norm = (n) => textOf(n).replace(/\s+/g, " ").trim();
 // A card: the largest clickable node holding its title and no other card's title.
 function cardOf(tree, title) {
   const found = walk(tree).filter((n) => n.on.on_click && norm(n).includes(title) &&
@@ -271,7 +178,6 @@ async function click(node, parent) {
   await settle();
   return Boolean(handler);
 }
-const hasSpinner = (n) => walk(n).some((k) => k.path === "mods/workspace-chrome/spinner.svg");
 const dimmed = (n) => walk(n).some((k) => k.calls.some(([m, a]) =>
   (m === "opacity" && a[0] < 1) || (m === "text_color" && (a[0] === DIM || a[0] === MUTED))));
 const KIRO = agent("kiro", "Kiro", ["kiro-cli", "chat"]);

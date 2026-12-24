@@ -2,39 +2,21 @@
 // starts work, and the first look after it is back catches up.
 // Run: node --test tests/window-hidden.test.mjs
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import { test, beforeEach } from "node:test";
+import { installHost } from "./harness.mjs";
 
 const MODS = new URL("../mods/", import.meta.url);
 const source = (path) => readFileSync(new URL(path, MODS), "utf8");
 const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"], muster: ["adopt"], automations: ["refresh"] };
-const PANELS = ["ship-it", "ship-it-prs", "ship-it-review", "ship-it-issues"];
 const LOADED = [...Object.keys(POLLERS), "ship-it-prs", "runway"];
 
-// Stand-ins for the host modules: every name the mods import exists. UI parts do
-// nothing; herdr's functions answer from `data`.
-const HOST = ["herdr", "gpui-kit", "gpui-base"];
-const names = Object.fromEntries(HOST.map((host) => [host, new Set()]));
-for (const mod of LOADED) {
-  for (const file of readdirSync(new URL(`${mod}/`, MODS)).filter((f) => f.endsWith(".js"))) {
-    for (const [, list, host] of source(`${mod}/${file}`).matchAll(/import\s*\{([^}]*)\}\s*from\s*"(herdr|gpui-kit|gpui-base)"/g)) {
-      for (const name of list.split(",")) if (name.trim()) names[host].add(name.trim().split(/\s+/)[0]);
-    }
-  }
-}
+// herdr's functions answer from `data`; the shared harness stands in for the host modules.
 let data;
 const any = new Proxy(function () {}, { get: (_t, key) => (key === "then" || typeof key === "symbol" ? undefined : any), apply: () => any, construct: () => any });
-globalThis.hiddenTest = { any, call: (name) => (name === "shared" ? undefined : data[name]) };
-const stub = (host) => [...names[host]].map((name) =>
-  name === "View" ? "export class View {}"
-    : host === "herdr" ? `export const ${name} = (...a) => globalThis.hiddenTest.call("${name}", ...a);`
-      : `export const ${name} = globalThis.hiddenTest.any;`).join("\n");
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    return HOST.includes(name) ? { url: `data:text/javascript,${encodeURIComponent(stub(name))}`, shortCircuit: true } : next(name, context);
-  },
-});
+const host = { call: (name) => (name === "shared" ? undefined : data[name]) };
+globalThis.__herdr = new Proxy({}, { get: (_t, name) => (...a) => host.call(name, ...a) });
+const hooks = installHost();
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const views = {};
 for (const mod of LOADED) views[mod] = (await import(new URL(`${mod}/main.js`, MODS))).default;
@@ -139,6 +121,20 @@ test("runway: a poll while the window is hidden only marks the panel stale", () 
   assert.equal(view.loading, true, "back: the poll loads again");
 });
 
+test("runway: a refresh while the window is hidden only marks the panel stale", () => {
+  data.layout.children[0].children[0].active = "runway";
+  const view = new views.runway();
+  const cx = { timer: { every() {} }, spawn() {}, notify() {} };
+  view.init({}, cx);
+  view.loading = false; // the first load is over
+  data.window.visible = false;
+  view.refresh(cx); // a watcher or a click, not the poll
+  assert.deepEqual([view.loading, view.stale], [false, true], "hidden: no load, and render catches up later");
+  data.window.visible = true;
+  view.refresh(cx);
+  assert.deepEqual([view.loading, view.stale], [true, false], "back: the refresh loads");
+});
+
 test("ship-it panels count as not shown while the window is hidden", () => {
   assert.equal(panelShown("ship-it-prs"), true);
   assert.equal(modShown("ship-it-review"), true);
@@ -162,8 +158,8 @@ test("automations: a live terminal no longer counts as running after its job fin
 test("automations: a running job that fails sends one notification", (t) => {
   const { view } = start("automations");
   const notices = [];
-  const call = globalThis.hiddenTest.call;
-  t.mock.method(globalThis.hiddenTest, "call", (name, value) => name === "notify" ? notices.push(value) : call(name));
+  const call = host.call;
+  t.mock.method(host, "call", (name, value) => name === "notify" ? notices.push(value) : call(name));
   const run = { automation: "digest", run_id: "r1" };
   view.runs = [{ ...run, status: "running" }];
   view.announce();
@@ -172,8 +168,4 @@ test("automations: a running job that fails sends one notification", (t) => {
   view.announce();
   assert.equal(notices.length, 1);
   assert.equal(notices[0].level, "error");
-});
-
-test("the four ship-it folders carry the same data.js", () => {
-  for (const mod of PANELS) assert.equal(source(`${mod}/data.js`), source("ship-it/data.js"), mod);
 });

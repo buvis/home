@@ -2,10 +2,11 @@
 // its worktree (find, create, the space showing it). The tests import this
 // file (test/prs.test.mjs) with a stand-in for "herdr".
 //
-// data.js is a copy: edit mods/ship-it/data.js and run scripts/install.sh.
+// data.js is a managed copy: edit mods/ship-it/data.js, then run bin/sync-lib.
 
-import { exec, run, spaces, panes, appHome, readTextFile } from "herdr";
+import { exec, run, spaces, panes } from "herdr";
 import { READ, tilde } from "./data.js";
+import { worktreeDirectory } from "./buvis-lib.js";
 
 // One word for a PR's checks: "fail", "pending", "pass" or null (none).
 export function checkState(rollup) {
@@ -53,19 +54,9 @@ export async function addWorktree(root, on, pr, expectedHead) {
   const branch = localBranch(pr);
   const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], "git rev-parse");
   const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
-  const raw = await readTextFile(`${appHome()}/settings.json`);
-  let directory = JSON.parse(raw ?? "{}")?.worktrees?.directory ?? "~/.herdr/worktrees";
-  if (typeof directory !== "string") throw new Error("Set a valid worktree directory.");
-  directory = directory.replace(/\\/g, "/");
-  if (directory === "~" || directory.startsWith("~/")) {
-    const home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on })).stdout.trim();
-    if (!home) throw new Error("Couldn't find the home folder");
-    directory = home.replace(/\/$/, "") + directory.slice(1);
-  }
-  if (!directory.startsWith("/") && !/^[A-Za-z]:\//.test(directory)) throw new Error("Set an absolute worktree directory.");
   const folder = slug(branch);
   const leaf = expectedHead && (!folder || folder === "." || folder === "..") ? `pr-${pr.number}` : folder;
-  const path = `${directory.replace(/\/+$/, "")}/${main.split("/").pop()}/${leaf}`;
+  const path = `${await worktreeDirectory(on)}/${main.split("/").pop()}/${leaf}`;
   const local = (await exec("git", [...READ, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: root, on })).code === 0;
   if (pr.isCrossRepository) {
     await git(["fetch", "origin", `pull/${pr.number}/head`], "git fetch");

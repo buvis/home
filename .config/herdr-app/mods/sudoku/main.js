@@ -1,8 +1,9 @@
 // Sudoku. Open as a pane: herdr-app do pane.split '{"direction":"right","mod":"sudoku"}'
 // Keys: 1-9 fill, 0/backspace/delete clear, arrows or jk move, h h hint (asks first), s step, c check, n new, e enter from paper.
-import { View, div, svg } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, notify, shared, setShared, home, appHome, exec, writeTextFile, nextCommand, focused, panes } from "herdr";
+import { ring } from "./buvis-lib.js";
 import { ok, solve, generate, adjustHints, TIERS } from "./solver.js";
 import { nextStep, rc, rate, seLabel, PEERS } from "./logic.js";
 import { sheetPdf } from "./pdf.js";
@@ -44,7 +45,7 @@ async function newPuzzles(level, count, hints = 0) {
   }
 }
 let warnedAt = 0; // one warning, not one per PDF row
-const spinner =(t) => svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(t.working).spin(900);
+const spinner =(t) => ring(t, 13);
 
 export default class Sudoku extends View {
   init(_p, cx) {

@@ -8,6 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle, TextView, TextareaState, Textarea } from "gpui-base";
 import { theme, settings, props, shared, setShared, run, panes, focused, exec, appHome, notify, watchFolder, nextCommand, checking } from "herdr";
 import { gitFacts, prFacts, PR_DETAIL, checks, tally, baseRef, threads, conflicts, gql, ago, duration, prLook, reviewLook, tilde, forgeOf, modShown, panelShown, Recent, sharedPr, createPr, creatingPr, backTo } from "./data.js";
+import { ring } from "./buvis-lib.js";
 import { branchFiles, fileDiff, diffRows, logTail, MAX_FILES } from "./files.js";
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 
@@ -484,7 +485,7 @@ export default class Review extends View {
   icon(name, color, size = 14) { return svg(ICON(name)).size(size).flex_none().text_color(color); }
 
   // The one busy indicator: the same ring as the tab bar, agents list and Ship bar.
-  spinner(t, size = 13) { return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900); }
+  spinner(t, size = 13) { return ring(t, size); }
 
   iconButton(id, t, icon, tip, onClick, { spin = false, disabled = false } = {}) {
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)

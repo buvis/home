@@ -1,44 +1,24 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
-
-const runtime = new URL("./main.js", import.meta.url).href;
-const mocks = {
-  "gpui-kit": "export class View {}; export const div = null, image = null, svg = null;",
-  "gpui-base": `export const h_flex = null, v_flex = null, TextView = null, Editor = null;
-    export const EditorState = { new: () => ({ release() {} }) };
-    export const ScrollHandle = { new: () => globalThis.folioTest.scroll };`,
-  "herdr": `export const props = () => ({ path: "/docs/notes.md" }), checking = () => false;
-    export const readTextFile = path => globalThis.folioTest.read(path);
-    export const watchFolder = dir => globalThis.folioTest.watch(dir);
-    export const appHome = () => "/unused", writeTextFile = null, exec = null, focused = null, panes = null;
-    export const notify = () => {};`,
-  "./mermaid.js": `export const DIAGRAM_LIMIT = 12;
-    export const diagram = source => globalThis.folioTest.diagram(source);`,
-};
+import { installHost } from "../../tests/harness.mjs";
 
 test("apply only the latest read and discard diagrams and watches when their preview is gone", async t => {
   const reads = [], tasks = [], diagrams = [], jumps = [];
   let cancelled = 0, released = 0;
-  globalThis.folioTest = {
-    read: () => new Promise(resolve => reads.push(resolve)),
-    watch: dir => {
+  const scroll = { release() { released++; }, scroll_to_item(index) { jumps.push(index); } };
+  globalThis.__herdr = {
+    props: () => ({ path: "/docs/notes.md" }), checking: () => false, appHome: () => "/unused", notify: () => {},
+    // The real diagram cache reads its .svg first: that read stands for the pending diagram.
+    readTextFile: path => new Promise(resolve => (path.endsWith(".svg") ? diagrams.push({ source: path, resolve }) : reads.push(resolve))),
+    watchFolder: dir => {
       assert.equal(dir, "/docs");
       const result = Promise.withResolvers();
       return Object.assign(result.promise, { cancel() { cancelled++; result.resolve([]); } });
     },
-    diagram: source => new Promise(resolve => diagrams.push({ source, resolve })),
-    scroll: { release() { released++; }, scroll_to_item(index) { jumps.push(index); } },
   };
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      if (context.parentURL === runtime && Object.hasOwn(mocks, specifier))
-        return { url: `data:text/javascript,${encodeURIComponent(mocks[specifier])}`, shortCircuit: true };
-      return next(specifier, context);
-    },
-  });
-  t.after(() => { hooks.deregister(); delete globalThis.folioTest; });
-  const { default: Folio } = await import(runtime);
+  const hooks = installHost({ kit: { EditorState: { new: () => ({ release() {} }) }, ScrollHandle: { new: () => scroll } } });
+  t.after(() => { hooks.deregister(); delete globalThis.__herdr; });
+  const { default: Folio } = await import("./main.js");
   const preview = new Folio();
   const cx = { spawn(fn) { tasks.push(fn(cx)); }, notify() {} };
   preview.init(undefined, cx);
@@ -57,7 +37,7 @@ test("apply only the latest read and discard diagrams and watches when their pre
   reads[2]("Moved heading.\n\n# New");
   await tasks[4];
   assert.deepEqual(preview.position, { line: 3, column: 1 });
-  diagrams[0].resolve({ path: "stale.svg", width: 8, height: 8 });
+  diagrams[0].resolve('<svg width="8" height="8"></svg>');
   await tasks[3];
   assert.equal(preview.diagramResults.size, 0);
 

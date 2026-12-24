@@ -1,18 +1,8 @@
 import assert from "node:assert/strict";
-import {registerHooks} from "node:module";
 import {test} from "node:test";
+import {installHost} from "../../tests/harness.mjs";
 
-// Harness: replace the external "herdr" module with one that forwards to globalThis.__herdr.
-const NAMES = ["exec", "readTextFile", "home", "spaces", "panes", "focused", "layout", "knownAgents"];
-const LISTS = new Set(["spaces", "panes"]);
-const SOURCE = NAMES.map((n) => `export function ${n}(...a) { const f = globalThis.__herdr?.${n};` +
-  ` return f ? f(...a) : ${LISTS.has(n) ? "[]" : "undefined"}; }`).join("\n");
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "herdr") return {url: `data:text/javascript,${encodeURIComponent(SOURCE)}`, shortCircuit: true};
-    return next(specifier, context);
-  },
-});
+installHost();
 
 let generation = 0;
 const freshReader = () => import(new URL(`./read.js?case=${++generation}`, import.meta.url));

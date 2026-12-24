@@ -3,13 +3,14 @@
 // link; its branch button opens the PR in a worktree space. This branch's PR
 // is marked.
 //
-// Its logic (checks, worktrees, spaces) is in prs.js. data.js is a copy: edit
-// mods/ship-it/data.js and run scripts/install.sh.
+// Its logic (checks, worktrees, spaces) is in prs.js. data.js is a managed
+// copy: edit mods/ship-it/data.js, then run bin/sync-lib.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, shared, setShared, notify, theme, nextCommand, knownAgents, run, checking, spaces, panes, machines } from "herdr";
+import { exec, appHome, shared, setShared, notify, theme, nextCommand, run, checking, spaces, panes, machines } from "herdr";
 import { READ, location, ago, prLook, reviewLook, panelShown, Recent, tilde, forgeOf, backTo } from "./data.js";
+import { installedAgents, openIn, agentArgv, ring } from "./buvis-lib.js";
 import { checkState, checkCounts, localBranch, worktrees, addWorktree, places, spaceAt, showSpace, treeLook } from "./prs.js";
 import { queueTargets, readQueue } from "./pr-queue.js";
 import { FIX_ACTIONS, canFix, loadFixTask, fixCheckoutMatches, findFixAgent } from "./pr-actions.js";
@@ -115,7 +116,7 @@ export default class PullRequests extends View {
     if (this.agents[on ?? ""] === undefined) {
       this.agents[on ?? ""] = [];
       cx.spawn(async (cx) => {
-        try { this.agents[on ?? ""] = (await knownAgents({ on })).filter((a) => a.installed && a.run?.length).sort((a, b) => (b.key === "claude") - (a.key === "claude")); }
+        try { this.agents[on ?? ""] = await installedAgents(on); }
         catch (e) { delete this.agents[on ?? ""]; notify({ title: "Couldn't list agents", body: String(e.message ?? e), level: "error", timeout: 8000 }); }
         cx.notify();
       });
@@ -226,9 +227,7 @@ export default class PullRequests extends View {
         const trees = await worktrees(root, on), path = here ? root : trees[branch] ?? await addWorktree(root, on, pr);
         if (!here && this.root === root) this.trees = { ...trees, [branch]: path };
         if (!agent) return showSpace(path, on, Object.values(trees));
-        const s = spaceAt(path, places(on), Object.values(trees)), tab = `#${pr.number} ${agent.name}`, task = { argv: agent.key === "copilot" ? [...agent.run, "-i"] : agent.run, task: reviewTask(pr) }; // copilot takes its first prompt after -i
-        if (s) { run("space.select", { id: s.id }); run("tab.new", { space: s.id, folder: path, name: tab, ...task }); }
-        else run("space.new", { folder: path, tab, ...(on ? { machine: on } : {}), ...task });
+        openIn({ folder: path, on, paths: Object.values(trees), name: `#${pr.number} ${agent.name}`, argv: agentArgv(agent, { prompt: true }), task: reviewTask(pr) });
       } catch (e) { notify({ title: `Couldn't open #${pr.number} in a worktree`, body: String(e.message ?? e), level: "error", timeout: 8000, ...back }); }
       finally { this.opening = null; cx.notify(); }
     });
@@ -238,12 +237,7 @@ export default class PullRequests extends View {
     if (this.opening || !this.root || !canFix(pr)) return;
     const root = this.root, on = this.on, back = backTo(), label = FIX_ACTIONS[action];
     const tab = `#${pr.number} ${label} · ${agent.name} · ${pr.headRefOid.slice(0, 12)}`;
-    const argv = [...agent.run];
-    if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-    if (agent.key === "codex" && !argv.includes("--no-daemon")) {
-      argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
-    }
-    if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
+    const argv = agentArgv(agent, { prompt: true });
     this.opening = pr.number;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -278,7 +272,7 @@ export default class PullRequests extends View {
 
   // "loader" is the shared busy ring (same as the tab bar, agents list and Ship bar).
   icon(name, color, size = 14) {
-    if (name === "loader") return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(theme().working).spin(900);
+    if (name === "loader") return ring(theme(), size);
     return svg(ICON(name)).size(size).flex_none().text_color(color);
   }
 

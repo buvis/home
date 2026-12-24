@@ -1,8 +1,10 @@
+// sync-lib: copy of mods/ship-it/data.js sha256:b54cc16021fb40d799a71558d0c7abb12ee2ffec27f2a3c93c257efe0e73fdd5. Edit the source, then run bin/sync-lib.
 // Facts about where the work is: git (local or on the space's machine) and
 // its GitHub pull request (through the person's own `gh`).
 //
-// mods/ship-it-review/data.js is a copy (a mod can't import from another
-// mod's folder): edit this one and run scripts/install.sh.
+// mods/ship-it-prs/data.js and mods/ship-it-review/data.js are managed copies
+// (a mod can't import from another mod's folder): edit this one, then run
+// bin/sync-lib. Never edit a copy.
 
 import { exec, spaces, panes, focused, home, appHome, layout, shared, setShared, notify, agents, knownAgents, hc, window } from "herdr";
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support

@@ -1,8 +1,9 @@
 // Facts about where the work is: git (local or on the space's machine) and
 // its GitHub pull request (through the person's own `gh`).
 //
-// mods/ship-it-review/data.js is a copy (a mod can't import from another
-// mod's folder): edit this one and run scripts/install.sh.
+// mods/ship-it-prs/data.js and mods/ship-it-review/data.js are managed copies
+// (a mod can't import from another mod's folder): edit this one, then run
+// bin/sync-lib. Never edit a copy.
 
 import { exec, spaces, panes, focused, home, appHome, layout, shared, setShared, notify, agents, knownAgents, hc, window } from "herdr";
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support

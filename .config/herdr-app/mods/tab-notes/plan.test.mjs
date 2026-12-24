@@ -2,22 +2,18 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 // herdr's exec, run for real: the shell scripts of locate and state meet a real git.
-globalThis.planTest = { exec: async (cmd, args, { cwd } = {}) => {
+globalThis.__herdr = { exec: async (cmd, args, { cwd } = {}) => {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 } };
-const hooks = registerHooks({
-  resolve: (name, context, next) => (name === "herdr"
-    ? { url: `data:text/javascript,${encodeURIComponent("export const exec = (...a) => globalThis.planTest.exec(...a);")}`, shortCircuit: true }
-    : next(name, context)),
-});
+const hooks = installHost();
 const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 

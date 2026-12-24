@@ -4,14 +4,14 @@
 // the issue has a worktree and asks which branch to use before creating one. The agent
 // starts only once the checkout exists and opens as a space.
 //
-// Its logic (forge, worktrees, agents) is in issues.js. data.js is a copy of
-// ship-it-prs's.
+// Its logic (forge, worktrees, agents) is in issues.js. buvis-lib.js is a managed
+// copy of lib/buvis-lib.js: edit the source, then run bin/sync-lib.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
-import { READ, location, ago, panelShown, Recent, tilde, backTo } from "./data.js";
-import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, places, spaceAt, existingBranch, installedAgents, issueStart } from "./issues.js";
+import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, ring } from "./buvis-lib.js";
+import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, existingBranch, issueStart } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
 const FILTERS = [["all", "All"], ["mine", "Assigned to me"]];
@@ -144,7 +144,7 @@ export default class Issues extends View {
 
   // "loader" is the shared busy ring (same as the tab bar, agents list and Ship bar).
   icon(name, color, size = 14) {
-    if (name === "loader") return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(theme().working).spin(900);
+    if (name === "loader") return ring(theme(), size);
     return svg(ICON(name)).size(size).flex_none().text_color(color);
   }
 

@@ -5,8 +5,8 @@
 // the step as the task, and that popup starts the agent.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 let clicks, opened, alerts, known, files;
 // An element of the UI kit: takes any builder and keeps the click handler of each id.
@@ -23,29 +23,18 @@ const el = () => {
   });
   return proxy;
 };
-globalThis.runTest = {
-  el,
+globalThis.__herdr = {
   knownAgents: (options) => known(options),
   openOverlay: (spec) => { opened.push(spec); return "o1"; },
   notify: (alert) => { alerts.push(alert); },
-  readTextFile: async (path) => files[path] ?? null,
+  readTextFile: async (path) => files[path] ?? null, writeTextFile: async () => null, exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), appHome: () => "/home", focused: () => null, window: () => null,
+  spaces: () => [], machines: () => [], panes: () => [], agents: () => [],
 };
-const modules = {
-  "gpui-kit": "const t = globalThis.runTest; export class View {} export const div = t.el, svg = t.el;",
-  "gpui-base": `const t = globalThis.runTest;
-    export const v_flex = t.el, h_flex = t.el, Editor = { new: t.el }, Input = { new: t.el }, Textarea = { new: t.el }, TextView = { markdown: t.el };
-    export const ScrollHandle = { new: () => ({ scroll_to_item() {} }) };
-    export const InputState = { new: () => ({ on() {} }) }, TextareaState = null, EditorState = null;`,
-  herdr: `const t = globalThis.runTest;
-    export const knownAgents = (...a) => t.knownAgents(...a), openOverlay = (...a) => t.openOverlay(...a), notify = (...a) => t.notify(...a);
-    export const readTextFile = (...a) => t.readTextFile(...a), writeTextFile = async () => null, exec = async () => ({ code: 0, stdout: "", stderr: "" });
-    export const theme = () => new Proxy({}, { get: () => "#112233" }), settings = () => ({}), appHome = () => "/home", focused = () => null, window = () => null;
-    export const spaces = () => [], machines = () => [], panes = () => [], agents = () => [];`,
-};
-const hooks = registerHooks({
-  resolve: (name, context, next) => (Object.hasOwn(modules, name)
-    ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true } : next(name, context)),
-});
+const hooks = installHost({ kit: {
+  div: el, svg: el, v_flex: el, h_flex: el, Editor: { new: el }, Input: { new: el }, Textarea: { new: el }, TextView: { markdown: el },
+  InputState: { new: () => ({ on() {} }) },
+} });
 const { default: Notes } = await import("./main.js");
 hooks.deregister();
 
