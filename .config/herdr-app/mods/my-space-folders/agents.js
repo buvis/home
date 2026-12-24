@@ -111,8 +111,13 @@ export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused |
 // the shell functions of that name.
 export const LOOP = "buvis.loop";
 
-// "Loops only" overrides the states and the age: a running loop is "working".
+// "Loops only" is one more filter, on top of the states and the age.
 export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
+
+// The line that keeps a filtered loops view from reading as "no loops".
+// `hidden`: the loops the states or the age take out.
+export const hiddenLoops = (hidden) => hidden.length
+  ? `${hidden.length} ${hidden.length === 1 ? "loop" : "loops"} hidden by your filter: ${[...new Set(hidden.map(kind))].join(", ")}` : null;
 
 // Running loops that report no status (an older shell, a detached tracon),
 // as agents of their terminal, so they sit in their folder and space like any

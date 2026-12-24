@@ -239,7 +239,7 @@ export const agentRowViews = {
 
   // Dimmed: the filter would take this agent, but you are on it.
   dim(a) {
-    if (this.loopsOnly) return !a.loop && !a.pinned && Boolean(a.held || a.focused);
+    if (this.loopsOnly && !a.loop) return !a.pinned && Boolean(a.held || a.focused);
 
     return guest(a, this.off, outByAge(a, this.old, Date.now()));
   },

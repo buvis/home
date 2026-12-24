@@ -115,11 +115,12 @@ led to agents that were still at work.
   off: idle agents show, because they can take new work (asked 2026-12-12). With
   a toggle off, a space without an agent that shows does not show; the space and
   the agent in front stay. With all toggles on, everything shows.
-- The ↻ button after the clock shows only autopilot loops, in every state,
-  running ones too (asked 2026-12-24). A loop is a terminal with the label
-  `buvis.loop`, set by `autoclaude` and `autocodex` in
-  `~/.config/bash/plugins/development.plugin.bash`. Its row reads
-  `↻ autoclaude`. A click on a state toggle leaves this view.
+- The ↻ button after the clock keeps only autopilot loops. It is one more
+  filter: the state toggles and the clock apply with it, and the counts then
+  count loops (the person chose this, 2026-12-25). A line says what they hide.
+  A loop is a terminal with the label `buvis.loop`, set by `autoclaude` and
+  `autocodex` in `~/.config/bash/plugins/development.plugin.bash`. Its row
+  reads `↻ autoclaude`.
   A running loop with no status (old shell, detached tracon) still gets a
   `working` row in its space: `loops.js` reads `~/.claude/autopilot-loops/`, and
   the loop's `HC_TERMINAL_ID`. With no tab for it, it is a line above the list.

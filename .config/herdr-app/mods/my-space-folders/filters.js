@@ -19,7 +19,6 @@ export const filterRow = {
   },
 
   setOff(off) {
-    this.setLoopsOnly(false);
     this.off = off;
     localStorage.setItem("hide.states", off.join(","));
     localStorage.removeItem("hide.before");
@@ -30,6 +29,7 @@ export const filterRow = {
   },
 
   resetStates() {
+    this.setLoopsOnly(false);
     this.setOff([]);
     this.setOld("");
   },
@@ -79,8 +79,9 @@ export const filterRow = {
     const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
     // Over the plain list the counts are of what it holds.
     const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
-    const counted = outsideAutomations(from, automationNames(terminals()))
+    const inView = outsideAutomations(from, automationNames(terminals()))
       .filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
+    const counted = this.loopsOnly ? inView.filter((a) => a.loop) : inView;
 
     const olds = counted.filter((a) => isOld(a, Date.now())).length;
     // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
@@ -95,12 +96,12 @@ export const filterRow = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
-    const loops = counted.filter((a) => a.loop).length + this.ag.unlisted.length;
+    const loops = inView.filter((a) => a.loop).length + this.ag.unlisted.length;
     const loop = div().id("agents-loops").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
       .text_size(13).border_1().border_color(this.loopsOnly ? t.accent : t.border).text_color(this.loopsOnly ? t.accent : loops ? t.foreground : t.dim)
       .when(this.loopsOnly, (el) => el.bg(t.accent + "26"))
       .hover((s) => s.bg(t.hover))
-      .tooltip(`Autopilot loops (${loops}): ${this.loopsOnly ? "only these. Click to show all." : "click to show only these, running ones too."}`)
+      .tooltip(`Autopilot loops (${loops}): ${this.loopsOnly ? "only these. Click to show all." : "click to show only these."}`)
       .on_click((_e, cx) => { this.setLoopsOnly(!this.loopsOnly); cx.notify(); })
       .child("↻");
 
