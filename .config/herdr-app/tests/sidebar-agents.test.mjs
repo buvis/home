@@ -40,6 +40,11 @@ test("a loop goes by its name, and the search finds it", () => {
   assert.ok(matches("loop", agentText(a)));
 });
 
+test("a loop of unknown kind shows the icon and its tab, not the word", () => {
+  assert.equal(agentLabel({ loop: "loop", named: true, tab_name: "step-3" }), "↻ step-3");
+  assert.equal(agentLabel({ loop: "loop", named: false, tab_name: "", tab_index: 2 }), "↻ 2");
+});
+
 const loopPanes = [{ pane: "p1", terminal: "t1", tab: "tb", title: "bash", focused: false }];
 const loopSpaces = [{ id: "s1", name: "repo", tabs: [{ id: "tb", name: "step" }] }];
 

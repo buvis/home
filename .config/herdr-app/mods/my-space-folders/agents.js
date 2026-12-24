@@ -66,7 +66,12 @@ function telling(a) {
 // doesn't tell it apart, so its pane's name leads, else its title, in a named
 // tab too.
 export function agentLabel(a, crowded = false) {
-  if (a.loop) return `↻ ${a.named && a.tab_name !== a.loop ? `${a.loop} · ${a.tab_name}` : a.loop}`;
+  if (a.loop) {
+    // "loop": which one is unknown, and ↻ already says loop.
+    const words = [a.loop !== "loop" && a.loop, a.named && a.tab_name !== a.loop && a.tab_name].filter(Boolean);
+
+    return `↻ ${words.join(" · ") || a.tab_name || a.tab_index}`;
+  }
 
   const own = (crowded && a.pane_name) || telling(a), position = a.tab_name || String(a.tab_index);
 
