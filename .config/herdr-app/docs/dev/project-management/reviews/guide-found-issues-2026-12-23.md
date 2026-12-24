@@ -13,6 +13,16 @@ same day.
 - `markdown-panel`: promised a Cmd-click that `folio` takes.
 - `mods/prefix`: an absolute home path for Browse, in a public repository.
 
+## Waiting for a live check by the person
+
+Tests pass for these; nobody has tried them on screen (recorded 2026-12-24).
+
+- Click **Ship** in ship-it: the dialog offers **Read walkthrough**.
+- Press Ctrl-Q `a`, then `Enter`: the agent switcher stays open until then.
+- Open a note in the Obsidian panel: **Edit** works.
+- Open the walkthrough and click **Generate** on a small diff.
+- Open **Files**, press `2`: **Recent** lists what a new Claude Code session read.
+
 ## Not changed
 
 - `worktreeinclude` installs hooks only while its window is open: by design. An
