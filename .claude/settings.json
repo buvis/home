@@ -193,6 +193,16 @@
             "async": true
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$HOME/.config/herdr-app/mods/filetree/bridge.ts\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Notification": [
@@ -267,6 +277,16 @@
             "async": true
           }
         ]
+      },
+      {
+        "matcher": "Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$HOME/.config/herdr-app/mods/filetree/bridge.ts\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PermissionRequest": [
@@ -307,6 +327,27 @@
             "type": "command",
             "command": "'/Users/bob/.local/bin/moshi-hook' claude-hook",
             "async": true
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$HOME/.config/herdr-app/mods/filetree/bridge.ts\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$HOME/.config/herdr-app/mods/filetree/bridge.ts\"",
+            "timeout": 5
           }
         ]
       }

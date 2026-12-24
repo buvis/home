@@ -17,8 +17,8 @@ same day.
 
 - `worktreeinclude` installs hooks only while its window is open: by design. An
   installed hook stays and works with Herdr closed.
-- `filetree` Recent is empty: the optional Claude Code hook is not set up. It
-  needs four entries in `~/.claude/settings.json`; the person decides.
+- `filetree` Recent was empty: the optional Claude Code hook was not set up.
+  The person asked for it later the same day.
 - `peek` braille spinner: a shipped mod, replaced on each start, and Herdr opens
   it by name, so a clone would not be used.
 - `last-pane` comment names the wrong key: a comment in an unedited gallery mod.

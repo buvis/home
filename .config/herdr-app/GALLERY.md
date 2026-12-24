@@ -36,7 +36,7 @@ since 2026-11-24 by name from the command palette (Ctrl-Q `:`).
 | last-pane | ohneda/herdr-last-pane | ctrl-q ; | Floating 0x0 block `last-pane` on the buvis root; `;` added to mods/prefix KEYS. |
 | worktreeinclude | madwire/herdr-worktreeinclude | Ctrl-Q `m` `i` (its second key, cmd-alt-shift-i, is unbound) | Writes `.git/hooks/post-checkout` into repos that have a `.worktreeinclude`. |
 | mod-updater | jonathan-fielding/herdr-mod-updater (clone-installed) | Ctrl-Q `m` `u` | Installed with `bin/hmod mod install`; `bin/hmod` shim sets HMOD_HOME. Update it from the dialog (pulls the clone). The CLI reads mod sources from api.github.com (source files, no binaries). |
-| filetree + file-icons | cybertron288/herdr-mods, filetree/mods/{filetree,file-icons} | Files slot; Ctrl-Q `f` toggles the panel | `files` child of `panel-body` now shows filetree (file-icons is its icon store). config.json `open` -> `bin/open-in-nvim {path}` (double-click opens the file in nvim, split right), so hmod shows it Edited locally. Optional Claude Code hook (`bridge.ts`, bun) not registered. Runs git, sh, find, stat, du, open; reads `~/.local/state/herdr-filetree/activity.jsonl`. In dotfiles since 2026-11-09 with the upstream MIT `LICENSE`, `LICENSE-claude-code-filetree` (the port's source) and `LICENSE-lucide` added. |
+| filetree + file-icons | cybertron288/herdr-mods, filetree/mods/{filetree,file-icons} | Files slot; Ctrl-Q `f` toggles the panel | `files` child of `panel-body` now shows filetree (file-icons is its icon store). config.json `open` -> `bin/open-in-nvim {path}` (double-click opens the file in nvim, split right), so hmod shows it Edited locally. Claude Code hook (`bridge.ts`, bun) registered in `~/.claude/settings.json` 2026-12-23: it fills the Recent view. Runs git, sh, find, stat, du, open; reads `~/.local/state/herdr-filetree/activity.jsonl`. In dotfiles since 2026-11-09 with the upstream MIT `LICENSE`, `LICENSE-claude-code-filetree` (the port's source) and `LICENSE-lucide` added. |
 | file-picker | arjunmahishi/herdr-file-picker | Ctrl-Q `o` | `file-picker.json`: Enter opens the file in nvim (right split), ctrl-d git diff popup. picker.js lines 82 and 101: `/bin/sh -c` -> `-lc`, so the fzf and action shells read `~/.profile` (mise shims) whatever PATH herdr-core holds; hmod shows it Edited locally, redo after an update. Not in dotfiles (only `file-picker.json` is): the upstream repo has no license, so the code is not redistributable; reinstall with hmod. |
 | tab-notes | unknown (not in ashrodan/ship-it; hmod can't link it) | Notes child of `panel-body` | The worktree plan of the focused pane's checkout (`docs/dev/project-management/plans/next-<branch>.md`); see `AGENTS.local.md`, "Worktree plans". Outside a project: per-tab notes in `~/.config/herdr-app/tab-notes/` (gitignored). Ships `LICENSE-lucide`. |
 | automations | DnzzL/herdr-automations v0.14.0 (`05e4629`), `app/mods/automations` | Automations button beside Projects | Uses the source-built scheduler CLI and `hc`. `mods/automations/scheduler-machine-scope.patch` adds opt-in **All machines** dispatch and per-machine history. Polls only while Herdr is visible. Failures go to the alert log and missed runs appear in the inbox. For the three briefing jobs, keep runs in the inbox until explicitly reviewed. The `herdr-web-briefing` template loads `mods/automations/briefing-hooks.json` to save reports by run ID and give later runs the latest feedback. MIT license included. |
@@ -323,10 +323,8 @@ after its hooks were installed), so do it at a quiet moment, from your own
 terminal, or let the next reboot do it.
 
 Optional, not done: `ln -s ~/.config/herdr-app/bin/hmod ~/.local/bin/hmod`;
-filetree's Claude Code hook (4 entries in `~/.claude/settings.json` running
-`bun "$HOME/.config/herdr-app/mods/filetree/bridge.ts"`, recipe section
-"Optional Claude Code hook"); `herdr-app do app.welcome` to show the Files and
-Changes buttons again (`workspace.panels`).
+`herdr-app do app.welcome` to show the Files and Changes buttons again
+(`workspace.panels`).
 
 ## Declined
 

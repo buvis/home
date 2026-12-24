@@ -8,7 +8,7 @@ Use these tools to find, read and edit files and notes. `Ctrl-Q` means: press `C
 The panel shows the folder of the focused pane. Press `Ctrl-Q F` to show or hide the right panel. Select Files.
 
 - Press `1` for the Tree view and `2` for the Recent view.
-- The Recent view needs an optional agent hook. The hook is not set up, so the view gets no data.
+- The Recent view shows what Claude Code agents read, wrote and did with git. It fills as they work. Other agents do not report there.
 - The top lines show the branch, commits ahead and behind, and changed files.
 - Type in "Filter files" to search by path. `Enter` opens the selected match.
 
