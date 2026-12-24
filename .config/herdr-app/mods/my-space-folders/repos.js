@@ -226,7 +226,10 @@ export const repoState = {
 
       try {
         const abs = src.startsWith("~") ? home() + src.slice(1) : src;
-        const stat = await exec("stat", ["-f", "%m", abs]);
+        let stat = await exec("stat", ["-f", "%m", abs]);
+
+        // GNU stat (coreutils first on PATH) reads -f as filesystem info.
+        if (stat.code !== 0 || !/^\d+$/.test(stat.stdout.trim())) stat = await exec("stat", ["-c", "%Y", abs]);
 
         if (stat.code === 0 && /^\d+$/.test(stat.stdout.trim())) {
           const ext = abs.split(".").pop().toLowerCase();
