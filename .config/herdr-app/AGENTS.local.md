@@ -120,6 +120,8 @@ led to agents that were still at work.
   `buvis.loop`, set by `autoclaude` and `autocodex` in
   `~/.config/bash/plugins/development.plugin.bash`. Its row reads
   `↻ autoclaude`. A click on a state toggle leaves this view.
+  A running loop with no label (old shell, detached tracon) shows as a `running`
+  line above the list, read from `~/.claude/autopilot-loops/` (`loops.js`).
 - Every agent row has a state mark and an age (the person, 2026-12-23: a missing
   status is worse than many marks). Reduce noise by fading, never by hiding:
   idle is faint, an unread done fades in steps (`fade` in `comfort.js`).

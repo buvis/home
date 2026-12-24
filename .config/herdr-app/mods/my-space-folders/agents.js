@@ -109,6 +109,22 @@ export const LOOP = "buvis.loop";
 // "Loops only" overrides the states and the age: a running loop is "working".
 export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
 
+// Running loops with no row of their own (an older shell, a detached tracon).
+// `entries`: autopilot's registry, live ones. Each gets the pane in its folder
+// that is no agent's, else null. One with a labelled agent there is left out.
+export function unlistedLoops(entries, panes, agents) {
+  const inside = (pane, root) => pane.cwd === root || Boolean(pane.cwd?.startsWith(`${root}/`));
+  const listed = new Set(agents.map((a) => a.address));
+  const looped = new Set(agents.filter((a) => a.loop).map((a) => a.pane));
+
+  return entries.filter((e) => !panes.some((p) => looped.has(p.pane) && inside(p, e.root)))
+    .map((e) => ({
+      ...e,
+      name: e.root.split("/").slice(-2).join("/"),
+      pane: panes.find((p) => p.terminal && !listed.has(p.terminal) && inside(p, e.root))?.pane ?? null,
+    }));
+}
+
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.
 export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
 

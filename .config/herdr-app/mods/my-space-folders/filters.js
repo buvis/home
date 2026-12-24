@@ -95,7 +95,7 @@ export const filterRow = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
-    const loops = counted.filter((a) => a.loop).length;
+    const loops = counted.filter((a) => a.loop).length + this.ag.unlisted.length;
     const loop = div().id("agents-loops").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
       .text_size(13).border_1().border_color(this.loopsOnly ? t.accent : t.border).text_color(this.loopsOnly ? t.accent : loops ? t.foreground : t.dim)
       .when(this.loopsOnly, (el) => el.bg(t.accent + "26"))

@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, unlistedLoops } from "../mods/my-space-folders/agents.js";
 
 test("the filter badges do not count agents of automation spaces", () => {
   const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);
@@ -38,6 +38,17 @@ test("a loop goes by its name, and the search finds it", () => {
   assert.equal(agentLabel(a), "↻ autocodex");
   assert.equal(agentLabel({ ...a, named: true, tab_name: "jink" }), "↻ autocodex · jink");
   assert.ok(matches("loop", agentText(a)));
+});
+
+test("a running loop with no row gets the shell pane in its folder, not an agent's", () => {
+  const panes = [{ pane: "p1", terminal: "t1", cwd: "/r/a" }, { pane: "p2", terminal: "t2", cwd: "/r/a" }];
+  const [a, b] = unlistedLoops([{ root: "/r/a" }, { root: "/r/ab" }], panes, [{ address: "t1", pane: "p1" }]);
+  assert.deepEqual([a.name, a.pane, b.pane], ["r/a", "p2", null]);
+});
+
+test("a loop that reports its status is not listed twice", () => {
+  const panes = [{ pane: "p1", terminal: "t1", cwd: "/r/a/sub" }];
+  assert.deepEqual(unlistedLoops([{ root: "/r/a" }], panes, [{ address: "t1", pane: "p1", loop: "autoclaude" }]), []);
 });
 
 test("the walk takes the agent that has waited longest first", () => {

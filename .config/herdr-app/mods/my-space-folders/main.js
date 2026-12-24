@@ -28,6 +28,7 @@ import { remembered } from "./space-focus.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
 import { filterRow } from "./filters.js";
+import { loopViews } from "./loops.js";
 import { treeViews } from "./tree.js";
 import { repoState } from "./repos.js";
 import { attention } from "./attention.js";
@@ -155,6 +156,8 @@ export default class Spaces extends View {
     });
     // "5h" turns "6h" with nothing else changing.
     cx.timer.every(60000, (cx) => { if (window()?.visible !== false) cx.notify(); });
+    this.refreshLoops(cx);
+    cx.timer.every(10000, cx => { if (window()?.visible !== false) this.refreshLoops(cx); });
     this.refreshMachines(cx);
     // No machine or folder reads while the window is hidden (minimized, covered, on another Space).
     cx.timer.every(15000, cx => { if (window()?.visible !== false) this.refreshMachines(cx); });
@@ -335,6 +338,7 @@ export default class Spaces extends View {
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
       .when(!collapsed && !this.noChips, el => el.child(this.stateToggles(t)))
       .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
+      .when(!collapsed && this.loopsOnly, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
@@ -370,4 +374,4 @@ export default class Spaces extends View {
 }
 
 // The other view, the filter row and the rest of the sidebar's methods live in files of their own.
-for (const part of [listView, filterRow, treeViews, repoState, attention, agentRowViews, folderActions]) Object.defineProperties(Spaces.prototype, Object.getOwnPropertyDescriptors(part));
+for (const part of [listView, filterRow, loopViews, treeViews, repoState, attention, agentRowViews, folderActions]) Object.defineProperties(Spaces.prototype, Object.getOwnPropertyDescriptors(part));

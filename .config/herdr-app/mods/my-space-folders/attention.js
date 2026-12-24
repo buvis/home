@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway } from "./agents.js";
+import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, unlistedLoops } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -75,7 +75,7 @@ export const attention = {
       this.wait(a.address, "");
     }
 
-    return { list, bySpace, listed, project };
+    return { list, bySpace, listed, project, unlisted: unlistedLoops(this.running ?? [], panes(), list) };
   },
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:
