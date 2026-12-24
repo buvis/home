@@ -3,7 +3,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, TextView } from "gpui-base";
 import { appHome, closeOverlay, keys, props, readTextFile, run, shared, theme } from "herdr";
-import { TOPICS, parsePrefix, groupKeys, filterGroups, stripComments } from "./cheat.js";
+import { TOPICS, parsePrefix, groupKeys, filterGroups, stripComments, splitDoc, codeSpans, tint } from "./cheat.js";
 
 export default class Guide extends View {
   init(_props, cx) {
@@ -26,27 +26,50 @@ export default class Guide extends View {
     });
   }
 
+  // Three colors: accent for the title and topic, green (ansi2) for section
+  // headings, yellow (ansi3) for what you type (keys, code). The rest is plain.
+  title(t, text) {
+    return div().text_size(22).font_semibold().text_color(t.accent).child(text);
+  }
+
+  heading(t, text) {
+    return div().pl(8).border_l(3).border_color(t.ansi2).text_size(15).font_semibold().text_color(t.ansi2).child(text);
+  }
+
   cheatsheet(t, groups) {
-    return v_flex().gap(16)
-      .child(div().text_size(18).font_semibold().child("Cheatsheet"))
+    return v_flex().gap(18)
+      .child(this.title(t, "Cheatsheet"))
       .when(!groups.length, (el) => el.child(div().text_color(t.muted).child("No key matches.")))
       .children(groups.map(([title, rows]) =>
-        v_flex().gap(2)
-          .child(div().text_size(11).font_semibold().text_color(t.dim).mb(2).child(title.toUpperCase()))
+        v_flex().gap(3)
+          .child(this.heading(t, title))
           .children(rows.map(([key, label]) =>
             h_flex().gap(12).py(2)
-              .child(div().w(190).flex_none().text_color(t.accent).child(key))
+              .child(div().w(190).flex_none().text_color(t.ansi3).child(key))
               .child(div().flex_1().min_w(0).child(label))))));
   }
 
-  doc(t, id, text) {
-    let view = TextView.markdown(`guide-${id}`, text).raw_html(false).selectable(true).scrollable(false).w_full().text_color(t.foreground);
+  // Markdown with `code` tinted, and the search term marked over them.
+  markdown(t, key, text) {
+    let view = TextView.markdown(key, text).raw_html(false).selectable(true).scrollable(false).w_full().text_color(t.foreground);
+    for (const [start, end] of codeSpans(text)) view = view.highlight_range(start, end, tint(t.ansi3, "33"));
     const q = this.query.toLowerCase();
     if (q.length > 1) {
       const low = text.toLowerCase();
       for (let at = low.indexOf(q); at >= 0; at = low.indexOf(q, at + q.length)) view = view.highlight_range(at, at + q.length, t.selection);
     }
     return view;
+  }
+
+  doc(t, id, text) {
+    const { title, intro, sections } = splitDoc(text);
+    return v_flex().gap(16)
+      .when(Boolean(title), (el) => el.child(this.title(t, title)))
+      .when(Boolean(intro), (el) => el.child(this.markdown(t, `guide-${id}`, intro)))
+      .children(sections.map(({ heading, body }, i) =>
+        v_flex().gap(8)
+          .child(this.heading(t, heading))
+          .child(this.markdown(t, `guide-${id}-${i}`, body))));
   }
 
   render() {

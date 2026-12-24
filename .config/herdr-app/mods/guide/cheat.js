@@ -89,3 +89,20 @@ export function filterGroups(groups, query) {
 }
 
 export const stripComments = (text) => text.replace(/<!--[\s\S]*?-->\n?/g, "");
+
+// A guide cut at its "## " headings, so that each part can get its own color.
+export function splitDoc(text) {
+  const [head, ...parts] = text.split(/^## /m);
+  const title = /^# (.*)$/m.exec(head)?.[1] ?? "";
+  const sections = parts.map((part) => {
+    const [heading, ...body] = part.split("\n");
+    return { heading, body: body.join("\n").trim() };
+  });
+  return { title, intro: head.replace(/^# .*$/m, "").trim(), sections };
+}
+
+// [start, end] of the text inside `code`, for tinting.
+export const codeSpans = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => [m.index + 1, m.index + 1 + m[1].length]);
+
+// A theme color made see-through. Colors that already carry alpha stay as they are.
+export const tint = (color, alpha) => (/^#[0-9a-f]{6}$/i.test(color) ? color + alpha : color);

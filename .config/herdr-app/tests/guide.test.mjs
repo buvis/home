@@ -4,7 +4,20 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { TOPICS, parsePrefix, formatKeys } from "../mods/guide/cheat.js";
+import { TOPICS, parsePrefix, formatKeys, splitDoc, codeSpans, tint } from "../mods/guide/cheat.js";
+
+test("a guide is cut at its second-level headings", () => {
+  const doc = splitDoc("# Title\n\nIntro.\n\n## One\n\n- a\n\n### Sub\n\n## Two\n\nb\n");
+  assert.deepEqual(doc, { title: "Title", intro: "Intro.", sections: [
+    { heading: "One", body: "- a\n\n### Sub" }, { heading: "Two", body: "b" }] });
+});
+
+test("only the text inside code marks is tinted", () => {
+  const text = "Press `Esc` on **Runway**.";
+  assert.deepEqual(codeSpans(text).map(([a, b]) => text.slice(a, b)), ["Esc"]);
+  assert.equal(tint("#112233", "33"), "#11223333");
+  assert.equal(tint("#11223344", "33"), "#11223344");
+});
 
 const mods = new URL("../mods/", import.meta.url);
 // Shipped mods that no shown layout or key of this setup uses, or that are only
