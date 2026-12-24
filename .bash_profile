@@ -38,3 +38,8 @@ if [ -n "$HC_TERMINAL_ID" ] && [ -f "${HOME}/.config/herdr-app/mods/revive/reviv
   REVIVE_SHELL=$$; export REVIVE_SHELL
 fi
 # <<< herdr-revive <<<
+
+# A login from a phone (Moshi) opens the Herdr menu. Esc in it gives this shell.
+if [[ $- == *i* && -n "$SSH_CONNECTION" && -x "${HOME}/bin/wicket" ]]; then
+  "${HOME}/bin/wicket" --if-phone
+fi

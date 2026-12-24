@@ -280,6 +280,18 @@ does not have our order, filters or keys.
 - `~/bin/wicket` is the phone's list (Python and fzf, about 51 columns). Tests:
   `~/bin/tests/test_wicket.py`. It opens a terminal with `hc attach`, which
   does not follow the window, so it causes no resize on tab switches.
+- It has the sidebar's folders, order, filters, focus and pins (asked
+  2026-12-24). It copies the rules of `mods/my-space-folders` (`agents.js`,
+  `model.js`, `space-focus.js`, `tree.js`) in Python and reads
+  `~/.config/herdr-space-folders.json`. Change a rule there: change it in
+  wicket too. It reads `.git` files itself and never runs `git`, because a
+  repo's config can run commands and wicket is outside the sandbox. Its filter
+  is its own (`~/.local/state/wicket.json`), pins are Herdr's.
+- It must work without taps: Moshi's docs say a tap does nothing by default.
+  Moshi's key bar has Ctrl, Esc, Tab and the arrows.
+- The last block of `~/.bash_profile` starts it (`--if-phone`) for a login over
+  SSH with fewer than 70 columns, or with `MOSHI_CLIENT` set. The width is the
+  main sign: this Mac's sshd accepts only `LANG` and `LC_*` from a client.
 - It stands in front of the warrant PIN. Keep it in `~/bin`, which agents cannot
   write. It must load no code or commands from this folder.
 - "Needs you" is Herdr's rule: the label `herdr.seen` is lower than `turn`.

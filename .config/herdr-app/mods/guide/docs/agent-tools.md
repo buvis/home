@@ -113,13 +113,24 @@ Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi)
 
 ## From the phone (wicket)
 
-Connect to this computer from the phone (for example with Moshi). In the shell, run `wicket`. It shows one list, made for a small screen:
+Connect to this computer from the phone (for example with Moshi) and select a plain shell. The list opens by itself on a narrow screen. On a wide screen (the phone on its side), run `wicket`. Esc in the list gives the shell.
+
+The list has the folders of the sidebar, in the same order, with the same agents hidden at first (working and waiting). Shells are hidden too. The top says how many are hidden.
 
 - `+ New session or shell`: select a space or a repo, then an agent or a shell. It opens as a Herdr tab and on the phone. The view on this computer does not change.
 - `Warrant (N)`: shows the requests that wait for you and asks for your PIN.
-- `!` is blocked, `●` finished and you did not look yet, `◐` works, `○` is quiet or waits for something else, `$` is a shell. The newest is first in each group.
+- `!` is blocked, `●` finished and you did not look yet, `○` is idle, `◐` works, `…` waits for something else, `$` is a shell, `★` is pinned.
 
-Tap a row, or type a part of its name and press Enter. Ctrl-\ leaves a terminal and goes back to the list. The terminal keeps running. An agent that you looked at on the phone does not count as "needs you" here. Esc goes back, and ends wicket in the first list.
+Keys (all are on the key bar of Moshi):
+
+- Up, Down, Enter: open an agent. On a heading, Enter shows only that folder, space or state.
+- Right arrow on an agent: pin it, or show only its space or folder. A pin is the pin of the sidebar.
+- Tab: the filter. Enter switches a state on or off, the right arrow shows only that state. Here you can also group by folder or by state, change the order, and hide what is older than 4 hours. The phone keeps its own filter.
+- Type a part of a name to search. If nothing matches, Enter also searches what is hidden.
+- Esc: goes one step back. In the full list it ends wicket.
+- Ctrl-\: leaves a terminal and goes back to the list. The terminal keeps running.
+
+An agent that you looked at on the phone does not count as "needs you" here.
 
 To start something new, the Herdr window must be open on this computer. The list does not refresh by itself: open and leave a terminal, or run `wicket` again.
 
