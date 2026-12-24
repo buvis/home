@@ -67,7 +67,7 @@ The owner of this Herdr setup, who reads these panels all day.
   - Issues (`mods/ship-it-issues/main.js`): frame, header, filter chips (`selected`), rows, the action buttons with their icons, "Load more" as a `button`.
   - PRs (`mods/ship-it-prs/main.js`): the same, and the scope and queue filter buttons (`scopeButton`) become chips.
   - Projects (`mods/bim-projects/main.js`): frame (it gains the rounded border of the others), header, `chip`, `badge`, `button`, rows. Its keys and its search field stay.
-  - Notes (`mods/tab-notes/main.js`): frame and header only. It gets a lib copy.
+  - Notes (`mods/tab-notes/main.js`): frame and header only. It gets a lib copy. With the copy, `launch` (the play icon of a plan step, built 2026-12-24) takes `agentArgv(agent, { prompt: true })` and `installedAgents` from the lib: the local `argvOf`, the agent filter in `launch` and their `strunk:` comment go. If PRD 00010 is done, `launch` also calls `openRoster` in place of its own `openOverlay` spec.
   - Ids of clickable elements stay as they are, so key bindings and tests that find an element by id keep working.
 
 #### Feature: Reworked open PR row
@@ -175,7 +175,7 @@ PRD 00010 is done (checked by `eligibility:`).
 - [ ] Issues: frame, header, filter chips, rows, buttons; then the open row (title once, one fact block) with `issue_details_show_the_title_once`. (depends on: Phase 1) - Acceptance: `node --test tests/ship-it-issues-local.test.mjs mods/runway/ui.test.mjs` passes; `herdr-app check mods/ship-it-issues` exits 0.
 - [ ] PRs: frame, header, scope and filter chips, rows, buttons; then the open row layout; add the four PR row tests named in Module: Panels. (depends on: Phase 1) - Acceptance: `node --test tests/ship-it-prs-local.test.mjs tests/window-hidden.test.mjs mods/runway/ui.test.mjs` passes; `rg -c "scopeButton" mods/ship-it-prs/main.js` finds nothing; `herdr-app check mods/ship-it-prs` exits 0.
 - [ ] Projects: frame, header, chips, badges, buttons, rows. (depends on: Phase 1) - Acceptance: `node --test mods/bim-projects/test.mjs` passes; `herdr-app check mods/bim-projects` exits 0.
-- [ ] Notes: `bin/sync-lib add lib/buvis-lib.js tab-notes`, then frame and header. (depends on: Phase 1) - Acceptance: `node --test mods/tab-notes/colors.test.mjs` passes; `herdr-app check mods/tab-notes` exits 0.
+- [ ] Notes: `bin/sync-lib add lib/buvis-lib.js tab-notes`, then frame and header; then `launch` uses the lib (`agentArgv`, `installedAgents`, and `openRoster` if PRD 00010 is done). (depends on: Phase 1) - Acceptance: `node --test mods/tab-notes/colors.test.mjs mods/tab-notes/run.test.mjs` passes; `rg -c "argvOf" mods/tab-notes/main.js` finds nothing; `herdr-app check mods/tab-notes` exits 0.
 - [ ] Docket adoption rule, with its premise. (depends on: Phase 0) - Acceptance: `rg -c "buvis-lib" docs/dev/project-management/prds/backlog/00008-docket-jira-queues-v1.md docs/dev/project-management/intake/new` finds one file, or the report records the skip.
 - [ ] Ledgers: in `AGENTS.local.md` add to "Shared code" the kit rule ("a side panel draws its frame, header, buttons, badges, chips and rows with the kit; change a look in `lib/buvis-lib.js`"); in `GALLERY.md` add to the ship-it notes that `mods/ship-it-prs/main.js` is drawn with the kit and has the reworked open row. Read each file again right before the edit. (depends on: the tasks above) - Acceptance: `rg -c "the kit" AGENTS.local.md GALLERY.md` finds both files.
 
