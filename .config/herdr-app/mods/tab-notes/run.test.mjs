@@ -85,6 +85,15 @@ test("an open step of a plan has the run icon, and a finished step, a tab note a
   assert.deepEqual(runs(edit.draw()), ["notes-row-5-run"], "a step in its edit has text that is not saved: no run icon until the edit ends");
 });
 
+// The person, 2026-12-24: "let play be the last icon and edit the first one".
+test("the icons of a row start with the edit icon and end with the run icon", () => {
+  const ids = [...show(TEXT).draw().keys()];
+  const icons = (line) => ids.filter((id) => id.startsWith(`notes-row-${line}-`));
+  assert.deepEqual(icons(1), ["notes-row-1-pen", "notes-row-1-more", "notes-row-1-copy", "notes-row-1-run"], "an open step with details");
+  assert.deepEqual(icons(5), ["notes-row-5-pen", "notes-row-5-copy", "notes-row-5-run"], "an open step");
+  assert.deepEqual(icons(0), ["notes-row-0-pen", "notes-row-0-copy"], "a finished step");
+});
+
 test("run opens the agent popup of Runway with the installed agents, and each choice starts its agent on the step in the checkout", async () => {
   const asked = [];
   known = async (options) => {

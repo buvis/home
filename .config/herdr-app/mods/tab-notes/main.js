@@ -576,16 +576,17 @@ export default class Notes extends View {
           .child(edited ? this.editing(r, t)
             : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
             : TextView.markdown(key, literal(r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
+          // The order is the person's (2026-12-24): "let play be the last icon and edit the first one".
           .when(!edited, (e) => e
-            // The first icon, so that the icons of a finished step stay under those of an open one.
-            .when(runs && r.step && !r.done, (e) => e.child(glyph(`${key}-run`, PLAY, t.dim, "Run this step in a new agent session",
-              (cx) => this.launch(r, content(text, i), cx))))
+            .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
+              (cx) => this.start(i, cx))))
             .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
               (cx) => { if (!this.open.delete(fold)) this.open.add(fold); cx.notify(); })))
             .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.dim, "Copy this step with its details, for a new session",
               (cx) => this.copy(key, content(text, i), cx))))
-            .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
-              (cx) => this.start(i, cx))))))
+            // A row of a plan that cannot run keeps the place of the play icon empty: its icons stay under those of an open step.
+            .when(runs, (e) => e.child(r.step && !r.done ? glyph(`${key}-run`, PLAY, t.dim, "Run this step in a new agent session",
+              (cx) => this.launch(r, content(text, i), cx)) : div().flex_none().w(18).h(18)))))
         // A pointer on a sub-step is shown by the arrow of its step.
         .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
           .child(TextView.markdown(`${key}-d`, unpointed(r.details)).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));
