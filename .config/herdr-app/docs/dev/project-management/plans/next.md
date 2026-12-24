@@ -6,7 +6,17 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Attended, no autopilot loop here. The PRD is in prds/backlog.
 - [x] Commit the focused-folder fix and its tests (waiting for the user)
       `~/bin/warrant approve 7ed6244ed600f3f3615301300e2c7dcd`
-- [ ] Run PRD 00009 shared-mod-lib (attended), then its click list
+3a. [ ] Approve the two commit requests of PRD 00009 (waiting for the user)
+      Why: request 3b952b51 commits the shared index as it is staged. Its staged form of
+      `mods/tab-notes/run.test.mjs` lacks the icon order test of commit f1445480
+      (found 2026-12-24). Request 3cf56e4b stages that file again from the work tree.
+      Do: approve 3cf56e4b first, then 3b952b51. The PRD 00009 session filed both and gives
+      the full commands.
+      Check: `git --git-dir=$HOME/.buvis show HEAD:.config/herdr-app/mods/tab-notes/run.test.mjs`
+      contains "the icons of a row start with the edit icon". If it does not, commit that
+      file again from the work tree.
+      Order: the commit of PRD 00009 (the next step) must not land with the old staged file.
+>>> - [ ] Run PRD 00009 shared-mod-lib (attended), then its click list
       PRD: `prds/hold/00009-shared-mod-lib-v1.md`. Move it to `prds/wip` at the start.
       Its hold condition (00007 in `prds/done`) is met.
       No autopilot loop here: build attended, run all review lenses, commit through warrant.
@@ -27,3 +37,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
 - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
       PRD: `prds/hold/00014-gallery-mods-shared-lib-v1.md`. Starts when 00013 is in `prds/done`.
       Build as step 00009.
+- [ ] Commit the finished PRDs and the PRD 00013 fix (waiting for the user)
+      Why: `prds/done` was never committed. PRD 00013 named `main.js` for lines now in `tree.js`.
+      Do: approve the warrant request that runs `docs/dev/tmp/commit-followups.sh`.
+      Check: `git ls-files` lists `prds/done`. The script ticks this step and commits the plan.
