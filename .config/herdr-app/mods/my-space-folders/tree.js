@@ -157,8 +157,8 @@ export const treeViews = {
     this.tall(collapsed ? 36 : 31, head);
     this.heads.set(head, { f, machine });
     // Built like a space's avatar, with the folder's emoji or the standard mark.
-    const tile = h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : f.icon && !isPicture(f.icon) ? "#073642" : t.dim)
-      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(14) : null)
+    const tile = h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(f.color ? (MARK[f.color] ?? f.color) : isPicture(f.icon) ? "#00000000" : f.icon ? "#073642" : t.dim)
+      .child(isPicture(f.icon) ? (this.pics[f.icon.trim()] ? image(this.pics[f.icon.trim()]).size(f.color ? 14 : 20) : div().size(14))
         : f.icon ? div().max_w(19).overflow_hidden().text_size(11).text_color("#ffffff").child(f.icon)
         : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
 
