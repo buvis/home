@@ -6,6 +6,9 @@ pins), opens one with `hc attach` (ctrl+\\ comes back here, ctrl+q on a phone), 
 shell as a Herdr tab, and hands pending requests to `~/bin/warrant approve`.
 Every step works from a phone's arrow keys, Enter, Tab and Esc.
 
+The side panels (Plan, Runway, Ship) come from ~/.config/herdr-app/bin/pocket.mjs. Agents can
+write that file, so it runs as an agent does, in their sandbox, and only its text comes back.
+
 It stands in front of the warrant PIN. So it lives in ~/bin, out of the paths
 that ~/.config/seatbelt/ai-agents.sb lets agents write, loads no code from
 such a path, and strips control characters from every name an agent can set.
@@ -16,14 +19,18 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 from collections import Counter
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from functools import cache
@@ -61,12 +68,24 @@ TOOLS = (HOME / ".local/bin", HOME / ".local/share/mise", PHONE_CONFIG)
 RUN_AGENT = str(HOME / "bin/run-agent")
 PROGRAMS = {
     "claude": [RUN_AGENT, "claude"],
-    "codex": [RUN_AGENT, "codex", "--sandbox", "danger-full-access",
+    "codex": [RUN_AGENT, "codex", "--no-daemon", "--sandbox", "danger-full-access",
               "--ask-for-approval", "on-request"],
     "copilot": [RUN_AGENT, "copilot", "--allow-all"],
     "kiro": [RUN_AGENT, "kiro-cli", "chat", "--trust-all-tools"],
     "pi": [RUN_AGENT, "pi"],
 }
+TASK_FLAG = {"copilot": ["-i"]}  # what must stand before a first message
+
+# The side panels. NODE is a tool of wicket (agents cannot write it), POCKET is not.
+NODE = str(HOME / ".local/share/mise/installs/node/latest/bin/node")
+HERDR_HOME = HOME / ".config/herdr-app"
+POCKET = str(HERDR_HOME / "bin/pocket.mjs")
+NOWHERE = Path("/var/empty")  # root's, and always empty
+PANEL_TIMEOUT_SEC = 120
+PANEL_ROWS_MAX = 3000
+PANEL_TEXT_MAX = 400  # in one row: a longer one would not fit the screen
+TASK_MAX = 20_000
+LOOKS = {"head": "1;36", "now": "1;33", "dim": "2", "good": "32", "warn": "33", "bad": "31"}
 
 # The sidebar's states in its order, then the terminals it does not list.
 STATES = ("blocked", "done", "idle", "working", "waiting", "shell")
@@ -88,8 +107,18 @@ class Failed(Exception):
 # --- facts ---
 
 
+def inert(text: object) -> str:
+    """Without control characters: they could drive the terminal."""
+    return "".join(c if c.isprintable() else " " for c in str(text or ""))
+
+
 def clean(text: object) -> str:
-    return "".join(c if c.isprintable() else " " for c in str(text or "")).strip()
+    return inert(text).strip()
+
+
+def text_of(value: object) -> str:
+    """A text from outside, or none: what else it can hold may not even print."""
+    return value if isinstance(value, str) else ""
 
 
 def clip(text: str, width: int) -> str:
@@ -237,8 +266,17 @@ def is_guarded(folder: Path) -> bool:
     except (OSError, ValueError):
         return True
     inside = {same(p) for p in (folder, *folder.parents)}
-    above = {same(p) for g in GUARDS for p in g.parents}
+    above = {same(p) for g in (*GUARDS, *TOOLS) for p in g.parents}
     return same(folder) in above or any(same(g) in inside for g in (*GUARDS, *TOOLS))
+
+
+def real_inside(folder: str, parent: Path) -> str | None:
+    """The real path of `folder` if that is in `parent`."""
+    try:
+        real = os.path.realpath(folder)
+        return real if Path(real).is_relative_to(os.path.realpath(parent)) else None
+    except (OSError, ValueError):
+        return None
 
 
 class Target(NamedTuple):
@@ -547,12 +585,9 @@ class Item(NamedTuple):
         return self.place.folder if self.place else ""
 
 
-def list_items(
-    terminals: list[dict], spaces: list[dict], places: list[Place], own: str | None
-) -> list[Item]:
-    """Each terminal with its space; a helper without a tab has its parent's."""
+def homes_of(terminals: list[dict], spaces: list[dict]) -> dict[str, str | None]:
+    """The space of each terminal; a helper without a tab has its parent's."""
     by_address = {t["address"]: t for t in terminals}
-    by_id = {p.id: p for p in places}
     homes = {t["address"]: s["id"] for s in spaces for t in held_by(s, by_address)}
 
     def home(address: str | None) -> str | None:
@@ -562,7 +597,14 @@ def list_items(
             address = by_address[address].get("parent")
         return homes.get(address)
 
-    return [Item(t, by_id.get(home(t["address"]))) for t in terminals if is_listed(t, own)]
+    return {address: home(address) for address in by_address}
+
+
+def list_items(
+    terminals: list[dict], spaces: list[dict], places: list[Place], own: str | None
+) -> list[Item]:
+    by_id, homes = {p.id: p for p in places}, homes_of(terminals, spaces)
+    return [Item(t, by_id.get(homes[t["address"]])) for t in terminals if is_listed(t, own)]
 
 
 def narrow(items: list[Item], focus: Focus | None) -> list[Item]:
@@ -735,6 +777,7 @@ def ask(
     keys: tuple[str, ...] = (),
     query: str = "",
     at: object = None,
+    wrap: bool = False,
 ) -> Answer | None:
     """One fzf list; None on Escape. Rows keep their order while you type. `at`: the row to start on."""
     lines = "\n".join(f"{i}\t{text}" for i, (_, text) in enumerate(rows))
@@ -745,6 +788,7 @@ def ask(
         "--gutter= ", "--pointer=›", "--no-scrollbar", "--bind=left-click:accept",
         "--bind=esc:cancel", "--bind=ctrl-q:ignore", "--print-query", f"--query={query}",
         *([f"--expect={','.join(keys)}"] if keys else []),
+        *(["--wrap=word", "--wrap-sign=  "] if wrap else []),
         # A wheel moves the row you are on; under a finger that goes the wrong way.
         *(["--bind=scroll-up:down,scroll-down:up"] if on_phone() else []),
     ]
@@ -768,11 +812,11 @@ def ask(
 
 
 def pick(
-    rows: list[tuple[object, str]], prompt: str, header: str, at: object = None
+    rows: list[tuple[object, str]], prompt: str, header: str, at: object = None, wrap: bool = False
 ) -> object | None:
     """The value of the chosen row; None on Escape. Enter while nothing matched asks again."""
     while True:
-        answer = ask(rows, prompt, header, at=at)
+        answer = ask(rows, prompt, header, at=at, wrap=wrap)
         if answer is None or answer.value is not None:
             return answer and answer.value
 
@@ -796,6 +840,11 @@ def attach(address: str) -> None:
         pass  # it ended while you were there: nothing left to mark
 
 
+def shown_folder(folder: Path, width: int) -> str:
+    where = clean(folder).replace(str(HOME), "~", 1)
+    return where if len(where) <= width else "…" + where[1 - width :]  # its end tells the most
+
+
 def start(options: list[Target]) -> str | None:
     """A new tab or space, opened here. Gives its address. One option needs no question."""
     width = shutil.get_terminal_size().columns - 4
@@ -807,19 +856,29 @@ def start(options: list[Target]) -> str | None:
     folder = Path(os.path.realpath(place.folder))
     programs = [] if is_guarded(folder) else list(PROGRAMS)
     note = "" if programs else "\nshell only: an agent here could change warrant"
-    where = clean(folder).replace(str(HOME), "~", 1)
-    where = where if len(where) <= width else "…" + where[1 - width :]  # its end tells the most
+    where = shown_folder(folder, width)
     program = pick([(p, p) for p in ("shell", *programs)], "run", where + note)
     if program is None:
         return None
     if program != "shell" and is_guarded(folder):  # it can have changed while you chose
         raise Failed(f"{where}: an agent here could change warrant")
+    return launch(place, folder, PROGRAMS.get(program))
+
+
+def launch(
+    place: Target, folder: Path, program: list[str] | None, name: str = "", task: str = ""
+) -> str:
+    """The tab or space itself; `folder` is checked. Opens it here and gives its address."""
     argv = [HERDR, "do", "tab.new" if place.space else "space.new"]
     argv += ["--folder", str(folder), "--focus", "false"]
     if place.space:
         argv += ["--space", place.space]
-    if program != "shell":
-        argv += ["--argv", json.dumps(PROGRAMS[program])]
+    if name:
+        argv += ["--name" if place.space else "--tab", name]
+    if program:
+        argv += ["--argv", json.dumps(program)]
+    if task:
+        argv += ["--task", task]
     made = call(argv)
     if place.space is None and place.keep:
         # Later: at once, the sidebar would write its own idea of the new space's folder over it.
@@ -898,11 +957,259 @@ def set_filters(view: View, items: list[Item], now: float) -> tuple[View, Focus 
             problem = f"\n{exc}"
 
 
+# --- the side panels ---
+
+
+class Panel(NamedTuple):
+    view: str
+    name: str
+
+
+PANELS = (Panel("plan", "Plan"), Panel("runway", "Runway"), Panel("ship", "Ship"))
+
+
+def panels_of(place: Place | None) -> list[tuple[object, str]]:
+    """None for a scheduler's run, and none where no agent may start."""
+    if place is None or place.automation or is_guarded(Path(place.root)):
+        return []
+    return [(panel, panel.name) for panel in PANELS]
+
+
+def lead_of(places: list[Place], project: str) -> Place | None:
+    """The checkout that a project's heading stands for; without a space if none is open."""
+    place = next((p for p in places if p.project == project), None)
+    return place._replace(id="", root=place.main) if place and place.main else place
+
+
+def ask_pocket(folder: str, request: dict) -> dict:
+    """One answer of the panels' helper, about `folder`. It may be any program by now, so it gets
+    the sandbox of an agent, no terminal, and a limit on its time and its words.
+
+    run-agent makes its current folder writable. Agents choose `folder`, and can put a link to
+    ~/bin in its place at any time, so the helper gets it as a word and starts in an empty folder
+    of the system. The repos are writable in every sandbox. Herdr's own folder is not, so its panels
+    start there, and get the real path: a link from a repo could lead to other code a moment later.
+    Who can swap a folder in there needs no trick, because Herdr runs its mods without a sandbox.
+    """
+    inside = None if is_guarded(HERDR_HOME) else real_inside(folder, HERDR_HOME)
+    try:
+        asked = json.dumps({**request, "folder": inside or folder}).encode()
+        with tempfile.TemporaryFile() as given:
+            given.write(asked)
+            given.seek(0)
+            helper = subprocess.Popen(
+                [RUN_AGENT, NODE, POCKET], cwd=HERDR_HOME if inside else NOWHERE, stdin=given,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                # A repo's config can name any folder as its top, and run-agent asks git for that.
+                env={**os.environ, "GIT_DIR": os.devnull},
+            )
+    except (OSError, ValueError, RecursionError) as exc:
+        raise Failed(f"panel: {exc}") from exc
+    said, end = b"", time.monotonic() + PANEL_TIMEOUT_SEC
+    try:
+        while True:
+            left = max(end - time.monotonic(), 0)
+            if not select.select([helper.stdout], [], [], left)[0]:
+                raise Failed(f"panel: no answer in {PANEL_TIMEOUT_SEC} seconds")
+            part = os.read(helper.stdout.fileno(), 65536)
+            if not part:
+                break
+            said += part
+            if len(said) > FILE_MAX_BYTES:
+                raise Failed("panel: the answer is too long")
+    finally:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(helper.pid, signal.SIGKILL)
+        helper.stdout.close()
+        helper.wait()
+    try:
+        answer = json.loads(said.splitlines()[-1])
+    except (ValueError, IndexError, RecursionError):
+        answer = {"error": said.decode(errors="replace") or "no answer"}
+    if not isinstance(answer, dict) or answer.get("error"):
+        words = text_of(answer.get("error")) if isinstance(answer, dict) else ""
+        raise Failed(f"panel: {clip(clean(words) or 'unexpected answer', PANEL_TEXT_MAX)}")
+    return answer
+
+
+class Line(NamedTuple):
+    """What Enter does on a row of a panel: nothing, or one of go, act, ask, start."""
+
+    number: int
+    does: str
+    body: dict
+
+
+def panel_rows(screen: dict) -> list[tuple[Line, str]]:
+    """The helper's rows, taken as text whatever they hold."""
+    given = screen.get("rows")
+    lines = [r for r in given if isinstance(r, dict)] if isinstance(given, list) else []
+    if isinstance(screen.get("text"), str):
+        lines += [{"text": t, "look": "head" if t.startswith("#") else ""} for t in screen["text"].split("\n")]
+    rows = []
+    for number, line in enumerate(lines[:PANEL_ROWS_MAX]):
+        does = next((d for d in ("go", "act", "ask", "start") if isinstance(line.get(d), dict)), "")
+        text = inert(text_of(line.get("text"))).rstrip()
+        # A row to press stays one row; a text goes on in the next.
+        parts = [clip(text, PANEL_TEXT_MAX)] if does else textwrap.wrap(text, PANEL_TEXT_MAX) or [""]
+        look = LOOKS.get(text_of(line.get("look")), "36" if does in ("act", "ask", "start") else "0")
+        rows += [(Line(number, does, line[does] if does else {}), f"\033[{look}m{p}\033[0m") for p in parts]
+    return rows
+
+
+def task_target(folder: str, place: Place, places: list[Place]) -> tuple[Target, Path]:
+    """Where a panel's session goes. Only in the project of the panel, and never at the guards."""
+    if is_guarded(Path(folder)):
+        raise Failed(f"{clean(folder)}: an agent here could change warrant")
+    real, root = Path(os.path.realpath(folder)), Path(os.path.realpath(place.root))
+    repo = repo_of(real)
+    around = real in (root, *root.parents)
+    if not around and not (repo.git and repo.git == repo_of(root).git):
+        raise Failed(f"{clean(folder)}: not in this project")
+    if around and place.id:
+        return Target(place.name, place.id, str(real)), real
+    held = (p.id for p in places if not p.automation and os.path.realpath(p.root) == str(real))
+    return Target(real.name, next(held, None), str(real), "" if repo.linked else place.folder), real
+
+
+def start_task(asked: dict, place: Place, places: list[Place]) -> str | None:
+    """A session with a first message. The helper gives the words and the folder; the program is
+    one of wicket's own. The person sees the folder and how each message starts, then chooses."""
+    given = asked.get("tasks") if isinstance(asked.get("tasks"), dict) else {}
+    tasks = {}
+    for program in PROGRAMS:
+        if isinstance(given.get(program), str):
+            lines = map(inert, given[program][:TASK_MAX].split("\n"))
+            tasks[program] = "\n".join(lines).lstrip("- \n").rstrip()  # never an option
+    tasks = {program: task for program, task in tasks.items() if task}
+    if not tasks:
+        raise Failed("panel: nothing to start")
+    target, folder = task_target(text_of(asked.get("folder")), place, places)
+    width = shutil.get_terminal_size().columns - 4
+    where = shown_folder(folder, width)
+    begins = {program: clip(clean(task), 3 * width) for program, task in tasks.items()}
+    if len(set(tasks.values())) == 1:
+        rows = [(program, program) for program in tasks]
+        header = "\n".join([where, *textwrap.wrap(next(iter(begins.values())), width)])
+    else:  # each its own
+        rows, header = [(program, f"{program}: {text}") for program, text in begins.items()], where
+    program = pick(rows, "run", header, wrap=True)
+    if program is None:
+        return None
+    if is_guarded(folder):  # it can have changed while you chose
+        raise Failed(f"{where}: an agent here could change warrant")
+    argv = [*PROGRAMS[program], *TASK_FLAG.get(program, [])]
+    name = clip(clean(text_of(asked.get("name"))).lstrip("- "), 40)
+    return launch(target, folder, argv, name, tasks[program])
+
+
+def close_space(place: Place, note: str, count: int) -> None:
+    """After a cleanup. The helper only says so; the question and the closing are wicket's."""
+    rows = [("keep", "Keep the space"), ("close", f"Close it: {count} terminals end")]
+    if pick(rows, "space", f"{note}\nClose the space {short(place.name)}?") == "close":
+        call([HERDR, "do", "space.close", "--id", place.id, "--confirmed", "true"])
+
+
+@dataclass
+class Open:
+    """A screen on the way back; without its answer it is asked again."""
+
+    request: dict
+    screen: dict | None = None
+    at: int | None = None
+
+
+def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
+    """One side panel, screen by screen. Gives the address of a session that it started."""
+    way, note = [Open({"view": panel.view})], ""
+
+    def near() -> list[dict]:
+        """Where the terminals are now, and which are of this space: a cleanup must know."""
+        terminals = list_terminals()
+        homes = homes_of(terminals, list_spaces(terminals))
+        return [
+            {"cwd": live_folder(t), "own": bool(place.id) and homes[t["address"]] == place.id}
+            for t in terminals if t.get("state") == "live"
+        ]
+
+    def fetch(request: dict) -> dict:
+        print(f"\r\033[K{panel.name} …", end="", flush=True)
+        try:
+            return ask_pocket(place.root, request)
+        finally:
+            print("\r\033[K", end="", flush=True)
+
+    while way:
+        here = way[-1]
+        if here.screen is None:
+            try:
+                here.screen = fetch(here.request)
+            except Failed as exc:
+                if len(way) == 1:
+                    raise
+                way.pop()
+                note, way[-1].screen = str(exc), None
+                continue
+        width = shutil.get_terminal_size().columns - 4
+        notes = here.screen.get("notes")
+        heads = [clean(text_of(here.screen.get("title"))) or panel.name]
+        heads += [clean(text_of(n)) for n in notes[:4]] if isinstance(notes, list) else []
+        head = [clip(h, width) for h in heads]
+        head += textwrap.wrap(note, width)[:6]
+        head.append("Enter: open · Esc: back")
+        rows = panel_rows(here.screen) or [(Line(0, "", {}), "nothing here")]
+        at = here.screen.get("at") if here.at is None else here.at
+        first = next((line for line, _ in rows if line.does), None)
+        begin = next((line for line, _ in rows if line.number == at), first)
+        answer = ask(rows, "›", "\n".join(head), at=begin, wrap=True)
+        if answer is None:
+            way.pop()
+            note = ""
+            continue
+        if answer.value is None:
+            continue
+        line, note = answer.value, ""
+        here.at = line.number
+        if line.does == "go":
+            way.append(Open(line.body))
+        elif line.does == "start":
+            made = start_task(line.body, place, places)
+            if made:
+                return made
+        elif line.does:
+            asked = dict(line.body)
+            if line.does == "ask":
+                # Whatever the panel shows, these words are wicket's: what you type goes to agents.
+                print("\nA text for the panel. Agents can read it: never type your PIN here.")
+                asked["text"] = clean(input("Enter alone goes back: "))
+                if not asked["text"]:
+                    continue
+            try:
+                done = fetch({**asked, "terminals": near()})
+            except Failed as exc:
+                done = {"said": str(exc)}
+            note = clip(clean(text_of(done.get("said"))), PANEL_TEXT_MAX)
+            if done.get("close") is True and place.id:
+                close_space(place, "\n".join(textwrap.wrap(note, width)), sum(n["own"] for n in near()))
+                return None
+            back = done.get("back")
+            for _ in range(min(back, len(way) - 1) if isinstance(back, int) else 0):
+                way.pop()
+                way[-1].at = None  # its rows moved: start where the panel says
+            for screen in way:
+                screen.screen = None
+    return None
+
+
+# --- the menus ---
+
+
 def act_on(item: Item, folders: Folders) -> object:
-    """An agent's menu: "new", the focus to go on with, or None."""
+    """An agent's menu: "new", a side panel, the focus to go on with, or None."""
     terminal, place = item.terminal, item.place
     pinned = is_pinned(terminal)
-    rows: list[tuple[object, str]] = [("pin", "Unpin" if pinned else "Pin: always in the list")]
+    rows = panels_of(place)
+    rows.append(("pin", "Unpin" if pinned else "Pin: always in the list"))
     if place:
         rows.append(("new", f"New session or shell in {short(place.name)}"))
         rows.append((Focus("project", place.project, place.title), f"Focus project {place.title}"))
@@ -917,12 +1224,13 @@ def act_on(item: Item, folders: Folders) -> object:
     return chosen
 
 
-def act_on_heading(heading: Focus, focus: Focus | None) -> object:
+def act_on_heading(heading: Focus, focus: Focus | None, place: Place | None) -> object:
     """The same for a heading; the focus it is in already stands for "show all"."""
     if heading.by == "state" or not heading.id or heading.id == AUTOMATIONS:
         return heading
     switch = "Show all" if heading == focus else "Focus"
-    return pick([("new", "New session or shell here"), (heading, switch)], "do", heading.name)
+    rows = [*panels_of(place), ("new", "New session or shell here"), (heading, switch)]
+    return pick(rows, "do", heading.name)
 
 
 def show(view: View) -> int:
@@ -991,19 +1299,23 @@ def show(view: View) -> int:
                     inside = chosen
                     if answer.key == "right":
                         last = inside
-                        chosen = act_on_heading(inside, focus)
+                        around = lead_of(places, inside.id) if inside.by == "project" else None
+                        chosen = act_on_heading(inside, focus, around)
                     if chosen == "new":
                         last = start(targets(places, inside, find_repos())) or last
                 else:
                     last = chosen
                     if answer.key == "right":
                         item = next(i for i in items if i.terminal["address"] == last)
-                        place, chosen = item.place, act_on(item, folders)
+                        place = around = item.place
+                        chosen = act_on(item, folders)
                     else:
                         attach(last)
                     if chosen == "new":
                         last = start([place.target]) or last
-                if isinstance(chosen, Focus):
+                if isinstance(chosen, Panel):
+                    last = browse(chosen, around, places) or last
+                elif isinstance(chosen, Focus):
                     last = last if place else None
                     focus = None if chosen == focus and place is None else chosen
         except Failed as exc:

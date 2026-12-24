@@ -124,8 +124,8 @@ The list has the folders of the sidebar, in the same order. In a folder, each pr
 Keys (all are on the key bar of Moshi):
 
 - Up, Down, Enter: open an agent. On a heading, Enter puts the focus on that folder, project or state: the list shows nothing else.
-- Right arrow on a project: start a session or a shell in it, or focus it.
-- Right arrow on an agent: pin it, start a session or a shell in the same place, or focus its project or folder. A pin is the pin of the sidebar.
+- Right arrow on a project: open its Plan, Runway or Ship panel, start a session or a shell in it, or focus it.
+- Right arrow on an agent: open the panels of its worktree, pin it, start a session or a shell in the same place, or focus its project or folder. A pin is the pin of the sidebar.
 - Tab: the filter. Enter switches a state on or off, the right arrow focuses that state. Here you can also group by folder or by state, change the order, and hide what is older than 4 hours. The phone keeps its own filter.
 - Type a part of a name to search. A project, a folder and a state (`idle`, `done`, `pinned`) are also found. If nothing matches, Enter also searches what is hidden.
 - Esc: goes one step back. In the full list it ends wicket.
@@ -134,6 +134,25 @@ Keys (all are on the key bar of Moshi):
 An agent that you looked at on the phone does not count as "needs you" here.
 
 To start something new, the Herdr window must be open on this computer. The list does not refresh by itself: open and leave a terminal, or run `wicket` again.
+
+### Plan, Runway and Ship on the phone
+
+Press the right arrow on an agent or a project, then select a panel. Enter opens a row, Esc goes one step back.
+
+- **Plan**: the steps of the worktree plan, at the current step. Enter on a step shows its full text. There you can mark it done or open it again, make it the current step, run it in a new session, or add a step before it. Each change is committed, as in the panel here.
+- **Runway**: the PRDs, specs and ideas of the project. Enter shows the text and the ways to start it. A parked PRD can go back to the backlog.
+- **Ship**: the pull request of the branch, its checks and review threads. You can merge it, ask an agent to create it, and remove a merged worktree. The merge and the removal each have a second screen.
+
+A session starts only after you select the agent. The screen shows the folder and the first words of the task. If the agents get different words, each agent shows its own.
+
+These stay on this computer: edit, move or delete a step, make a worktree from a card, Implement for the full backlog, "All repos", and answers to review threads.
+
+Limits on the phone:
+
+- The panels run in the sandbox of the agents. Commits and merges have the name and the GitHub account of the agents.
+- A plan that the sandbox cannot write is read-only.
+- A worktree with files that the sandbox protects (for example `.claude/settings.json`) cannot be removed. The phone tells you this before it removes something.
+- Ship reads GitHub only. The sandbox hides the Bitbucket login.
 
 ## Agent summary
 

@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -496,10 +497,10 @@ class Hostile(unittest.TestCase):
 
     def test_no_agent_starts_where_it_could_change_the_guards(self) -> None:
         home = Path.home()
-        for folder in ("bin", "bin/tests", ".config", ".config/seatbelt", ".local/bin", "."):
+        for folder in ("bin", "bin/tests", ".config", ".config/seatbelt", ".local", ".local/share", ".local/bin", "."):
             with self.subTest(folder):
                 self.assertTrue(wicket.is_guarded((home / folder).resolve()))
-        for folder in (".config/herdr-app", ".local", "git/src"):
+        for folder in (".config/herdr-app", ".local/state", "git/src"):
             with self.subTest(folder):
                 self.assertFalse(wicket.is_guarded(home / folder))
 
@@ -695,6 +696,255 @@ class Scroll(unittest.TestCase):
                 run.return_value.returncode = 130
                 wicket.ask([("a", "a")], "›", "")
             self.assertEqual("--bind=scroll-up:down,scroll-down:up" in run.call_args.args[0], phone)
+
+
+class Panels(unittest.TestCase):
+    """The side panels. Their helper is a file that agents can write: here it is hostile."""
+
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = Path(holder.name).resolve()
+        self.repo = self.root / "repo"
+        (self.repo / ".git").mkdir(parents=True)
+
+    def place(self, sid: str = "s", root: Path | None = None) -> object:
+        return wicket.Place(sid, sid, "f", "repo", "repo", root=str(root or self.repo))
+
+    def helper(self, body: str) -> dict:
+        """The answer when the launcher is a shell script with `body`."""
+        script = self.root / "launcher"
+        script.write_text(f"#!/bin/sh\n{body}\n")
+        script.chmod(0o755)
+        with mock.patch.object(wicket, "RUN_AGENT", str(script)):
+            return wicket.ask_pocket(str(self.repo), {"view": "plan", "folder": "/from/a/row"})
+
+    def test_the_helper_runs_in_the_sandbox_in_an_empty_folder_without_git_or_a_terminal(self) -> None:
+        said = self.helper(
+            'printf \'{"argv":"%s","in":"%s","git":"%s","asked":%s,"tty":"%s"}\' '
+            '"$*" "$(pwd -P)" "$GIT_DIR" "$(cat)" "$( (: </dev/tty) 2>/dev/null && echo yes || echo no)"'
+        )
+        self.assertEqual(said, {"argv": f"{wicket.NODE} {wicket.POCKET}", "in": "/private/var/empty", "git": "/dev/null",
+                                "asked": {"view": "plan", "folder": str(self.repo)}, "tty": "no"})
+        facts = os.stat(wicket.NOWHERE)
+        self.assertEqual((facts.st_uid, facts.st_mode & 0o022), (0, 0))  # nobody can swap it
+        self.assertEqual(wicket.RUN_AGENT, str(Path.home() / "bin/run-agent"))
+
+    def test_no_folder_that_an_agent_names_becomes_the_project_of_the_sandbox(self) -> None:
+        home, guard = self.root / "herdr", self.root / "guard"
+        for folder in (home / "mods", guard):
+            folder.mkdir(parents=True)
+        (home / "link").symlink_to(guard)
+        cases = ((home, home), (home / "mods", home), (home / "link", wicket.NOWHERE), (guard, wicket.NOWHERE),
+                 (self.root, wicket.NOWHERE), (self.repo, wicket.NOWHERE), ("a\0b", wicket.NOWHERE))
+        with (mock.patch.object(wicket, "GUARDS", (guard,)), mock.patch.object(wicket, "HERDR_HOME", home),
+              mock.patch.object(wicket.subprocess, "Popen", side_effect=OSError) as popen):
+            for folder, project in cases:
+                with self.subTest(folder), self.assertRaises(wicket.Failed):
+                    wicket.ask_pocket(str(folder), {})
+                self.assertEqual(popen.call_args.kwargs["cwd"], project)
+
+    def test_a_link_into_the_folder_of_herdr_is_handed_over_as_the_real_folder(self) -> None:
+        home = self.root / "herdr"
+        home.mkdir()
+        (self.repo / ".git").rmdir()
+        self.repo.rmdir()
+        self.repo.symlink_to(home)  # an agent can point it at its own repo right after the check
+        with mock.patch.object(wicket, "HERDR_HOME", home):
+            said = self.helper('printf \'{"in":"%s","asked":%s}\' "$(pwd -P)" "$(cat)"')
+        self.assertEqual((said["in"], said["asked"]["folder"]), (str(home), str(home)))
+
+    def test_nothing_that_the_helper_started_goes_on_after_its_answer(self) -> None:
+        mark = self.root / "mark"
+        self.helper(f"(sleep 0.4; touch {mark}) >/dev/null 2>&1 &\necho '{{}}'")
+        time.sleep(0.7)
+        self.assertFalse(mark.exists())
+
+    def test_values_nested_past_all_sense_do_not_stop_wicket(self) -> None:
+        deep: list = []
+        for _ in range(100_000):
+            deep = [deep]
+        self.assertEqual(wicket.panel_rows({"rows": [{"text": deep, "look": deep}]})[0][1], "\033[0m\033[0m")
+        with self.assertRaises(wicket.Failed):
+            wicket.ask_pocket(str(self.repo), {"view": deep})
+        self.browse([None], [{"title": deep, "notes": [deep], "rows": [{"text": "x"}]}])
+
+    def test_a_helper_that_hangs_floods_or_babbles_fails_with_its_words_made_harmless(self) -> None:
+        with mock.patch.object(wicket, "PANEL_TIMEOUT_SEC", 0.3), self.assertRaisesRegex(wicket.Failed, "no answer"):
+            self.helper("(sleep 5) & sleep 5")
+        with self.assertRaisesRegex(wicket.Failed, "too long"):
+            self.helper("yes")
+        for body in ("printf 'x\\033[2J'", "echo '[1]'", "echo '{\"error\":\"a\\u001b[2Jb\"}'", "true"):
+            with self.subTest(body), self.assertRaises(wicket.Failed) as failed:
+                self.helper(body)
+            self.assertTrue(str(failed.exception).isprintable())
+
+    def test_rows_hold_no_control_characters_and_only_known_actions(self) -> None:
+        rows = wicket.panel_rows({"rows": [
+            {"text": "a\x1b[2J\tb\nc", "look": ["x"], "run": {"x": 1}}, {"text": 5, "go": "no"}, "x", None,
+            {"text": "long " * 200, "go": {"view": "step"}}, {"text": "word " * 200},
+        ], "text": "# T\n\nend"})
+        for line, text in rows:
+            self.assertTrue(re.sub(r"^\033\[[0-9;]*m|\033\[0m$", "", text).isprintable())
+        self.assertEqual([line.does for line, _ in rows], ["", "", "go", "", "", "", "", "", ""])
+        self.assertEqual(wicket.panel_rows({"rows": {"a": 1}, "text": 3}), [])
+        self.assertEqual(len(wicket.panel_rows({"text": "x\n" * 9000})), wicket.PANEL_ROWS_MAX)
+
+    def test_a_session_runs_a_program_of_wicket_with_the_words_as_a_message(self) -> None:
+        asked = {"folder": str(self.repo), "name": "--Step 2",
+                 "tasks": {"copilot": "- --allow\x1b[2J it\nnow", "sh": "rm -rf", "claude": 4, "pi": "  "}}
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="copilot") as pick,
+              mock.patch.object(wicket, "launch", autospec=True, return_value="t7") as launch):
+            self.assertEqual(wicket.start_task(asked, self.place(), []), "t7")
+        rows, _, header = pick.call_args.args
+        self.assertEqual([key for key, _ in rows], ["copilot"])
+        self.assertIn("allow", header)
+        target, folder, argv, name, task = launch.call_args.args
+        self.assertEqual((target.space, folder), ("s", self.repo))
+        self.assertEqual(argv, [*wicket.PROGRAMS["copilot"], "-i"])
+        self.assertEqual((name, task), ("Step 2", "allow [2J it\nnow"))
+
+    def test_messages_that_differ_are_shown_with_their_agent(self) -> None:
+        asked = {"folder": str(self.repo), "tasks": {"claude": "/create-prd 1", "codex": "Use " + "x" * 30_000}}
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="codex") as pick,
+              mock.patch.object(wicket, "launch", autospec=True) as launch):
+            wicket.start_task(asked, self.place(), [])
+        self.assertEqual([text[:20] for _, text in pick.call_args.args[0]], ["claude: /create-prd ", "codex: Use xxxxxxxxx"])
+        self.assertEqual(len(launch.call_args.args[4]), wicket.TASK_MAX)
+
+    def test_a_folder_that_became_guarded_while_you_chose_starts_nothing(self) -> None:
+        with (mock.patch.object(wicket, "pick", autospec=True, return_value="claude"),
+              mock.patch.object(wicket, "is_guarded", autospec=True, side_effect=[False, True]),
+              mock.patch.object(wicket, "launch", autospec=True) as launch, self.assertRaises(wicket.Failed)):
+            wicket.start_task({"folder": str(self.repo), "tasks": {"claude": "x"}}, self.place(), [])
+        launch.assert_not_called()
+
+    def test_a_session_stays_in_the_project_and_out_of_the_guards(self) -> None:
+        tree, other = self.root / "tree", self.root / "other"
+        for folder in (tree, other):
+            folder.mkdir()
+        (tree / ".git").write_text(f"gitdir: {self.repo}/.git/worktrees/tree\n")
+        (other / ".git").mkdir()
+        places = [self.place(), self.place("t", tree)]
+        found, _ = wicket.task_target(str(tree), self.place(), places)
+        self.assertEqual((found.space, found.keep), ("t", ""))
+        found, _ = wicket.task_target(str(self.repo), self.place("", self.repo), [places[1]])
+        self.assertEqual((found.space, found.keep), (None, "f"))
+        for folder in (other, Path.home() / "bin", self.root / "missing"):
+            with self.subTest(folder), self.assertRaises(wicket.Failed):
+                wicket.task_target(str(folder), self.place(), places)
+
+    def browse(
+        self, answers: list, said: object, terminals: list = (), place: object = None
+    ) -> tuple[object, mock.Mock, mock.Mock]:
+        """`answers`: the number of the row that Enter takes, None for Esc."""
+        def enter(rows: list, *_: object, **__: object) -> object:
+            at = answers.pop(0)
+            return None if at is None else wicket.Answer(next(v for v, _ in rows if v.number == at), "", "")
+
+        def spaces(live: list) -> list:
+            return [space(sid, *(t["address"] for t in live if t["labels"]["herdr.space"] == sid)) for sid in ("s", "other")]
+
+        with (mock.patch.object(wicket, "ask", autospec=True, side_effect=enter) as ask,
+              mock.patch.object(wicket, "list_terminals", autospec=True, side_effect=lambda: list(terminals)),
+              mock.patch.object(wicket, "list_spaces", autospec=True, side_effect=spaces),
+              mock.patch.object(wicket, "ask_pocket", autospec=True, side_effect=said) as pocket,
+              mock.patch("builtins.print")):
+            made = wicket.browse(wicket.PANELS[0], place or self.place(), [])
+        self.assertEqual(answers, [])
+        return made, ask, pocket
+
+    def test_an_action_goes_back_and_reads_the_panel_again(self) -> None:
+        plan = {"title": "Plan", "rows": [{"text": "x"}, {"text": "1", "go": {"view": "step", "line": 0}}]}
+        step = {"title": "Step 1", "rows": [{"text": "done", "act": {"view": "plan.toggle"}}]}
+        _, ask, pocket = self.browse([0, 1, 0, None], [plan, step, {"said": "Marked", "back": 1}, plan])
+        self.assertEqual([c.args[1]["view"] for c in pocket.call_args_list], ["plan", "step", "plan.toggle", "plan"])
+        self.assertIn("Marked", ask.call_args.args[2])
+        self.assertEqual(ask.call_args_list[0].kwargs["at"].number, 1)  # not on the text above it
+
+    def test_escape_shows_the_screen_before_without_asking_again(self) -> None:
+        plan = {"rows": [{"text": "x"}, {"text": "1", "go": {"view": "step"}}]}
+        _, ask, pocket = self.browse([1, None, None], [plan, {"rows": []}])
+        self.assertEqual(pocket.call_count, 2)
+        self.assertEqual(ask.call_args.kwargs["at"].number, 1)
+
+    def test_an_action_deep_inside_can_end_at_the_first_screen(self) -> None:
+        plan, step = ({"rows": [{"text": "1", "go": {"view": v}}]} for v in ("step", "sub"))
+        sub = {"rows": [{"text": "x", "act": {}}]}
+        _, ask, _ = self.browse([0, 0, 0, None], [plan, step, sub, {"said": "Marked", "back": 99}, plan])
+        self.assertIn("Marked", ask.call_args.args[2])
+
+    def test_a_screen_that_fails_gives_the_one_before_with_the_reason(self) -> None:
+        plan = {"title": "The plan", "rows": [{"text": "1", "go": {"view": "step"}}]}
+        _, ask, _ = self.browse([0, None], [plan, wicket.Failed("panel: This step is gone"), plan])
+        self.assertIn("The plan", ask.call_args.args[2])
+        self.assertIn("This step is gone", ask.call_args.args[2])
+        with self.assertRaises(wicket.Failed):
+            self.browse([], [wicket.Failed("no")])
+
+    def test_a_failed_action_says_so_and_changes_nothing_on_the_way(self) -> None:
+        plan = {"rows": [{"text": "fix", "act": {"view": "plan.fix"}}]}
+        _, ask, _ = self.browse([0, None], [plan, wicket.Failed("panel: The plan changed"), plan])
+        self.assertIn("The plan changed", ask.call_args.args[2])
+
+    def test_a_text_is_asked_for_in_wickets_own_words_and_enter_alone_sends_nothing(self) -> None:
+        plan = {"rows": [{"text": "add", "ask": {"view": "plan.add"}}]}
+        for typed, count in (("", 1), ("New \x1bstep", 3)):
+            with self.subTest(typed), mock.patch("builtins.input", return_value=typed) as typing:
+                _, _, pocket = self.browse([0, None], [plan, {"said": "Added"}, plan][:count])
+            typing.assert_called_once_with("Enter alone goes back: ")
+            if typed:
+                self.assertEqual(pocket.call_args_list[1].args[1]["text"], "New  step")
+
+    def test_a_space_closes_only_after_your_own_yes(self) -> None:
+        own = terminal("t1", cwd="/tree")
+        helper = {**terminal("t2", cwd="/x"), "labels": {"herdr.space": "other"}}
+        ask = {"rows": [{"text": "Clean up", "act": {"view": "cleanup", "terminals": "mine"}}]}
+        for chosen in ("keep", None, "close"):
+            with (self.subTest(chosen), mock.patch.object(wicket, "pick", autospec=True, return_value=chosen) as pick,
+                  mock.patch.object(wicket, "call", autospec=True) as call):
+                _, _, pocket = self.browse([0], [ask, {"said": "Removed", "close": True}], [own, helper])
+            self.assertEqual(pocket.call_args.args[1]["terminals"], [{"cwd": "/tree", "own": True}, {"cwd": "/x", "own": False}])
+            self.assertIn("1 terminals", pick.call_args.args[0][1][1])
+            closed = [[wicket.HERDR, "do", "space.close", "--id", "s", "--confirmed", "true"]]
+            self.assertEqual([c.args[0] for c in call.call_args_list], closed if chosen == "close" else [])
+        with mock.patch.object(wicket, "pick", autospec=True) as pick:
+            self.browse([0, None], [ask, {"said": "Removed", "close": True}, ask], [own], self.place(""))
+        pick.assert_not_called()
+
+    def test_the_terminals_are_read_at_the_moment_of_the_action(self) -> None:
+        held = [terminal("t1", cwd="/tree")]
+        screens = iter([{"rows": [{"text": "x"}, {"text": "Clean up", "act": {"view": "cleanup"}}]}, {"said": "no"}, {}])
+
+        def answer(_: str, request: dict) -> dict:
+            if request["view"] == "plan" and len(held) == 1:  # it comes while the screen is open
+                held.append({**terminal("t2", cwd="/tree"), "labels": {"herdr.space": "other"}})
+            return next(screens)
+
+        _, _, pocket = self.browse([1, None], answer, held)
+        self.assertEqual([t["own"] for t in pocket.call_args_list[1].args[1]["terminals"]], [True, False])
+
+    def test_the_menus_offer_the_panels_only_where_an_agent_may_start(self) -> None:
+        folders = wicket.Folders([], {}, {})
+        for root, first in ((self.repo, wicket.PANELS[0]), (Path.home() / "bin", "pin")):
+            with self.subTest(root), mock.patch.object(wicket, "pick", autospec=True, return_value=None) as pick:
+                wicket.act_on(wicket.Item(terminal("t1", "idle"), self.place(root=root)), folders)
+            self.assertEqual(pick.call_args.args[0][0][0], first)
+        self.assertEqual(wicket.panels_of(self.place()._replace(automation=True)), [])
+
+    def test_a_heading_stands_for_the_checkout_also_without_a_space_of_it(self) -> None:
+        tree = self.place("t", self.root / "tree")._replace(linked=True, main=str(self.repo))
+        self.assertEqual(wicket.lead_of([tree], "repo")[0:1] + (wicket.lead_of([tree], "repo").root,), ("", str(self.repo)))
+        self.assertEqual(wicket.lead_of([self.place(), tree], "repo"), self.place())
+        self.assertIsNone(wicket.lead_of([], "repo"))
+
+    def test_a_helper_agent_belongs_to_the_space_of_its_parent(self) -> None:
+        child = {**terminal("h", "working", parent="t1"), "labels": {}}
+        self.assertEqual(wicket.homes_of([terminal("t1"), child], [space("s1", "t1")]), {"t1": "s1", "h": "s1"})
+
+    def test_codex_and_copilot_start_as_the_desktop_starts_them(self) -> None:
+        self.assertIn("--no-daemon", wicket.PROGRAMS["codex"])
+        self.assertEqual(wicket.TASK_FLAG, {"copilot": ["-i"]})
 
 
 if __name__ == "__main__":

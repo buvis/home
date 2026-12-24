@@ -317,6 +317,19 @@ does not have our order, filters or keys.
 - "Needs you" is Herdr's rule: the label `herdr.seen` is lower than `turn`.
   After an attach, wicket sets the label, so the window shows the agent as seen.
 - Its agent commands copy `programs.json`. Change both together.
+- It has the right bar's Plan, Runway and Ship (asked 2026-12-24, in this order).
+  `bin/pocket.mjs` makes their screens as data, one JSON request and answer per
+  run; its header has the format. It imports the panels' own modules (`tab-notes`,
+  `runway`, `ship-it`) with a stand-in for `herdr`, so a changed rule there also
+  changes the phone. `LENT` names the functions that a panel does not export:
+  rename one, and `node --test bin/pocket.test.mjs` fails.
+- wicket runs `pocket.mjs` through `~/bin/run-agent`, because agents can write it,
+  and takes only text back. It starts it in `/var/empty` and sends the project's
+  folder as a word: run-agent makes its current folder writable, and an agent can
+  swap a project folder for a link to `~/bin`. Never start it in a project folder.
+  Only Herdr's own folder is an exception (`ask_pocket` says why).
+- wicket starts agents and closes a space itself, after the person confirms. A new
+  view or row needs no change in wicket; a new kind of effect does. Never let `pocket.mjs` give wicket a command to run.
 
 ## Guide
 
