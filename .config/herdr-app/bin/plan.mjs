@@ -23,13 +23,14 @@ hooks.deregister();
 
 const USAGE = `plan show              the current step with its details, and the faults of the plan
 plan check             list the faults; exit 1 when there are some
-plan fix               move each ">>>" from behind a marker to before it
+plan fix               move each ">>>" from behind a marker to before it, and put the
+                       labels in order
 plan done [N]          tick step N (default: the current step); ">>>" moves on
 plan point N           make step N the current one
 plan add "text"        add an open step after the last one
 plan add "text" --before N
-                       insert before N with the first free suffix (2a., 2b., ... before 2)
-N is a label ("2", "2a") or a line ("L52"). If a label names several steps,
+                       insert before N; later numbers move up, so labels stay in order
+N is a label ("2") or a line ("L52"). If a label names several steps,
 the command lists their lines and changes nothing.`;
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
@@ -52,9 +53,13 @@ const find = (n) => {
   return hits.length ? hits[0] : fail(`plan: no step ${n}`);
 };
 const here = () => rows.findIndex((r) => r.here && r.step);
-const save = (next) => {
+// `added`: the line of a new step in `next`, which has no line in the old text.
+const save = (next, added) => {
   if (next === text) return fail("plan: nothing changed");
   writeFileSync(where.file, next);
+  const now = P.parse(next).filter((_, i) => i !== added);
+  const moved = rows.flatMap((r, i) => (r.step && r.label !== now[i]?.label ? [`${r.label} is ${now[i]?.label}`] : []));
+  if (moved.length && (added !== undefined || cmd === "fix")) console.log(`new labels (correct each "step N" reference): ${moved.join(", ")}`);
   const left = P.lint(next);
   console.log(P.current(next) ?? "no open step");
   if (left.length) console.log(`faults:\n${left.join("\n")}`);
@@ -69,7 +74,7 @@ if (cmd === "show") {
   const problems = P.lint(text);
   problems.forEach((p) => console.log(p));
   process.exit(problems.length ? 1 : 0);
-} else if (cmd === "fix") save(P.repair(text));
+} else if (cmd === "fix") save(P.tidy(P.repair(text)));
 else if (cmd === "done") save(P.toggle(text, arg ? find(arg) : here() >= 0 ? here() : fail("plan: no open step"), new Date().toISOString().slice(0, 10)));
 else if (cmd === "point") save(P.point(text, arg ? find(arg) : fail(USAGE)));
 else if (!options.length) save(P.add(text, arg ?? fail(USAGE)));
@@ -77,5 +82,5 @@ else {
   if (options.length !== 2 || options[0] !== "--before" || !options[1]) fail(USAGE);
   const before = find(options[1]), next = P.add(text, arg, before);
   if (next !== text && P.parse(next)[before].done) fail("plan: the new step would be finished. Check its text and parent step.");
-  save(next);
+  save(next, before);
 }

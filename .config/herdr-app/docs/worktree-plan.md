@@ -145,21 +145,23 @@ checkout. It never creates a plan.
 
 - `show`: the current step with its details, then the faults of the plan.
 - `check`: the faults; exit code 1 when there are some.
-- `fix`: moves each `>>>` from behind a marker to before it.
+- `fix`: moves each `>>>` from behind a marker to before it, and puts the
+  labels in order.
 - `done [N]`: finishes step N (default: the current step). `>>>` moves to the
   next open step. It writes `[x]`, or `DONE <date>.` for a step without a box.
 - `point N`: makes step N the current step.
 - `add "text"`: adds an open step after the last step.
 - `add "text" --before N` inserts an open step directly above N at the same
-  indent. It keeps the existing labels, references and any written `>>>`.
-  For example, `add "Review" --before 2` inserts `2a. Review` before
-  `2. Open the PR`. The command uses the first suffix free in the whole
-  plan (`a`, `b`, ... `z`, `aa`, ...). Suffixed steps do not count when
-  Herdr numbers bullets. The command refuses an insertion if the text
-  or a finished parent would mark the new step as finished.
+  indent. Labels always read in order: in a numbered list the later numbers
+  move up, and in a list of bullets the new step is a bullet. Herdr never
+  writes a suffix such as `2a`. The command prints each label that changed:
+  correct each "step N" reference, and read the labels again before the next
+  command. It refuses an insertion if the text or a finished parent would
+  mark the new step as finished.
 
-For `done`, `point` and `add --before`, N is a label (`2`, `2a`) or a file
-line (`L52`). A bullet gets its label from its place in the list. The count
+For `done`, `point` and `add --before`, N is a label (`2`) or a file
+line (`L52`). A bullet gets its label from its place in the list.
+Never type a suffixed label. The count
 starts again below each heading. If a label names several steps, the command
 lists their lines, exits 1 and changes nothing. Repeat the command with
 the line, for example `add "Review" --before L52`. Edit the file by hand

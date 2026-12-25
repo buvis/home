@@ -240,15 +240,35 @@ export function retitle(text, i, body) {
   return lines.join("\n");
 }
 
-// Use the target's number and the first free suffix in the whole plan (a, b, ... z, aa, ab).
-function insertLabel(rows, target) {
-  const number = /^\d+/.exec(target.label)[0], used = new Set(rows.map((row) => row.label));
-  for (let n = 1; ; n++) {
-    let suffix = "";
-    for (let i = n; i > 0; i = Math.floor((i - 1) / 26)) suffix = String.fromCharCode(97 + (i - 1) % 26) + suffix;
-    const label = `${number}${suffix}.`;
-    if (!used.has(label)) return label;
+// Labels that read in order (the person, 2026-12-25: "4b then 4a then 4" is confusing). In a list
+// with written numbers each number is the place of its step, counted from the first one. A list
+// with bullets has no numbers to keep, so a suffixed marker there ("4a.") becomes a bullet.
+export function tidy(text) {
+  const lines = text.split("\n"), rows = parse(text), lists = [], open = [];
+  rows.forEach((row, i) => {
+    if (row.blank || row.code) return;
+    while (open.length && open.at(-1).indent > row.indent) open.pop();
+    if (row.head && !row.indent) open.length = 0;
+    if (!row.step) return;
+    if (!(open.at(-1)?.indent === row.indent)) {
+      const list = { indent: row.indent, at: [] };
+      open.push(list);
+      lists.push(list);
+    }
+    open.at(-1).at.push(i);
+  });
+  for (const { at } of lists) {
+    const first = at.findIndex((i) => /\d/.test(rows[i].marker));
+    if (first < 0) continue;
+    const counted = at.some((i) => /^\d+[.)]$/.test(rows[i].marker)), start = parseInt(rows[at[first]].marker, 10);
+    at.forEach((i, place) => {
+      const { marker, prefix, text: body } = rows[i];
+      if (!/\d/.test(marker)) return;
+      const next = counted ? marker.replace(/\d+[a-z]*/, String(start + place - first)) : "-";
+      lines[i] = prefix.replace(marker, next) + body;
+    });
   }
+  return lines.join("\n");
 }
 
 // Insert a sibling before the given line, else append like the last outer step. No list: `- [ ]`.
@@ -258,16 +278,15 @@ export function add(text, body, before) {
   if (before !== undefined) {
     const target = rows[before];
     if (!target?.step) return text;
-    const marker = insertLabel(rows, target);
-    lines.splice(before, 0, `${" ".repeat(target.indent)}${marker} ${target.box ? "[ ] " : ""}${clean}`);
-    return lines.join("\n");
+    lines.splice(before, 0, `${" ".repeat(target.indent)}${target.marker} ${target.box ? "[ ] " : ""}${clean}`);
+    return tidy(lines.join("\n"));
   }
   const depth = Math.min(...rows.filter((r) => r.step).map((r) => r.indent));
   const at = rows.findLastIndex((r) => r.step && r.indent === depth), last = rows[at];
   if (!last) return `${text.trimEnd()}${text.trim() ? "\n" : ""}- [ ] ${clean}\n`;
   const marker = last.marker.replace(/\d+/, (n) => Number(n) + 1);
   lines.splice(end(rows, at), 0, `${" ".repeat(depth)}${marker} ${last.box ? "[ ] " : ""}${clean}`);
-  return lines.join("\n");
+  return tidy(lines.join("\n"));
 }
 
 // The lines below row i that belong to it, the indent that they share, and them without it.

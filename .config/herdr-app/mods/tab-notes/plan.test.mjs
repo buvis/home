@@ -14,7 +14,7 @@ globalThis.__herdr = { exec: async (cmd, args, { cwd } = {}) => {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 } };
 const hooks = installHost();
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, tidy, locate, state, PM } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -360,36 +360,31 @@ test("a new step goes after the last step of the outer list and is written like 
   assert.equal(add("free text\n", "first"), "free text\n- [ ] first\n");
 });
 
-test("inserting before a step keeps its pointer, details, references and the labels of later bullets", () => {
-  const plan = "1. Build\n   See step 2\n>>> 2. Open the PR\n   Link step 1\n- Merge\n";
+test("an inserted step takes the number of its place, and the later numbers move up", () => {
+  const plan = "1. Build\n   See step 2\n>>> 2. Open the PR\n   Link step 1\n3. Merge\n";
   const once = add(plan, "Run\n tests", 2);
-  assert.equal(once, plan.replace(">>>", "2a. Run tests\n>>>"));
-  const twice = add(once, "Review", 3);
-  assert.equal(twice, once.replace(">>>", "2b. Review\n>>>"));
-  assert.deepEqual(outline(twice).map((r) => r.label), ["1.", "2a.", "2b.", "2.", "3.", undefined]);
-  assert.equal(current(twice), "2. Open the PR");
-  assert.equal(add(twice, "Lint", 2), twice.replace("2a.", "2c. Lint\n2a."));
+  assert.equal(once, "1. Build\n   See step 2\n2. Run tests\n>>> 3. Open the PR\n   Link step 1\n4. Merge\n");
+  assert.equal(current(once), "3. Open the PR");
+  assert.equal(add(plan, "   ", 2), plan);
+  assert.equal(current(add("1. Open the PR", "Review", 0)), "1. Review");
 });
 
-test("insertion matches the target's depth and box and avoids labels anywhere in the plan", () => {
-  const plan = "1a. Prepare\n   - [x] Run\n   - [ ] Check";
-  const next = add(plan, "Build", 1);
-  assert.equal(next, "1a. Prepare\n   1b. [ ] Build\n   - [x] Run\n   - [ ] Check");
-  assert.deepEqual(parse(next).map((r) => r.label), ["1a.", "1b.", "1.", "2."]);
-  assert.equal(current(add("1. Open the PR", "Review", 0)), "1a. Review");
-  assert.equal(add(plan, "   ", 1), plan);
+test("a step inserted into a list of bullets is a bullet, so the labels read in order", () => {
+  const plan = "- [x] a\n3a. [x] b\n- [x] c\n4b. [x] d\n>>> 4a. [ ] e\n- [ ] f\n";
+  const next = add(plan, "new", 5);
+  assert.equal(next, "- [x] a\n- [x] b\n- [x] c\n- [x] d\n>>> - [ ] e\n- [ ] new\n- [ ] f\n");
+  assert.deepEqual(parse(next).filter((r) => r.step).map((r) => r.label), ["1.", "2.", "3.", "4.", "5.", "6.", "7."]);
+});
+
+test("labels are put in order per list: sub-steps and the list below a heading count on their own", () => {
+  const plan = "1. a\n   5. x\n   5a. y\n2. b\n\n## Later\n\n8. c\n8a. d";
+  assert.equal(tidy(plan), "1. a\n   5. x\n   6. y\n2. b\n\n## Later\n\n8. c\n9. d");
 });
 
 test("suffixed steps follow the same pointer and box rules as numbered steps", () => {
   assert.equal(repair("7a. >>> Review"), ">>> 7a. Review");
   assert.equal(unpointed(">>> 7a. Review"), "7a. Review");
   assert.equal(lint("7a. [x]Review").length, 1);
-});
-
-test("the first free suffix after z is aa, even when inserting before the first step", () => {
-  const taken = [..."abcdefghijklmnopqrstuvwxyz"].map((letter) => `1${letter}. Used`).join("\n");
-  const plan = `1. Open the PR\n${taken}`;
-  assert.equal(add(plan, "Review", 0), `1aa. Review\n${plan}`);
 });
 
 test("a removed step takes the lines below it", () => {
@@ -563,16 +558,19 @@ test("plan.mjs refuses an ambiguous label and accepts the line for done, point a
   assert.match(readFileSync(file, "utf8"), /- \[x\] two/);
   const ticked = readFileSync(file, "utf8");
   assert.equal(cli("add", "review", "--before", "L11").status, 0);
-  assert.equal(readFileSync(file, "utf8"), ticked.replace("- [x] four", "2a. [ ] review\n- [x] four"));
+  assert.equal(readFileSync(file, "utf8"), ticked.replace("- [x] four", "- [ ] review\n- [x] four"));
 });
 
-test("plan.mjs inserts by label and the new label works with point and done", () => {
+test("plan.mjs inserts by label, says which labels moved, and fix puts odd labels in order", () => {
   const { cli, file } = planCli("1. [x] Build\n2. [ ] Open the PR\n");
-  assert.equal(cli("add", "Review", "--before", "2").stdout, "2a. Review\n");
-  assert.equal(cli("point", "2a.").status, 0);
-  assert.equal(cli("done", "2a").status, 0);
+  assert.equal(cli("add", "Review", "--before", "2").stdout, 'new labels (correct each "step N" reference): 2. is 3.\n2. Review\n');
+  assert.equal(cli("point", "2").status, 0);
+  assert.equal(cli("done", "2").status, 0);
   assert.equal(cli("add", "Merge").status, 0);
-  assert.equal(readFileSync(file, "utf8"), "1. [x] Build\n2a. [x] Review\n>>> 2. [ ] Open the PR\n3. [ ] Merge\n");
+  assert.equal(readFileSync(file, "utf8"), "1. [x] Build\n2. [x] Review\n>>> 3. [ ] Open the PR\n4. [ ] Merge\n");
+  writeFileSync(file, "1. [x] Build\n3b. [x] Review\n3a. [ ] Open the PR\n");
+  assert.equal(cli("fix").status, 0);
+  assert.equal(readFileSync(file, "utf8"), "1. [x] Build\n2. [x] Review\n3. [ ] Open the PR\n");
 });
 
 test("an invalid --before never appends a step", () => {
