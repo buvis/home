@@ -429,7 +429,7 @@ export default class Notes extends View {
     this.change("Fixing the format", repair(this.text), cx);
   }
 
-  // The idle agent of this tab gets the same words the pager sends when the person is away.
+  // Only the Ask agent button sends a plan request to this tab.
   ask(pane, cx) {
     const at = this.at;
     this.act("Asking the agent", cx, async () => {

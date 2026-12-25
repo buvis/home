@@ -138,8 +138,8 @@ export function current(text) {
   return row ? (row.step ? `${row.label} ${row.text}` : row.text).trim() : null;
 }
 
-// What breaks the format, one sentence for each fault, [] for a sound plan. The pager and the
-// panel send these sentences to an agent, so each one names its line and says what to write.
+// What breaks the format, one sentence for each fault, [] for a sound plan. The pager counts
+// faults. The Notes panel uses the sentences for its tooltip and the Ask agent button.
 // The lines of a code fence are not judged. ponytail: a list line of the details that starts
 // with `>>>` or `[-]` on purpose, outside a fence, is reported too.
 export function lint(text) {

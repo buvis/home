@@ -167,23 +167,20 @@ only for what the command cannot do, such as details, then run `check`.
 
 ## What Herdr checks
 
-When an agent finishes, the pager (`mods/pager`) reads the plan of its
-checkout. In three cases it sends the agent one line of text through `hc send`.
-The line starts with "The worktree plan":
+When a top-level agent finishes, the pager (`mods/pager`) adds the current
+step, if any, to the desktop or phone notification. With **Settings > Look >
+Plan reminders** on, the same notification also reports these conditions.
 
-- A line breaks the format. The message names each line and says what to write.
-- Commits came after the last commit of the plan, and the plan has no
-  uncommitted change.
-- The plan has changes that no commit holds (in a git checkout). The message
-  asks you to commit it.
+- A clean plan is behind HEAD. The notice gives the number of commits.
+- The plan has uncommitted changes in Git.
+- The plan has format problems. The notice gives the number of problems.
 
-The message comes from Herdr on behalf of the person: do what it says. If the
-plan is still correct after new commits, say so and change nothing. Herdr asks
-once for each HEAD, and twice in a row at most. The panel shows the same
-faults to the person, with an `Ask agent` button. For a `>>>` behind a marker
-it also has a `Fix` button: the first such open step gets the pointer, unless
-the plan has a pointer, and each other `>>>` behind a marker goes. The message
-asks you for the same result.
+The notice requires no response. The pager never sends terminal input or
+starts another agent turn. The Notes panel shows the affected lines.
+Only an explicit `Ask agent` click sends a plan request to the agent.
+For a `>>>` behind a marker, the panel also has a `Fix` button. The first
+such open step gets the pointer unless the plan already has one. The panel
+removes the other misplaced pointers.
 
-No code checks these three: that you read the plan before work, the quote in
-the final report, and a plan that you changed but did not commit.
+Herdr cannot verify that an agent read the plan before work or quoted the
+current step in its final report.
