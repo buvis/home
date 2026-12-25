@@ -3,42 +3,32 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { registerHooks } from "node:module";
+import { expand, installHost, walk } from "./harness.mjs";
 
-const stubs = {
-  "gpui-kit": `export class View {}; export const div = () => globalThis.el();`,
-  "gpui-base": `export const v_flex = () => globalThis.el(); export const h_flex = () => globalThis.el();`,
-  herdr: `export const props = () => globalThis.ship.props; export const theme = () => ({});
-export const run = (...a) => globalThis.ship.calls.push(["run", ...a]);
-export const closeOverlay = (id) => globalThis.ship.calls.push(["close", id]);
-export const openOverlay = (spec) => globalThis.ship.calls.push(["open", spec]);`,
+globalThis.__herdr = {
+  props: () => globalThis.ship.props, theme: () => ({}),
+  run: (...a) => globalThis.ship.calls.push(["run", ...a]),
+  closeOverlay: (id) => globalThis.ship.calls.push(["close", id]),
+  openOverlay: (spec) => globalThis.ship.calls.push(["open", spec]),
 };
-registerHooks({
-  resolve: (name, context, next) => (name in stubs ? { url: `stub:${name}`, shortCircuit: true } : next(name, context)),
-  load: (url, context, next) => (url.startsWith("stub:") ? { format: "module", source: stubs[url.slice(5)], shortCircuit: true } : next(url, context)),
-});
+installHost();
 
-// An element that takes any builder call and keeps its handlers by id.
+// The rendered tree's handlers: click handlers keyed by id, the key handler.
 let buttons, keyDown;
-globalThis.el = () => {
-  let id;
-  const element = new Proxy({}, {
-    get: (_t, key) => (...args) => {
-      if (key === "id") id = args[0];
-      if (key === "on_click") buttons[id] = args[0];
-      if (key === "on_key_down") keyDown = args[0];
-      return element;
-    },
-  });
-  return element;
-};
+function collect(tree) {
+  buttons = {};
+  for (const node of walk(tree)) {
+    const id = node.calls.find(([name]) => name === "id")?.[1][0];
+    if (node.on.on_click) buttons[id] = node.on.on_click;
+    if (node.on.on_key_down) keyDown = node.on.on_key_down;
+  }
+}
 
 const { default: ShipConfirm } = await import("../mods/ship-confirm/main.js");
 
 function open(extra = {}) {
-  buttons = {};
   globalThis.ship = { calls: [], props: { overlay: "o1", title: "Ship #7?", detail: "d", ...extra } };
-  new ShipConfirm().render();
+  collect(expand(new ShipConfirm().render()));
 }
 
 test("the Ship dialog offers a walkthrough of this pull request and merges nothing", () => {

@@ -1,87 +1,63 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test, beforeEach } from "node:test";
+import { installHost, element, NODE } from "./harness.mjs";
 
 // Load the real mods against in-memory Herdr data, without running programs.
 const calls = [];
 let data, stored;
 const cx = { timer: { every() {}, after() {} }, spawn() {}, notify() {} };
-function element(kind) {
-  const node = { kind, kids: [], styles: {}, events: {} };
-  const proxy = new Proxy(node, {
-    get(target, key) {
-      if (key in target) return target[key];
-      if (key === "then" || typeof key === "symbol") return undefined;
-      return (...args) => {
-        if (key === "child") node.kids.push(args[0]);
-        else if (key === "children") node.kids.push(...args[0]);
-        else if (key === "when") return args[0] ? args[1](proxy) : proxy;
-        else if (key.startsWith("on_")) node.events[key] = args.at(-1);
-        else node.styles[key] = args;
-        return proxy;
-      };
-    },
-  });
-  return proxy;
+// Every herdr call goes to the in-memory data, or is recorded in `calls`.
+function call(name, ...args) {
+  if (name === "shared") return data.shared[args[0]];
+  if (name === "setShared") { data.shared[args[0]] = args[1]; return; }
+  if ((name === "exec" || name === "hc") && data[name]) return data[name](...args);
+  if (name in data) return data[name];
+  calls.push([name, ...args]);
+  // The real one always answers with a promise.
+  if (name === "exec") return Promise.resolve({ code: 0, stdout: "", stderr: "" });
 }
-const functions = ["agents", "terminals", "panes", "focused", "spaces", "run", "theme",
-  "shared", "setShared", "setAgentOrder", "openOverlay", "closeOverlay", "props", "window",
-  "layout", "layoutOptions", "settings", "machines", "exec", "hc", "watchFolder", "pickFolder", "pickFiles", "home",
-  "nextCommand", "appHome", "checking", "keys", "notify", "knownAgents"];
-globalThis.modPortTest = {
-  element,
-  call(name, ...args) {
-    if (name === "shared") return data.shared[args[0]];
-    if (name === "setShared") { data.shared[args[0]] = args[1]; return; }
-    if ((name === "exec" || name === "hc") && data[name]) return data[name](...args);
-    if (name in data) return data[name];
-    calls.push([name, ...args]);
-    // The real one always answers with a promise.
-    if (name === "exec") return Promise.resolve({ code: 0, stdout: "", stderr: "" });
-  },
+const herdr = new Proxy({}, { get: (_t, name) => (...args) => call(name, ...args) });
+const InputState = { new(given = {}) {
+  let text = given.value ?? "";
+  const on = {};
+  return { value: () => text, set_value: value => { text = value; }, on: (name, fn) => { on[name] = fn; }, focus() {}, blur() {}, set_selected_range() {},
+    fire: (name, cx) => on[name]?.({}, cx) };
+} };
+const kit = {
+  Scrollbar: { horizontal: () => element("h_flex") },
+  // The card stays out of the fake tree: its trigger, the "i", is what shows.
+  Popover: { new: () => { let icon;
+    const card = { anchor: () => card, trigger: given => { icon = given; return card; }, content: () => icon };
+    return card; } },
+  ScrollHandle: { new: () => ({
+    viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
+    offset: () => ({ y: 0 }), scroll_to_item() {},
+  }) },
+  TextView: { markdown: (_id, text) => element("v_flex").child(text) },
+  Input: { new: () => element("input") },
+  InputState,
+  Textarea: { new: () => element("v_flex").id("reply-input") },
+  TextareaState: { new() {
+    let text = "";
+    return { value: () => text, set_value: value => { text = value; }, on() {} };
+  } },
 };
-const modules = {
-  herdr: functions.map(name => `export const ${name} = (...args) => globalThis.modPortTest.call("${name}", ...args);`).join("\n"),
-  "gpui-kit": `export class View {};
-    export const div = () => globalThis.modPortTest.element("div"), image = div;
-    export const svg = path => globalThis.modPortTest.element("svg").asset(path);`,
-  "gpui-base": `export const v_flex = () => globalThis.modPortTest.element("column"), h_flex = () => globalThis.modPortTest.element("row");
-    export const Scrollbar = { horizontal: () => h_flex() };
-    // The card stays out of the fake tree: its trigger, the "i", is what shows.
-    export const Popover = { new: () => { let icon;
-      const card = { anchor: () => card, trigger: given => { icon = given; return card; }, content: () => icon };
-      return card; } };
-    export const ScrollHandle = { new: () => ({
-      viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
-      offset: () => ({ y: 0 }), scroll_to_item() {},
-    }) };
-    export const TextView = { markdown: (_id, text) => v_flex().child(text) };
-    export const Input = { new: () => globalThis.modPortTest.element("input") };
-    export const InputState = { new(given = {}) {
-      let text = given.value ?? "";
-      const on = {};
-      return { value: () => text, set_value: value => { text = value; }, on: (name, fn) => { on[name] = fn; }, focus() {}, blur() {}, set_selected_range() {},
-        fire: (name, cx) => on[name]?.({}, cx) };
-    } };
-    export const Textarea = { new: () => v_flex().id("reply-input") };
-    export const TextareaState = { new() {
-      let text = "";
-      return { value: () => text, set_value: value => { text = value; }, on() {} };
-    } };`,
-};
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    return Object.hasOwn(modules, name)
-      ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true }
-      : next(name, context);
-  },
-});
+const host = installHost({ kit, herdr });
 const [Agents, Tabs, Folders, Toast, Status, NewMenu, Pane] = await Promise.all(
   ["my-agents", "my-tabs", "my-space-folders", "my-toast", "my-status", "my-new-menu", "my-pane"]
     .map(async name => (await import(`../mods/${name}/main.js`)).default),
 );
-hooks.deregister();
+host.deregister();
+// Tests read plain trees: every rendered element becomes its harness node, nested elements too.
+const plain = value => {
+  const node = value?.[NODE];
+  return node ? { ...node, kids: node.kids.map(plain) } : value;
+};
+for (const Class of [Agents, Tabs, Folders, Toast, Status, NewMenu, Pane]) {
+  const render = Class.prototype.render;
+  Class.prototype.render = function (...args) { return plain(render.apply(this, args)); };
+}
 
 beforeEach(() => {
   calls.length = 0;
@@ -115,9 +91,13 @@ for (const [name, Class] of [["agents", Agents], ["space folders", Folders], ["s
     assert.ok(!calls.some(([name]) => ["exec", "hc"].includes(name)));
   });
 }
+// The last arguments of each builder call by name, as GPUI keeps the last one.
+const style = node => Object.fromEntries(node.calls);
+// The harness keeps an svg's path on the node.
+const asset = node => node.kind === "svg" ? node.path : undefined;
 const walk = root => root && typeof root === "object"
   ? [root, ...root.kids.flatMap(walk)] : [];
-const find = (root, id) => walk(root).find(node => node.styles.id?.[0] === id);
+const find = (root, id) => walk(root).find(node => style(node).id?.[0] === id);
 const text = root => typeof root === "string" ? root : root?.kids?.map(text).join(" ") ?? "";
 
 test("narrow tab bars keep the active tab and new-tab button reachable", () => {
@@ -127,16 +107,16 @@ test("narrow tab bars keep the active tab and new-tab button reachable", () => {
   tabs.scroll = { viewport_size: () => ({ width: 250 }), scroll_to_item: index => scrolled.push(index) };
   let root = tabs.render();
   assert.deepEqual(scrolled, [1]);
-  root.events.on_size_change({ width: 250 }, cx);
+  root.on.on_size_change({ width: 250 }, cx);
   root = tabs.render();
   assert.equal(find(root, "tab-scroll").kids.length, 2);
   assert.ok(root.kids.includes(find(root, "tab-new")));
   const panel = find(root, "panel-projects");
   assert.equal(text(panel).trim(), "");
-  assert.equal(panel.styles.tooltip[0], "Projects");
-  panel.events.on_click();
+  assert.equal(style(panel).tooltip[0], "Projects");
+  panel.on.on_click();
   assert.deepEqual(calls.at(-1), ["run", "layout.show", { id: "panel" }]);
-  root.events.on_size_change({ width: 760 }, cx);
+  root.on.on_size_change({ width: 760 }, cx);
   assert.match(text(find(tabs.render(), "panel-projects")), /Projects/);
 });
 
@@ -167,7 +147,7 @@ test("focus mode hides the right panel buttons and defers restoring a space's pa
 test("a manual helper fold survives reload and yields temporarily to blocked helpers", () => {
   family("working");
   data.layoutOptions.helpers = "folded";
-  const click = (view) => find(view.render(), "fold-parent").events.on_click(null, { ...cx, stop_propagation() {} });
+  const click = (view) => find(view.render(), "fold-parent").on.on_click(null, { ...cx, stop_propagation() {} });
   let view = start(Agents);
   assert.equal(find(view.render(), "sub-child"), undefined);
   click(view);
@@ -210,15 +190,15 @@ test("only a lone or zoomed program colors its tab, with readable ink on its hea
   data.props = { pane: "p1" };
   const tabs = start(Tabs);
   const tab = () => find(tabs.render(), "tab-tb1");
-  assert.equal(tab().styles.bg[0], "#eeeeee");
-  assert.equal(tab().styles.text_color[0], "#000000");
+  assert.equal(style(tab()).bg[0], "#eeeeee");
+  assert.equal(style(tab()).text_color[0], "#000000");
   const header = start(Pane).render();
-  assert.equal(header.styles.bg, undefined);
-  assert.equal(find(header, "ph-name-p1").styles.text_color[0], "#000000");
+  assert.equal(style(header).bg, undefined);
+  assert.equal(style(find(header, "ph-name-p1")).text_color[0], "#000000");
   data.panes.push({ tab: "tb1", pane: "p2" });
-  assert.equal(tab().styles.bg[0], data.theme.raised);
+  assert.equal(style(tab()).bg[0], data.theme.raised);
   Object.assign(pane, { zoomed: true, program_background: "#111111" });
-  assert.equal(tab().styles.text_color[0], "#ffffff");
+  assert.equal(style(tab()).text_color[0], "#ffffff");
 });
 
 test("unnamed tabs follow the running agent and return to the shell after exit", () => {
@@ -242,8 +222,8 @@ test("agent launches by click and number both leave the tab unnamed", () => {
   const menu = new NewMenu();
   menu.agents = [{ key: "pi", name: "Pi", installed: true, run: ["pi"] }];
   const root = menu.render();
-  find(root, "pi").events.on_click();
-  root.events.on_key_down({ key: "1", modifiers: {} });
+  find(root, "pi").on.on_click();
+  root.on.on_key_down({ key: "1", modifiers: {} });
   assert.deepEqual(calls.filter(([cmd]) => cmd === "run"), Array(2).fill(
     ["run", "tab.new", { space: "s1", argv: ["pi"] }]));
 });
@@ -278,9 +258,9 @@ test("the decision dialog shows follow-ups and replies to the selected revision"
   view.init({}, context);
   await tasks.shift()(context);
   assert.match(text(view.render()), /Tuesday has less traffic/);
-  assert.equal(find(view.render(), "reply-decision").events.on_click, undefined);
+  assert.equal(find(view.render(), "reply-decision").on.on_click, undefined);
   view.decisions.input.set_value("Tuesday.");
-  find(view.render(), "reply-decision").events.on_click(null, context);
+  find(view.render(), "reply-decision").on.on_click(null, context);
   await tasks.shift()(context);
   assert.deepEqual(commands, [["pending"], ["reply", "request", "2", "Tuesday."]]);
   assert.match(text(view.render()), /No decisions waiting/);
@@ -302,7 +282,7 @@ test("the decision count opens the inbox and polls only while visible", async ()
   await tasks.shift()(context);
   const button = find(view.render(context), "agent-decisions");
   assert.equal(text(button), "Decisions (1)");
-  button.events.on_click();
+  button.on.on_click();
   assert.equal(calls.find(([name]) => name === "openOverlay")?.[1].props.decisions, true);
 });
 
@@ -347,10 +327,10 @@ test("kept finished child displays Done while its working parent stays Working",
   const root = family("done");
   assert.ok(find(root, "sec-2"));
   assert.equal(find(root, "sec-3"), undefined);
-  assert.ok(walk(find(root, "sub-child")).some(n => n.styles.bg?.[0] === "green"));
+  assert.ok(walk(find(root, "sub-child")).some(n => style(n).bg?.[0] === "green"));
 });
 test("unkept finished child stays idle and blocked child raises parent urgency", () => {
-  assert.ok(walk(find(family("done", false), "sub-child")).some(n => n.styles.border_color?.[0] === "grey"));
+  assert.ok(walk(find(family("done", false), "sub-child")).some(n => style(n).border_color?.[0] === "grey"));
   assert.ok(find(family("error", false), "sec-4"));
   assert.ok(find(family("blocked"), "sec-4"));
 });
@@ -371,19 +351,19 @@ test("expanded toast retains every line and sizes to its content", () => {
   for (const value of [data.props.title, data.props.body]) {
     const node = walk(root).find(n => n.kids.includes(value));
     assert.ok(node, value);
-    assert.equal(node.styles.truncate, undefined);
+    assert.equal(style(node).truncate, undefined);
   }
-  assert.deepEqual(root.styles.min_h, [70]);
-  assert.equal(root.styles.size_full, undefined);
+  assert.deepEqual(style(root).min_h, [70]);
+  assert.equal(style(root).size_full, undefined);
 });
 test("custom fixed-height toast keeps every line in a scrollable card", () => {
   data.props = { title: "Title", body: "first\nlast line" };
   const root = start(Toast).render();
-  assert.deepEqual(root.styles.size_full, []);
+  assert.deepEqual(style(root).size_full, []);
   assert.ok(text(root).includes("first"));
   assert.ok(text(root).includes("last line"));
-  assert.ok(walk(root).some(n => n.styles.overflow_y_scrollbar));
-  assert.equal(walk(root).find(n => n.kids.includes(data.props.body)).styles.truncate, undefined);
+  assert.ok(walk(root).some(n => style(n).overflow_y_scrollbar));
+  assert.equal(style(walk(root).find(n => n.kids.includes(data.props.body))).truncate, undefined);
 });
 test("errors still enter the full log while attention warnings remain toasts", () => {
   data.props = { level: "error", title: "Failure", body: "first\nlast", overlay: "error" };
@@ -395,7 +375,7 @@ test("errors still enter the full log while attention warnings remain toasts", (
   const root = start(Toast).render();
   assert.equal(data.shared["alerts.log"].length, 2);
   assert.deepEqual(calls, []);
-  root.events.on_click();
+  root.on.on_click();
   assert.deepEqual(calls, [["run", "agent.focus", { terminal: "t1" }], ["closeOverlay", "attention"]]);
 });
 
@@ -449,19 +429,19 @@ test("large history renders one page, keeps older entries reachable and copies e
   const firstPageSize = find(root, "alerts-list").kids.length;
   assert.ok(firstPageSize > 0 && firstPageSize < entries.length);
   assert.equal(reads.size, firstPageSize, "Off-page timestamps must stay unread during render");
-  find(root, "older").events.on_click({}, cx);
+  find(root, "older").on.on_click({}, cx);
   root = view.render();
   assert.ok(text(root).includes(`Notice #${firstPageSize}.`));
   assert.ok(!text(root).includes("Notice #0."));
   let copied, yields = 0;
-  await find(root, "copy-all").events.on_click({}, {
+  await find(root, "copy-all").on.on_click({}, {
     spawn: task => task({ sleep: async () => { yields++; }, write_to_clipboard: s => { copied = s; }, notify() {} }),
   });
   assert.ok(yields > 0);
   assert.deepEqual(copied.split("\n\n").map(line => line.split("error: ")[1]), entries.map(a => a.title));
-  find(root, "newer").events.on_click({}, cx);
+  find(root, "newer").on.on_click({}, cx);
   assert.ok(text(view.render()).includes("Notice #0."));
-  find(view.render(), "older").events.on_click({}, cx);
+  find(view.render(), "older").on.on_click({}, cx);
   data.shared["alerts.log"] = entries.slice(0, 1);
   assert.ok(text(view.render()).includes("Notice #0."));
 });
@@ -469,9 +449,9 @@ test("scrolling beyond a history page continues at the adjacent notification", (
   data.props = { log: true };
   data.shared["alerts.log"] = Array.from({ length: 11 }, (_, i) => ({ level: "info", title: `Notice #${i}.`, at: i }));
   const view = start(Toast);
-  const area = () => walk(view.render()).find(node => node.styles.overflow_y_scrollbar);
-  const wheel = (y, x = 0) => area().events.on_scroll_wheel({ delta: { x, y } }, cx);
-  const [scroll] = area().styles.track_scroll;
+  const area = () => walk(view.render()).find(node => style(node).overflow_y_scrollbar);
+  const wheel = (y, x = 0) => area().on.on_scroll_wheel({ delta: { x, y } }, cx);
+  const [scroll] = style(area()).track_scroll;
   const landings = [];
   scroll.scroll_to_item = row => landings.push(row);
   scroll.offset = () => ({ y: 100 });
@@ -501,7 +481,7 @@ test("history keeps the captured source and action after focus changes", () => {
   data.props = { log: true, overlay: "log" };
   const root = start(Toast).render();
   assert.equal(data.shared["alerts.log"][0].where, "Project / Task / t1");
-  find(root, "act-0").events.on_click();
+  find(root, "act-0").on.on_click();
   assert.deepEqual(calls, [["run", "agent.focus", { terminal: "t1" }], ["closeOverlay", "log"]]);
 });
 test("status shows one distinct severity icon and count per nonempty group", () => {
@@ -511,10 +491,10 @@ test("status shows one distinct severity icon and count per nonempty group", () 
   for (const [level, count, color] of [["error", 2, "red"], ["warning", 1, "amber"], ["success", 1, "green"], ["info", 3, "blue"]]) {
     const badge = find(root, `alerts-${level}`);
     assert.equal(text(badge).trim(), String(count));
-    assert.deepEqual(badge.styles.text_color, [color]);
-    assert.ok(badge.styles.tooltip[0].toLowerCase().includes(level));
-    icons.add(walk(badge).find(node => node.kind === "svg").styles.asset[0]);
-    badge.events.on_click();
+    assert.deepEqual(style(badge).text_color, [color]);
+    assert.ok(style(badge).tooltip[0].toLowerCase().includes(level));
+    icons.add(asset(walk(badge).find(node => node.kind === "svg")));
+    badge.on.on_click();
   }
   assert.equal(icons.size, 4);
   assert.ok(!text(root).includes("Notifications"));
@@ -534,7 +514,7 @@ test("dismiss removes only its notification despite newer arrivals and keeps his
   const root = start(Toast).render();
   const newer = { at: 3, level: "info", title: "New" };
   data.shared["alerts.log"] = structuredClone([newer, first, second]);
-  find(root, "dismiss-1").events.on_click();
+  find(root, "dismiss-1").on.on_click();
   assert.deepEqual(data.shared["alerts.log"], [newer, first]);
   assert.deepEqual(calls, []);
 });
@@ -543,9 +523,9 @@ test("dismiss removes just one duplicate and can leave an empty open history", (
   data.shared["alerts.log"] = [entry, structuredClone(entry)];
   data.props = { log: true, overlay: "history" };
   const view = start(Toast);
-  find(view.render(), "dismiss-1").events.on_click();
+  find(view.render(), "dismiss-1").on.on_click();
   assert.deepEqual(data.shared["alerts.log"], [entry]);
-  find(view.render(), "dismiss-0").events.on_click();
+  find(view.render(), "dismiss-0").on.on_click();
   assert.deepEqual(data.shared["alerts.log"], []);
   assert.ok(text(view.render()).includes("No notifications"));
   assert.deepEqual(calls, []);
@@ -562,7 +542,7 @@ for (const now of [new Date(2026, 0, 1, 0, 30), new Date(2026, 2, 30, 0, 30)]) {
     assert.equal(text(find(root, "time-0")), "00:05:00");
     assert.equal(text(find(root, "time-1")), "Yesterday 00:15:00");
     assert.equal(text(find(root, "time-2")), `${older.toLocaleDateString()} 23:59:00`);
-    assert.equal(find(root, "time-2").styles.tooltip[0], `${older.toLocaleDateString()} 23:59:00`);
+    assert.equal(style(find(root, "time-2")).tooltip[0], `${older.toLocaleDateString()} 23:59:00`);
   });
 }
 test("history actions use icons with labels and copying keeps the captured pane name", () => {
@@ -577,12 +557,12 @@ test("history actions use icons with labels and copying keeps the captured pane 
   for (const id of ["copy-all", "clear", "close", "act-0", "go-0", "copy-0", "dismiss-0"]) {
     const action = find(root, id);
     assert.ok(walk(action).some(node => node.kind === "svg"), id);
-    assert.ok(action.styles.accessibility_label?.[0], id);
-    assert.ok(action.styles.tooltip?.[0], id);
+    assert.ok(style(action).accessibility_label?.[0], id);
+    assert.ok(style(action).tooltip?.[0], id);
     assert.equal(text(action), "", id);
   }
   let copied;
-  find(root, "copy-0").events.on_click({}, { write_to_clipboard: value => { copied = value; }, notify() {} });
+  find(root, "copy-0").on.on_click({}, { write_to_clipboard: value => { copied = value; }, notify() {} });
   assert.ok(copied.includes("Project / Task / Build"));
   assert.ok(!/\b(?:AM|PM)\b/.test(copied));
 });
@@ -591,13 +571,13 @@ test("a gone terminal has a disabled crossed-out icon instead of text or navigat
   data.shared["alerts.log"] = [{ at: 1, level: "info", title: "Notice", target: { terminal: "gone" } }];
   const root = start(Toast).render(), action = find(root, "go-0");
   assert.ok(action, "Keep the source action in its usual position");
-  assert.deepEqual(action.styles.disabled, [true]);
-  assert.deepEqual(action.styles.text_color, ["dim"]);
-  assert.deepEqual(action.styles.tooltip, ["Source terminal is no longer available"]);
-  assert.deepEqual(action.styles.accessibility_label, action.styles.tooltip);
-  assert.equal(action.events.on_click, undefined);
+  assert.deepEqual(style(action).disabled, [true]);
+  assert.deepEqual(style(action).text_color, ["dim"]);
+  assert.deepEqual(style(action).tooltip, ["Source terminal is no longer available"]);
+  assert.deepEqual(style(action).accessibility_label, style(action).tooltip);
+  assert.equal(action.on.on_click, undefined);
   assert.equal(text(action), "");
-  assert.ok(walk(action).some(node => node.styles.asset?.[0] === "mods/my-toast/terminal-off.svg"));
+  assert.ok(walk(action).some(node => asset(node) === "mods/my-toast/terminal-off.svg"));
   assert.ok(!text(root).includes("terminal gone"));
 });
 test("legacy history can show the current pane name without changing saved entries", () => {
@@ -615,7 +595,7 @@ test("bulk routine dismissal keeps every error and warning, including new arriva
   const view = start(Toast), root = view.render();
   const newWarning = { at: 5, level: "warning", title: "New warning" };
   data.shared["alerts.log"] = [newWarning, ...data.shared["alerts.log"], { at: 6, level: "info" }];
-  find(root, "clear-routine").events.on_click();
+  find(root, "clear-routine").on.on_click();
   assert.deepEqual(data.shared["alerts.log"], [newWarning, error, warning]);
   assert.equal(find(view.render(), "clear-routine"), undefined);
   assert.deepEqual(calls, []);
@@ -624,7 +604,7 @@ test("login toast keeps copy action without dismissing or navigating", () => {
   data.props = { fitHeight: true, body: "vps needs login; run hc machine login vps" };
   const root = start(Toast).render();
   let copied, stopped = false;
-  find(root, "toast-login-copy").events.on_click({}, {
+  find(root, "toast-login-copy").on.on_click({}, {
     stop_propagation() { stopped = true; }, write_to_clipboard(value) { copied = value; }, notify() {},
   });
   assert.equal(copied, "hc machine login vps");
@@ -657,14 +637,14 @@ test("the clock filter hides agents older than 4 hours, or on right-click keeps 
   const now = Date.now(), long = now - 5 * 60 * 60 * 1000;
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", long), agent("t2", "s2", "tb2", "done", now), agent("t3", "s2", "tb3", "idle", long)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
-  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  const press = (from, id) => find(from, id).on.on_click({}, { notify() {} });
   press(root, "agents-old");
   view.render();
   assert.deepEqual(order(), ["t2"]);
   press(view.render(), "agents-old");
   view.render();
   assert.equal(order().length, 3);
-  find(view.render(), "agents-old").events.on_mouse_down({}, { notify() {}, stop_propagation() {} });
+  find(view.render(), "agents-old").on.on_mouse_down({}, { notify() {}, stop_propagation() {} });
   view.render();
   assert.deepEqual(order(), ["t1", "t3"]);
   press(view.render(), "agents-view");
@@ -680,7 +660,7 @@ test("the clock filter hides agents older than 4 hours, or on right-click keeps 
 test("the filter button puts the filter row away, keeps filtering, and resets on right-click", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", Date.now())]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
-  const press = (from, id, event = "on_click") => find(from, id).events[event]({}, { notify() {}, stop_propagation() {} });
+  const press = (from, id, event = "on_click") => find(from, id).on[event]({}, { notify() {}, stop_propagation() {} });
   press(root, "agents-old");
   press(view.render(), "agents-filters");
   assert.ok(!find(view.render(), "agents-states"));
@@ -695,9 +675,9 @@ test("the filter button puts the filter row away, keeps filtering, and resets on
 test("the agent list takes two lines a row only while all of it fits", () => {
   const list = (n) => {
     const { view, root } = sidebar(Array.from({ length: n }, (_, i) => agent(`t${i}`, "s1", "tb1", "done", 1)));
-    find(root, "agents-view").events.on_click({}, { notify() {} });
-    const height = find(view.render(), "agent-t0").styles.h[0];
-    find(view.render(), "agents-view").events.on_click({}, { notify() {} });
+    find(root, "agents-view").on.on_click({}, { notify() {} });
+    const height = style(find(view.render(), "agent-t0")).h[0];
+    find(view.render(), "agents-view").on.on_click({}, { notify() {} });
     return height;
   };
   // The fake list is 300 high.
@@ -726,7 +706,7 @@ test("a finished agent stays done while you are on it, and turns idle when you l
 
 test("the list names a blocked agent its filters leave out, and the chips count what the clock leaves", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "blocked", 1), agent("t2", "s2", "tb2", "done", 1), agent("t3", "s2", "tb3", "done", Date.now())]);
-  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  const press = (from, id) => find(from, id).on.on_click({}, { notify() {} });
   press(root, "agents-view");
   assert.ok(!find(view.render(), "needs-you"), "the list shows it itself");
   press(view.render(), "agents-old");
@@ -740,13 +720,13 @@ test("the list names a blocked agent its filters leave out, and the chips count 
 test("names are fitted to the list's width in unzoomed px", () => {
   const { view, root } = sidebar([]);
   data.settings = { zoom: 2 };
-  find(root, "space-list").events.on_size_change({ width: 632, height: 800 }, { notify() {} });
+  find(root, "space-list").on.on_size_change({ width: 632, height: 800 }, { notify() {} });
   assert.equal(view.width, 300);
 });
 
 test("the list keeps the agent you are on, whatever the filters say", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", Date.now())]);
-  const press = (from, id, event = "on_click") => find(from, id).events[event]({}, { notify() {}, stop_propagation() {} });
+  const press = (from, id, event = "on_click") => find(from, id).on[event]({}, { notify() {}, stop_propagation() {} });
   press(root, "agents-view");
   press(view.render(), "agents-old", "on_mouse_down");
   press(view.render(), "show-done");
@@ -760,26 +740,26 @@ test("the list keeps the agent you are on, whatever the filters say", () => {
 
 test("in a shell beside an agent, the agent of that tab is lit, else the space", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1)], { focused: { terminal: "shell", tab: "tb1" } });
-  const press = (from) => find(from, "agents-view").events.on_click({}, { notify() {} });
-  assert.ok(find(root, "agent-t1").styles.bg);
-  assert.equal(find(root, "space-s1").styles.bg, undefined, "the agent row has it");
+  const press = (from) => find(from, "agents-view").on.on_click({}, { notify() {} });
+  assert.ok(style(find(root, "agent-t1")).bg);
+  assert.equal(style(find(root, "space-s1")).bg, undefined, "the agent row has it");
   data.focused = { terminal: "shell", tab: "other" };
-  assert.deepEqual(find(view.render(), "space-s1").styles.bg, ["selected"]);
+  assert.deepEqual(style(find(view.render(), "space-s1")).bg, ["selected"]);
   data.focused = { terminal: "shell", tab: "tb1" };
   data.agents = data.agents.map((a) => ({ ...a, focused: true }));
-  assert.equal(find(view.render(), "space-s1").styles.bg, undefined, "the agent row has it");
+  assert.equal(style(find(view.render(), "space-s1")).bg, undefined, "the agent row has it");
   data.agents = data.agents.map((a) => ({ ...a, focused: false }));
   press(view.render());
-  assert.ok(find(view.render(), "agent-t1").styles.bg);
+  assert.ok(style(find(view.render(), "agent-t1")).bg);
   data.focused = { terminal: "shell", tab: "tb2" };
-  assert.equal(find(view.render(), "agent-t1").styles.bg, undefined);
+  assert.equal(style(find(view.render(), "agent-t1")).bg, undefined);
   press(view.render());
 });
 
 test("a line sits between folders, none over the first", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "One" }, { id: "f2", name: "Two" }], of: { s1: "f1", s2: "f2" } } };
   const { root } = sidebar([]);
-  assert.equal(walk(root).filter((node) => node.styles.h?.[0] === 9).length, 1);
+  assert.equal(walk(root).filter((node) => style(node).h?.[0] === 9).length, 1);
 });
 
 test("a focused folder keeps the machines it takes in", () => {
@@ -807,7 +787,7 @@ const scheduled = () => ({ terminals: [{ address: "t2", state: "live", labels: {
 
 test("the list shows an automation's run only in a search or with Automations focused", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", Date.now())], scheduled());
-  const press = (from) => find(from, "agents-view").events.on_click({}, { notify() {} });
+  const press = (from) => find(from, "agents-view").on.on_click({}, { notify() {} });
   press(root);
   assert.equal(find(view.render(), "agent-t2"), undefined);
   view.toggleFolderFocus(null, "automations");
@@ -819,7 +799,7 @@ test("the list shows an automation's run only in a search or with Automations fo
 test("the sticky Automations header opens the runs", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   view.scroll = { ...view.scroll, offset: () => ({ y: 40 }) };
-  find(view.render(), "sticky-head").events.on_click({}, { notify() {} });
+  find(view.render(), "sticky-head").on.on_click({}, { notify() {} });
   const [, options] = calls.findLast(([name]) => name === "openOverlay");
   assert.deepEqual(options.props, { runs: true });
 });
@@ -827,7 +807,7 @@ test("the sticky Automations header opens the runs", () => {
 test("the age button turns both views oldest first", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
-  const press = (from, id) => find(from, id).events.on_click({}, { notify() {} });
+  const press = (from, id) => find(from, id).on.on_click({}, { notify() {} });
   press(root, "agents-age");
   view.render();
   assert.deepEqual(order(), ["t1", "t2", "t3"]);
@@ -843,18 +823,18 @@ test("the age button turns both views oldest first", () => {
 test("the view button switches between spaces and the list by state and age", () => {
   const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
   const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
-  find(root, "agents-view").events.on_click({}, { notify() {} });
+  find(root, "agents-view").on.on_click({}, { notify() {} });
   const list = view.render();
   assert.ok(find(list, "group-blocked"));
   assert.equal(find(list, "needs-you"), undefined);
   assert.deepEqual(order(), ["t3", "t2", "t1"]);
   // A state switched off leaves the list too, but for the agent in front.
   data.agents = data.agents.map((a) => (a.address === "t2" ? { ...a, focused: true } : a));
-  find(list, "show-done").events.on_click({}, { notify() {} });
+  find(list, "show-done").on.on_click({}, { notify() {} });
   assert.equal(find(view.render(), "agent-t1"), undefined);
   assert.deepEqual(order(), ["t3", "t2"]);
-  find(view.render(), "show-done").events.on_click({}, { notify() {} });
-  find(list, "agents-view").events.on_click({}, { notify() {} });
+  find(view.render(), "show-done").on.on_click({}, { notify() {} });
+  find(list, "agents-view").on.on_click({}, { notify() {} });
   view.render();
   assert.deepEqual(order(), ["t1", "t3", "t2"]);
 });
@@ -927,8 +907,8 @@ test("a toggle per state shows and hides its agents, counts them, and is kept", 
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "idle", 3)]);
   assert.equal(text(find(root, "show-working")).trim(), "1");
   assert.equal(find(root, "agent-t2"), undefined);
-  find(root, "show-working").events.on_click({}, cx);
-  find(view.render(), "show-idle").events.on_click({}, cx);
+  find(root, "show-working").on.on_click({}, cx);
+  find(view.render(), "show-idle").on.on_click({}, cx);
   const next = view.render();
   assert.ok(find(next, "agent-t2"));
   assert.equal(find(next, "agent-t3"), undefined);
@@ -937,7 +917,7 @@ test("a toggle per state shows and hides its agents, counts them, and is kept", 
 test("a right-click on a state toggle leaves only that state on; again brings back the filter from before, also after other right-clicks", () => {
   delete stored["hide.states"];
   const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2)]);
-  const right = (state) => find(view.render(), `show-${state}`).events.on_mouse_down({}, { ...cx, stop_propagation() {} });
+  const right = (state) => find(view.render(), `show-${state}`).on.on_mouse_down({}, { ...cx, stop_propagation() {} });
   right("blocked");
   assert.equal(stored["hide.states"], "done,idle,working,waiting");
   right("done");
@@ -946,7 +926,7 @@ test("a right-click on a state toggle leaves only that state on; again brings ba
   assert.equal(stored["hide.states"], "working,waiting");
   // A change by hand is the new filter: that is what comes back.
   right("done");
-  find(view.render(), "show-idle").events.on_click({}, cx);
+  find(view.render(), "show-idle").on.on_click({}, cx);
   right("blocked");
   right("blocked");
   assert.equal(stored["hide.states"], "blocked,working,waiting");
@@ -954,23 +934,23 @@ test("a right-click on a state toggle leaves only that state on; again brings ba
 test("after a right-click a bar names the one state and Back returns the filter; a click by hand drops the bar", () => {
   delete stored["hide.states"];
   const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2)]);
-  const right = (state) => find(view.render(), `show-${state}`).events.on_mouse_down({}, { ...cx, stop_propagation() {} });
+  const right = (state) => find(view.render(), `show-${state}`).on.on_mouse_down({}, { ...cx, stop_propagation() {} });
   assert.equal(find(view.render(), "states-back"), undefined);
   right("blocked");
   assert.match(text(find(view.render(), "states-back")), /Only blocked/);
-  find(view.render(), "states-back").events.on_click({}, cx);
+  find(view.render(), "states-back").on.on_click({}, cx);
   assert.equal(stored["hide.states"], "working,waiting");
   assert.equal(find(view.render(), "states-back"), undefined);
   right("blocked");
-  find(view.render(), "show-done").events.on_click({}, cx);
+  find(view.render(), "show-done").on.on_click({}, cx);
   assert.equal(find(view.render(), "states-back"), undefined);
 });
 
 test("the reset button shows only while a state is off, and turns every state on", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 2)]);
   assert.equal(find(root, "states-reset"), undefined);
-  find(root, "show-working").events.on_click({}, cx);
-  find(view.render(), "states-reset").events.on_click({}, cx);
+  find(root, "show-working").on.on_click({}, cx);
+  find(view.render(), "states-reset").on.on_click({}, cx);
   assert.equal(stored["hide.states"], "");
   assert.ok(find(view.render(), "agent-t2"));
 });
@@ -981,7 +961,7 @@ test("in a focused folder the toggles count only its agents, and a bar names it 
   const root = view.render();
   assert.equal(text(find(root, "show-idle")).trim(), "1");
   assert.match(text(find(root, "focus-exit")), /Focusing Helpers/);
-  find(root, "focus-exit").events.on_click({}, cx);
+  find(root, "focus-exit").on.on_click({}, cx);
   assert.equal(text(find(view.render(), "show-idle")).trim(), "2");
 });
 test("a row under Needs you starts with the space name", () => {
@@ -989,7 +969,7 @@ test("a row under Needs you starts with the space name", () => {
   assert.equal(text(find(root, "needs-t2").kids[0]), "beta");
 });
 test("the working toggle spins only while an agent is at work", () => {
-  const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => node.styles.spin);
+  const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);
   assert.equal(spins([agent("t3", "s2", "tb3", "idle", 3)]), false);
   assert.equal(spins([agent("t2", "s2", "tb2", "working", 2)]), true);
 });
@@ -1027,10 +1007,10 @@ test("a right-click pins an agent, and a pinned agent stays in view with the fil
   const { view, root } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), pinned: true }, agent("t3", "s2", "tb3", "working", 3), agent("t4", "s3", "tb4", "idle", 4)]);
   assert.ok(find(find(root, "agent-t2"), "pin-t2"));
   assert.equal(find(root, "agent-t3"), undefined);
-  find(root, "agent-t2").events.on_mouse_down({}, click);
+  find(root, "agent-t2").on.on_mouse_down({}, click);
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "terminal.pin", { terminal: "t2", pinned: false }]);
   for (const state of ["working", "waiting"]) view.toggleState(state);
-  find(view.render(), "agent-t4").events.on_mouse_down({}, click);
+  find(view.render(), "agent-t4").on.on_mouse_down({}, click);
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "terminal.pin", { terminal: "t4", pinned: true }]);
   // Neither click reaches the space's row: its menu does not open.
   assert.equal(stopped, 2);
@@ -1094,17 +1074,17 @@ test("a folder's emoji is saved separately from its name and replaces its icon o
   assert.equal(reopened.icon.value(), "👩🏽‍🔬");
   data.props = {};
   const sidebar = start(Folders);
-  const header = (collapsed) => sidebar.folderHead(saved.list[0], 0, null, [], data.theme, collapsed);
+  const header = (collapsed) => plain(sidebar.folderHead(saved.list[0], 0, null, [], data.theme, collapsed));
   assert.match(text(header(false)), /👩🏽‍🔬.*Lab/);
   assert.equal(text(header(true)), "👩🏽‍🔬");
-  const hasDefaultIcon = (row) => walk(row).some(node => node.styles.asset?.[0] === "mods/workspace-chrome/folder.svg");
+  const hasDefaultIcon = (row) => walk(row).some(node => asset(node) === "mods/workspace-chrome/folder.svg");
   assert.equal(hasDefaultIcon(header(false)), false);
 
   reopened.icon.set_value(" ");
   reopened.saveFolder();
   assert.equal(saved.list[0].icon, null);
   assert.equal(hasDefaultIcon(header(true)), true);
-  assert.equal(hasDefaultIcon(sidebar.folderHead(folder, 0, null, [], data.theme, false)), true);
+  assert.equal(hasDefaultIcon(plain(sidebar.folderHead(folder, 0, null, [], data.theme, false))), true);
 });
 
 test("the focus button shows the checkout and its worktree, and the header restores folder folds", () => {
@@ -1114,8 +1094,8 @@ test("the focus button shows the checkout and its worktree, and the header resto
   data.spaces[0].folder = "/repo";
   data.spaces[2].folder = "/tree";
   view.git = { '[null,"/repo"]': { name: "repo", repo: "r", linked: false }, '[null,"/tree"]': { name: "repo", repo: "r", linked: true } };
-  const click = (id) => find(view.render(), id).events.on_click(null, { ...cx, stop_propagation() {} });
-  const hover = (over) => find(view.render(), "space-s1").events.on_hover(over, cx);
+  const click = (id) => find(view.render(), id).on.on_click(null, { ...cx, stop_propagation() {} });
+  const hover = (over) => find(view.render(), "space-s1").on.on_hover(over, cx);
   assert.equal(find(view.render(), "focus-s1"), undefined);
   hover(true);
   assert.ok(find(view.render(), "focus-s1"));
@@ -1175,8 +1155,8 @@ test("the filter and the search take away another machine with nothing left to s
   assert.ok(find(found, "folder-f1"));
   assert.ok(find(found, "space-vm/s9"));
   // Every head shows open in a search: a click on one must not fold what the search then hides.
-  find(found, "folder-f1").events.on_click();
-  find(found, "machine-vm").events.on_click({}, cx);
+  find(found, "folder-f1").on.on_click();
+  find(found, "machine-vm").on.on_click({}, cx);
   assert.ok(!data.shared["space-folders"][""].list[0].folded);
   assert.ok(!view.folded.has("vm"));
   assert.equal(find(type(view, "alpha"), "machine-vm"), undefined);
@@ -1205,9 +1185,9 @@ test("Enter in the search goes to the space it found, or to the agent it found",
 test("Escape and the box's cross empty the search, and the rail, which has no box, shows all spaces", () => {
   const { view } = three();
   const keys = { stop_propagation() {}, notify() {} };
-  find(type(view, "beta"), "agents-search").events.on_key_down({ key: "escape" }, keys);
+  find(type(view, "beta"), "agents-search").on.on_key_down({ key: "escape" }, keys);
   assert.ok(find(view.render(), "space-s1"));
-  find(type(view, "beta"), "agents-search-clear").events.on_click({}, cx);
+  find(type(view, "beta"), "agents-search-clear").on.on_click({}, cx);
   assert.ok(find(view.render(), "space-s1"));
   type(view, "beta");
   data.layout = { id: "sidebar", size: { px: 44 } };
@@ -1257,10 +1237,10 @@ test("with the filter on, a folded folder and the rail do not report work, and a
   view.hovered = "t2";
   const head = find(view.render(), "folder-f1");
   assert.ok(head);
-  assert.ok(!walk(head).some(node => node.styles.asset?.[0] === "mods/workspace-chrome/spinner.svg"));
+  assert.ok(!walk(head).some(node => asset(node) === "mods/workspace-chrome/spinner.svg"));
   assert.equal(view.hovered, null);
   data.layout = { id: "sidebar", size: { px: 44 } };
-  assert.notEqual(find(view.render(), "space-s1").kids.at(-1).styles.text_color[0], "amber");
+  assert.notEqual(style(find(view.render(), "space-s1").kids.at(-1)).text_color[0], "amber");
 });
 test("the filter keeps an agent at work whose helper is blocked", () => {
   delete stored["hide.states"];
@@ -1280,7 +1260,7 @@ test("a waiting agent shows its note only on the hourglass and stays out of the 
   assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
   const row = find(root, "agent-t2");
   assert.doesNotMatch(text(row), /PR 252/);
-  assert.match(find(row, "wait-t2").styles.tooltip[0], /PR 252/);
+  assert.match(style(find(row, "wait-t2")).tooltip[0], /PR 252/);
   assert.deepEqual(labels, []);
   waiting.status = "working";
   assert.equal(find(view.render(), "wait-t2"), undefined);
@@ -1299,7 +1279,7 @@ test("a waiting agent with its own row also keeps the note on the hourglass", ()
   });
   const row = find(root, "agent-t2");
   assert.doesNotMatch(text(row), /PR 252/);
-  assert.match(find(row, "wait-t2").styles.tooltip[0], /PR 252/);
+  assert.match(style(find(row, "wait-t2")).tooltip[0], /PR 252/);
 });
 test("a space let go on another space's agent row lands as on that space, not out of its folder", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
@@ -1307,9 +1287,9 @@ test("a space let go on another space's agent row lands as on that space, not ou
   view.drop = (...args) => drops.push(args);
   view.pressed = 0;
   const row = find(root, "agent-t3");
-  row.events.on_mouse_move({}, cx);
+  row.on.on_mouse_move({}, cx);
   assert.equal(view.over, 1);
-  row.events.on_mouse_up({}, cx);
+  row.on.on_mouse_up({}, cx);
   assert.equal(drops.length, 1);
   assert.equal(drops[0][0], 0);
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "space.move", { id: "s1", index: 2 }]);
@@ -1324,7 +1304,7 @@ test("the focus button stays at the end of a hovered space row", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "idle", 2)], {
     terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
   });
-  find(root, "space-s2").events.on_hover(true, cx);
+  find(root, "space-s2").on.on_hover(true, cx);
   const row = find(view.render(), "space-s2").kids[0];
   assert.equal(row.kids.at(-1), find(row, "focus-s2"));
 });
@@ -1334,14 +1314,14 @@ test("the pointer on an agent offers to make it wait, but not while it works", (
   view.hovered = "t1";
   assert.equal(find(view.render(), "wait-t1"), undefined);
   view.hovered = "t4";
-  find(view.render(), "wait-t4").events.on_click({}, { stop_propagation() {} });
+  find(view.render(), "wait-t4").on.on_click({}, { stop_propagation() {} });
   assert.deepEqual(calls.findLast(([name]) => name === "openOverlay")[1].props, { wait: "t4" });
 });
 test("the spaces list shows the decision count and opens the inbox dialog", () => {
   data.shared["decisions.pending"] = 2;
   const button = find(sidebar([]).root, "agent-decisions");
   assert.equal(text(button), "Decisions (2)");
-  button.events.on_click();
+  button.on.on_click();
   const opened = calls.find(([name]) => name === "openOverlay")?.[1];
   assert.equal(opened.mod, "my-agents");
   assert.equal(opened.props.decisions, true);

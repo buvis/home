@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "./harness.mjs";
 import { loadFixTask, fixCheckoutMatches, findFixAgent } from "../mods/ship-it-prs/pr-actions.js";
 
 const head = "ab".repeat(20);
@@ -68,21 +67,7 @@ test("repeat clicks reuse a live agent for this checkout, task and commit", () =
 
 test("the PR panel launches only after checking HEAD, then focuses the same agent on repeat", async () => {
   const mod = new URL("../mods/ship-it-prs/", import.meta.url);
-  const hosts = new Map([["herdr", new Set()], ["gpui-kit", new Set()], ["gpui-base", new Set()]]);
-  for (const file of ["main.js", "data.js", "prs.js"]) {
-    const source = readFileSync(new URL(file, mod), "utf8");
-    for (const [, imports, host] of source.matchAll(/import\s*\{([^}]+)\}\s*from "(herdr|gpui-kit|gpui-base)"/g)) {
-      for (const name of imports.split(",")) hosts.get(host).add(name.trim());
-    }
-  }
-  const hooks = registerHooks({
-    resolve(name, context, next) {
-      if (!hosts.has(name)) return next(name, context);
-      const code = [...hosts.get(name)].map((key) => key === "View" ? "export class View {}"
-        : `export const ${key} = (...args) => globalThis.shipItFixTest.${key}(...args);`).join("\n");
-      return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
-    },
-  });
+  const hooks = installHost();
   let Panel;
   try { Panel = (await import(new URL("main.js", mod))).default; }
   finally { hooks.deregister(); }
@@ -92,7 +77,7 @@ test("the PR panel launches only after checking HEAD, then focuses the same agen
   const tab = `#42 Fix checks · Codex · ${head.slice(0, 12)}`;
   const calls = [], notices = [];
   let checkout = "cd".repeat(20), live = false, finishes;
-  globalThis.shipItFixTest = {
+  globalThis.__herdr = {
     appHome: () => "/config", focused: () => ({ terminal: "source" }),
     spaces: () => [{ id: "space", folder, tabs: live ? [{ id: "tab", name: tab }] : [] }],
     panes: () => live ? [{ pane: "agent-pane", terminal: "agent-terminal", tab: "tab", cwd: folder, program: { key: "codex" } }] : [],
@@ -134,5 +119,5 @@ test("the PR panel launches only after checking HEAD, then focuses the same agen
     panel.startFix(pr, "checks", agent, cx);
     await finishes;
     assert.deepEqual(calls.slice(1), [["pane.focus", { pane: "agent-pane" }]]);
-  } finally { delete globalThis.shipItFixTest; }
+  } finally { delete globalThis.__herdr; }
 });

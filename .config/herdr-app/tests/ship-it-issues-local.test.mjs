@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { expand, installHost } from "./harness.mjs";
 
 const issue = { number: 294, title: "dot run crashes with MarkupError when command output contains [/path]", labels: [] };
 let base;
@@ -13,24 +13,8 @@ let dialogProps;
 let listFromForge;
 const overlays = [];
 const launches = [];
-function element() {
-  const node = {
-    items: [],
-    id(id) { this.name = id; return this; },
-    child(child) { this.items.push(child); return this; },
-    children(children) { this.items.push(...children); return this; },
-    on_click(click) { this.click = click; return this; },
-    when(condition, render) { return condition ? render(this) : this; },
-  };
-  return new Proxy(node, {
-    get(target, key, receiver) {
-      return Reflect.get(target, key, receiver) ?? (() => receiver);
-    },
-  });
-}
-globalThis.issueTestElement = element;
 const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
-globalThis.issueWorktreeTest = {
+globalThis.__herdr = {
   async exec(command, args, { cwd } = {}) {
     if (command.endsWith("/bin/ghx")) return listFromForge(args);
     if (command === "sh") return { code: 0, stdout: base };
@@ -51,23 +35,7 @@ globalThis.issueWorktreeTest = {
   run: (...args) => launches.push(args),
   notify: ({ level, body }) => { assert.notEqual(level, "error", body); },
 };
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    let stub;
-    if (name === "gpui-kit") stub = "export class View {}; export const div = globalThis.issueTestElement, svg = div;";
-    else if (name === "gpui-base") stub = `
-      export const v_flex = globalThis.issueTestElement, h_flex = v_flex, Input = null, Scrollbar = null;
-      export const InputState = { new({ value }) {
-        return { text: value, value() { return this.text }, focus() {}, on(event, fn) { if (event === "submit") this.submit = fn } };
-      } };
-    `;
-    else if (name === "herdr") {
-      const names = "exec run spaces panes appHome knownAgents focused home layout shared setShared notify agents hc window readTextFile theme nextCommand checking openOverlay props closeOverlay terminals".split(" ");
-      stub = names.map((name) => `export const ${name} = globalThis.issueWorktreeTest.${name};`).join("\n");
-    } else return next(name, context);
-    return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
-  },
-});
+const hooks = installHost();
 const { branchFor, checkoutState, issueTree, issueStart, listIssues } = await import("../mods/ship-it-issues/issues.js");
 const { default: Issues } = await import("../mods/ship-it-issues/main.js");
 const { default: Worktree } = await import("../mods/my-worktree/main.js");
@@ -75,10 +43,10 @@ hooks.deregister();
 
 test("Go to worktree delegates the existing checkout to the shared worktree mod", () => {
   const panel = Object.assign(new Issues(), { root: "/repo", on: "mac", trees: { "294-fix": "/worktree" }, links: {} });
-  const card = panel.details({ ...issue, assignees: [] }, "/worktree", { id: "mac/sp123" }, {});
-  const button = card.items.at(-1).items.find((item) => item.name === `issue-tree-${issue.number}`);
-  assert.ok(button.items.includes("Go to worktree"));
-  button.click(null, { stop_propagation() {} });
+  const card = expand(panel.details({ ...issue, assignees: [] }, "/worktree", { id: "mac/sp123" }, {}));
+  const button = card.kids.at(-1).kids.find((item) => item.calls.some(([name, args]) => name === "id" && args[0] === `issue-tree-${issue.number}`));
+  assert.ok(button.kids.includes("Go to worktree"));
+  button.on.on_click(null, { stop_propagation() {} });
   const overlay = overlays.pop();
   assert.equal(overlay.mod, "my-worktree");
   dialogProps = overlay.props;
@@ -165,7 +133,7 @@ test("confirms the edited branch in the shared dialog before launching Solve, an
   dialog.text = "master";
   assert.match(await dialog.create(), /already exists/);
   dialog.text = "bugfix/markup-output";
-  dialog.input.submit(null, cx);
+  dialog.input.handlers.submit(null, cx);
   await pending;
   const [action, args] = launches.pop();
   assert.equal(action, "space.new");
@@ -176,7 +144,7 @@ test("confirms the edited branch in the shared dialog before launching Solve, an
   assert.equal(git(root, "show-ref", "--verify", `refs/heads/${legacy}`).status, 0);
   const state = await checkoutState(args.folder, null);
   assert.equal(issueTree(state.trees, issue, state.links), args.folder);
-  dialog.input.submit(null, cx);
+  dialog.input.handlers.submit(null, cx);
   await pending;
   assert.equal(launches.pop()[1].folder, args.folder);
   assert.equal(git(root, "worktree", "list", "--porcelain").stdout.match(/^worktree /gm).length, 2);

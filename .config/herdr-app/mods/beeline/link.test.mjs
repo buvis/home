@@ -1,17 +1,11 @@
 // Run: node --test mods/beeline/link.test.mjs
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 const ran = [];
-globalThis.beelineRun = (...call) => ran.push(call);
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    return name === "herdr"
-      ? { url: "data:text/javascript,export const run = (...a) => globalThis.beelineRun(...a);", shortCircuit: true }
-      : next(name, context);
-  },
-});
+globalThis.__herdr = { run: (...call) => ran.push(call) };
+const hooks = installHost();
 const { editTarget, handleLink } = await import("./link.js");
 hooks.deregister();
 

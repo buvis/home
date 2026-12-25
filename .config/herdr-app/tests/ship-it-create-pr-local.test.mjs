@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "./harness.mjs";
 
 const folder = "/work/backup", branch = "bugfix/327";
 const strip = new URL("../mods/ship-it/data.js", import.meta.url);
-const source = readFileSync(strip, "utf8");
-const names = source.match(/import \{ ([^}]+) \} from "herdr"/)[1].split(", ");
 const host = {};
-const exports = names.map(name => `export const ${name} = (...args) => globalThis.prHost.${name}(...args);`).join("\n");
-globalThis.prHost = host;
-registerHooks({ resolve(name, ctx, next) {
-  return name === "herdr" ? { url: "data:text/javascript," + encodeURIComponent(exports), shortCircuit: true } : next(name, ctx);
-} });
+globalThis.__herdr = host;
+installHost();
 const bar = await import(strip);
 const panel = await import("../mods/ship-it-review/data.js");
 

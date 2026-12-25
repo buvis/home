@@ -1,18 +1,8 @@
 // Rules for the worktree dialog, run with: node --test mods/my-worktree/remove.test.mjs
 // Order since Herdr 0.1.18: check, stop the space's programs, then let Git delete the folder.
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
-
-const modules = {
-  "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": `export const v_flex = null, h_flex = null, Input = null, Scrollbar = null;
-    export const InputState = { new: () => ({ on() {}, focus() {}, value: () => "" }) };`,
-  herdr: `const t = globalThis.worktreeTest;
-    export const { exec, run, props, spaces, panes, terminals, home, appHome, readTextFile } = t;
-    export const focused = () => ({ terminal: "t1" }), notify = (event) => t.alert(event);
-    export const closeOverlay = () => {}, theme = null;`,
-};
+import { installHost } from "../../tests/harness.mjs";
 
 const UNLOCKED = "worktree /repo\nHEAD 1\nbranch refs/heads/master\n\nworktree /topic\nHEAD 2\nbranch refs/heads/topic";
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
@@ -42,8 +32,10 @@ function exec(program, args, opts = {}) {
   throw new Error(`unexpected: git ${args.join(" ")}`);
 }
 
-globalThis.worktreeTest = {
-  alert: (event) => s.log.push(["alert", event]),
+globalThis.__herdr = {
+  focused: () => ({ terminal: "t1" }),
+  notify: (event) => s.log.push(["alert", event]),
+  closeOverlay: () => {},
   exec: async (...a) => exec(...a),
   run: (name, args) => s.log.push(["run", name, args]),
   props: () => s.props,
@@ -54,15 +46,9 @@ globalThis.worktreeTest = {
   appHome: () => "/home/u/.config/herdr-app",
   readTextFile: async () => JSON.stringify({ worktrees: { directory: "~/git/src/worktrees" } }),
 };
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    if (!Object.hasOwn(modules, specifier)) return next(specifier, context);
-    return { url: `data:text/javascript,${encodeURIComponent(modules[specifier])}`, shortCircuit: true };
-  },
-});
+const hooks = installHost({ kit: { InputState: { new: () => ({ on() {}, focus() {}, value: () => "" }) } } });
 const { default: Worktree } = await import("./main.js");
 hooks.deregister();
-delete globalThis.worktreeTest;
 
 const view = () => Object.assign(new Worktree(), { repo: { top: "/topic", main: "/repo", name: "repo", linked: true }, dirty: false, unpushed: [] });
 const closes = () => s.log.filter(([kind, name]) => kind === "run" && name === "space.close");

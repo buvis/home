@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
+import { installHost } from "./harness.mjs";
 
 const state = new Map(), overlays = [], saves = [];
 function element() {
@@ -15,8 +15,7 @@ function element() {
   return new Proxy(node, { get: (target, key, receiver) => Reflect.get(target, key, receiver) ?? (() => receiver) });
 }
 
-globalThis.automationFolderTest = {
-  element,
+globalThis.__herdr = {
   shared: (key) => state.get(key),
   setShared: (key, value) => state.set(key, value),
   openOverlay: (overlay) => overlays.push(overlay),
@@ -26,19 +25,10 @@ globalThis.automationFolderTest = {
   layoutOptions: () => ({}),
 };
 globalThis.localStorage = { getItem: () => "1" };
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    const mock = "globalThis.automationFolderTest";
-    let stub;
-    if (name === "gpui-kit") stub = `export class View {}; export const div = ${mock}.element, svg = div, image = div;`;
-    else if (name === "gpui-base") stub = `export const v_flex = ${mock}.element, h_flex = v_flex, InputState = null, Input = null, ScrollHandle = null, Popover = null;`;
-    else if (name === "herdr") {
-      const names = "spaces machines panes agents terminals focused run openOverlay closeOverlay props exec hc theme shared setShared setAgentOrder watchFolder window layout layoutOptions pickFolder pickFiles home nextCommand notify appHome checking settings";
-      stub = names.split(" ").map((name) => `export const ${name} = ${mock}.${name};`).join("\n");
-    } else return next(name, context);
-    return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
-  },
-});
+const hooks = installHost({ kit: {
+  div: element, svg: element, image: element, v_flex: element, h_flex: element,
+  InputState: null, Input: null, ScrollHandle: null, Popover: null,
+} });
 const { default: Spaces } = await import("../mods/my-space-folders/main.js");
 hooks.deregister();
 

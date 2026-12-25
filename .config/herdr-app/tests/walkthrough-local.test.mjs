@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { installHost } from "./harness.mjs";
 
 const APP_HOME = fileURLToPath(new URL("../", import.meta.url));
 const WRAPPER = join(APP_HOME, "bin/run-claude-pat");
@@ -66,11 +66,8 @@ test("walkthrough starts Claude generations through run-claude-pat, never a bare
   const engine = readFileSync(join(MOD, "engine.js"), "utf8");
   const imported = engine.match(/import\s*\{([^}]*)\}\s*from\s*"herdr"/);
   assert.ok(imported, "engine.js imports herdr in another shape now: update this stub");
-  const names = imported[1].split(",").map((n) => n.trim()).filter(Boolean);
-  const stub = names.map((n) => `export const ${n} = ${n === "appHome" ? '() => "/app-home"' : "() => { throw new Error('not expected') }"};`).join("\n");
-  const hooks = registerHooks({
-    resolve: (name, context, next) => (name === "herdr" ? { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true } : next(name, context)),
-  });
+  globalThis.__herdr = { appHome: () => "/app-home" };
+  const hooks = installHost();
   const { programOf } = await import(pathToFileURL(join(MOD, "engine.js")).href);
   hooks.deregister();
   assert.equal(await programOf("claude"), "/app-home/bin/run-claude-pat");
