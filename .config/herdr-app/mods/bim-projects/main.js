@@ -33,7 +33,9 @@ export default class Projects extends View {
         // Names a #gtd/wait task may use without a contact link. Private, so the
         // list lives in the vault (.bim-projects-ignored.json), not in this published mod.
         const ignored = JSON.parse((await readTextFile(`${VAULT}/.bim-projects-ignored.json`)) ?? "[]");
-        const texts = await Promise.all(names.map((n) => readTextFile(`${VAULT}/notes/${n}`)));
+        // In batches: Herdr caps outstanding host tasks at 1024, and a reload can overlap this load.
+        const texts = [];
+        for (let i = 0; i < names.length; i += 100) texts.push(...await Promise.all(names.slice(i, i + 100).map((n) => readTextFile(`${VAULT}/notes/${n}`))));
         const notes = names.flatMap((n, i) => (/^type: project\s*$/m.test(texts[i] ?? "") ? [parseNote(`${VAULT}/notes/${n}`, texts[i])] : []));
         for (const n of notes) n.issues = check(n, today, ignored);
         this.projects = notes.sort((a, b) => b.id.localeCompare(a.id)); this.error = null;
