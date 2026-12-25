@@ -8,13 +8,19 @@ import { test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
 // herdr's exec, run for real: the shell scripts of locate and state meet a real git.
-globalThis.__herdr = { exec: async (cmd, args, { cwd } = {}) => {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+// RAN keeps each call, for a test that asks what a call was given. A command starts in a session
+// of its own, as the app and plan.mjs start it: a wait check refuses the terminal of a person
+// who runs these tests in a shell.
+const RAN = [];
+globalThis.__herdr = { exec: async (cmd, args, { cwd, timeout } = {}) => {
+  RAN.push({ cmd, args, cwd, timeout });
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", detached: true });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 } };
 const hooks = installHost();
-const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, tidy, locate, state, PM } = await import("./plan.js");
+const { planPath, parse, current, toggle, point, retitle, add, remove, shift, details, redetail, content, outline, unpointed, literal, lint, repair, follow, nudge, tidy, locate, state, PM,
+  waits, setWait, endWait, verdict, probe, unfit, visible, unhidden, WAIT_MS, CHECK_MAX } = await import("./plan.js");
 hooks.deregister();
 
 const PLAN = `1. Walk the findings. DONE 2026-12-11.
@@ -279,6 +285,10 @@ test("the words for an agent are one line, so a terminal cannot send them in par
   // Review 2026-12-13: a plan outside git got "Then commit it."
   assert.ok(nudge(plan, found, false).includes("commit"));
   assert.ok(!nudge({ ...plan, git: false }, found, false).includes("commit"), "a plan outside git is not committed");
+  // The person, 2026-12-25: each revision of a plan revises its waits. An old plan is revised;
+  // a plan that only breaks the format, or only lacks a commit, is not.
+  for (const words of [nudge(plan), nudge(plan, found, true)]) assert.ok(words.includes('"node ~/.config/herdr-app/bin/plan.mjs waits"'), words);
+  for (const words of [nudge(plan, found, false), nudge(plan, [], false, true)]) assert.ok(!words.includes("plan.mjs waits"), words);
 });
 
 test("a plan with edits that no commit holds asks for a commit only", () => {
@@ -299,6 +309,8 @@ test("the format reference for agents agrees with the parser", () => {
   for (const line of block("bad")) assert.equal(lint(line).length, 1, line);
   for (const line of block("done")) assert.equal(parse(line)[0].done, true, line);
   for (const line of block("open")) assert.equal(parse(line)[0].done, false, line);
+  assert.deepEqual(lint(block("wait").join("\n")), []);
+  assert.deepEqual(waits(block("wait").join("\n")).map((w) => [w.label, w.who, w.hand]), [["3.", "the review of 00257", false], ["4.", "the user", true]]);
 });
 
 test("a move of the pointer leaves text that starts with >>> in the details of a step", () => {
@@ -530,6 +542,324 @@ test("the preview of details reads a pointer inside one line only: a >>> near a 
   assert.equal(unpointed("- item\n\n>>> print(1)\n>>> - sub"), "- item\n\n\\>\\>\\> print(1)\n- sub");
   // A fence ends at a line of the same marks only: the `~~~` here is code, and so is the prompt after it.
   assert.equal(unpointed("```\n~~~\n>>> a\n```\n>>> b"), "```\n~~~\n>>> a\n```\n\\>\\>\\> b");
+});
+
+// The person, 2026-12-25: a step that waits must say what it waits for, and hold a command that
+// tells if the wait still holds. Before, "(waiting for the user)" was words, and nobody could check it.
+const WAITING = `1. Build DONE 2026-12-24.
+>>> 2. Start the server (waiting for the user)
+   Wait check: \`curl -sf http://127.0.0.1:8002/health\`
+   Why: the run needs it.
+3. Rerun the eval (waiting for the server of step 2)
+   Why: no pair is replayed.
+   Wait check: test -f run/server-start.txt
+4. Decide the name (Waiting for  the user )
+   Wait check: false
+5. Write the report
+6. Ask again (waiting for the user) DONE 2026-12-24.`;
+
+test("a step waits when its line ends with (waiting for ...), and the Wait check line of its details holds its command", () => {
+  assert.deepEqual(waits(WAITING), [
+    { line: 1, label: "2.", who: "the user", check: "curl -sf http://127.0.0.1:8002/health", at: 2, hand: false, unfit: null, title: "Start the server" },
+    { line: 4, label: "3.", who: "the server of step 2", check: "test -f run/server-start.txt", at: 6, hand: false, unfit: null, title: "Rerun the eval" },
+    { line: 7, label: "4.", who: "the user", check: "false", at: 8, hand: true, unfit: null, title: "Decide the name" },
+  ], "a step without the words does not wait");
+  // A finished step waits for nothing: its wait ended with it.
+  assert.deepEqual(waits("- [x] a (waiting for b)\n  Wait check: `x`"), []);
+  assert.deepEqual(lint(WAITING), []);
+  assert.deepEqual(outline(WAITING).filter((r) => r.step).map((r) => r.wait?.who ?? null), [null, "the user", "the server of step 2", "the user", null, null]);
+  assert.equal(current(WAITING), "2. Start the server (waiting for the user)", "the pager and the phone show the wait with the step");
+  // The words of the wait are at the end of the line only, and the check is a line of the details.
+  assert.deepEqual(waits("1. Wait (waiting for A) then go\n2. Go (waiting for B (the second one))\n   Wait check: `test -f b`"),
+    [{ line: 1, label: "2.", who: "B (the second one)", check: "test -f b", at: 2, hand: false, unfit: null, title: "Go" }]);
+  // The check of a sub-step is its own, and a check in a code fence is text.
+  const nested = "1. Outer (waiting for X)\n   - [ ] inner (waiting for Y)\n     Wait check: `test -f y`\n   ```\n   Wait check: no\n   ```\n   Wait check: `test -f x`";
+  assert.deepEqual(waits(nested).map((w) => [w.who, w.check]), [["X", "test -f x"], ["Y", "test -f y"]]);
+  assert.deepEqual(lint(nested), []);
+  // A check below a sub-step is the sub-step's: the outer step has none then, and the sub-step does not wait.
+  assert.deepEqual(lint("1. Outer (waiting for X)\n   - [ ] inner\n     Wait check: `x`").map((f) => f.slice(0, 7)), ["line 1:", "line 3:"]);
+  // A heading is no place for a check, and reads as a heading.
+  assert.deepEqual(lint("# Wait check: x"), []);
+});
+
+// Review 2026-12-25: the wait was the first "(waiting for" up to the last ")" of the line. A
+// second parenthesis behind it went into the name, and End wait deleted the words between them.
+test("the wait of a line is the parenthesis that closes it: words before it stay, and End wait deletes none of them", () => {
+  const one = (line) => waits(`${line}\n   Wait check: false`).map((w) => [w.who, w.title]);
+  assert.deepEqual(one("1. Go (waiting for B (the second one))"), [["B (the second one)", "Go"]]);
+  assert.deepEqual(one("1. Ship (v2) (waiting for the user)"), [["the user", "Ship (v2)"]]);
+  assert.deepEqual(one("1. Ask (waiting for the user) to confirm (see PRD 12)"), [], "the last parenthesis is not a wait");
+  assert.deepEqual(one("- Skip each step that says `(waiting for ...)` (rule 8)"), [], "a quote in a code span, then a parenthesis");
+  assert.deepEqual(one("1. Go (WAITING FOR\tthe  user )"), [["the user", "Go"]]);
+  for (const line of ["1. Go (waiting for )", "1. Go (waiting forever)", "1. Go waiting for x)", "1. Go (waiting for x"]) assert.deepEqual(one(line), [], line);
+  const tail = "3. Ask (waiting for the user) to confirm (see PRD 12)\n   Wait check: false";
+  assert.equal(endWait(tail, 0), "3. Ask (waiting for the user) to confirm (see PRD 12)", "only the check line goes: the line has no wait");
+  // The words stand twice after a repair by hand: the fault names both places, and the name stays clean.
+  const twice = "1. Decide (waiting for the user). (waiting for the user)\n   Wait check: false";
+  assert.deepEqual(one("1. Decide (waiting for the user). (waiting for the user)"), [["the user", "Decide (waiting for the user)."]]);
+  assert.equal(lint(twice).length, 1);
+  assert.match(lint(twice)[0], /^line 1: the line says "\(waiting for" before its end too: keep one/);
+  // A code span is a quote, whatever the length of its marks. Marks with no partner are text.
+  for (const line of ["- Skip each step that says ``(waiting for ...)`` until then.", "- Say `(waiting for x)` and ```(waiting for `y`)``` here"]) assert.deepEqual(lint(line), [], line);
+  for (const line of ["- Say `(waiting for x) here", "- Say ``(waiting for x)` here"]) assert.equal(lint(line).length, 1, line);
+});
+
+// Review 2026-12-25: a plan comes from agents and cloned repos, and the panel reads it at each
+// draw. Two readers took a time that grows with the square and the cube of a line's length.
+test("a very long line is read in a time that grows with its length", () => {
+  const long = 200000;
+  // Each text has its own limit: a slow reader does not hide behind the fast ones. The slowest
+  // text takes 0.6 s here while the other test files run, and each slow reader took 11 s or more.
+  const quick = (text, read) => {
+    const began = Date.now();
+    read(text);
+    assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms for a text that starts with ${JSON.stringify(text.slice(0, 30))}`);
+  };
+  const lines = [`- a${" ".repeat(long)}b`, `- a (waiting for${" ".repeat(long)}b)`, `- a ${"(".repeat(long)}`, `- a ${")".repeat(long)}`,
+    `- a (waiting for b)\n  Wait check: ${"`".repeat(long)}x`, `- a (waiting for b)\n  Wait check: ${"`".repeat(long)}`, `- say ${"`x".repeat(long / 2)} (waiting for`,
+    // Review 2026-12-25, second pass: three readers from before the waits. The marks of a fence
+    // before a carriage return, a run of ">>>" behind a marker, and a plan of such lines.
+    `${"`".repeat(long)}\r`, `- ${">>>".repeat(long)}`, Array(long / 2).fill("1. >>> x").join("\n"),
+    // Third pass: three more. A run of ">>>" with another blank than a space or a tab behind each,
+    // a long indent below many blank lines, and many lines of details below the first open step.
+    `- ${">>>\r".repeat(long)}`, `1. a\n${"\n".repeat(long / 2)}${" ".repeat(long / 2)}x`, `1. a\n${"   x\n".repeat(long / 2)}`];
+  // What the panel reads at each draw.
+  for (const text of lines) quick(text, () => { lint(text); waits(text); outline(text); repair(text); });
+  // lint looks each line up in the lines that hold a ">>>" behind the marker: a search of that
+  // list for each line took a time that grows with the square of their count.
+  quick(Array(long * 2).fill("1. >>> x").join("\n"), lint);
+  // The same for a step as text to paste, and for a step that is opened again: the DONE stamp was
+  // looked for from each blank of a long run of blanks.
+  for (const text of [`- a${" ".repeat(long)}b`, `- [x] a${" ".repeat(long)}b`, `- a${" ".repeat(long)}DONE${" ".repeat(long)}b`]) quick(text, () => { content(text, 0); toggle(text, 0, "2026-12-25"); });
+  // The stamp goes with the blanks before it, and a line without a stamp keeps the blanks at its end.
+  assert.equal(toggle("- [x] a   DONE 2026-12-01 (two findings)", 0, "2026-12-25"), "- [ ] a");
+  assert.equal(toggle("- [x] a DONE!  ", 0, "2026-12-25"), "- [ ] a");
+  assert.equal(toggle("- [x] mark it DONE in the tracker  ", 0, "2026-12-25"), "- [ ] mark it DONE in the tracker  ");
+  assert.equal(content("1. a DONE 2026-12-01 and DONE 2026-12-02", 0), "a");
+  // A run of ">>>" goes as each ">>>" went, one by one: also behind a box, and four ">" keep one.
+  assert.deepEqual(["- >>>>>> a", "- >>> [x] >>> a", "2. >>>   >>>\t>>> text", "- >>>> a", ">>> 2. >>> text"].map(repair), [">>> - a", "- [x] a", ">>> 2. text", ">>> - > a", ">>> 2. text"]);
+  // Only a space or a tab goes with its ">>>": a carriage return between the marks stays where it is.
+  assert.deepEqual(["- >>>\r>>> a", "- >>>\r[ ] >>>\ra", ">>> 2. >>>\ra"].map(repair), [">>> - \ra", ">>> - \r[ ] \ra", ">>> 2. \ra"]);
+  // A fence line of a file with CRLF line ends is a fence: its carriage return is no text behind the marks.
+  assert.deepEqual(parse("1. a\n```\r\n- [ ] b\r\n```\r\n2. c").map((r) => Boolean(r.code)), [false, true, true, true, false]);
+});
+
+test("a check that a person cannot read before the click never runs: it is too long, or it holds a character that is not printable ASCII", async () => {
+  const sign = (code) => String.fromCodePoint(code);
+  assert.equal(CHECK_MAX, 300);
+  assert.equal(unfit(`test -f ${"a".repeat(CHECK_MAX - 8)}`), null);
+  assert.equal(unfit(`test -f ${"a".repeat(CHECK_MAX - 7)}`), "is longer than 300 characters");
+  // Each character of ASCII that prints is good, from the blank to the tilde.
+  assert.equal(unfit(Array.from({ length: 95 }, (_, i) => sign(32 + i)).join("")), null);
+  const odd = "holds a character that is not printable ASCII";
+  // A tab, a carriage return, DEL, a soft hyphen, a zero-width space, a turn of the writing
+  // direction, a byte order mark, a tag character.
+  for (const code of [9, 13, 0x7f, 0xad, 0x200b, 0x202e, 0x2066, 0xfeff, 0xe0041]) assert.equal(unfit(`test -f a${sign(code)}b`), odd, code.toString(16));
+  // Review 2026-12-25, second pass: a blank that is not the plain one. The eyes read a comment
+  // behind "#", and sh reads one word, so the command behind the ";" would run.
+  assert.equal(unfit(`test -f ok${sign(0xa0)}#${sign(0xa0)}note; touch ran.txt`), odd);
+  for (const code of [0xa0, 0x34f, 0x1680, 0x2000, 0x2003, 0x200a, 0x202f, 0x205f, 0x3000]) assert.equal(unfit(`test -f a${sign(code)}b`), odd, code.toString(16));
+  // A list of the hidden characters is never complete (U+1D173 is one more), and a letter of
+  // another script can look like a Latin one (U+0456 looks like "i"). So each character that is
+  // not printable ASCII is refused, and shown as its code.
+  const look = `curl https://g${sign(0x456)}thub.com/x`;
+  assert.deepEqual([unfit(look), visible(look)], [odd, "curl https://g<U+0456>thub.com/x"]);
+  assert.equal(unfit(`test -f caf${sign(0xe9)}.txt`), odd, "a script that the check calls can name such a file");
+  assert.equal(visible(`a${sign(0xa0)}b${sign(0x1d173)}c${String.fromCharCode(0xd834)}`), "a<U+00A0>b<U+1D173>c<U+D834>", "one code for a character above U+FFFF, and one for half of one");
+  // Other words keep their letters: only a control character or a hidden character shows as its code.
+  assert.equal(unhidden(`Tom${sign(0xe1)}${sign(0x161)}${sign(0x1b)}[2J${sign(0x200b)}`), `Tom${sign(0xe1)}${sign(0x161)}<U+001B>[2J<U+200B>`);
+  // Each control character is one of them: U+0000 to U+001F, DEL, and U+0080 to U+009F (U+009B
+  // starts an escape sequence in a terminal that reads these).
+  for (let code = 0; code <= 0x9f; code++) {
+    if (code < 0x20 || code >= 0x7f) assert.equal(unhidden(`a${sign(code)}b`), `a<U+${code.toString(16).toUpperCase().padStart(4, "0")}>b`, code.toString(16));
+  }
+  const plan = `1. a (waiting for b)\n   Wait check: \`test -f a${sign(0x202e)}b\`\n2. c (waiting for d)\n   Wait check: \`${"x".repeat(301)}\``;
+  assert.deepEqual(waits(plan).map((w) => w.unfit), [odd, "is longer than 300 characters"]);
+  const faults = lint(plan);
+  assert.equal(faults.length, 2);
+  assert.match(faults[0], /^line 2: the wait check holds a character that is not printable ASCII: write one short command in printable ASCII characters/);
+  assert.match(faults[1], /^line 4: the wait check is longer than 300 characters: write one short command/);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "plan-unfit-")));
+  assert.deepEqual(await probe({ root }, `touch ran.txt; : ${"x".repeat(300)}`, { direct: true }), { over: false, text: "still waiting (not run: the check is longer than 300 characters)" });
+  for (const code of [0x200b, 0xe9]) {
+    assert.deepEqual(await probe({ root }, `touch ran.txt # ${sign(code)}`, { direct: true }), { over: false, text: `still waiting (not run: the check ${odd})` });
+  }
+  assert.throws(() => readFileSync(join(root, "ran.txt")), /ENOENT/);
+});
+
+test("the command of a wait check is read out of its code span, and a command with backticks stays whole", () => {
+  const check = (written) => waits(`1. a (waiting for b)\n   Wait check: ${written}`)[0].check;
+  assert.deepEqual(["`test -f a_b`", "test -f a_b", "``echo `date` ``", "`a` && `b`", "  `x`  ", "/usr/bin/false", "``a`b``", "`a``b`", "``x`", "`x"].map(check),
+    ["test -f a_b", "test -f a_b", "echo `date`", "`a` && `b`", "x", "/usr/bin/false", "a`b", "a``b", "``x`", "`x"]);
+  assert.equal(waits("1. a (waiting for b)\n   Wait check: /usr/bin/false")[0].hand, true);
+  assert.equal(waits("1. a (waiting for b)\n   Wait check: `false || true`")[0].hand, false);
+  // An empty code span holds no command; marks with no partner are a command as written.
+  for (const empty of ["``", "` `", "````"]) assert.equal(check(empty), null, empty);
+  assert.equal(check("```"), "```");
+  // Review 2026-12-25: marks that do not pair are a command as written. The reader before took a
+  // shorter pair out of them.
+  for (const odd of ["`````", "```x`", "`x```"]) assert.equal(check(odd), odd, odd);
+});
+
+test("a wait without a check, a check without a wait and a wait that is not at the end of the line are each reported with what to write", () => {
+  const one = (text) => { const found = lint(text); assert.equal(found.length, 1, `${text}: ${found.join(" | ")}`); return found[0]; };
+  assert.match(one("1. a\n2. Decide (waiting for the user)"), /^line 2: a step that waits needs the line "Wait check: <command>" in its details/);
+  assert.match(one("1. Decide\n   Wait check: `test -f x`"), /^line 2: "Wait check:" belongs to a step whose line ends with "\(waiting for <who or what>\)"/);
+  assert.match(one("1. Decide (waiting for the user).\n   Why: x"), /^line 1: write "\(waiting for <who or what>\)" at the end of the line of the step/);
+  // Review 2026-12-25: the words reach the end of the line and are no wait yet. The sentence said
+  // "write it at the end", which the author had done: now it says what is missing.
+  for (const line of ["1. Decide (waiting for )", "1. Go (waiting for the user :))", "1. Go (waiting for PR 61 (the fix)", "1. Ask (waiting for A) to confirm (see 12)"]) {
+    assert.match(one(line), /^line 1: end the line with "\(waiting for <who or what>\)": a name, and one "\)" for each "\(" in it$/, line);
+  }
+  assert.deepEqual(lint("1. Go (waiting for the user :))\n   Wait check: false").map((f) => f.slice(0, 7)), ["line 1:", "line 2:"], "its check has no wait to belong to");
+  assert.match(one("1. Decide (waiting for a)\n   Wait check: `x`\n   Wait check: `y`"), /^lines 2, 3: a step has one "Wait check:" line/);
+  assert.match(one("1. Decide (waiting for a)\n   Wait check:"), /^line 2: "Wait check:" needs a command/);
+  assert.match(one("Notes\nWait check: `x`"), /^line 2: "Wait check:" belongs in the details of a step that waits/);
+  // A check with a list marker is a sub-step: the step above it has no check then.
+  assert.deepEqual(lint("1. Decide (waiting for a)\n   - Wait check: `x`").map((f) => f.slice(0, 7)), ["line 1:", "line 2:"]);
+  // A note that quotes the words in a code span is no wait.
+  assert.deepEqual(lint("- Skip each step that says `(waiting for ...)` until that thing has happened."), []);
+  assert.equal(waits("- Skip each step that says `(waiting for ...)`").length, 0);
+  // A finished step is not judged, and neither are the lines below it.
+  assert.deepEqual(lint("1. Decide (waiting for a) DONE 2026-12-25.\n- [x] Go (waiting for b)\n- [x] Run\n  Wait check: `x`"), []);
+});
+
+test("setWait writes the words at the end of the line and the check as the first line of the details, and replaces a wait that is there", () => {
+  assert.equal(setWait("1. a\n>>> 2. Start the server\n   Why: the run needs it.\n3. c", 1, "the user", "curl -sf http://x/health"),
+    "1. a\n>>> 2. Start the server (waiting for the user)\n   Wait check: `curl -sf http://x/health`\n   Why: the run needs it.\n3. c");
+  // No details yet: the check goes under the text of the step. A box and an indent stay.
+  assert.equal(setWait("- [ ] a\n  - [ ] b\n- [ ] c", 1, "waiting for PR 61", "gh pr checks 61"), "- [ ] a\n  - [ ] b (waiting for PR 61)\n    Wait check: `gh pr checks 61`\n- [ ] c");
+  const first = "1. a (waiting for the user)\n     Why: x\n     Wait check: false\n2. b";
+  assert.equal(setWait(first, 0, "the CI run", "echo `date` | grep -q 2026"), "1. a (waiting for the CI run)\n     Wait check: ``echo `date` | grep -q 2026``\n     Why: x\n2. b");
+  assert.deepEqual(lint(setWait(first, 0, "the CI run", "echo `date` | grep -q 2026")), []);
+  assert.equal(waits(setWait("1. a", 0, "b", "`date`"))[0].check, "`date`", "a command that starts with a backtick comes back as it was given");
+  // Each older check line goes, wherever it stands in the details: a step has one check.
+  const old = "1. a (waiting for b)\n   Wait check: `x`\n   Why: y\n   Wait check: `z`\n2. c";
+  assert.equal(setWait(old, 0, "d", "true"), "1. a (waiting for d)\n   Wait check: `true`\n   Why: y\n2. c");
+  // The name and the command are one line each, and `false` gives a wait that a person ends.
+  assert.equal(setWait("1. a", 0, "the\n  user", "test -f a &&\n  test -f b"), "1. a (waiting for the user)\n   Wait check: `test -f a && test -f b`");
+  assert.equal(waits(setWait("1. a", 0, "the user", "false"))[0].hand, true);
+  // A name that would not be read back as the wait of the line is not written.
+  for (const who of ["the user)", "a) (b", "(the user"]) assert.equal(setWait("1. a", 0, who, "true"), "1. a", who);
+  assert.equal(setWait("1. a", 0, "B (the second one)", "true"), "1. a (waiting for B (the second one))\n   Wait check: `true`");
+  // Nothing to write: a finished step, no name, no command, a line that is no step.
+  for (const [text, i, who, command] of [["1. a DONE.", 0, "b", "true"], ["1. a", 0, " ", "true"], ["1. a", 0, "b", ""], ["note", 0, "b", "true"], ["- [x] a\n  - [ ] b", 1, "c", "true"]]) {
+    assert.equal(setWait(text, i, who, command), text);
+  }
+});
+
+test("endWait takes the words off the line and the check out of the details, and leaves the other details", () => {
+  assert.equal(endWait(WAITING, 1), WAITING.replace(" (waiting for the user)\n   Wait check: `curl -sf http://127.0.0.1:8002/health`", ""));
+  assert.equal(endWait("- [ ] a (waiting for b)\n  Wait check: `x`\n- [ ] c", 0), "- [ ] a\n- [ ] c");
+  assert.equal(endWait("1. a\n   Wait check: `x`\n   Why: y", 0), "1. a\n   Why: y", "a check that was left behind goes too");
+  assert.equal(endWait("1. a\n   Why: y", 0), "1. a\n   Why: y");
+  assert.equal(endWait("note", 0), "note");
+  assert.deepEqual(waits(endWait(WAITING, 4)).map((w) => w.label), ["2.", "4."]);
+  assert.equal(endWait("1. a (waiting for b)\n   Wait check: `x`\n   Why: y\n   Wait check: `z`\n2. c", 0), "1. a\n   Why: y\n2. c", "each check line goes");
+});
+
+test("a wait is over only when its check exits 0: each other result leaves the step waiting, with the reason", () => {
+  assert.deepEqual(verdict({ code: 0, stdout: "", stderr: "" }), { over: true, text: "the wait is over" });
+  assert.deepEqual(verdict({ code: 1, stdout: "", stderr: "" }), { over: false, text: "still waiting (exit 1)" });
+  assert.deepEqual(verdict({ code: 127, stdout: "", stderr: "sh: gh:\n command not found\n" }), { over: false, text: "still waiting (exit 127: sh: gh: command not found)" });
+  // No exit code: the command did not start, or it gave no answer in time.
+  assert.deepEqual(verdict(new Error("timed out")), { over: false, text: "still waiting (no result: timed out)" });
+  assert.deepEqual(verdict({ code: null, stdout: "", stderr: "" }), { over: false, text: "still waiting (no result)" });
+  assert.deepEqual(verdict(undefined), { over: false, text: "still waiting (no result)" });
+  assert.deepEqual(verdict("boom"), { over: false, text: "still waiting (no result: boom)" });
+  assert.equal(verdict({ code: 2, stderr: "x".repeat(400) }).text, `still waiting (exit 2: ${"x".repeat(160)})`, "a long answer is cut");
+  // What exec threw never ends a wait, whatever it holds.
+  assert.deepEqual(verdict({ code: 0, message: "killed" }, true), { over: false, text: "still waiting (no result: killed)" });
+  assert.deepEqual(verdict(Object.assign(new Error("spawnSync /bin/sh ETIMEDOUT"), { code: "ETIMEDOUT" }), true), { over: false, text: "still waiting (no result: spawnSync /bin/sh ETIMEDOUT)" });
+  assert.equal(WAIT_MS, 30000);
+  // Review 2026-12-25, second pass: what the command wrote goes to a terminal with `plan.mjs waits`.
+  // A sign that moves the cursor there, or that hides text, shows as its code.
+  const esc = String.fromCharCode(0x1b), zero = String.fromCharCode(0x200b);
+  assert.equal(verdict({ code: 1, stderr: `${esc}[2Ano${zero} file` }).text, "still waiting (exit 1: <U+001B>[2Ano<U+200B> file)");
+  assert.equal(verdict(new Error(`gone${esc}c`), true).text, "still waiting (no result: gone<U+001B>c)");
+});
+
+test("a wait check runs in the root of the checkout; through the sandbox launcher it starts where no repo is", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "plan-wait-")));
+  assert.equal((await probe({ root }, "test -f here.txt", { direct: true })).over, false);
+  writeFileSync(join(root, "here.txt"), "");
+  RAN.length = 0;
+  assert.deepEqual(await probe({ root }, "test -f here.txt", { direct: true }), { over: true, text: "the wait is over" });
+  assert.deepEqual(RAN.map((r) => [r.cmd, r.cwd, r.timeout]), [["/bin/sh", root, WAIT_MS]], "the check gets 30 seconds");
+  assert.match((await probe({ root }, "no-such-program-of-the-plan", { direct: true })).text, /^still waiting \(exit 127: /);
+  assert.equal((await probe({ root: join(root, "gone") }, "true", { direct: true })).over, false, "a folder that is gone leaves the step waiting");
+  // A stand-in for run-agent: it notes where it starts and what git may read, then runs its words.
+  const launcher = join(root, "launcher"), log = join(root, "log");
+  writeFileSync(launcher, `#!/bin/sh\nprintf '%s|%s' "$PWD" "$GIT_DIR" > '${log}'\nexec "$@"\n`, { mode: 0o755 });
+  RAN.length = 0;
+  assert.equal((await probe({ root }, 'test -f here.txt && test -z "$GIT_DIR"', { through: launcher })).over, true, "the check itself runs in the checkout, with git as usual");
+  assert.match(readFileSync(log, "utf8"), /^(?:\/private)?\/var\/empty\|\/dev\/null$/);
+  assert.deepEqual(RAN.map((r) => [r.cmd, r.args[1], r.cwd, r.timeout]), [["/usr/bin/env", launcher, "/var/empty", WAIT_MS]]);
+  assert.equal((await probe({ root }, "true", { through: join(root, "no-launcher") })).over, false, "no launcher: the check does not run outside the sandbox");
+  // The caller says where the check runs. With no word of it, nothing runs.
+  RAN.length = 0;
+  for (const how of [undefined, {}, { through: null }, { through: "", direct: false }]) {
+    assert.deepEqual(await probe({ root }, "touch ran.txt", how), { over: false, text: "still waiting (not run: no sandbox launcher was named)" });
+  }
+  // Review 2026-12-25, second pass: env reads a word with "=" as a variable. A launcher with such
+  // a path would be skipped, and the check would run with no sandbox. Such a path runs nothing.
+  const odd = join(root, "a=b");
+  mkdirSync(odd);
+  writeFileSync(join(odd, "launcher"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  for (const through of [join(odd, "launcher"), "bin/run-agent", "./launcher"]) {
+    assert.deepEqual(await probe({ root }, "touch ran.txt", { through }), { over: false, text: "still waiting (not run: the path of the sandbox launcher cannot be used)" }, through);
+  }
+  assert.equal(RAN.length, 0);
+  assert.throws(() => readFileSync(join(root, "ran.txt")), /ENOENT/);
+  // A stand-in for exec that throws at once, as a host without the program would: still waiting.
+  const real = globalThis.__herdr.exec;
+  globalThis.__herdr.exec = () => { throw new Error("no such program"); };
+  try { assert.deepEqual(await probe({ root }, "true", { direct: true }), { over: false, text: "still waiting (no result: no such program)" }); }
+  finally { globalThis.__herdr.exec = real; }
+});
+
+// Review 2026-12-25, second pass: a check that started from a shell with a terminal kept it as
+// its controlling terminal, so `/dev/tty` was the terminal of the person for a check.
+test("a wait check does not run in a process that has a controlling terminal", { skip: process.platform !== "darwin" && "script of macOS makes the terminal of this test" }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "plan-tty-")));
+  RAN.length = 0;
+  assert.deepEqual(await probe({ root }, "touch ran.txt", { direct: true }), { over: true, text: "the wait is over" }, "with no terminal the check runs");
+  // The same command again in a terminal of its own, which script makes: no real terminal is used.
+  // script reads no key: its input is the null device (it refuses the socket that node gives).
+  const [{ cmd, args }] = RAN;
+  const r = spawnSync("/usr/bin/script", ["-q", "/dev/null", cmd, ...args.slice(0, -1), "touch in-terminal.txt"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.equal(r.status, 126, r.stdout + r.stderr);
+  assert.match(r.stdout, /not run: this command has a terminal, and a check must not get one/);
+  assert.throws(() => readFileSync(join(root, "in-terminal.txt")), /ENOENT/, "the check did not run");
+});
+
+// Review 2026-12-25: the check got the whole environment of its caller, and the launcher of the
+// agents puts their login tokens there. A check is text that an agent wrote.
+test("a wait check gets a clean environment: where things are and how text is written, and no token of its caller", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "plan-env-")));
+  const launcher = join(root, "launcher");
+  writeFileSync(launcher, '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  const names = ["CLAUDE_CODE_OAUTH_TOKEN", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GIT_CONFIG_COUNT", "HERDR_SOCKET_PATH", "GIT_SSH_COMMAND", "GH_CONFIG_DIR", "LC_ALL", "TZ"];
+  const before = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  // A value with blanks, both quotes, a dollar and a backslash comes through as it is.
+  const odd = `ssh -i '/a b/key' -o "X=y  z" $HOME \\ \`id\` ; true`;
+  Object.assign(process.env, { CLAUDE_CODE_OAUTH_TOKEN: "t1", COPILOT_GITHUB_TOKEN: "t2", GH_TOKEN: "t3", GIT_CONFIG_COUNT: "1", HERDR_SOCKET_PATH: "/s", GIT_SSH_COMMAND: odd, GH_CONFIG_DIR: "/gh agent" });
+  delete process.env.LC_ALL;
+  delete process.env.TZ;
+  writeFileSync(join(root, "ssh.txt"), odd);
+  const see = 'env > env.txt; test "$GIT_SSH_COMMAND" = "$(cat ssh.txt)" && test "$GH_CONFIG_DIR" = "/gh agent" && test "$PWD" = "$(pwd -P)" && test -n "$HOME" && test -n "$PATH"';
+  try {
+    for (const how of [{ direct: true }, { through: launcher }]) {
+      assert.deepEqual(await probe({ root }, see, how), { over: true, text: "the wait is over" }, JSON.stringify(how));
+      const got = readFileSync(join(root, "env.txt"), "utf8").split("\n").map((l) => l.split("=")[0]);
+      for (const gone of ["CLAUDE_CODE_OAUTH_TOKEN", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GIT_CONFIG_COUNT", "GIT_DIR"]) assert.ok(!got.includes(gone), `${gone} reached the check`);
+      // A name that the caller did not have is not made up.
+      for (const none of ["LC_ALL", "TZ"]) assert.ok(!got.includes(none), `${none} was made up`);
+      for (const kept of ["HOME", "PATH", "GIT_SSH_COMMAND", "GH_CONFIG_DIR", "HERDR_SOCKET_PATH"]) assert.ok(got.includes(kept), `${kept} is missing`);
+    }
+  } finally {
+    for (const [n, v] of Object.entries(before)) { if (v === undefined) delete process.env[n]; else process.env[n] = v; }
+  }
 });
 
 function planCli(body) {

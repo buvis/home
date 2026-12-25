@@ -34,6 +34,22 @@ The header says "Plan" in a project, else "Notes".
 - **No sandbox** is a switch in the picker (`s`). It is off each time you open it.
 - A finished step has no play icon. A tab note has none.
 
+## Steps that wait
+
+A step can wait for a person, another session, a job or a date. The plan file holds two parts: `(waiting for <who or what>)` at the end of the step line, and a line `Wait check: <command>` in the details.
+
+- A waiting step shows a **clock line**: who or what it waits for, and the command below it.
+- Click **Check** to run the command. The line shows the result and the time: "The wait is over" or "Still waiting", with the reason.
+- The command runs only on your click. It runs in the agent sandbox, not with your own rights, and no login token is in its environment. An agent wrote the command: read it before you click.
+- A command gets no **Check** if it is longer than 300 characters, or if it holds a character that is not printable ASCII (a tab, a hidden character, a letter with an accent). The line says why, and shows such a character as its code, for example `<U+200B>`. Such a command never runs.
+- Herdr does not run a check in a process that has a controlling terminal. If the result is "not run: this command has a terminal", Herdr itself was started in a terminal: start Herdr from the Dock.
+- "Ends by hand" means that no command can check the wait. The file has `Wait check: false`.
+- Click **End wait** when the wait is over. The step loses both parts and stays open.
+- **N steps wait** in the header counts them. Hover to read the list. It also counts a sub-step that waits: its wait is in the details of its step.
+- A waiting step without a `Wait check:` line is a format problem. **Ask agent** asks the agent to add it.
+- To make a step wait yourself, open the pencil. Add `(waiting for ...)` at the end of the title and `Wait check: <command>` in the details.
+- A plan on another machine shows the wait. It has no **Check** and no **End wait**.
+
 ## Edit a step
 
 - Change the title and the details.
@@ -63,6 +79,8 @@ Agents and you can use `node ~/.config/herdr-app/bin/plan.mjs`:
 - `done [N]`: mark a step done.
 - `point N`: set the current step.
 - `add "text" [--before N]`: add a step.
+- `wait N "who or what" --check "command"`: make a step wait. `wait N --end` ends the wait.
+- `waits`: run the check of each waiting step and print the results. In your own shell it sends each check through `~/bin/run-agent`, so the check runs in the agent sandbox there too.
 - `check` and `fix`: test and repair the format.
 
 It does not create a plan.
@@ -76,5 +94,6 @@ A completion notification includes the current step. Settings, Look, Plan remind
 - Notes icon: open the plan.
 - Box: done. Number: current. Pencil: edit.
 - Play icon: run the step in a new agent session.
+- Clock line: the step waits. **Check** runs its command. **End wait** removes the wait.
 - Add a step: type, then `Enter`.
 - One step per line, at most 100 characters.

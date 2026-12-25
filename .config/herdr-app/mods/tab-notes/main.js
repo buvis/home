@@ -5,9 +5,9 @@
 // failed first read never wipes a machine's notes).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
+import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved } from "./plan.js";
+import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible } from "./plan.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -21,6 +21,11 @@ const tidy = (text) => (text.trim() ? `${text.trimEnd()}\n` : "");
 function today() {
   const d = new Date(), two = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+// The time of a wait check: 13:42, with its date before it when that is not today. `at`: ms.
+function stamp(at) {
+  const d = new Date(at), two = (n) => String(n).padStart(2, "0"), day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  return `${day === today() ? "" : `${day} `}${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 // The shown tab and the live folder of its focused terminal (a mod pane has none: the tab's first terminal).
@@ -82,7 +87,7 @@ function argvOf(agent) {
 
 const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
 const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
-const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play");
+const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play"), CLOCK = shipped("clock");
 const ring = (t) => svg(shipped("spinner")).size(12).flex_none().text_color(t.working).spin(900);
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
@@ -120,6 +125,7 @@ export default class Notes extends View {
     this.draft = null;        // { line, input, body? }: the one line the person edits, a step with its details
     this.open = new Set();    // the steps that show their details, by their key from folds()
     this.copied = null;       // the row whose text went to the clipboard a moment ago
+    this.checked = new Map(); // a wait (file, step, command) -> what its check said, or { busy } while it runs
     this.adder = InputState.new({ placeholder: "Add a step" });
     this.adder.on("submit", (_e, cx) => this.append(cx));
     this.info = null;         // state() of a plan
@@ -475,6 +481,54 @@ export default class Notes extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
   }
 
+  // The Check button of a step that waits: its command runs once, and the row shows what it says.
+  // An agent wrote the command and the app runs outside the sandbox of the agents, so the command
+  // runs through run-agent, the sandbox launcher. Without the launcher it does not run at all.
+  // The panel runs a check on a click only, never on its own. `at`: the plan that the button was
+  // drawn for; its check runs in its own checkout, or not at all.
+  check(at, id, command, cx) {
+    // Not loaded: the panel goes to another plan, and the rows of the plan before it are still drawn.
+    if (!this.loaded || place(this.at) !== place(at)) return;
+    const plan = at.plan;
+    if (!plan || plan.on || this.checked.get(id)?.busy) return;
+    // This run of the check. End wait takes the entry away, also while the command runs: a result
+    // that comes after that is not kept.
+    const mine = { busy: true };
+    this.checked.set(id, mine);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let seen;
+      try { seen = await probe(plan, command, { through: `${home()}/bin/run-agent` }); } catch (e) { seen = verdict(e, true); }
+      if (this.checked.get(id) !== mine) return;
+      this.checked.set(id, { ...seen, at: Date.now() });
+      cx.notify();
+    });
+  }
+
+  // The End wait button of a step: the words of the wait leave its line, and the check leaves its
+  // details. That takes lines away above the rows below, so an open edit of another row goes up
+  // with its row. `at` and `r`: what the button was drawn for.
+  unwait(at, r, id, cx) {
+    if (!this.loaded || place(this.at) !== place(at) || this.text === null) return;
+    // The plan changed since the draw: the line is another one now. The next draw has the right button.
+    const me = parse(this.text)[r.line];
+    if (me?.text !== r.text) return;
+    const base = this.text, next = endWait(base, r.line);
+    if (this.draft) {
+      // Each line below a check line moves up by one. The count is exact where a search by text
+      // is not: a row can read like another row now. The line of the edit must be as it was.
+      const gone = me.checks ?? [], from = this.draft.line, to = from - gone.filter((j) => j < from).length;
+      if (from === r.line || gone.includes(from) || base.split("\n")[from] !== next.split("\n")[to]) this.rescue("the plan changed");
+      else this.draft.line = to;
+    }
+    // The fold of the step follows its new text, and what its check said goes with the wait.
+    const fold = folds(base, "notes-row").get(r.line), after = folds(next, "notes-row").get(r.line);
+    if (this.open.delete(fold) && after) this.open.add(after);
+    this.checked.delete(id);
+    // An agent changed the file meanwhile: the wait ends on its text, if the step is as it was there.
+    this.change("Ending the wait", next, cx, (fresh) => { const j = follow(base, r.line, fresh); return j < 0 ? null : endWait(fresh, j); });
+  }
+
   // The play icon of a step: a new session of an agent works on the step. The agents are listed
   // at the click (Herdr keeps that check for a minute), and `listing` drops a second click until
   // then. The popup is mods/roster, which a Runway card, an issue and a pull request open too. It
@@ -524,6 +578,10 @@ export default class Notes extends View {
       parts.push(chip("not committed", t.blocked));
       if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.blocked, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
     }
+    // The steps that wait, also those that are out of view or inside the details of a step.
+    const held = this.text ? waits(this.text) : [];
+    if (held.length) parts.push(div().id("notes-waits").flex_none().px(5).py(1).rounded(4).bg(tint(t.blocked, "1a")).text_color(t.blocked)
+      .tooltip(held.map((w) => `${w.label} ${w.title}: waiting for ${w.who}`).join("\n")).child(`${held.length} ${held.length === 1 ? "step waits" : "steps wait"}`));
     if (this.old && local) {
       parts.push(chip("this tab has an old note", t.muted));
       if (free) parts.push(button("notes-move", "Move into plan", t.accent, "Add the tab's note to the end of the plan, then delete the note", (cx) => this.move(cx)));
@@ -553,6 +611,29 @@ export default class Notes extends View {
           (cx) => this.settle(cx, "Deleting", (text, line) => remove(text, line)))));
   }
 
+  // The wait of a step, below its text: a clock, who or what the step waits for, the command that
+  // tells if the wait is over, and what that command said at the last click. `can`: the plan is
+  // on this machine and the person can change it, so the wait can be checked and ended here.
+  // A check that a person cannot read before the click (`unfit`) gets no button: it never runs.
+  waiting(r, key, t, can) {
+    const at = this.at, { who, check, hand, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
+    const busy = Boolean(seen?.busy), said = seen && !busy, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
+    const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
+      : hand ? "Ends by hand: no command can check it." : unfit ? `This check does not run: it ${unfit}.`
+      : check ? null : 'No "Wait check:" line: no command checks this wait.';
+    return v_flex().ml(16).mt(3).gap(2).text_size(11)
+      .child(h_flex().gap(6).items_center()
+        .child(svg(CLOCK).size(12).flex_none().text_color(c))
+        .child(div().id(`${key}-wait`).flex_1().min_w(0).text_color(c).child(`Waiting for ${who}`))
+        .when(busy, (e) => e.child(ring(t)))
+        .when(can && Boolean(check) && !hand && !unfit && !busy, (e) => e.child(button(`${key}-check`, "Check", t.blocked, "Run the wait check now, in the agent sandbox",
+          (cx) => this.check(at, id, check, cx))))
+        .when(can, (e) => e.child(button(`${key}-end`, "End wait", seen?.over ? t.done : t.muted, "The wait is over: take it off the step",
+          (cx) => this.unwait(at, r, id, cx)))))
+      .when(Boolean(check) && !hand, (e) => e.child(div().id(`${key}-cmd`).text_color(t.dim).when(typeof mono === "string" && Boolean(mono), (e) => e.font_family(mono)).child(visible(check))))
+      .when(Boolean(says), (e) => e.child(div().text_color(said ? c : t.dim).child(says)));
+  }
+
   // The plan as rows. A step has a box to tick and its number in the list; the arrow and the
   // accent mark the current step, and finished steps fade. The details of a step (the lines
   // below it) stay folded until its icon is clicked. `can`: the person can change the rows.
@@ -562,6 +643,8 @@ export default class Notes extends View {
       if (r.blank) return div().h(6).flex_none();
       const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i, fold = keys.get(i);
       const open = Boolean(r.details) && this.open.has(fold), copied = this.copied === key;
+      // A step of a plan that waits: the words of the wait leave its text and get a line of their own.
+      const wait = runs && !edited ? r.wait : null;
       return v_flex().flex_none().pl(5 + r.indent * 6).pr(8).py(3)
         .border_l(3).border_color(r.current ? t.accent : "#00000000")
         .when(Boolean(r.current), (e) => e.bg(tint(t.accent, "1f")))
@@ -579,7 +662,7 @@ export default class Notes extends View {
                 .on_click((_e, cx) => this.change("Moving the pointer", point(this.text, i), cx)))))
           .child(edited ? this.editing(r, t)
             : r.head ? div().flex_1().min_w(0).font_semibold().text_color(t.accent).child(r.text)
-            : TextView.markdown(key, literal(r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
+            : TextView.markdown(key, literal(wait ? wait.title : r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
           // The order is the person's (2026-12-24): "let play be the last icon and edit the first one".
           .when(!edited, (e) => e
             .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
@@ -591,6 +674,7 @@ export default class Notes extends View {
             // A row of a plan that cannot run keeps the place of the play icon empty: its icons stay under those of an open step.
             .when(runs, (e) => e.child(r.step && !r.done ? glyph(`${key}-run`, PLAY, t.dim, "Run this step in a new agent session",
               (cx) => this.launch(r, content(text, i), cx)) : div().flex_none().w(18).h(18)))))
+        .when(Boolean(wait), (e) => e.child(this.waiting(r, key, t, can)))
         // A pointer on a sub-step is shown by the arrow of its step.
         .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
           .child(TextView.markdown(`${key}-d`, unpointed(r.details)).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));

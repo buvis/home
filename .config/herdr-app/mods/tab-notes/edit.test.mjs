@@ -50,10 +50,11 @@ const kitField = (options = {}) => {
 };
 
 const scrolled = [];
-// `on` (another machine) is ignored: the fake machine has the same folders as this one.
+// `on` (another machine) is ignored: the fake machine has the same folders as this one. A command
+// has no terminal, as in the app: a wait check refuses the terminal of a person who runs these tests.
 const exec = async (cmd, args, { cwd } = {}) => {
   await stage.exec?.(cmd, args);
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...stage.env } });
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...stage.env }, detached: true });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
@@ -72,7 +73,7 @@ globalThis.__herdr = {
     writeFileSync(path, text);
   },
   notify: (alert) => { alerts.push(alert); },
-  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), appHome: () => world.home, focused: () => null, window: () => null,
+  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), appHome: () => world.home, home: () => world.user, focused: () => null, window: () => null,
   spaces: () => world.spaces, machines: () => world.machines, panes: () => [], agents: () => [], knownAgents: async () => [], openOverlay: () => null,
 };
 const hooks = installHost({ kit: {
@@ -85,7 +86,7 @@ const { default: Notes } = await import("./main.js");
 const { locate, remove } = await import("./plan.js");
 hooks.deregister();
 
-beforeEach(() => { alerts = []; editors = []; stage = {}; remote = new Map(); drawn = null; world = { home: "/nowhere", spaces: [], machines: [] }; });
+beforeEach(() => { alerts = []; editors = []; stage = {}; remote = new Map(); drawn = null; world = { home: "/nowhere", user: "/nowhere", spaces: [], machines: [] }; });
 
 // A view on the plan of a scratch repo, with the person's text in the editor (save.test.mjs).
 async function editing(typed, onDisk) {
@@ -501,6 +502,194 @@ test("the list goes to the current step of a plan on another machine, also when 
   view.resolve({ tab: { id: "vps/tab9", name: "9" }, cwd: root, branch: "master", on: "vps" }, cx);
   await settle();
   assert.deepEqual(scrolled, [1]);
+});
+
+// The person, 2026-12-25: a step that waits holds a command that tells if the wait still holds.
+// An agent writes that command, and the app runs outside the sandbox of the agents.
+test("Check runs the wait check through the sandbox launcher and shows what it says, and without the launcher the command does not run", async () => {
+  const { view, cx, settle, root, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`\n2. Next\n");
+  const said = () => draw(view, cx).words.filter((w) => /Checked at \d\d:\d\d\.$/.test(w));
+  assert.deepEqual([draw(view, cx).markdown.get("notes-row-0"), drawn.words.includes("Waiting for the build"), drawn.words.includes("touch ran.txt && test -f built.txt")], ["Go", true, true]);
+  click(view, cx, "notes-row-0-check");
+  await settle();
+  assert.deepEqual([existsSync(join(root, "ran.txt")), said().length, /^Still waiting \(exit 127: /.test(said()[0])], [false, 1, true], `no launcher in this home: ${said()}`);
+
+  // A stand-in for run-agent: it notes the folder it starts in and what git may read there.
+  const user = realpathSync(mkdtempSync(join(tmpdir(), "notes-user-")));
+  mkdirSync(join(user, "bin"));
+  writeFileSync(join(user, "bin/run-agent"), `#!/bin/sh\nprintf '%s|%s' "$PWD" "$GIT_DIR" > '${join(user, "started")}'\nexec "$@"\n`, { mode: 0o755 });
+  world.user = user;
+  click(view, cx, "notes-row-0-check");
+  await settle();
+  assert.deepEqual([existsSync(join(root, "ran.txt")), said().length, /^Still waiting \(exit 1\)\. Checked at/.test(said()[0])], [true, 1, true], `the command ran in the checkout: ${said()}`);
+  assert.match(read(join(user, "started")), /^(?:\/private)?\/var\/empty\|\/dev\/null$/, "the launcher starts where no repo is");
+  writeFileSync(join(root, "built.txt"), "");
+  click(view, cx, "notes-row-0-check");
+  await settle();
+  assert.match(said()[0], /^The wait is over\. Checked at \d\d:\d\d\.$/);
+  assert.equal(read(plan.file), "1. Go (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`\n2. Next\n", "a check changes nothing in the plan");
+  assert.deepEqual(alerts, []);
+});
+
+test("End wait takes the wait off the step and commits the plan, and the other details stay", async () => {
+  const { view, cx, settle, git, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n   Why: a decision.\n2. Next\n");
+  assert.ok(draw(view, cx).words.includes("Ends by hand: no command can check it."));
+  assert.equal(drawn.clicks.has("notes-row-0-check"), false, "a wait by hand has no command to run");
+  click(view, cx, "notes-row-0-end");
+  await settle();
+  assert.deepEqual([read(plan.file), git("status", "--porcelain").trim(), alerts], ["1. Go\n   Why: a decision.\n2. Next\n", "", []]);
+  assert.equal(draw(view, cx).words.some((w) => w.startsWith("Waiting for")), false);
+});
+
+// A stand-in for run-agent in a home of its own: each start adds a line to `runs`.
+function launcher() {
+  const user = realpathSync(mkdtempSync(join(tmpdir(), "notes-user-"))), runs = join(user, "runs");
+  mkdirSync(join(user, "bin"));
+  writeFileSync(join(user, "bin/run-agent"), `#!/bin/sh\necho run >> '${runs}'\nexec "$@"\n`, { mode: 0o755 });
+  world.user = user;
+  return () => (read(runs) ?? "").split("\n").filter(Boolean).length;
+}
+
+// Review 2026-12-25: End wait takes the check line out of the plan, and the open edit of a step
+// below kept its old line number. Its text went onto the line after it, over another step.
+test("End wait on one step keeps the open edit of another step on its step", async () => {
+  const { view, cx, settle, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n2. Sign\n3. Ship\n");
+  click(view, cx, "notes-row-2-pen");
+  view.draft.input.type("Sign the contract", cx);
+  click(view, cx, "notes-row-0-end");
+  await settle();
+  assert.equal(view.draft?.line, 1, "the edit follows its step");
+  view.settle(cx);
+  await settle();
+  assert.deepEqual([read(plan.file), alerts], ["1. Go\n2. Sign the contract\n3. Ship\n", []]);
+});
+
+// Review 2026-12-25, second pass: the edit of another row was looked for by its text. A row with
+// an equal row after the change, and a note with the step that waits below it, were not found:
+// the edit closed. The lines that End wait takes away are known, so the edit moves up by them.
+test("End wait keeps the open edit of a row that gets a twin, and of a note above the step that waits", async () => {
+  const twin = await showing("- [ ] Review (waiting for the user)\n  Wait check: false\n- [ ] Review\n- [ ] Ship\n");
+  click(twin.view, twin.cx, "notes-row-2-pen");
+  twin.view.draft.input.type("Review the contract", twin.cx);
+  click(twin.view, twin.cx, "notes-row-0-end");
+  await twin.settle();
+  assert.equal(twin.view.draft?.line, 1, "the edit follows its step, also when the step above reads the same now");
+  twin.view.settle(twin.cx);
+  await twin.settle();
+  assert.deepEqual([read(twin.plan.file), alerts], ["- [ ] Review\n- [ ] Review the contract\n- [ ] Ship\n", []]);
+
+  const note = await showing("Phase 2\n  1. Go (waiting for the user)\n     Wait check: false\n  2. Next\n");
+  click(note.view, note.cx, "notes-row-0-pen");
+  note.view.draft.input.type("Phase two", note.cx);
+  click(note.view, note.cx, "notes-row-1-end");
+  await note.settle();
+  assert.equal(note.view.draft?.line, 0, "the note is above the lines that went");
+  note.view.settle(note.cx);
+  await note.settle();
+  assert.deepEqual([read(note.plan.file), alerts], ["Phase two\n  1. Go\n  2. Next\n", []]);
+});
+
+// Review 2026-12-25, second pass: End wait while the check still ran. Its result came later and
+// was kept, for a wait that the step no longer had.
+test("a check that ends after End wait leaves no result behind", async () => {
+  const { view, cx, settle, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `true`\n2. Next\n");
+  const runs = launcher();
+  click(view, cx, "notes-row-0-check");
+  assert.deepEqual([...view.checked.values()], [{ busy: true }], "the check runs still");
+  click(view, cx, "notes-row-0-end");
+  await settle();
+  assert.deepEqual([runs(), read(plan.file), view.checked.size, alerts], [1, "1. Go\n2. Next\n", 0, []]);
+});
+
+test("End wait keeps the details of its step open, and forgets what the check of the wait said", async () => {
+  const { view, cx, settle, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `test -f built.txt`\n   Why: a decision.\n2. Next\n");
+  const runs = launcher();
+  click(view, cx, "notes-row-0-more");
+  assert.ok(draw(view, cx).markdown.has("notes-row-0-d"));
+  click(view, cx, "notes-row-0-check");
+  await settle();
+  assert.deepEqual([runs(), view.checked.size], [1, 1]);
+  click(view, cx, "notes-row-0-end");
+  await settle();
+  assert.deepEqual([read(plan.file), view.checked.size, alerts], ["1. Go\n   Why: a decision.\n2. Next\n", 0, []]);
+  assert.equal(draw(view, cx).markdown.get("notes-row-0-d"), "Why: a decision.", "the details stay open under the new text of the step");
+});
+
+test("End wait also ends the wait in a plan that an agent wrote meanwhile, and leaves a step that the agent changed", async () => {
+  const before = "1. Go (waiting for the user)\n   Wait check: false\n2. Next\n";
+  const { view, cx, settle, plan } = await showing(before);
+  writeFileSync(plan.file, `0. First\n${before}`);
+  click(view, cx, "notes-row-0-end");
+  await settle();
+  assert.deepEqual([read(plan.file), alerts], ["0. First\n1. Go\n2. Next\n", []]);
+  // The agent ended the wait itself and wrote another one: the click of the person changes nothing there.
+  const other = await showing(before), newer = "1. Go (waiting for the build)\n   Wait check: `test -f b`\n2. Next\n";
+  writeFileSync(other.plan.file, newer);
+  click(other.view, other.cx, "notes-row-0-end");
+  await other.settle();
+  assert.deepEqual([read(other.plan.file), other.view.text, alerts.map((a) => a.title)], [newer, newer, ["Ending the wait: failed"]]);
+});
+
+// Review 2026-12-25: a click on Check could land while the panel went to another project, and a
+// second press came before the first one was drawn. A check runs once, for the plan it was drawn for.
+test("a check runs once for each press of a drawn button, never for another plan, and never without a click", async () => {
+  const { view, cx, settle, root, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `touch ran.txt`\n2. Next\n");
+  const runs = launcher();
+  // Reading and drawing run nothing.
+  await view.load(cx);
+  draw(view, cx);
+  draw(view, cx);
+  await settle();
+  assert.deepEqual([runs(), existsSync(join(root, "ran.txt")), view.checked.size], [0, false, 0]);
+  // Two presses of the button of one draw: one run.
+  const press = draw(view, cx).clicks.get("notes-row-0-check");
+  press(null, cx);
+  press(null, cx);
+  await settle();
+  assert.deepEqual([runs(), existsSync(join(root, "ran.txt"))], [1, true]);
+  // The panel shows another plan by now, or reads it still: the button of the plan before runs nothing.
+  const at = view.at;
+  view.at = { ...at, file: `${plan.file}.other`, plan: { ...plan, file: `${plan.file}.other` } };
+  press(null, cx);
+  Object.assign(view, { at, loaded: false });
+  press(null, cx);
+  // A plan on another machine has no button, and its check never runs here.
+  Object.assign(view, { at: { ...at, plan: { ...plan, on: "vps" } }, loaded: true });
+  assert.equal(draw(view, cx).clicks.has("notes-row-0-check"), false);
+  view.check(view.at, "id", "touch ran.txt", cx);
+  await settle();
+  assert.deepEqual([runs(), alerts], [1, []]);
+});
+
+test("a wait check that cannot be asked leaves the step waiting and says why", async () => {
+  const { view, cx, settle } = await showing("1. Go (waiting for the build)\n   Wait check: `true`\n");
+  const real = globalThis.__herdr.home;
+  globalThis.__herdr.home = () => { throw new Error("no home folder"); };
+  try {
+    click(view, cx, "notes-row-0-check");
+    await settle();
+  } finally { globalThis.__herdr.home = real; }
+  assert.deepEqual(draw(view, cx).words.filter((w) => w.includes("Checked at")).map((w) => w.replace(/ at .*$/, "")), ["Still waiting (no result: no home folder). Checked"]);
+  // A result of another day shows its date.
+  const [id] = view.checked.keys();
+  view.checked.set(id, { over: false, text: "still waiting (exit 1)", at: new Date(2026, 0, 2, 3, 4).getTime() });
+  assert.ok(draw(view, cx).words.includes("Still waiting (exit 1). Checked at 2026-01-02 03:04."), drawn.words.join(" | "));
+});
+
+test("a step in its edit shows its whole line in the field, and no wait line under it", async () => {
+  const { view, cx } = await showing("1. Go (waiting for the build)\n   Wait check: `true`\n2. Next\n");
+  click(view, cx, "notes-row-0-pen");
+  const now = draw(view, cx);
+  assert.deepEqual([view.draft.input.text, now.words.some((w) => w.startsWith("Waiting for")), now.clicks.has("notes-row-0-check"), now.clicks.has("notes-row-0-end")],
+    ["Go (waiting for the build)", false, false, false]);
+});
+
+test("a check that a person cannot read has no Check button: the row says why, and shows the hidden character", async () => {
+  const { view, cx } = await showing("1. Go (waiting for x)\n   Wait check: `test -f a\u200bb`\n2. Next (waiting for y)\n   Wait check: `" + "x".repeat(301) + "`\n");
+  const now = draw(view, cx);
+  assert.deepEqual(["notes-row-0-check", "notes-row-0-end", "notes-row-2-check", "notes-row-2-end"].filter((id) => now.clicks.has(id)), ["notes-row-0-end", "notes-row-2-end"]);
+  for (const words of ["This check does not run: it holds a character that is not printable ASCII.", "test -f a<U+200B>b",
+    "This check does not run: it is longer than 300 characters.", `${"x".repeat(300)} ...`]) assert.ok(now.words.includes(words), words);
 });
 
 // The person, 2026-12-13: a list of spaces that is empty for a moment must not delete each tab note.

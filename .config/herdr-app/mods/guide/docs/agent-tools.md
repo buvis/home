@@ -139,7 +139,7 @@ To start something new, the Herdr window must be open on this computer. The list
 
 Press the right arrow on an agent or a project, then select a panel. Enter opens a row, Esc goes one step back.
 
-- **Plan**: the steps of the worktree plan, at the current step. On a step, Tab marks it done or opens it again. The right arrow runs it with an agent that you select. Enter opens the step. There you can edit its text, move it, delete it, make it the current step, or add a step before it. Enter on a line of the details changes that line. Each change is committed, as in the panel here.
+- **Plan**: the steps of the worktree plan, at the current step. On a step, Tab marks it done or opens it again. The right arrow runs it with an agent that you select. Enter opens the step. There you can edit its text, move it, delete it, make it the current step, or add a step before it. Enter on a line of the details changes that line. A step that waits says what it waits for. The row `Check the wait:` shows its command: Enter runs the command in the agent sandbox and shows the result. `End the wait` removes the wait. The plan shows how many steps wait. Each change is committed, as in the panel here.
 - **Runway**: the PRDs, specs and ideas of the project. Enter shows the text and the ways to start it. A parked PRD can go back to the backlog.
 - **Ship**: the pull request of the branch, its checks and review threads. You can merge it, ask an agent to create it, and remove a merged worktree. The merge and the removal each have a second screen.
 

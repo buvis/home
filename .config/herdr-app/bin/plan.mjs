@@ -5,9 +5,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { route } from "./sandbox.mjs";
 
-const exec = async (cmd, args, { cwd } = {}) => {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+// Each command starts in a session of its own (`detached`), so it has no controlling terminal:
+// `/dev/tty` does not open for a wait check that an agent wrote, also in the shell of a person.
+// Ctrl-C ends this program alone: a check that still runs then runs on to its own end, and the
+// time limit ends with this program.
+const exec = async (cmd, args, { cwd, timeout } = {}) => {
+  const r = spawnSync(cmd, args, { cwd, timeout, encoding: "utf8", detached: true });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
@@ -30,12 +35,18 @@ plan point N           make step N the current one
 plan add "text"        add an open step after the last one
 plan add "text" --before N
                        insert before N; later numbers move up, so labels stay in order
+plan wait N "who or what" --check "command"
+                       make step N wait; the command exits 0 when the wait is over
+                       ("false": no command can see it, only a person ends the wait)
+plan wait N --end      end the wait of step N
+plan waits             run the check of each step that waits, and print what it says
+                       (in the agent sandbox; from a shell outside it, through run-agent)
 N is a label ("2") or a line ("L52"). If a label names several steps,
 the command lists their lines and changes nothing.`;
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
 const [cmd, arg, ...options] = process.argv.slice(2);
-if (!["show", "check", "fix", "done", "point", "add"].includes(cmd)) fail(USAGE);
+if (!["show", "check", "fix", "done", "point", "add", "wait", "waits"].includes(cmd)) fail(USAGE);
 
 const where = await P.locate(process.cwd());
 if (!where) fail("plan: not inside a project checkout");
@@ -77,7 +88,37 @@ if (cmd === "show") {
 } else if (cmd === "fix") save(P.tidy(P.repair(text)));
 else if (cmd === "done") save(P.toggle(text, arg ? find(arg) : here() >= 0 ? here() : fail("plan: no open step"), new Date().toISOString().slice(0, 10)));
 else if (cmd === "point") save(P.point(text, arg ? find(arg) : fail(USAGE)));
-else if (!options.length) save(P.add(text, arg ?? fail(USAGE)));
+else if (cmd === "waits") {
+  // An agent wrote each check, and nobody reads it between the plan and this shell. In the sandbox
+  // of the agents it runs here. Outside it (the shell of the person, a session with no sandbox)
+  // it runs through the sandbox launcher, as the panel runs it; with no launcher it does not run.
+  const list = P.waits(text), how = route();
+  if (!list.length) console.log("no step waits");
+  else if (how.through) console.error(`plan: this shell is outside the agent sandbox: each check runs through ${how.through}`);
+  for (const w of list) {
+    const result = w.hand ? "ends by hand (no command can see it: ask the person, or look for the result)"
+      : !w.check ? `no check (write one: plan wait L${w.line + 1} "<who or what>" --check "<command>")`
+      : w.unfit ? `not run (the check ${w.unfit})`
+      : how.why ? `not run (${how.why}: read the command, and run it yourself only if you would run it as your own command)`
+      : (await P.probe(where, w.check, how)).text;
+    // The words of the plan go to a terminal: a hidden character in them shows as its code.
+    console.log(`${w.label} ${P.unhidden(w.title)}\n  waits for: ${P.unhidden(w.who)}\n  check: ${w.check ? P.visible(w.check) : "none"}\n  result: ${result}`);
+  }
+} else if (cmd === "wait") {
+  const i = find(arg ?? fail(USAGE));
+  if (options.length === 1 && options[0] === "--end") save(P.endWait(text, i));
+  else {
+    const [who, flag, command] = options;
+    if (options.length !== 3 || flag !== "--check" || !who.trim() || !command.trim()) fail(USAGE);
+    if (rows[i].done) fail("plan: a finished step cannot wait");
+    const next = P.setWait(text, i, who, command);
+    if (P.parse(next)[i].done) fail("plan: these words would finish the step. Write who or what it waits for without DONE.");
+    if (next === text) fail('plan: nothing changed. The step has this wait already, or the words would not be read as a wait: close each "(" with a ")".');
+    const made = P.waits(next).find((w) => w.line === i);
+    if (made?.unfit) fail(`plan: the check ${made.unfit}, so it would never run. Write one short command in printable ASCII characters; longer work goes in a script that the check calls.`);
+    save(next);
+  }
+} else if (!options.length) save(P.add(text, arg ?? fail(USAGE)));
 else {
   if (options.length !== 2 || options[0] !== "--before" || !options[1]) fail(USAGE);
   const before = find(options[1]), next = P.add(text, arg, before);

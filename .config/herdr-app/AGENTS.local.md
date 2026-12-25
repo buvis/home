@@ -438,6 +438,33 @@ not in a tab note, so that every tab, every agent and the phone see it.
 - `mods/tab-notes/plan.js` is copied byte for byte to `mods/pager/plan.js`,
   because a mod cannot import from another mod's folder. Edit the first, then
   copy it. `mods/tab-notes/plan.test.mjs` compares them.
+- A step that waits (asked 2026-12-25: a wait must say what it waits for and
+  hold a command that verifies it, clearly in the panel). The line of the step
+  ends with `(waiting for <who or what>)`, and its details hold one line
+  `Wait check: <command>`. Exit 0: the wait is over. Anything else: the step
+  still waits. `false`: only a person ends it. `lint` reports a wait without a
+  check, so a plan from before that day shows format problems until its
+  session adds the checks. The panel draws a clock line below the step (who or
+  what, the command, `Check`, `End wait`) and the chip "N steps wait". `Check`
+  runs the command on a click only, through `~/bin/run-agent` from
+  `/var/empty` with `GIT_DIR=/dev/null` (`probe` in `plan.js`). Agents write
+  plans and a mod runs outside the sandbox: never run a check without the
+  launcher, and never on a timer. `probe` gives the check a clean environment
+  (the `KEEP` list: no login token passes) and refuses a check that a person
+  cannot read (`unfit`: more than 300 characters, or a character that is not
+  printable ASCII; an allowlist on purpose, because a list of hidden
+  characters is never complete). A check gets no controlling terminal: the
+  shell line of `probe` stops when `/dev/tty` opens. So `plan.mjs` starts each command in a
+  session of its own (`detached`), wicket starts `pocket.mjs` in one, and the
+  stand-in for `exec` in a test needs `detached: true` (without it the checks
+  refuse in the terminal of a person who runs the tests). `plan.mjs waits`
+  and the phone ask `bin/sandbox.mjs` where a check runs: here when the
+  process is in the agent sandbox (the home folder
+  and `~/bin` both refuse a write with EPERM), else through the launcher, else
+  not at all. To try the launcher line from a sandboxed session, start it in
+  the session's own project folder: from any other folder a nested launch
+  fails with exit 71 (measured 2026-12-25).
+  Rules for agents: `docs/worktree-plan.md`, "A step that waits" and duty 8.
 - Agent's note, 2026-12-11. A save of a mod file reloads the mod while the
   person uses it, possibly with the panel's editor open. Leaving an edit
   never removes a file (`mods/tab-notes/save.test.mjs`); keep that.

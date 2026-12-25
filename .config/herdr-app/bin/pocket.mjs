@@ -30,6 +30,7 @@ import { registerHooks } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { route } from "./sandbox.mjs";
 
 // wicket sets it for run-agent alone: git must not choose the folder that the sandbox opens.
 delete process.env.GIT_DIR;
@@ -168,6 +169,8 @@ async function plan({ cursor } = {}) {
   const notes = [`${steps.filter((r) => r.done).length} of ${steps.length} done`];
   if (info?.stale) notes.push(`${s(info.behind, "commit")} since the plan changed`);
   if (info?.dirty && N.commits(at)) notes.push("not committed");
+  const held = P.waits(text).length;
+  if (held) notes.push(held === 1 ? "1 step waits" : `${held} steps wait`);
   const rows = all.map((r) => (r.step ? stepRow(P, at, text, r, r.line) : plain(r.text, r.head ? "head" : "dim")));
   const chosen = all.findLastIndex((r) => r.step && r.line <= cursor), now = chosen >= 0 ? chosen : all.findIndex((r) => r.here);
   if (faults.length) {
@@ -192,7 +195,19 @@ async function step({ line, sum, cursor }) {
   if (!r?.step) throw new Error("This step is gone.");
   const more = P.details(text, line);
   const act = (view, body) => ({ view, line, sum, ...body });
-  const out = r.done ? [] : [{ text: "Run it with an agent", start: runOf(P, at, text, line) }];
+  const notes = [r.done ? "done" : r.here ? "the current step" : "open"], out = [];
+  // A step that waits: who or what it waits for, and its check on a key. The row shows the
+  // command, so the person reads it before the key that runs it.
+  const wait = P.waits(text).find((w) => w.line === line), runs = Boolean(wait?.check) && !wait.hand && !wait.unfit;
+  if (wait) {
+    notes.push(`waits for ${wait.who}`);
+    if (!runs) notes.push(wait.hand ? "the wait ends by hand" : wait.unfit ? `the wait check does not run: it ${wait.unfit}` : "no wait check");
+  }
+  if (!r.done) out.push({ text: "Run it with an agent", start: runOf(P, at, text, line) });
+  // Not the first row, and an action, which wicket takes from no key that came too early: an
+  // Enter that was meant for the screen before must not run a check or change the plan.
+  if (runs) out.push({ text: `Check the wait: ${P.visible(wait.check)}`, act: act("plan.check") });
+  if (wait) out.push({ text: "End the wait", act: act("plan.unwait") });
   if (canTick(P, text, r, line)) out.push({ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") });
   out.push({ text: "Edit the text", ask: act("plan.text", { given: r.text.trim() }) });
   if (!r.done && !r.here) out.push({ text: "Make it the current step", act: act("plan.point") });
@@ -213,7 +228,7 @@ async function step({ line, sum, cursor }) {
     });
   }
   out.push({ text: "+ Add a line of details", ask: act("plan.line") });
-  return { title: `Step ${numberOf(r)}`, notes: [r.done ? "done" : r.here ? "the current step" : "open"], rows: out,
+  return { title: `Step ${numberOf(r)}`, notes, rows: out,
     ...(cursor === undefined ? {} : { at: start ?? out.length - 1 }) };
 }
 
@@ -261,6 +276,18 @@ const planToggle = (q) => changePlan(q, "Marked", (P, N, text) => P.toggle(text,
 const planPoint = (q) => changePlan(q, "This is the current step now", (P, _N, text) => P.point(text, q.line),
   (next, P) => toList(P, next, around(P, next, q.line).at(-1), q.line));
 const planFix = (q) => changePlan(q, "Fixed", (P, _N, text) => P.repair(text));
+const planUnwait = (q) => changePlan(q, "The wait is ended", (P, _N, text) => P.endWait(text, q.line), (next, P) => toStep(P, next, q.line, {}));
+// The wait check of a step, run once on the key of the person. It changes nothing: the answer
+// says what the check shows, and the person stays on the step. An agent wrote the check, so it
+// runs in the sandbox of the agents (sandbox.mjs), where wicket starts this program.
+async function planCheck({ line, sum }) {
+  const { P, at, text } = await samePlan(sum);
+  const wait = P.waits(text).find((w) => w.line === line);
+  if (!wait?.check || wait.hand || wait.unfit) throw new Error("This step has no check to run.");
+  const how = route();
+  const said = how.why ? `not run (${how.why})` : (await P.probe(at, wait.check, how)).text;
+  return { said: `${said[0].toUpperCase()}${said.slice(1)}` };
+}
 const planAdd = (q) => changePlan(q, "Added", (P, _N, text) => P.add(text, String(q.text ?? ""), q.line),
   (next, P) => (q.line === undefined ? toPlan(P.outline(next).findLast((r) => r.step)?.line)
     : toList(P, next, around(P, next, q.line).at(-1), q.line)));
@@ -534,7 +561,7 @@ async function cleanup({ number, sha, branch, terminals }) {
 // ----
 
 const VIEWS = { plan, step, "step.delete": stepDelete, "plan.toggle": planToggle, "plan.text": planText, "plan.line": planLine,
-  "plan.move": planMove, "plan.delete": planDelete, "plan.point": planPoint, "plan.fix": planFix, "plan.add": planAdd,
+  "plan.move": planMove, "plan.delete": planDelete, "plan.point": planPoint, "plan.fix": planFix, "plan.add": planAdd, "plan.unwait": planUnwait, "plan.check": planCheck,
   runway, card, unpark, ship, pr, checks, threads, "ship.ask": shipAsk, "ship.merge": shipMerge, "cleanup.ask": cleanupAsk, cleanup };
 
 let answer;

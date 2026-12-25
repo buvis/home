@@ -7,11 +7,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
-const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {};
+const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {}, said = [], tips = [];
 const el = () => new Proxy(() => {}, {
   get: (_target, name) => (typeof name === "symbol" || name === "then" ? undefined : (...args) => {
     used.add(name);
     if (name === "id") ids.add(args[0]);
+    if (name === "child" && typeof args[0] === "string") said.push(args[0]);
+    if (name === "tooltip") tips.push(args[0]);
     if (name === "when" && args[0]) args[1](el());
     if (name === "hover") args[0](el());
     return el();
@@ -115,6 +117,60 @@ test("a >>> behind a marker is drawn as written, and Fix puts it before the mark
   assert.deepEqual(show("- [-] a\n- [ ] b\n").offers, ["notes-format"], "Fix is not offered for a fault that it cannot repair");
   show("Notes:\n   >>> import this\n");
   assert.deepEqual(drawn, ["Notes:", "\\>\\>\\> import this"], "a line that is no step is drawn as written too");
+});
+
+// The person, 2026-12-25: a step that waits must show what it waits for and the command that checks it.
+test("a step that waits has a line with its wait, a button to check it and a button to end it, and its text is drawn without the wait", () => {
+  const quiet = { spawn() {}, notify() {} };
+  const text = "1. Go (waiting for the user)\n   Wait check: `test -f x`\n2. Sign (waiting for a decision)\n   Wait check: false\n3. Stuck (waiting for nobody)\n4. Plain\n";
+  const show = (on, checked = []) => {
+    const view = new Notes();
+    view.init();
+    view.render(quiet);
+    Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on, git: true } },
+      loaded: true, text, info: { prds: {}, behind: 0, stale: false, dirty: false } });
+    for (const [key, seen] of checked) view.checked.set(key, seen);
+    ids.clear();
+    drawn.length = 0;
+    view.render(quiet);
+    return ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-cmd", "notes-row-2-check", "notes-row-2-end",
+      "notes-row-4-wait", "notes-row-4-check", "notes-row-4-end", "notes-row-5-wait"].filter((id) => ids.has(id));
+  };
+  assert.deepEqual(show(null), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-end", "notes-row-4-wait", "notes-row-4-end"],
+    "a wait by hand and a wait with no check have nothing to run");
+  assert.deepEqual(drawn, ["Go", "Sign", "Stuck", "Plain"], "the words of the wait are in its own line");
+  // A plan on another machine: the wait is shown, and nothing can be run or changed from here.
+  assert.deepEqual(show("vps"), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-2-wait", "notes-row-4-wait"]);
+  // A check that runs has no second button, and its result stays drawable. Every builder is in the type file.
+  const key = "\n/repo/plan.md\nGo (waiting for the user)\ntest -f x";
+  assert.equal(show(null, [[key, { busy: true }]]).includes("notes-row-0-check"), false);
+  assert.equal(show(null, [[key, { over: true, text: "the wait is over", at: Date.now() }]]).includes("notes-row-0-check"), true);
+  // The command is drawn in the font of the terminals when the settings name one.
+  const settings = globalThis.__herdr.settings;
+  globalThis.__herdr.settings = () => ({ font_family: "JetBrains Mono" });
+  try { used.delete("font_family"); show(null); } finally { globalThis.__herdr.settings = settings; }
+  assert.ok(used.has("font_family"));
+  const types = readFileSync(new URL("../../gpui-kit.d.ts", import.meta.url), "utf8");
+  assert.deepEqual([...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types)), []);
+});
+
+test("the header counts the steps that wait, also a sub-step, and its tooltip names each of them", () => {
+  const quiet = { spawn() {}, notify() {} };
+  const chip = (text) => {
+    const view = new Notes();
+    view.init();
+    view.render(quiet);
+    Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
+      loaded: true, text, info: { prds: {}, behind: 0, stale: false, dirty: false } });
+    ids.clear();
+    said.length = tips.length = 0;
+    view.render(quiet);
+    return [ids.has("notes-waits"), said.filter((w) => /^\d+ steps? waits?$/.test(w)), tips.filter((tip) => tip.includes("waiting for"))];
+  };
+  assert.deepEqual(chip("1. Go\n2. Sign\n"), [false, [], []]);
+  assert.deepEqual(chip("1. Go (waiting for the user)\n   Wait check: false\n2. Sign\n"), [true, ["1 step waits"], ["1. Go: waiting for the user"]]);
+  assert.deepEqual(chip("1. Go (waiting for the user)\n   Wait check: false\n2. Sign\n   - [ ] Print (waiting for the paper)\n     Wait check: `test -f paper`\n- [x] Old (waiting for nobody)\n"),
+    [true, ["2 steps wait"], ["1. Go: waiting for the user\n1. Print: waiting for the paper"]]);
 });
 
 // The person, 2026-12-13: "scroll panel to current step when it is getting focus (when I switch

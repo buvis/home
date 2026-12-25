@@ -32,8 +32,10 @@ function checkout(files = {}, gh = "echo 'no pull requests found' >&2; exit 1") 
   git("add", ".");
   git("commit", "-q", "-m", "first");
   const ask = (request, folder = dir, more = {}) => {
-    // As wicket runs it: in an empty folder, with git switched off for run-agent.
-    const r = spawnSync("node", [POCKET], { cwd: "/var/empty", env: { ...env, GIT_DIR: "/dev/null", ...more }, input: JSON.stringify({ ...request, folder }), encoding: "utf8" });
+    // As wicket runs it: in an empty folder, with git switched off for run-agent, and in a session
+    // of its own (no terminal: a wait check does not run in a process that has one).
+    // The node of this test, by its path: a shim on the PATH can need the real home folder.
+    const r = spawnSync(process.execPath, [POCKET], { cwd: "/var/empty", env: { ...env, GIT_DIR: "/dev/null", ...more }, input: JSON.stringify({ ...request, folder }), encoding: "utf8", detached: true });
     return JSON.parse(r.stdout);
   };
   const log = () => (existsSync(`${top}/gh.log`) ? readFileSync(`${top}/gh.log`, "utf8") : "");
@@ -81,7 +83,7 @@ test("no change goes over a plan that an agent changed meanwhile", () => {
 test("a step can be added to a plan, before a step, and to no plan at all", () => {
   const c = checkout({ [PLAN_FILE]: PLAN }), before = row(c.ask({ view: "plan" }), "3. Three").go;
   assert.equal(c.ask({ ...row(c.ask(before), "Add a step before").ask, text: "Between" }).said, "Added");
-  assert.match(c.read(PLAN_FILE), /3a\. \[ \] Between\n3\. \[ \] Three/); // as the panel numbers it
+  assert.match(c.read(PLAN_FILE), /3\. \[ \] Between\n4\. \[ \] Three/); // as the panel numbers it
   assert.match(c.ask({ ...row(c.ask({ view: "plan" }), "+ Add").ask, text: " " }).error, /./);
   const none = checkout();
   assert.equal(none.ask({ ...row(none.ask({ view: "plan" }), "+ Add").ask, text: "First" }).said, "Added");
@@ -242,6 +244,60 @@ test("a step is deleted with its details only after a second screen", () => {
   assert.equal(c.read(PLAN_FILE), DEEP);
   shown(c.ask(row(ask, "Delete it with 4 lines").act));
   assert.equal(c.read(PLAN_FILE), "# Plan\n\n2. [ ] Two\n3. [ ] Three\n");
+});
+
+// The person, 2026-12-25: a step that waits says what it waits for and holds a command that checks it.
+// Review 2026-12-25: the check was the first row and ran when its screen was asked for, so a stray
+// Enter ran a command that the row did not show. Now it is an action, with its command in the row.
+test("a step that waits says so, its check runs on its own key alone, and End the wait takes the wait off the step", () => {
+  const WAITS = "# Plan\n\n>>> 1. [ ] One (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`\n2. [ ] Two (waiting for the user)\n   Wait check: false\n3. [ ] Three (waiting for nobody)\n4. [ ] Four\n";
+  // A home that this process can write, with a stand-in for run-agent: the check goes through it.
+  const user = realpathSync(mkdtempSync(join(tmpdir(), "pocket-home-")));
+  mkdirSync(join(user, "bin"));
+  writeFileSync(join(user, "bin/run-agent"), `#!/bin/sh\nprintf '%s\\n' "$PWD" >> '${user}/started'\nexec "$@"\n`, { mode: 0o755 });
+  const c = checkout({ [PLAN_FILE]: WAITS }), ask = (request) => c.ask(request, c.dir, { HOME: user, POCKET_TEST_TOKEN: "secret" });
+  const plan = ask({ view: "plan" });
+  assert.deepEqual(plan.notes, ["0 of 4 done", "3 steps wait"]);
+  const one = ask(row(plan, "1. One").go), check = row(one, "Check the wait");
+  assert.deepEqual(one.notes, ["the current step", "waits for the build"]);
+  assert.deepEqual([check.text, check.act.view, check.act.line, check.go], ["Check the wait: touch ran.txt && test -f built.txt", "plan.check", 2, undefined]);
+  // The first row of each shape starts an agent: wicket drops a key that came too early for it, and it changes nothing.
+  const two = ask(row(plan, "2. Two").go), three = ask(row(plan, "3. Three").go);
+  for (const screen of [one, two, three]) assert.deepEqual([screen.rows[0].text, Object.keys(screen.rows[0]).sort()], ["Run it with an agent", ["start", "text"]]);
+  assert.deepEqual([two.notes, row(two, "Check the wait")], [["open", "waits for the user", "the wait ends by hand"], undefined]);
+  assert.deepEqual([three.notes, row(three, "Check the wait")], [["open", "waits for nobody", "no wait check"], undefined]);
+  assert.equal(row(ask(row(plan, "4. Four").go), "End the wait"), undefined, "a step that does not wait has no wait to end");
+  // The screen of the step runs nothing, also when it is asked for as the older row asked.
+  ask({ ...row(plan, "1. One").go, check: true });
+  assert.equal(existsSync(join(c.dir, "ran.txt")), false);
+  // The key of the check runs it once, through the launcher, with no variable of the caller that is not on the list.
+  assert.deepEqual(ask(check.act), { said: "Still waiting (exit 1)" });
+  assert.deepEqual([existsSync(join(c.dir, "ran.txt")), readFileSync(join(user, "started"), "utf8").replace("/private", "")], [true, "/var/empty\n"]);
+  c.write("built.txt", "");
+  assert.deepEqual(ask(check.act), { said: "The wait is over" });
+  assert.equal(c.read(PLAN_FILE), WAITS, "a check changes nothing in the plan");
+  assert.equal(ask({ ...check.act, line: 4 }).error, "This step has no check to run.");
+  // Outside the sandbox with no launcher, nothing runs.
+  const bare = realpathSync(mkdtempSync(join(tmpdir(), "pocket-home-")));
+  rmSync(join(c.dir, "ran.txt"));
+  assert.deepEqual(c.ask(check.act, c.dir, { HOME: bare }), { said: `Not run (this shell is outside the agent sandbox, and the sandbox launcher ${bare}/bin/run-agent is not here)` });
+  assert.equal(existsSync(join(c.dir, "ran.txt")), false);
+  const ended = ask(row(one, "End the wait").act);
+  assert.equal(ended.said, "The wait is ended");
+  assert.equal(c.read(PLAN_FILE), WAITS.replace(" (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`", ""));
+  assert.deepEqual(shown(ended).notes, ["the current step"]);
+});
+
+test("a check that a person cannot read has no key on the phone, and no token of the caller reaches a check", () => {
+  const plan = `# Plan\n\n1. [ ] One (waiting for a)\n   Wait check: \`test -f a\u200bb\`\n2. [ ] Two (waiting for b)\n   Wait check: \`test -z "$POCKET_TEST_TOKEN" && test -n "$HOME"\`\n`;
+  const user = realpathSync(mkdtempSync(join(tmpdir(), "pocket-home-")));
+  mkdirSync(join(user, "bin"));
+  writeFileSync(join(user, "bin/run-agent"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  const c = checkout({ [PLAN_FILE]: plan }), ask = (request) => c.ask(request, c.dir, { HOME: user, POCKET_TEST_TOKEN: "secret" });
+  const list = ask({ view: "plan" }), one = ask(row(list, "1. One").go), two = ask(row(list, "2. Two").go);
+  assert.deepEqual([one.notes, row(one, "Check the wait")], [["the current step", "waits for a", "the wait check does not run: it holds a character that is not printable ASCII"], undefined]);
+  assert.equal(ask({ view: "plan.check", line: 2, sum: row(list, "1. One").go.sum }).error, "This step has no check to run.");
+  assert.deepEqual(ask(row(two, "Check the wait").act), { said: "The wait is over" });
 });
 
 test("runway holds a waiting PRD back and starts a ready one with autopilot for Claude alone", () => {
