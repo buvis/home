@@ -23,6 +23,14 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Do: run the 8 rows of the click list in `autopilot/reports/00009-acceptance.md`.
       All were "not run" on 2026-12-24. Then move the PRD to `prds/done`.
       The click list is Phase 3 of the PRD; the person runs it.
+      Done 2026-12-25 (by Claude): steps 7 and 8 ran, both ok (9 copies synced, `status` exit 0,
+      `herdr-app status` showed no errors). Steps 1 to 6 need clicks in the window.
+4a. [ ] Commit the pager test harness migration (waiting for the pager session)
+      Why: `mods/pager/step.test.mjs` already uses `tests/harness.mjs` in the work tree (PRD 00009),
+      but the file also holds hunks of the pager session (plan reminders removed), so I did not stage it.
+      Do: when the pager session commits its work, commit `mods/pager/step.test.mjs` with it.
+      Check: `rg -l registerHooks mods tests` prints `tests/harness.mjs` only, also on a clean HEAD checkout.
+      Order: it needs no step above; it must land before the harness is relied on in HEAD by PRD 00010.
 - [ ] Run PRD 00010 roster-agent-popup (attended)
       PRD: `prds/hold/00010-roster-agent-popup-v1.md`. Starts when 00009 is in `prds/done`.
       Build as step 00009: attended, all review lenses, commit through warrant.
