@@ -9,13 +9,14 @@ import * as fs from "fs/promises";
 import { exec, home, focused, window, notify, terminals, agents, panes, run, checking, watchFolder } from "herdr";
 import { nameInk, size } from "./look.js";
 import { indent } from "./model.js";
-import { NO_NOTE, agentLabel, duration, hiddenLoops, endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, sameLoop, shellSpeaks, silentLoops } from "./agents.js";
+import { NO_NOTE, agentLabel, duration, endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, sameLoop, shellSpeaks, silentLoops } from "./agents.js";
 
 // What the sidebar remembers of loops, over a restart too: `seen`, the loops
 // that ran at the last read of the registry, and `ended`, the marks of those
 // that stopped since (agents.js).
 const STORE = "loops.log";
 const FOLDED = "loops.folded";
+const ALL = "loops.all"; // "1": the block shows every line, not the first ones only
 
 // Read at each use, not kept: a build that a reload replaced can still write.
 function readLog() {
@@ -101,7 +102,7 @@ async function readOutcome(loop) {
 }
 
 const ORDER = { blocked: 0, done: 1, working: 2 };
-const SHOWN = 8; // lines of the block; the rest is a count, as in "Needs you"
+const SHOWN = 8; // lines of the block; the rest is a count, and a click on the count shows them
 
 export const loopViews = {
   // Reads the registry: at the start (main.js), every ten seconds while the
@@ -287,16 +288,14 @@ export const loopViews = {
   // loops that stopped and wait for a look, in red when one of them is
   // blocked; folded, also the ring while a loop works, and how many there are.
   // A loop that you put to wait is not new, as in "Needs you": its line has the
-  // hourglass in place of its age, and no state. Under the loops filter, also
-  // the line that keeps an empty list from reading as "no loops".
+  // hourglass in place of its age, and no state. No filter of the list hides a
+  // line. Past eight lines the block counts the rest: a click on the count
+  // shows them all, and "Show fewer" puts them away again.
   loopBlock(t) {
     const lines = this.loopLines(), folded = localStorage.getItem(FOLDED) === "1";
-    const loops = this.ag.scoped.filter((a) => a.loop);
-    const note = !this.loopsOnly ? null
-      : hiddenLoops(loops.filter((a) => this.ag.out.has(a.address) && !this.ag.missed.has(a.address))) ?? (lines.length ? null : "No loops running");
-    const said = note ? div().px(16).pb(6).text_size(12).text_color(t.dim).child(note) : null;
 
-    if (!lines.length) return said;
+    if (!lines.length) return null;
+    const all = localStorage.getItem(ALL) === "1", rest = lines.length - SHOWN;
     const count = (status) => lines.filter((x) => x.status === status && !x.a?.waiting).length;
     const news = count("blocked") + count("done"), inset = indent(true, false); // a step in from the head, as the rows in a folder
     const sum = [["blocked", "blocked"], ["done", "done"], ["working", "at work"], ["idle", "idle"]].map(([status, word]) => [count(status), word])
@@ -331,9 +330,13 @@ export const loopViews = {
 
     return v_flex().id("loops-all").flex_none()
       .child(head)
-      .when(!folded, (el) => el.children(lines.slice(0, SHOWN).map(line)))
-      .when(!folded && lines.length > SHOWN, (el) => el.child(div().pl(8 + inset).text_size(11).text_color(t.dim).child(`+${lines.length - SHOWN} more`)))
-      .when(Boolean(said), (el) => el.child(said))
+      .when(!folded, (el) => el.children((all ? lines : lines.slice(0, SHOWN)).map(line)))
+      // In the box of a line, so its words start where the names do.
+      .when(!folded && rest > 0, (el) => el.child(div().id("loops-rest").flex_none().mx(8).pl(inset).pr(8).py(2).rounded(8).text_size(11).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(all ? `Click to show the first ${SHOWN} loops only.` : "Click to show all loops.")
+        .on_click((_e, cx) => { localStorage.setItem(ALL, all ? "0" : "1"); cx.notify(); })
+        .child(all ? "Show fewer" : `+${rest} more`)))
       .child(div().h(9).flex_none().flex().items_center().px(12).child(div().w_full().h(1).bg(t.border)));
   },
 };

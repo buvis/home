@@ -115,14 +115,6 @@ export const LOOP = "buvis.loop";
 // `pinned`; the row of a loop that reports nothing (loopAgents) reads the label.
 export const PIN = "herdr.pinned";
 
-// "Loops only" is one more filter, on top of the states and the age.
-export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
-
-// The line that keeps a filtered loops view from reading as "no loops".
-// `hidden`: the loops the states or the age take out.
-export const hiddenLoops = (hidden) => hidden.length
-  ? `${hidden.length} ${hidden.length === 1 ? "loop" : "loops"} hidden by your filter: ${[...new Set(hidden.map(kind))].join(", ")}` : null;
-
 // Two loops, or a loop and a mark, in one place: on one terminal, or in one repo.
 const sameSpot = (a, b) => Boolean(a.terminal && a.terminal === b.terminal) || Boolean(a.root && a.root === b.root);
 

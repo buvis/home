@@ -96,7 +96,6 @@ In the filter row:
 - Click a state (blocked, done, idle, working, waiting) to hide or show it.
 - Right-click a state to show only that state. Right-click again, or click **Back**, to return.
 - Click the clock to hide agents older than 4 hours. Right-click it to show only those.
-- Click **↻** to show only autopilot loops. The states and the clock still apply, and a line names the loops that they hide.
 - Click **×** to show all states and ages.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
@@ -109,6 +108,7 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 - Type words. The list keeps only items that have all words.
 - Search by space name, repo, branch, machine, folder or agent title.
 - Search by state: `idle`, `working`, `blocked`, `done`, `waiting`, `pinned`.
+- Search for `loop` to find the rows of autopilot loops. The states and the clock still apply: to find loops at work, show the working state first. The **Loops** block shows all loops without a search.
 - Press Enter to go to the first result. Press Esc or click **×** to clear.
 
 ## Focus and move through the list
@@ -140,6 +140,7 @@ The **Loops** block below **Needs you** shows all autopilot loops together, one 
 - A loop shows its repo and **shares a tab** when another program has the row of its pane. Click the line to go to that pane.
 - When a loop without a pane stops, its line stays and shows how it ended. Click the line to remove it.
 - The heading shows **N new** when loops stopped and you did not look at them. The text is red when one of them is blocked.
+- The block shows 8 loops. With more loops, a line shows the number of the others, for example **+2 more**. Click that line to show all loops. Click **Show fewer** to show 8 loops again.
 - Click the heading to fold the block. The folded heading also shows a ring while a loop works, and the number of loops.
 
 ## Space switcher

@@ -1,7 +1,6 @@
-// Rule: the loops button is one more filter; the state filters apply with it.
-// A loop that stops with no shell to say so keeps a row, done or blocked,
+// Rule: a loop that stops with no shell to say so keeps a row, done or blocked,
 // until you have looked at it; one with no row keeps a line of its own. The
-// loops block lists all.
+// loops block lists all, whatever the filters of the list say.
 // Run: node --test tests/sidebar-loops.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,25 +52,11 @@ globalThis.localStorage = {
 // The harness's own elements: they keep what a render builds, for the loops block.
 const hooks = installHost({ kit: { InputState: null, Input: null, ScrollHandle: null, Popover: null } });
 const { default: Spaces } = await import("../mods/my-space-folders/main.js");
-const { hiddenLoops } = await import("../mods/my-space-folders/agents.js");
 const { fade } = await import("../mods/my-space-folders/comfort.js");
 hooks.deregister();
 
 // A sidebar that can draw its agents.
 const drawing = () => Object.assign(new Spaces(), { was: new Map(), reading: new Set(), clearing: new Set() });
-
-test("a state toggle changes the filter and keeps the loops view", () => {
-  const sidebar = Object.assign(new Spaces(), { off: ["working"], loopsOnly: true });
-  sidebar.toggleState("blocked");
-  assert.deepEqual([sidebar.loopsOnly, sidebar.off], [true, ["working", "blocked"]]);
-  sidebar.resetStates();
-  assert.deepEqual([sidebar.loopsOnly, sidebar.off], [false, []]);
-});
-
-test("loops the filter hides are named, not read as none", () => {
-  assert.equal(hiddenLoops([{ status: "working" }, { status: "working" }]), "2 loops hidden by your filter: working");
-  assert.equal(hiddenLoops([]), null);
-});
 
 // ---- loops that stop ----
 
@@ -802,19 +787,68 @@ test("a click on a stopped loop's line takes that line and no other mark", () =>
   assert.deepEqual(stored(), [marks[1], done]);
 });
 
+// The lines of loops with no row, as the block draws them.
+const bareLines = (block) => walk(block).filter((n) => n.calls.some(([name, args]) => name === "id" && String(args[0]).startsWith("loops-bare-")));
+// What the sidebar knows of `count` loops that run with no pane.
+const paneless = (count) => ({ list: [], scoped: [], out: new Set(), missed: new Set(),
+  unlisted: Array.from({ length: count }, (_, i) => ({ root: `/r/l${i}`, name: `r/l${i}`, terminal: null, pane: null, started_at: START })) });
+
 test("the loops block shows eight lines and counts the rest; a loop that runs with no pane has no click", () => {
   startLoop();
   const sidebar = new Spaces();
-  const unlisted = Array.from({ length: 10 }, (_, i) => ({ root: `/r/l${i}`, name: `r/l${i}`, terminal: null, pane: null, started_at: START }));
-  sidebar.ag = { list: [], unlisted, scoped: [], out: new Set(), missed: new Set() };
-  const block = expand(sidebar.loopBlock({}));
-  const lines = walk(block).filter((n) => n.calls.some(([name, args]) => name === "id" && String(args[0]).startsWith("loops-bare-")));
+  sidebar.ag = paneless(10);
+  const block = expand(sidebar.loopBlock({})), lines = bareLines(block);
   assert.equal(lines.length, 8);
   assert.match(norm(block), /^↻ Loops r\/l0 .* \+2 more$/);
   assert.ok(lines.every((n) => !n.on.on_click));
+  // The count sits in the box of a line: its words start where the names do.
+  const rest = part(block, "loops-rest");
+  assert.deepEqual([built(rest, "mx"), built(rest, "pl")], [built(lines[0], "mx"), built(lines[0], "pl")]);
 });
 
-test("with no loop there is no block; under the loops filter a line says so, or names the loops your filter hides", async () => {
+test("a click on the count of the rest shows every loop, a new sidebar keeps that, and Show fewer goes back to eight lines", () => {
+  startLoop();
+  const sidebar = new Spaces();
+  sidebar.ag = paneless(10);
+  const draw = (from = sidebar) => expand(from.loopBlock({}));
+  let drawn = 0;
+  const click = (block) => part(block, "loops-rest").on.on_click({}, { ...makeCx(), notify() { drawn += 1; } });
+  click(draw());
+  let block = draw();
+  assert.deepEqual([bareLines(block).length, norm(part(block, "loops-rest"))], [10, "Show fewer"]);
+  assert.match(norm(block), /r\/l9 .* Show fewer$/); // the last loop, then the way back
+  // The choice is the person's, over a restart too.
+  assert.equal(bareLines(draw(Object.assign(new Spaces(), { ag: sidebar.ag }))).length, 10);
+  click(block);
+  block = draw();
+  assert.deepEqual([bareLines(block).length, norm(part(block, "loops-rest"))], [8, "+2 more"]);
+  assert.equal(drawn, 2); // each click asks for the new picture
+});
+
+test("up to eight loops the block has no count and no Show fewer, also after a click that showed all; folded, it has neither", () => {
+  startLoop();
+  const sidebar = new Spaces();
+  sidebar.ag = paneless(10);
+  part(expand(sidebar.loopBlock({})), "loops-rest").on.on_click({}, makeCx());
+  // Folded: the head alone.
+  saved.set("loops.folded", "1");
+  assert.equal(part(expand(sidebar.loopBlock({})), "loops-rest"), undefined);
+  saved.set("loops.folded", "0");
+  // Two loops stopped: eight are left, and all of them show.
+  sidebar.ag = paneless(8);
+  const block = expand(sidebar.loopBlock({}));
+  assert.deepEqual([bareLines(block).length, part(block, "loops-rest")], [8, undefined]);
+});
+
+test("the ninth loop is counted: the count is the one way to it", () => {
+  startLoop();
+  const sidebar = new Spaces();
+  sidebar.ag = paneless(9);
+  const block = expand(sidebar.loopBlock({}));
+  assert.deepEqual([bareLines(block).length, norm(part(block, "loops-rest"))], [8, "+1 more"]);
+});
+
+test("with no loop there is no block, and the filters of the list take no line of the block", async () => {
   startLoop();
   const sidebar = drawing();
   const draw = (out = []) => {
@@ -824,12 +858,10 @@ test("with no loop there is no block; under the loops filter a line says so, or 
     return expand(sidebar.loopBlock({}));
   };
   assert.equal(draw(), null);
-  sidebar.loopsOnly = true;
-  assert.equal(norm(draw()), "No loops running");
   await sidebar.pollLoops();
   tab();
-  // The block still has the loop that the state filter takes out of the list.
-  assert.match(norm(draw(["t1"])), /^↻ Loops repo ↻ step \d+d 1 loop hidden by your filter: working$/);
+  // The state filter takes the loop's row out of the list (`out`). The block keeps its line, and adds no words about a filter.
+  assert.match(norm(draw(["t1"])), /^↻ Loops repo ↻ step \d+d$/);
 });
 
 // ---- when the registry is read ----

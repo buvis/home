@@ -956,6 +956,19 @@ test("the reset button shows only while a state is off, and turns every state on
   assert.equal(stored["hide.states"], "");
   assert.ok(find(view.render(), "agent-t2"));
 });
+// The loops button went when the loops block came (2026-12-25): the block lists every loop, with no filter.
+test("the filter row has no loops button, and the loops-only choice that the old button saved filters nothing", () => {
+  stored["agents.loops"] = "only";
+  const { root } = sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2)],
+    { terminals: [{ address: "t2", labels: { "buvis.loop": "autoclaude" } }] });
+  assert.equal(find(root, "agents-loops"), undefined);
+  // The loop has its row, and the agent that is no loop keeps its own.
+  assert.match(text(find(root, "agent-t2")), /↻ autoclaude/);
+  assert.ok(find(root, "agent-t1"));
+  // The toggles count all agents, and nothing is filtered: no reset.
+  assert.equal(text(find(root, "show-idle")).trim(), "2");
+  assert.equal(find(root, "states-reset"), undefined);
+});
 test("in a focused folder the toggles count only its agents, and a bar names it and shows all", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Helpers" }], of: { s2: "f1" } } };
   const { view } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t4", "s3", "tb4", "idle", 4)]);

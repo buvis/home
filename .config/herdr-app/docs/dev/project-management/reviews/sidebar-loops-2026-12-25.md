@@ -18,6 +18,9 @@ ones`.
    through and not built: `intake/new/00020-loop-eligibility-flag/idea.md`.
 4. "styling should correspond to automations", about the first Loops block, a
    framed card that the person found not consistent.
+5. "I'm not dictating anything, but just wondering what is the point of filter
+   loop button now that we have loop folder". The answer was: little. The
+   person then said "remove it".
 
 ## What changed
 
@@ -29,15 +32,22 @@ ones`.
   `tests/mod-ports.test.mjs`, `tests/window-hidden.test.mjs`.
 - Notes: the loop bullets of `AGENTS.local.md` hold the rules. The page
   `mods/guide/docs/spaces.md` tells the person.
+- Request 5 (v9, a commit of its own): the ↻ button of the filter row and its
+  filter are gone. `filters.js` is again the file from before commit
+  `f328fc9f`, which added the button. `attention.js`, `agent-rows.js`,
+  `main.js` and `agents.js` lose their part of the filter. The block loses the
+  two notes that showed under that filter only. Its count "+N more" now takes
+  a click: all lines show, and "Show fewer" goes back (localStorage
+  `loops.all`). The button was the one way to see more than 8 loops.
 
 This record keeps the reviews, the evidence and the open items.
 
 ## Reviews
 
-Eight builds (v1 to v8) and seven review passes. Each reviewer was a subagent
+Nine builds (v1 to v9) and eight review passes. Each reviewer was a subagent
 with its own context and read-only tools. The session ran the tests. The last
-three passes found nothing above LOW. No subagent reviewed the fixes of pass 7
-(v8): fail-first tests and rule breaks prove them (below).
+four passes found nothing above LOW. No subagent reviewed the fixes of pass 7
+(v8) and of pass 8: tests and rule breaks prove the code (below).
 
 | Pass | Reviewer, on | Findings | Result |
 |---|---|---|---|
@@ -49,6 +59,7 @@ three passes found nothing above LOW. No subagent reviewed the fixes of pass 7
 | 5 | `autopilot:cora`, v5 delta | 3 LOW | 2 fixed in v7, 1 deferred |
 | 6 | `autopilot:cora`, v6 delta (the look) | 5 LOW | all fixed in v7 |
 | 7 | `autopilot:eve`, v7 delta (doubt pass) | 10 LOW | 7 fixed in v8, 1 settled by a picture, 2 kept |
+| 8 | `autopilot:cora`, v9 delta (the button removed) | 2 LOW | both fixed |
 
 Pass 1 (v1, the first witness):
 
@@ -164,6 +175,13 @@ Pass 7 (v7 delta, the doubt pass):
   the test harness cannot lay out. Kept: the read comes before the watch at
   the start, so a change in those milliseconds makes no event.
 
+Pass 8 (v9, the button removed):
+
+- LOW: the two docs said that the search finds the loops. The state toggles and
+  the clock still apply to it, and loops at work are hidden at first. The docs
+  say so now.
+- LOW: no test had nine loops, the first number with a count. There is one now.
+
 ## Evidence
 
 - Tests of the live home (`node --test tests/*.test.mjs`): 524 of 524 pass.
@@ -186,6 +204,17 @@ Pass 7 (v7 delta, the doubt pass):
 - The eight code and test files hold only this work (compared build by build
   with the last commit). The two docs also hold a hunk of another session:
   the commit patch leaves it out.
+
+The numbers above are of v8. For v9:
+
+- Tests of the live home: 525 of 525 pass. The commit content alone: 505 pass,
+  and `tests/window-hidden.test.mjs` cannot load (the same reason). With
+  `mods/automations` copied in: 523 of 523.
+- Fail first: 5 tests fail against v8. Rule breaks: 130 of 130 caught.
+- `herdr-app check` passes, `herdr-app status` lists no error, and a picture of
+  the window shows the block with its two loops. The person had the filter row
+  put away, and no nine loops ran: the row without the button, the count and
+  "Show fewer" were seen in tests only.
 
 ## Known limits
 
@@ -213,7 +242,14 @@ Pass 7 (v7 delta, the doubt pass):
 - Loops that ended before this work are not shown.
 - The block shows 8 lines, then "+N more". With 8 lines it takes about 280 px
   above the list at the normal size (the head 31, each line 28, the count,
-  the line under it). The head folds the block.
+  the line under it). The head folds the block. After a click on the count the
+  block shows all lines and takes 28 px more for each loop: it has no scroll
+  of its own, and the list under it gets that much less room.
+- The search word `loop` finds the rows of loops that the state toggles and
+  the clock leave in the list, and also each other row that has the word in a
+  name. It does not find a loop with no row.
+- The store can still hold the key `agents.loops` of the removed button.
+  Nothing reads it.
 - After a core restart a terminal address can be used again.
 
 ## Deferred, and what closes each

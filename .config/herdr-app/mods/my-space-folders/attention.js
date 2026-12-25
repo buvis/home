@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, loopAgents } from "./agents.js";
+import { LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -104,8 +104,7 @@ export const attention = {
     }
     // The clock filter works on top of the states, with the same exceptions.
     const now = Date.now();
-    const quiet = this.ag.scoped.filter((a) => (this.loopsOnly && outOfLoops(a))
-      || !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
+    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
     this.ag.out = new Set(quiet.map((a) => a.address));
     this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;

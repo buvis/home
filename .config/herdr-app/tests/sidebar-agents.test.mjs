@@ -3,7 +3,7 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, loopAgents,
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outsideAutomations, queue, stays, loopAgents,
   endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, shellSpeaks, silentLoops } from "../mods/my-space-folders/agents.js";
 
 test("the filter badges do not count agents of automation spaces", () => {
@@ -27,12 +27,6 @@ test("automation spaces use their job labels and distinguish machines with the s
 
 const agent = (address, status, at, project = "p", more = {}) => ({ address, status, at, project, waiting: null, ...more });
 const order = (list, here) => queue(list, here).map((a) => a.address);
-
-test("loops only keeps a working loop and drops every other agent", () => {
-  assert.equal(outOfLoops({ loop: "autoclaude", status: "working" }), false);
-  assert.equal(outOfLoops({ loop: null, status: "blocked" }), true);
-  assert.equal(outOfLoops({ loop: null, focused: true }), false);
-});
 
 test("a loop goes by its name, and the search finds it", () => {
   const a = { loop: "autocodex", named: false, tab_index: 1, status: "working" };
