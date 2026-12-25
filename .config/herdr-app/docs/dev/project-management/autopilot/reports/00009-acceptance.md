@@ -47,9 +47,9 @@ All four panels draw after the change. I cannot click in the window.
 
 ## Click list defects
 
-- Row 6, seen by another session 2026-12-25 about 00:40, just after two `bin/sync-lib` runs: the Projects panel showed "exceeded the per-runtime outstanding host task limit of 1024". `bim-projects/main.js` started one read per note (991 notes). The likely trigger is a reload that overlapped a load (not reproduced in the window). Fixed: it reads in batches of 100. Test: `tests/bim-projects-local.test.mjs` (failed with 1100 reads outstanding before the fix, passes now). Not committed yet. The line is older than PRD 00009.
-- Seen by the person 2026-12-25, fixed, not committed. PRs showed "0 open" until a later visit: a load that landed after a space switch was dropped and not asked again (Issues had the same lines). Switching spaces closed the PRs, Issues or Review panel: `my-tabs` did not restore them. Test: `tests/panel-switch-local.test.mjs`.
-- Asked by the person 2026-12-25, done, not committed: the worktree create, remove and open dialogs and harpoon have buttons in place of key hints. Test: `tests/dialog-buttons-local.test.mjs`.
+- Row 6, seen by another session 2026-12-25 about 00:40, just after two `bin/sync-lib` runs: the Projects panel showed "exceeded the per-runtime outstanding host task limit of 1024". `bim-projects/main.js` started one read per note (991 notes). The likely trigger is a reload that overlapped a load (not reproduced in the window). Fixed: it reads in batches of 100. Test: `tests/bim-projects-local.test.mjs` (failed with 1100 reads outstanding before the fix, passes now). Committed in `0f5817a9`. The line is older than PRD 00009.
+- Seen by the person 2026-12-25, fixed in `f058bd27`. PRs showed "0 open" until a later visit: a load that landed after a space switch was dropped and not asked again (Issues had the same lines). Switching spaces closed the PRs, Issues or Review panel: `my-tabs` did not restore them. Test: `tests/panel-switch-local.test.mjs`.
+- Asked by the person 2026-12-25, done in `fdb065b1`: the worktree create, remove and open dialogs and harpoon have buttons in place of key hints. Test: `tests/dialog-buttons-local.test.mjs`.
 
 ## Follow-ups (not done here)
 
