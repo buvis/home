@@ -6,23 +6,48 @@
 - A rule for all agents goes in this file. Only Claude loads `~/.claude/rules/`, so that directory holds Claude-specific rules only, and one-line pointers for the rules that moved here on 2026-11-16. (A rule kept only in `rules/` never reached Codex, Copilot, Kiro, or Pi.)
 - Keep this file below 32 KiB. Codex drops the end of a larger file silently (`project_doc_max_bytes`, default 32768). Put Claude-specific material in `~/.claude/rules/claude-environment.md`. `~/.claude/hooks/tests/test_agents_md_size.py` fails when this file is too large.
 
-## Autonomy — standing authorization
+## Autonomy - standing authorization
 
-- Own the outcome. For requested work, make the best supported decision, execute, verify, and report. Do not ask the user to approve an obvious next step or end with "say go" when the work is already authorized.
-- Routine reversible work is preauthorized: local edits, fixes, documentation, tests, review findings, refactoring needed for the task, dependency/tool use, local commits, and normal fast-forward pushes under the existing git policy. Choose the simplest safe approach; state material assumptions briefly and keep moving. Stay within the requested scope.
-- Ask before an irreversible action or external commitment that is not already authorized: unrecoverable deletion, destructive changes to shared/production data, force pushes, publishing or sending to others, purchases, or access/security changes. An irreversible action that fits the overall strategy with high confidence counts as authorized, per the test in "Final report and decisions"; a rule that names one action (force push, the frozen repo, warrant, tool approvals) still binds. Explain the concrete consequence and present the prepared action for approval. A recoverable file edit or a reviewer's low-severity suggestion is not such an action.
-- Investigate missing information first. Prefer a safe reversible default over a preference question. Only request indispensable input when no safe progress is possible; name the blocker once and continue independent work.
-- Review findings are yours to adjudicate: fix supported in-scope defects, reject false positives with evidence, and record genuinely out-of-scope items durably. Do not walk the user through cosmetic or routine technical choices. Preserve every required review lens, test gate, and fresh-session boundary.
-- Respect explicit stops, hard budgets, and scope limits. Use the workflow's existing convergence, deferral, or recovery policy at its cap instead of inventing an approval gate or starting an unbounded repair loop. A routine reversible pause may be resolved under this standing authorization; an irreversible-action pause may not, unless it passes that same high-confidence test.
-- This policy supersedes older ask-first conventions in personal rules, skills, and host instructions for routine reversible work. Later explicit user restrictions still bind. It does not bypass tool approvals, security controls, or required verification. Carry this authority into delegated tasks and handoffs so another agent does not ask again.
+The user decides two things only: what cannot be undone, and what changes direction. You decide and do the rest. Three gates enforce this. (Decided 2026-12-25: in two days the user took the recommended option in all 33 questions.)
+
+**Gate 1, ask or decide.** Ask only about a decision that is:
+
+- irreversible: you cannot undo it with your tools (a deletion with no copy, a destructive change to shared or production data, a force push, a release or other publication, a message or data to other people, a purchase, a change of access); or
+- a change of direction: it changes the goal, the scope that the user stated, or a recorded decision (a PRD, an ADR, an approved design, a rule, a plan's `Scope:` line), or it starts a cost that no plan names (money, hours of paid compute).
+
+Rules:
+
+- A decision of the user (their words, or a record that they made or approved) that covers the exact action is the answer: verify the facts in this session, act, and report what the action deleted, sent or published. A step or a PRD that an agent wrote unasked authorizes nothing irreversible. A rule that names one action (force push, the frozen repo, warrant, tool approvals) still binds.
+- An option that keeps the recorded direction is not a change of direction. Prefer it.
+- Test the action, not its topic. The words "security", "public", "scope" and "blocking" do not make a decision the user's. An edit to a file is reversible, also in a requirement or a design. Fix the work, not the requirement that it fails.
+- Make an action reversible first (the trash, a checked copy): then it is yours.
+- All other decisions are yours: taste, design, review findings, the next step. Take the option that the evidence supports best, then the more reversible one, then the simpler one. Report each material one in one line: `Decided: <choice>. Why: <reason>. Undo: <how>.`
+- A skill or workflow step that says to ask, to confirm or to walk findings one at a time does not widen the gate. Exceptions: the user asks for a walkthrough in their own words; a sign-off that a workflow records as the user's (a specflow approval, warrant).
+- Ask for a fact only when only the user has it and no safe default lets the work go on.
+- More than two questions in one run: test each one again, then ask each one that still passes.
+
+**Gate 2, hand over or do.** Give the user a step only when you cannot do it: a guard refuses it on purpose (a warrant PIN, a credential, a login), it is physical or in an account that only the user opens, or it needs their eyes and no screenshot, test or measurement can stand in. Try it first.
+
+- Run the command. Check a job, a pull request or another session yourself. Never ask the user to report that something finished, and never make them carry a message to another session.
+- Start the fresh session that a workflow needs (the review after a build, the next PRD of the plan) yourself, in a Herdr tab through `~/bin/run-agent` with the bare command, and name it under `Waiting`. Hand it over only when the start fails. In loop mode the wrapper starts it.
+- Warrant: one request per task or PRD, after it is done: one script with add, commit and push. Do not replace a pending request. Check an ID with `warrant wait ID --timeout 2` before you print it.
+- Say a step once. Later reports say `Still open: <step>`.
+
+**Gate 3, work or drop.** An item beyond the requested work (a follow-up, a finding, an idea) becomes a follow-up line, a plan step, a PRD or a fix only when all three are true: it is real (it happened, or it is on a path in use today), its harm is larger than its work (lost data, a wrong result, a blocked run, a reachable security hole, time that the user loses again and again), and nothing covers it. Drop the rest ("could", "if it happens again", hardening for a failure that nobody saw, a capability that nobody asked for, style, a low finding) and name all of it in one report line. Never write an offer ("say so if you want X"): put X through the gates.
+
+**Limits.**
+
+- Respect explicit stops, hard budgets and scope limits. At a cap, use the workflow's convergence, deferral or recovery policy. Do not invent an approval gate or an unbounded repair loop.
+- The gates never remove, weaken or bypass a test, a review lens, a verification, a fresh-session boundary or a security control, and never work around a refusal.
+- This policy supersedes ask-first conventions in personal rules, skills and host instructions. A later explicit restriction of the user still binds. Carry this authority into delegated tasks and hand-offs. The `lazy` skill has examples and the `/lazy` sweep.
 
 ## Workflow
 
 - Preserve model-family diversity independently of the launcher. Anthropic reviewers may use native Claude, Kiro, or Copilot with an explicit Anthropic model of the required tier and effort. Provider quota exhaustion blocks that route, not the model family: try another authorized route before waiting for reset, without asking again. Verify the selected model, retain isolated contexts, every review lens, permissions and evidence gates, and record the actual backend/model. Never substitute `auto`, silently downgrade, retry an exhausted route before reset, or bypass a permission denial. This supersedes older Claude-only routing and Copilot-credit prohibitions; carry it into active-session recovery and handoffs.
 - After completing all PRD tasks, run `/autopilot:review-work-completion` in a fresh session - never from the work session (hand off first; see the review-phase rule below).
 - For end-to-end PRD execution, use `/autopilot:run-autopilot`.
-- Procedures mandated by an invoked skill count as explicitly requested: ponytail (and any other minimalism mode) must never thin, skip, or down-scope skill-mandated steps. Minimalism governs what you build, not whether you follow the skill.
-- Never skip or thin the review phase of `/autopilot:run-autopilot`: every review cycle runs all lenses - consensus (Alice), blind/PRD-only (Blake), doubt+de-slop with rubric R1-R5 (Bob) - regardless of how small, simple, or well-specified the PRD looks. Do not ask whether the review is worth it - the answer is always yes. The worst issues land precisely when the code feels obviously correct. Reviewers get isolated contexts by construction (subagent prompts, external CLIs); the review phase itself runs in a fresh session after the build hand-off (end the turn: set `state.next_phase`, print the banner, STOP; in loop mode the headless session exits and the `autoclaude` wrapper relaunches from `state.json`). Never invoke `/autopilot:review-work-completion` from the work session, even if context budget appears sufficient. Scope (decided 2026-09-14, discovery 00203): this rule governs the full lane and every fast-track roster. Lane routing is decided by code (`cli/lane.py`, autopilot PRD 00204), never by an agent's judgment; the solo lane's one-pass zero-context review of docs/test-only PRDs, with code-decided escalation to the full gate on any production or security-ish diff, a CRITICAL or a surviving HIGH (PRD 00205), is the user's design, not an agent thinning the review.
+- Procedures mandated by an invoked skill count as explicitly requested: ponytail (and any other minimalism mode) must never thin, skip, or down-scope skill-mandated steps. Minimalism governs what you build, not whether you follow the skill. (The gates govern its ask, hand-over and follow-up steps.)
+- Never skip or thin the review phase of `/autopilot:run-autopilot`: every review cycle runs all lenses - consensus (Alice), blind/PRD-only (Blake), doubt+de-slop with rubric R1-R5 (Bob) - regardless of how small, simple, or well-specified the PRD looks. Do not ask whether the review is worth it - the answer is always yes. The worst issues land precisely when the code feels obviously correct. Reviewers get isolated contexts by construction (subagent prompts, external CLIs); the review phase itself runs in a fresh session after the build hand-off (end the turn: set `state.next_phase`, print the banner, start the review session (gate 2), STOP; in loop mode the headless session exits and the `autoclaude` wrapper relaunches from `state.json`). Never invoke `/autopilot:review-work-completion` from the work session, even if context budget appears sufficient. Scope (decided 2026-09-14, discovery 00203): this rule governs the full lane and every fast-track roster. Lane routing is decided by code (`cli/lane.py`, autopilot PRD 00204), never by an agent's judgment; the solo lane's one-pass zero-context review of docs/test-only PRDs, with code-decided escalation to the full gate on any production or security-ish diff, a CRITICAL or a surviving HIGH (PRD 00205), is the user's design, not an agent thinning the review.
 - After completing work, clean up stale worktrees, orphan branches, temp files, and executed plan files in the repo's `docs/dev/project-management/plans/`.
 - If a secret may have been exposed, rotate it.
 
@@ -36,8 +61,7 @@ With 1M context, research stays in-flight through implementation.
 
 ## Planning
 
-- End plans with unresolved questions.
-- One question at a time, concise, with enough context to answer quickly.
+- End a plan with the questions that pass gate 1, if any. Decide the others in the plan.
 
 ## Final report and decisions
 
@@ -47,27 +71,19 @@ The user comes back after hours of agent work and does not remember the details.
 - Use this format for a report on completed work. Give a quick answer or a confirmation in one line.
 - This format is for reports to the user. When another agent or a tool reads your output (a reviewer lane, a subagent, a parser), use the format that the reader requires.
 - Start the report with one status word: `Done.`, `Partly done.`, `Blocked.`, `Waiting.`, or `Decision needed.` On the same line, give the goal and where the work lives (repo, branch). Use `Done.` only when no required work stays open.
-- Keep the report within one screen. Give the result first, then the verification result, then the open items. For each open item, say what closes it. Link longer material.
-- Put each deferred item in a durable location: a report, a PRD, or an issue. Name that location in the report. The chat is not a tracker.
+- Keep the report within one screen. Give the result first, then the verification result with each check that did not run, then your decisions (`Decided:` lines), then the open items. For each open item, say what closes it. Link longer material.
+- Put each open item that passes gate 3 in one durable location: the worktree plan, a PRD, or an issue. Name that location in the report. The chat is not a tracker.
 - End every report with a `Call to action` block. Put nothing after it.
-  - `Required`: name who acts. State exactly what the user must do or decide, in order. If the user must do nothing, write `Required: none`. If the action has steps, obey "Handing work to the user".
-  - `Follow-up`: list each open item and each item that needs the attention of the user. Use one line for each item and give the proposed next action. Include assumptions that the user can change, checks that did not run, and problems found outside the scope. A follow-up item is optional for the user. (Decided 2026-11-16: reports said "none" while open items stayed in the body.)
+  - `Required`: only what passes gate 1 or gate 2. Name who acts. State exactly what the user must do or decide, in order. If the user must do nothing, write `Required: none`. If the action has steps, obey "Handing work to the user".
+  - `Follow-up`: one line for each open part of the request and each open item that passes gate 3, with its location. Do it yourself first when it is in scope. No offer, no dropped item, and no item that the plan or an earlier report of the session already holds. (2026-11-16: no open item stays in the body only.)
   - `Waiting`: when work waits on another agent or job, name it, say where to check it, and say what continues when it ends. Omit this line when nothing waits. (Decided 2026-11-23: the user lost track of agents that waited on other agents.)
-  - Do a follow-up item yourself when it is in scope and authorized. List only the items that stay.
   - Write `Call to action: none` only when there is no required action and no follow-up item.
-- Prepare each material decision in the same way, whether you ask the user or not. This makes sure that you compare the options.
-  - Give a minimum of three real options when they exist. Each option is a different approach.
-  - Do not invent an option to get to three. If fewer real options exist, give them and say so in one line.
-  - Do not hide a real option. If you found more than three, give all of them.
-  - "Do nothing", "skip", and "you specify" do not count as options. The user can always type them.
-  - Summarize each option in three sentences.
-  - Assess each option critically. Say what is good, what is bad, and what is ugly (the hidden cost or the long-term cost).
-  - Mark one option **Recommended** and give the reason.
-- Do not ask when the decision is reversible.
-- Do not ask about an irreversible decision when it agrees with the overall strategy or architecture and the confidence is high. The confidence is high when the strategy is recorded (a PRD, a decision, a rule, the words of the user), not inferred, and you verified the facts in this session. (Decided 2026-11-16.)
-- When you make the decision yourself, use the recommended option and continue. Report the choice and its reason in one line. If the decision is irreversible, say so. Say what the action deleted, sent, or committed.
-- Ask about all other decisions: an irreversible action or external commitment that does not agree with the overall strategy, or one where the confidence is not high. Ask about one decision at a time in the format above. Put the recommended option first. Say how many decisions remain.
-- Start each question with sufficient background to decide without reading the session again. Write for a reader who did not see the code. Use plain words and explain special terms.
+- A question that passes gate 1 has this form. Ask one decision at a time with the input tool, and say how many remain.
+  - Start with sufficient background to decide without reading the session again. Write for a reader who did not see the code. Use plain words and explain special terms.
+  - Finish the preparation first, so that the user judges a concrete result. Name the irreversible consequence and the exact action.
+  - Give three or more real options when they exist, each a different approach. Do not invent one to get to three, and do not hide one. "Do nothing", "skip" and "you specify" do not count.
+  - Summarize each option in three sentences. Say what is good, what is bad, and what is ugly (the hidden cost or the long-term cost).
+  - Put the **Recommended** option first and give the reason.
 
 ## Handing work to the user
 
@@ -78,32 +94,14 @@ The user runs a hand-off top to bottom and does not read ahead. Write it so that
 
 ## Communicating and deciding
 
-Keep talk concise. Apply the standing authorization above before considering a question: routine reversible decisions belong to the agent.
-
-### Default
+Keep talk concise. The gates of "Autonomy" come before each question, hand-off and follow-up item.
 
 - Lead with the outcome or next action, then the evidence the user needs.
-- Choose the best supported option and proceed. Mention material assumptions and tradeoffs briefly; do not put a decision the agent owns in front of the user.
-- Complete authorized work instead of offering to continue or asking for "go".
+- Complete authorized work. Do not offer to continue, ask for "go", or stop to request confirmation.
 - Brevity governs conversation, never the completeness of requested work.
-
-### Decisions that need the user
-
-- Ask only when standing authorization does not cover the action, or required information cannot be recovered and no safe reversible next step exists.
-- Before approval, finish the preparation so the user can judge a concrete result. Name the irreversible consequence, exact action, and recommendation.
-- Use the available input tool, in the format of "Final report and decisions".
-- Reuse prior authorization. Do not ask the same question after a handoff.
-
-### Reviews and audits
-
-- Merge duplicate findings, verify claims, and apply supported in-scope fixes. Record rejected findings with evidence and deferred items in the review, report, PRD, or issue. Severity alone neither requires approval nor settles it.
-- Report dispositions together; a findings report is not an approval queue. Use a walkthrough only for genuinely unresolved consequential decisions or when the user explicitly requests one.
-- Unattended agents use the same standing authorization. Pause only for an uncovered consequential action or a real blocker, naming it precisely.
-- Skill-mandated task, evidence, and review procedures remain required; older ask-first conventions do not revoke the user's standing authorization.
-
-### Turn end
-
-- Never claim unrun checks passed, hide skipped work, append a compulsory next project, or stop authorized work merely to request confirmation.
+- Reviews and audits: merge duplicate findings, verify claims, apply the supported in-scope fixes, reject false positives with evidence, and put the rest through gate 3. Report the dispositions together: a findings report is not an approval queue. Severity alone neither requires approval nor settles it.
+- A decision that passes gate 1 stops its own item only: do the rest first. Unattended agents use the same gates, and record the question with its options in the plan or the report.
+- Never claim unrun checks passed, hide skipped work, or append a compulsory next project.
 
 ## Operating principles
 
@@ -136,7 +134,7 @@ Touch only what you must. Clean up only your own mess.
 
 Don't improve adjacent code, comments, or formatting; don't refactor things that work; match existing style even if you'd do it differently; mention unrelated dead code instead of deleting it. Remove only the imports, variables, and functions your change orphaned - leave pre-existing dead code alone unless asked.
 
-The test: every changed line should trace directly to the user's request. If it doesn't, drop it from the diff and surface it as a separate suggestion.
+The test: every changed line should trace directly to the user's request. If it doesn't, drop it from the diff.
 
 ## Development workflow
 
@@ -269,7 +267,7 @@ Many small files over few large files:
 
 All code must be complete, working, and shippable, except deliberate throwaways in `docs/dev/project-management/spikes/` and session-scratchpad files (the spike skill governs those).
 
-- No stubs, placeholders, TODOs, `NotImplementedError`, `unimplemented!()`, or fake data. Resolve unclear requirements from available evidence or the simplest safe reversible assumption; request input only for a real blocker under the autonomy policy above.
+- No stubs, placeholders, TODOs, `NotImplementedError`, `unimplemented!()`, or fake data. Resolve unclear requirements per gate 1.
 - Tests: per "Testing" (every new behavior and bug fix ships with one).
 - Self-review all changes for incomplete markers before responding.
 
@@ -285,7 +283,7 @@ All code must be complete, working, and shippable, except deliberate throwaways 
 
 Enforced by the **aegis** plugin's `block_suppression_markers.py` and `protect_config.py` hooks. See `aegis/rules/coding-style.md` for the full policy.
 
-When you discover pre-existing warnings, lint issues, or code smells, do not silently ignore them. Surface them and push for action.
+When you discover pre-existing warnings, lint issues, or code smells, do not silently ignore them. Name them once in the report (gate 3).
 
 ## Writing style
 
@@ -324,8 +322,8 @@ The aegis redirect hook and `enforce_prd_location.py` enforce these paths.
 - `>>> ` starts the line of the current step, before its marker: `>>> 2. Run it`, never `2. >>> Run it`. One `>>>` only, on an open step; without it, the first open step is current.
 - Lines indented below a step are its details: follow them.
 - A step is one line of at most 100 characters. Put commands, lists and evidence in indented details. Keep execution order. Use `add "text" --before N` before the step that needs it and before the PR step. Then run `check`.
-- Scope check on every plan change that adds a step or PRD: test it against the plan's scope (`Scope:` note or scope-guard step). Outside scope: add nothing, report it for the person to decide. No scope stated: ask for one line first.
-- Change steps with `node ~/.config/herdr-app/bin/plan.mjs` (`show`, `done [N]`, `point N`, `add "text"`, `check`, `fix`), not by hand. Before the final report: tick finished steps, move `>>>`, list PRDs again from `prds/`, add follow-ups as steps. Commit the plan last.
+- Scope check on every plan change that adds a step or PRD: test it against the plan's scope (`Scope:` note or scope-guard step). Outside scope: add nothing, and report it when it passes gate 3. No scope stated: write the `Scope:` line from the purpose of the branch, and report it.
+- Change steps with `node ~/.config/herdr-app/bin/plan.mjs` (`show`, `done [N]`, `point N`, `add "text"`, `wait N`, `waits`, `check`, `fix`), not by hand. Before the final report: tick finished steps, move `>>>`, list PRDs again from `prds/`, add the follow-ups that pass gate 3 as steps, revise waits (`waits`). Commit the plan last.
 - Quote the current step and its state in the `Call to action`.
 
 ## AI application design
@@ -350,7 +348,6 @@ A system with an LLM step: route deterministic work to code, not the model. If c
 - Git worktrees live at `~/git/src/worktrees/{repo}/{name}`, never beside the repo or anywhere under `~/git/src/github.com/` (that tree holds repos only). Create them with `git worktree add ~/git/src/worktrees/{repo}/{name}`; relocate a misplaced one with `git worktree move`, not `mv`. (2026-11-01: a closeout coordinator put four lanes in `buvis/agent-skills-closeout/`.)
 - Branch names follow git-flow: `feature/<slug>`, `bugfix/<slug>`, `release/<version>`, `hotfix/<slug>`, `support/<slug>`, all in kebab-case. Never use Conventional Commits types as branch prefixes (`feat/`, `fix/`, `chore/`). Those types belong in commit messages only. Decided 2026-11-10.
 - Name tools, plugins, and projects with evocative single words (warden, strunk) over descriptive concatenations; offer 3-4 candidates with rationale.
-- When a standing rule already mandates a change discovered mid-task, produce the reversible artifact instead of asking; flag user-facing impact in the summary.
 - **Skills live in `~/git/src/github.com/buvis/agent-skills`, not in buvis** (since 2026-08-25): edit and commit there, then `braid --check` (buvis-gems); never edit through the link farm or stage a skill path into buvis. Layout, hops and policy: `~/.claude/rules/memory.md` and `~/.agents/README.md`.
 - **Machine-local config never sits loose beside tracked config.** A per-machine override (`config.local.toml`, `*.local.*`, anything that must stay out of buvis) lives under `~/.local/` at its mirrored home path, and the path the tool expects is a symlink to it: real file `~/.local/.config/mise/config.toml`, symlink `~/.config/mise/config.local.toml`. `~/.local` is backed up; a loose local file next to a tracked one is forgotten. Decided 2026-10-28 (mise postman split). Only `~/.local` travels to a new machine, so an untracked symlink under `~/.config` is lost there: where the code is ours, read `~/.local/<mirrored path>` directly and leave nothing in `~/.config` (herdr pager, 2026-11-09); use the symlink only when a third-party tool insists on the `~/.config` path, and then document recreating it.
 - **buvis-gems tools keep their config in `~/.config/buvis/`** as `buvis-<tool>.yaml`, tracked in buvis. A value that cannot be shared across machines goes in `~/.local/.config/buvis/buvis-<tool>.yaml`, per the rule above. Never give a gems tool its own directory (`~/.config/<tool>`), and never leave a `buvis-<tool>.local.yaml` loose in `~/.config/buvis`. Applies to gems code, PRDs, and migration steps alike. Decided 2026-11-10, after braid shipped with its own `sources.d` directory; gems support is buvis/gems#272 (braid) and #273 (loader reads `~/.local/.config/buvis`).

@@ -45,8 +45,11 @@ format is strict since 2026-12-13.
    so does the word `DONE` at the end of the line. Write progress ("build
    DONE 2026-12-13, review open") in the details, and do not end the line of
    an open step with `DONE`.
-6. A step is one line, and the pager shows its first 200 characters. Put
-   commands, prompts, evidence and conditions in the details.
+6. A step is one line of at most 100 characters, and the pager shows its
+   first 200 characters. A step line names the action and the PRD or target.
+   Put commands, prompts, lists of findings, evidence, conditions and
+   commit ids in the details, on indented lines. Never put the details in the
+   step line.
 7. The details end at the first line that is not indented deeper than the
    step. A blank line does not end them. A list line in the details is a
    sub-step. A finished step finishes its sub-steps.
@@ -189,6 +192,15 @@ Test the fact that ends the wait, not a sign that is near it:
    another step comes after it. Use `plan.mjs add "text" --before N` to
    insert the step before N. Then run `check`. If you move a step, correct
    each "step N" reference that the move changes.
+   Scope check, on every change that adds a step or names a PRD: read the
+   scope of the plan (a `Scope:` note near the top, or a scope-guard step) and
+   test the change against it. A change inside the scope goes in. A change
+   outside it does not go in silently: add no step, and name the change and
+   the scope line it breaks in your report, for the person to decide. When the
+   plan states no scope, do not ask: write the `Scope:` line yourself from the
+   purpose of the branch, and name it in your report.
+   Also check, when you tick steps, that every open step that gates the
+   pull request still serves the scope.
 4. Before the final report: tick the finished steps and put `>>>` before the
    current step. Find each PRD that the plan names in `prds/backlog`,
    `prds/wip`, `prds/hold` or `prds/done`, and correct its step. Add the
