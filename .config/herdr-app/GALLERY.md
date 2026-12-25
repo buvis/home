@@ -87,16 +87,20 @@ ship-it-prs is `ring` from `buvis-lib.js`; ship-it-prs also takes
 `installedAgents`, `openIn` and `agentArgv` from it, so an agent started from
 the PRs panel now runs through `run-agent`; `addWorktree` reads
 `worktreeDirectory` from it. Local edit 2026-11-10: an open PR row in ship-it-prs
-offers "Review with <agent>" per installed agent (as ship-it-issues does for
-issues): it starts the agent in a `#<n> <agent>` tab in the PR's checkout
-(created if missing) with `reviewTask` in main.js as the prompt. Both panels
+starts an agent (as ship-it-issues does for issues). Since 2026-12-25 (PRD
+00010) it has one `Review` button: it lists the installed agents at the click,
+opens the `roster` popup, reads the choice from `roster.pick.prs` and starts
+the agent in a `#<n> <agent>` tab in the PR's checkout
+(created if missing) with `reviewTask` in main.js as the prompt. The other
+buttons are one word: `Space`, `Open` or `Worktree`, the forge, `Copy`. Both panels
 add `-i` before the task for Copilot (`copilot "<prompt>"` is rejected);
 `programs.json` runs Kiro as `kiro-cli chat` for the same reason and retires
 Gemini with `"run": []` (CLI discontinued; ship-it and my-new-menu skip
 agents with an empty `run`). on-screen's pane
 menu gained Copy path and Copy branch name the same day.
 Expanded GitHub PRs in This space also offer Address comments and Fix checks
-for branches in the same repository. The chosen agent gets unresolved review
+for branches in the same repository; with one of them selected, the button says
+`Fix` and opens the same popup. The chosen agent gets unresolved review
 threads or failed checks, with local edits only. The action checks the selected
 commit, uses the configured worktree directory for new checkouts, and focuses
 an existing matching agent tab on a repeat click. Tests are in
@@ -104,7 +108,7 @@ an existing matching agent tab on a repeat click. Tests are in
 Local edit for PRD 00006: ship-it-prs and ship-it-issues read shared "runway.show" at the top of render and expand that PR or issue (the runway mod's chip jump).
 The Issues panel uses Runway's shared `my-worktree` dialog. `Worktree` prefills an existing issue branch or an editable Git Flow name. The dialog uses the configured worktree directory and saves the issue link in local Git config. `Go to worktree` selects its space or opens one if needed.
 New issue branches use `bugfix/` or `feature/` based on GitHub's issue type, the forge's labels, or the title, in that order.
-The agent picker is the Runway popup opened with `props.picker`. `Solve` lists the installed agents, reads the choice from `ship-it.pick`, and passes the configured run-agent command to the worktree dialog.
+The agent picker is one popup, the local mod `roster` (PRD 00010, 2026-12-25), opened by Runway, Issues, PRs and the Notes panel. `Solve` lists the installed agents, reads the choice from `roster.pick.issues`, and passes the configured run-agent command to the worktree dialog.
 The Issues panel starts the worktree check on a timer after reading the picker reply. This lets the check request a redraw after the current render.
 Runway opens from the repository strip, before Issues and PRs. Its badge counts the current repository's items outside Parked. `Worktree` asks for a branch name and opens a shell. The step button (`Build`, `Review`, `Elicit`, ...) opens the agent picker and uses run-agent for the chosen workflow. The picker's `No sandbox` switch (off on each open) adds `--no-sandbox` to run-agent, as the `*-unbound` aliases do; local Codex autopilot (`autocodex`) cannot leave the sandbox. The Issues panel gets the switch's state in its reply (`unbound`) and starts the agent the same way.
 `Implement` runs the repository queue from the Runway header.

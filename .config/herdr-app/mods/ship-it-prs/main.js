@@ -10,7 +10,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, shared, setShared, notify, theme, nextCommand, run, checking, spaces, panes, machines } from "herdr";
 import { READ, location, ago, prLook, reviewLook, panelShown, Recent, tilde, forgeOf, backTo } from "./data.js";
-import { installedAgents, openIn, agentArgv, ring } from "./buvis-lib.js";
+import { installedAgents, openIn, openRoster, agentArgv, ring } from "./buvis-lib.js";
 import { checkState, checkCounts, localBranch, worktrees, addWorktree, places, spaceAt, showSpace, treeLook } from "./prs.js";
 import { queueTargets, readQueue } from "./pr-queue.js";
 import { FIX_ACTIONS, canFix, loadFixTask, fixCheckoutMatches, findFixAgent } from "./pr-actions.js";
@@ -22,6 +22,7 @@ const QUEUE_FIELDS = "number,title,url,updatedAt,headRefOid,statusCheckRollup";
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["review", "To review"]];
 const SEARCH = { all: "sort:updated-desc", mine: "author:@me sort:updated-desc", review: "review-requested:@me sort:updated-desc" };
 const PAGE = 10;
+const PICK = "roster.pick.prs"; // shared: the agent chosen in the popup (mods/roster), { key, unbound, at }
 // All open PRs, counted without fetching them (gh fills in {owner} and {repo}).
 const TOTAL = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN){totalCount}}}";
 
@@ -37,7 +38,7 @@ export default class PullRequests extends View {
     this.prs = []; this.filter = "all"; this.last = null; this.limit = PAGE; this.trees = {};
     this.scope = "space"; this.queueFilter = "open"; this.queueRows = [];
     this.expanded = null; // the PR whose details show
-    this.agents = {}; // installed agents by machine
+    this.pickSeen = shared(PICK)?.at; // the agent popup's last answer, already handled
     // Last list per folder: switching back shows it at once.
     this.memo = new Recent(12);
     this.bumpSeen = shared("ship-it.bump"); // the bar saw a PR or an issue appear, merge or close: ask again
@@ -114,20 +115,11 @@ export default class PullRequests extends View {
       } catch (e) { if (this.key() === context) this.error = String(e); else this.stale ||= this.loading === started; }
       finally { if (this.loading === started) this.loading = 0; cx.notify(); }
     });
-    // The agents this machine has, once; Claude Code first.
-    if (this.agents[on ?? ""] === undefined) {
-      this.agents[on ?? ""] = [];
-      cx.spawn(async (cx) => {
-        try { this.agents[on ?? ""] = await installedAgents(on); }
-        catch (e) { delete this.agents[on ?? ""]; notify({ title: "Couldn't list agents", body: String(e.message ?? e), level: "error", timeout: 8000 }); }
-        cx.notify();
-      });
-    }
   }
 
   setScope(scope, cx) {
     if (scope === this.scope) return;
-    this.scope = scope;
+    this.scope = scope; this.pickingFor = null;
     this.queueRequest = null;
     this.refresh(cx, true);
     cx.notify();
@@ -200,7 +192,7 @@ export default class PullRequests extends View {
 
   // This folder and filter's last list, or nothing: shown while it loads.
   recall() {
-    this.root = null; this.prs = []; this.error = null; this.branch = null; this.more = false; this.total = null; this.trees = {};
+    this.root = null; this.prs = []; this.error = null; this.branch = null; this.more = false; this.total = null; this.trees = {}; this.pickingFor = null;
     const m = this.memo.get(this.memoKey());
     if (m) Object.assign(this, m);
   }
@@ -218,9 +210,47 @@ export default class PullRequests extends View {
     this.refresh(cx, true);
   }
 
+  // Lists the agents installed now (Herdr keeps that check for a minute), then opens the agent
+  // popup (mods/roster). `fix`: a key of FIX_ACTIONS, or null for a review. The choice comes back
+  // in shared PICK. A step away from the PR clears `pickingFor`, so no popup opens for it then.
+  askAgent(pr, cx, fix = null) {
+    if (this.opening || this.asking || !this.root) return;
+    const on = this.on, back = backTo();
+    this.asking = this.pickingFor = pr.number; this.picks = null; cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const agents = await installedAgents(on);
+        if (this.opening || this.pickingFor !== pr.number) return; // while a worktree opens, an answer would start nothing
+        this.picks = { agents, fix };
+        openRoster({ title: `${FIX_ACTIONS[fix] ?? "Review"} #${pr.number} with`, reply: PICK,
+          choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) });
+      } catch (e) { notify({ title: "Couldn't list agents", body: String(e?.message ?? e) || "The agent check failed", level: "error", timeout: 8000, ...back }); }
+      finally { this.asking = null; cx.notify(); }
+    });
+  }
+
+  // The popup answered: start the chosen agent on the PR that asked. An answer is used once,
+  // and only while it is fresh and its PR is still listed.
+  takePick(cx) {
+    const pick = shared(PICK);
+    if (!pick || pick.at === this.pickSeen) return;
+    this.pickSeen = pick.at;
+    const { pickingFor, picks, context } = this;
+    this.pickingFor = null;
+    const pr = this.prs.find((p) => p.number === pickingFor), agent = picks?.agents.find((a) => a.key === pick.key);
+    if (!pr || !agent || Date.now() - pick.at >= 5000) return;
+    // The reply is read during render. Start work on the next tick so it can notify.
+    cx.timer.after(0, (cx) => {
+      if (this.context !== context) return;
+      if (picks.fix) this.startFix(pr, picks.fix, agent, cx, pick.unbound);
+      else this.worktree(pr, cx, agent, pick.unbound);
+    });
+  }
+
   // Open the PR in its worktree space: the one there is, else a new checkout.
-  // With an agent: start it there on a review, in a new tab.
-  worktree(pr, cx, agent) {
+  // With an agent: start it there on a review, in a new tab. `unbound`: without the sandbox.
+  worktree(pr, cx, agent, unbound = false) {
+    this.pickingFor = null; // the person chose this: a popup that still comes, or its answer, is out of date
     if (this.opening || !this.root) return;
     const root = this.root, on = this.on, branch = localBranch(pr), here = pr.headRefName === this.branch, back = backTo();
     this.opening = pr.number; cx.notify();
@@ -229,17 +259,19 @@ export default class PullRequests extends View {
         const trees = await worktrees(root, on), path = here ? root : trees[branch] ?? await addWorktree(root, on, pr);
         if (!here && this.root === root) this.trees = { ...trees, [branch]: path };
         if (!agent) return showSpace(path, on, Object.values(trees));
-        openIn({ folder: path, on, paths: Object.values(trees), name: `#${pr.number} ${agent.name}`, argv: agentArgv(agent, { prompt: true }), task: reviewTask(pr) });
+        openIn({ folder: path, on, paths: Object.values(trees), name: `#${pr.number} ${agent.name}`, argv: agentArgv(agent, { unbound, prompt: true }), task: reviewTask(pr) });
       } catch (e) { notify({ title: `Couldn't open #${pr.number} in a worktree`, body: String(e.message ?? e), level: "error", timeout: 8000, ...back }); }
       finally { this.opening = null; cx.notify(); }
     });
   }
 
-  startFix(pr, action, agent, cx) {
+  startFix(pr, action, agent, cx, unbound = false) {
     if (this.opening || !this.root || !canFix(pr)) return;
     const root = this.root, on = this.on, back = backTo(), label = FIX_ACTIONS[action];
-    const tab = `#${pr.number} ${label} · ${agent.name} · ${pr.headRefOid.slice(0, 12)}`;
-    const argv = agentArgv(agent, { prompt: true });
+    // A repeat goes to the tab with this name. The name tells the two kinds of start apart, so a fix
+    // without the sandbox never goes to a sandboxed agent, or the other way round.
+    const tab = `#${pr.number} ${label} · ${agent.name} · ${pr.headRefOid.slice(0, 12)}${unbound ? " · no sandbox" : ""}`;
+    const argv = agentArgv(agent, { unbound, prompt: true });
     this.opening = pr.number;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -284,7 +316,7 @@ export default class PullRequests extends View {
     return v_flex().id(`pr-${pr.number}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
       .when(here, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .when(this.expanded === pr.number, (e) => e.bg(t.hover))
-      .on_click((_e, cx) => { this.expanded = this.expanded === pr.number ? null : pr.number; cx.notify(); })
+      .on_click((_e, cx) => { this.expanded = this.expanded === pr.number ? null : pr.number; this.pickingFor = null; cx.notify(); })
       .child(h_flex().gap(8).items_center().min_w(0)
         .child(this.icon(look.icon, t[look.color] ?? t.muted, 13))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(pr.title))
@@ -314,7 +346,6 @@ export default class PullRequests extends View {
     const n = checkCounts(pr.statusCheckRollup), review = reviewLook(pr.reviewDecision);
     const asked = (pr.reviewRequests ?? []).map((r) => r.login ?? r.name ?? r.slug).filter(Boolean);
     const path = this.trees[localBranch(pr)], space = spaceAt(path, where, Object.values(this.trees)), look = treeLook(path, space), busy = this.opening === pr.number;
-    const agents = this.agents[this.on ?? ""] ?? [];
     const fix = canFix(pr) && this.fixMode?.url === pr.url ? this.fixMode.action : null;
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
     const checks = [[n.fail, "failed", "ansi1"], [n.pending, "running", "ansi3"], [n.pass, "passed", "ansi2"]].filter(([k]) => k)
@@ -331,7 +362,7 @@ export default class PullRequests extends View {
         ...(asked.length ? [div().min_w(0).truncate().child(`· asked: ${asked.join(", ")}`)] : [])))
       .when((pr.labels ?? []).length > 0, (e) => e.child(line("circle-dot", div().min_w(0).truncate().child(pr.labels.map((l) => l.name).join(", ")))))
       .child(line("folder", div().min_w(0).truncate().child(here ? "Checked out here" : path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet")))
-      .when(agents.length > 0 && canFix(pr), (e) => e.child(h_flex().gap(4).flex_wrap()
+      .when(canFix(pr), (e) => e.child(h_flex().gap(4).flex_wrap()
         .children([[null, "Review"], ...Object.entries(FIX_ACTIONS)].map(([action, label]) =>
           this.scopeButton(`pr-action-${action ?? "review"}-${pr.number}`, label, action === (fix || null), (cx) => {
             cx.stop_propagation();
@@ -339,16 +370,14 @@ export default class PullRequests extends View {
             cx.notify();
           }, t)))))
       .child(h_flex().pt(3).gap(6).flex_wrap()
-        .children(agents.map((a, i) => button(`agent-${a.key}`, busy ? "loader" : "rocket",
-          i === 0 ? `${FIX_ACTIONS[fix] ?? "Review"} with ${a.name}` : a.name, i === 0,
-          (cx) => fix ? this.startFix(pr, fix, a, cx) : this.worktree(pr, cx, a))))
-        .when(!agents.length, (e) => e.child(button("agent", "rocket", "No agent installed", false, () => {})))
-        .when(!here, (e) => e.child(button("open-tree", busy ? "loader" : look.icon, busy ? (path ? "Opening…" : "Creating…") : look.label, false, (cx) => this.worktree(pr, cx))))
+        .child(button("review", busy || this.asking === pr.number ? "loader" : "rocket", fix ? "Fix" : "Review", true, (cx) => this.askAgent(pr, cx, fix)))
+        .when(!here, (e) => e.child(button("open-tree", busy ? "loader" : look.icon, space ? "Space" : path ? "Open" : "Worktree", false, (cx) => this.worktree(pr, cx))))
         .child(button("github", "external-link", forgeOf(pr.url), false, (cx) => cx.open_url(pr.url)))
-        .child(button("copy", "copy", "Copy link", false, (cx) => { cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); })));
+        .child(button("copy", "copy", "Copy", false, (cx) => { cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); })));
   }
 
   render(cx) {
+    this.takePick(cx);
     const show = shared("runway.show");
     if (show?.kind === "pr" && show.at !== this.showSeen && Date.now() - show.at < 5000) {
       this.showSeen = show.at;
@@ -357,7 +386,7 @@ export default class PullRequests extends View {
       this.queueRequest = null;
       // Mine / To review may not hold the item: list them all. No pick(), it notifies.
       if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; }
-      this.expanded = show.number;
+      this.expanded = show.number; this.pickingFor = null;
     }
     const bump = shared("ship-it.bump");
     if (bump !== this.bumpSeen) { this.bumpSeen = bump; if (this.shown()) this.refresh(cx, true, true); else this.stale = true; }

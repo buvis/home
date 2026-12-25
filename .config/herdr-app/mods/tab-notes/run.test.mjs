@@ -4,7 +4,6 @@
 // reinvent that." So the panel opens the agent popup that Runway and the Issues panel open, with
 // the step as the task, and that popup starts the agent.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
@@ -36,6 +35,8 @@ const hooks = installHost({ kit: {
   InputState: { new: () => ({ on() {} }) },
 } });
 const { default: Notes } = await import("./main.js");
+const { default: Roster } = await import("../roster/main.js");
+const { rosterHeight } = await import("../roster/buvis-lib.js");
 hooks.deregister();
 
 const FILE = "/repo/docs/dev/project-management/plans/next-feature-x.md";
@@ -83,7 +84,7 @@ test("the icons of a row start with the edit icon and end with the run icon", ()
   assert.deepEqual(icons(0), ["notes-row-0-pen", "notes-row-0-copy"], "a finished step");
 });
 
-test("run opens the agent popup of Runway with the installed agents, and each choice starts its agent on the step in the checkout", async () => {
+test("run opens the agent popup with the installed agents, and each choice starts its agent on the step in the checkout", async () => {
   const asked = [];
   known = async (options) => {
     asked.push(options);
@@ -96,9 +97,9 @@ test("run opens the agent popup of Runway with the installed agents, and each ch
   assert.deepEqual(asked, [{ on: null }], "the agents of the machine of the plan, listed at the click");
   assert.equal(opened.length, 1);
   const [{ props, ...frame }] = opened;
-  assert.deepEqual(frame, { mod: "runway", kind: "popup", width: 280, height: 78 + 2 * 31 }, "the popup of Runway and Issues: title, two rows, the No sandbox switch");
-  const { choices, ...rest } = props.picker;
-  assert.deepEqual(rest, { title: "Run step 2 with", folder: "/repo", on: null, paths: [] }, "no reply key: the popup starts the agent, in the space of the checkout");
+  assert.deepEqual(frame, { mod: "roster", kind: "popup", width: 280, height: 78 + 2 * 31 }, "the popup of Runway and Issues: title, two rows, the No sandbox switch");
+  const { choices, ...rest } = props;
+  assert.deepEqual(rest, { title: "Run step 2 with", tips: [], reply: null, folder: "/repo", on: null, paths: [] }, "no reply key: the popup starts the agent, in the space of the checkout");
   const task = "Work on step 2 of the worktree plan docs/dev/project-management/plans/next-feature-x.md:\n\nRun PRD 00009 (attended)\n\nPRD: `prds/wip/00009.md`.\n\nBuild attended.";
   assert.deepEqual(choices, [
     { key: "claude", name: "Claude", icon: "icons/claude.svg", tint: true, via: "", name_tab: "Step 2 Claude", argv: ["run-agent", "claude"], task },
@@ -113,8 +114,8 @@ test("a plan on another machine lists and starts the agents of that machine", as
   click("notes-row-5-run");
   await settle();
   assert.deepEqual(asked, [{ on: "vps" }]);
-  assert.equal(opened[0].props.picker.on, "vps");
-  assert.equal(opened[0].props.picker.title, "Run step 3 with");
+  assert.equal(opened[0].props.on, "vps");
+  assert.equal(opened[0].props.title, "Run step 3 with");
 });
 
 // The popup's No sandbox switch works on a start whose first word is run-agent, and shows any
@@ -126,7 +127,7 @@ test("every start goes through run-agent, with the flags that Codex and Copilot 
   const { click, settle } = show(TEXT);
   click("notes-row-1-run");
   await settle();
-  assert.deepEqual(opened[0].props.picker.choices.map((c) => c.argv), [
+  assert.deepEqual(opened[0].props.choices.map((c) => c.argv), [
     ["run-agent", "kiro-cli", "chat"],
     ["run-agent", "codex", "--no-daemon"],
     ["run-agent", "copilot", "--allow-all", "-i"],
@@ -141,11 +142,11 @@ test("a step without a written number is named by its place in the list, and a s
   click("notes-row-1-run");
   click("notes-row-2-run");
   await settle();
-  assert.deepEqual(opened.map((o) => o.props.picker.title), ["Run step 2 with"], "the second click came while the agents were listed");
+  assert.deepEqual(opened.map((o) => o.props.title), ["Run step 2 with"], "the second click came while the agents were listed");
   click("notes-row-2-run");
   await settle();
-  assert.equal(opened[1].props.picker.title, "Run step 3a with");
-  assert.equal(opened[1].props.picker.choices[0].name_tab, "Step 3a Claude");
+  assert.equal(opened[1].props.title, "Run step 3a with");
+  assert.equal(opened[1].props.choices[0].name_tab, "Step 3a Claude");
 });
 
 test("a failed agent check goes to the alert log, opens no popup, and the next click works", async () => {
@@ -171,7 +172,7 @@ test("no popup opens for a plan that the person left while the agents were liste
   view.text = TEXT;
   click("notes-row-1-run");
   await settle();
-  assert.equal(opened[0].props.picker.folder, "/other", "the next click works, on the plan that is shown");
+  assert.equal(opened[0].props.folder, "/other", "the next click works, on the plan that is shown");
 });
 
 // The panel goes to another plan: `at` is the new plan at once, and the rows of the plan before
@@ -189,14 +190,60 @@ test("a run icon that is still drawn while the panel goes to another plan starts
   assert.doesNotThrow(() => run(null, cx), "the same on the way to a tab note, which has no plan");
 });
 
-// The popup is a mode of mods/runway (`props.picker`), which this mod cannot import. PRD 00010
-// moves it to a mod of its own (`roster`): then `launch` in main.js must open that mod.
-test("the popup that the panel opens is still the picker of Runway, with the fields that the panel sends", () => {
-  const runway = readFileSync(new URL("../runway/main.js", import.meta.url), "utf8");
-  for (const part of ["props()?.picker", "{ title, choices, reply, folder, on, paths } = this.picker", "name: c.name_tab", "task: c.task", "c.argv[0]"]) {
-    assert.ok(runway.includes(part), `mods/runway/main.js no longer has "${part}": port launch() in mods/tab-notes/main.js to the new agent popup`);
+// This mod cannot import the popup (mods/roster) or its open helper, so the real popup reads what
+// launch() sends: a field or a height that changes there fails here.
+test("plan_step_opens_roster", async (t) => {
+  const { click, settle } = show(TEXT);
+  click("notes-row-1-run");
+  await settle();
+  const [{ mod, height, props }] = opened;
+  assert.equal(mod, "roster");
+  assert.equal(height, rosterHeight(props.choices, props.tips), "the popup is as tall as its content");
+
+  const events = [], host = globalThis.__herdr;
+  globalThis.__herdr = { ...host, props: () => ({ ...props, overlay: "o1" }), closeOverlay: (id) => events.push(["close", id]),
+    run: (name, args) => events.push([name, args]), spaces: () => [{ id: "s1", folder: "/repo", tabs: [] }] };
+  t.after(() => { globalThis.__herdr = host; });
+  const popup = new Roster();
+  popup.init({}, { focus_handle: () => ({ focus() {} }), timer: { after() {} } });
+  clicks = new Map();
+  popup.render();
+  clicks.get("pick-claude")({}, {});
+  assert.deepEqual(events, [["close", "o1"], ["space.select", { id: "s1" }], ["tab.new", { space: "s1", folder: "/repo", name: "Step 2 Claude",
+    argv: ["run-agent", "claude"], task: props.choices[0].task }]], "a new tab in the space of the plan's checkout");
+  assert.match(props.choices[0].task, /^Work on step 2 of the worktree plan /);
+});
+
+// Without the paths, a space in a checkout that is nested below the plan's checkout takes the tab.
+test("plan_step_sends_checkout_paths", async (t) => {
+  const asked = [], host = globalThis.__herdr;
+  globalThis.__herdr = { ...host, exec: async (command, args, options) => {
+    if (command !== "git") return { code: 0, stdout: "", stderr: "" };
+    asked.push([args, options]);
+    return { code: 0, stdout: "worktree /repo\nHEAD aa\nbranch refs/heads/feature/x\n\nworktree /repo/.claude/worktrees/x\nHEAD bb\ndetached\n", stderr: "" };
+  } };
+  t.after(() => { globalThis.__herdr = host; });
+  const { click, settle } = show(TEXT, { ...PLAN, on: "vps" });
+  click("notes-row-1-run");
+  await settle();
+  assert.deepEqual(opened[0].props.paths, ["/repo", "/repo/.claude/worktrees/x"]);
+  assert.deepEqual(asked, [[["worktree", "list", "--porcelain"], { cwd: "/repo", on: "vps" }]], "git ran in the checkout, on the machine of the plan");
+
+  asked.length = 0;
+  const outside = show(TEXT, { ...PLAN, git: false });
+  outside.click("notes-row-1-run");
+  await outside.settle();
+  assert.deepEqual([opened[1].props.paths, asked], [[], []], "a plan outside git has no checkouts to ask for");
+
+  // No answer is not "no other checkouts": the click says so, and the next click asks again.
+  for (const [stderr, body] of [["fatal: not a git repository\n", "fatal: not a git repository"], ["", "git worktree list failed"]]) {
+    opened = []; alerts = [];
+    globalThis.__herdr.exec = async (command) => (command === "git" ? { code: 128, stdout: "", stderr } : { code: 0, stdout: "", stderr: "" });
+    const failed = show(TEXT);
+    failed.click("notes-row-1-run");
+    await failed.settle();
+    assert.equal(opened.length, 0);
+    assert.deepEqual(alerts.map((a) => [a.level, a.title, a.body]), [["error", "Listing agents: failed", body]]);
+    assert.equal(failed.view.listing, false);
   }
-  // launch() has no tips, so its height is 40 + 38 = 78 and 31 for each row.
-  assert.ok(runway.includes("40 + Math.max(1, choices.length) * 31 + choices.filter((c) => c.tip).length * 34 + (unbound ? 38 : 0)"),
-    "the height of the picker of Runway changed: change the height in launch() of mods/tab-notes/main.js with it");
 });

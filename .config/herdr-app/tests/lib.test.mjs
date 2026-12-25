@@ -59,6 +59,24 @@ test("open_in_selects_space_or_makes_one", () => {
   assert.deepEqual(runs, [["space.new", { folder: "/other", machine: "vps" }]]);
 });
 
+test("open_roster_sends_height_and_props", () => {
+  const opened = [];
+  data.openOverlay = (spec) => { opened.push(spec); return "o7"; };
+  const row = (key, tip = null) => ({ key, name: key, tip });
+  const choices = [row("claude", "not ready"), row("codex"), row("pi", "not ready")];
+  assert.equal(lib.openRoster({ title: "Build", choices, folder: "/repo", on: "vps", paths: ["/repo", "/wt"] }), "o7", "the overlay id");
+  assert.deepEqual(opened[0], { mod: "roster", kind: "popup", width: 280, height: 40 + 3 * 31 + 34 + 38,
+    props: { title: "Build", tips: ["not ready"], choices, reply: null, folder: "/repo", on: "vps", paths: ["/repo", "/wt"] } },
+    "a tip that two rows share counts once");
+
+  lib.openRoster({ title: "Solve", choices: [], reply: "roster.pick.issues" });
+  assert.equal(opened[1].height, 40 + 31 + 38, "no choice still has its one line");
+  assert.deepEqual(opened[1].props, { title: "Solve", tips: [], choices: [], reply: "roster.pick.issues", folder: null, on: null, paths: [] });
+
+  lib.openRoster({ title: "Step", choices, tips: [] });
+  assert.deepEqual([opened[2].props.tips, opened[2].height], [[], lib.rosterHeight(choices, [])], "the caller's own tips win");
+});
+
 test("local_worktree_directory_runs_no_program", async () => {
   data.readTextFile = async () => JSON.stringify({ worktrees: { directory: "~/trees/" } });
   assert.equal(await lib.worktreeDirectory(null), "/home/u/trees");

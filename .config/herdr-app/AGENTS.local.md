@@ -62,8 +62,8 @@ shipped mod.
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
 and `ship-it` open `my-menu`; `my-tabs` opens `my-new-menu`;
 `my-menu`, `my-new-menu`, `runway` and `ship-it-issues` open `my-worktree`;
-`runway`, `ship-it-issues` and `tab-notes` open the agent popup, a mode of
-`runway` (`props.picker`, 2026-12-24). Keep this chain when
+`runway`, `ship-it-issues`, `ship-it-prs` and `tab-notes` open `roster`, the
+agent popup (2026-12-25). Keep this chain when
 you rename or replace one of them.
 
 ## The sidebar
@@ -235,12 +235,12 @@ not in a tab note, so that every tab, every agent and the phone see it.
   tab keeps its note in `tab-notes/`.
 - The play icon of an open step starts a new agent session on that step
   (asked 2026-12-24: "I need agents selection. Do not reinvent that"). It
-  opens the agent popup of Runway in its direct mode, so the popup starts the
+  opens the agent popup (`roster`) with no reply key, so the popup starts the
   agent: a new tab in the space of the checkout, else a new space. The task
   is the step as the copy icon gives it, under one line that names the plan
   file and the step. Do not build a second agent list for the panel. Tests:
-  `mods/tab-notes/run.test.mjs`; its last test fails when the popup leaves
-  `mods/runway/main.js` (PRD 00010 moves it to `roster`).
+  `mods/tab-notes/run.test.mjs`; `plan_step_opens_roster` gives the real popup
+  what the panel sends.
 - `mods/pager` adds the current step to each completion notification.
   Settings > Look > Plan reminders (`plan_reminders` in `layouts/buvis.json`)
   adds plan status to that same notice. It goes to the desktop or phone
@@ -454,7 +454,7 @@ A mod cannot import from outside its folder, so shared code is copied
 
 - Sources: `lib/buvis-lib.js` (copied to `mods/<mod>/buvis-lib.js` in runway,
   ship-it, ship-it-file, ship-it-prs, ship-it-review, ship-it-issues,
-  bim-projects, folio, sudoku) and `mods/ship-it/data.js` (copied to
+  bim-projects, folio, sudoku, roster) and `mods/ship-it/data.js` (copied to
   ship-it-prs and ship-it-review).
 - Line 1 of a copy is `// sync-lib: copy of <source> sha256:<hash>. ...`.
   **Never edit a copy.** Edit the source, then run `bin/sync-lib`. It updates
@@ -467,6 +467,12 @@ A mod cannot import from outside its folder, so shared code is copied
   header is damaged), `orphan` (source gone or path not inside the home).
   After `hmod-merge` touches a copy it is `edited`: delete that file, then
   `bin/sync-lib add <source> <mod>`.
+- The agent popup is `mods/roster` (PRD 00010, 2026-12-25). Open it with
+  `openRoster` of the lib. With `reply`, the choice goes back in that shared
+  key as `{ key, unbound, at }`: give each caller its own key
+  (`roster.pick.issues`, `roster.pick.prs`), because hidden panels stay alive
+  and would all act on one key. Without `reply`, the popup starts the agent.
+  Tests: `mods/roster/roster.test.mjs`.
 - `node --test tests/lib-local.test.mjs` fails when a copy drifts. sysup runs
   it after `hmod-merge --auto`. Tests of the tool and the lib:
   `tests/sync-lib.test.mjs`, `tests/lib.test.mjs`.

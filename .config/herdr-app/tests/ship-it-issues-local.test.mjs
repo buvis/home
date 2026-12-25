@@ -28,7 +28,7 @@ globalThis.__herdr = {
   focused: () => null,
   spaces: () => dialogProps?.target ? [{ id: "mac/sp123", machine: "mac", folder: "/worktree", tabs: [] }] : [],
   panes: () => [],
-  shared: (key) => key === "ship-it.pick" ? choice : undefined,
+  shared: (key) => key === "roster.pick.issues" ? choice : undefined,
   props: () => dialogProps,
   closeOverlay: () => {},
   openOverlay: (overlay) => overlays.push(overlay),

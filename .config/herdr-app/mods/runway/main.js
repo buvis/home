@@ -1,10 +1,10 @@
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { run, exec, appHome, writeTextFile, notify as notifyRaw, openOverlay, closeOverlay, theme, watchFolder, checking } from "herdr";
 import { notify, home, window, props, shared, setShared } from "herdr";
 import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf, conditionOf, lookWait } from "./model.js";
 import { snapshot, texts, repos, location, panelShown, installedAgents, specflowHosts } from "./read.js";
-import { ring, openIn, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
+import { ring, openIn, openRoster, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
 import { pickOf, startLabel, startWord, startFor, plainStartFor, actionStartFor } from "./start.js";
 import { laneBranch, planLane, openLane, actionFor, planMove, inspectMove, moveLane } from "./lane.js";
 import { tint, ringOf, renderHelp, HELP_SIZE } from "./help.js";
@@ -60,11 +60,6 @@ function argvFor(start, agent) {
   const direct = agent && start.argv[0] !== "autocodex";
   return direct ? agentArgv(agent, { argv: start.argv }) : [...start.argv];
 }
-
-// The picker popup's height: title, one row per agent (or the "none" line), two lines for each row's
-// tip, and the "No sandbox" switch with its divider.
-const pickerHeight = (choices, unbound) =>
-  40 + Math.max(1, choices.length) * 31 + choices.filter((c) => c.tip).length * 34 + (unbound ? 38 : 0);
 
 // Mutations take paths after "--"; a nonzero exit is an error with the program's message.
 // Only status 1 means absent; any other failure is unknown, never treated as absent.
@@ -150,11 +145,9 @@ async function buildCards(snap) {
 
 export default class Runway extends View {
   init(_props, cx) {
-    // The agent picker popup: it draws the choices its opener sent and starts the chosen one.
-    this.picker = props()?.picker ?? null;
     // The ? dialog: the same mod opened with props {help: true}.
     this.help = Boolean(props()?.help);
-    if (this.picker || this.help) return;
+    if (this.help) return;
     this.scope = "this";
     this.loc = null;
     this.context = null;
@@ -314,7 +307,7 @@ export default class Runway extends View {
       name: start.name, argv: argvFor(start, agent), task: start.task });
   }
 
-  // Opens the agent picker at the pointer, with the agents installed now (Herdr keeps that check
+  // Opens the agent popup (mods/roster) at the pointer, with the agents installed now (Herdr keeps that check
   // for a minute). `startOf(agent, env)` gives each agent's start (start.js); `flow` names the
   // workflow a gated start runs. The card shows the busy ring while the agents are listed.
   // `plainOf(agent)`, when given, adds a "direct" row under each gated one: the agent on this card alone.
@@ -334,11 +327,7 @@ export default class Runway extends View {
           // Every row names how it starts: through a workflow, or "direct" (the agent with a plain task).
           return [row(a, s, a.key, s.gated ? flow : "direct"), ...(plainOf && s.gated ? [row(a, plainOf(a), `${a.key}-direct`, "direct")] : [])];
         });
-        openOverlay({
-          mod: "runway", kind: "popup", width: 280, height: pickerHeight(choices, true),
-          props: { picker: { title, choices,
-            folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path) } },
-        });
+        openRoster({ title, choices, folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path) });
       } catch {
         notify({ title: "Runway", body: "Could not list agents", level: "error" });
       } finally {
@@ -346,50 +335,6 @@ export default class Runway extends View {
         cx.notify();
       }
     });
-  }
-
-  // Draws the choices its opener sent. A choice starts its agent here; when the opener gave a
-  // `reply` key (another mod, such as the Issues panel), the choice and the switch's state go
-  // back through shared state as { key, unbound, at }.
-  renderPicker(t) {
-    const { title, choices, reply, folder, on, paths } = this.picker;
-    // "No sandbox" is off each time the popup opens. On, run-agent gets --no-sandbox (the *-unbound
-    // aliases). A start that does not go through run-agent here (autocodex) cannot leave the sandbox.
-    const open = Boolean(this.unbound);
-    const mark = open ? t.blocked : t.accent;
-    // A popup is as tall as its content: without a fixed height the scrolling list collapses to nothing.
-    return v_flex().id("runway-pick").w_full().h(pickerHeight(choices, true)).min_h(0).bg(t.popover).p(5).text_size(12.8)
-      .child(div().flex_none().px(9).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(title))
-      .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
-        .when(!choices.length, (e) => e.child(div().px(9).py(6).text_color(t.dim).child("No agents available")))
-        // A row's tip (why it is off) sits right under that row, lined up with the agent's name.
-        .children(choices.flatMap((c) => {
-          const fixed = open && Boolean(c.argv) && c.argv[0] !== "run-agent";
-          const off = c.disabled || fixed;
-          const tip = c.tip ? [div().flex_none().pl(33).pr(9).pb(4).text_size(11).text_color(t.dim).child(c.tip)] : [];
-          return [h_flex().id(`pick-${idOf(c.key)}`).h(31).flex_none().px(9).gap(10).rounded(7).items_center()
-            .text_color(t.foreground)
-            .when(off, (e) => e.opacity(0.5))
-            .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(t.selected)))
-            .on_click(() => {
-              if (off) return;
-              closeOverlay(props().overlay);
-              if (reply) setShared(reply, { key: c.key, unbound: open, at: Date.now() });
-              else openIn({ folder, on, paths, name: c.name_tab, task: c.task,
-                argv: open ? [c.argv[0], "--no-sandbox", ...c.argv.slice(1)] : c.argv });
-            })
-            .child(!c.icon ? div().w(14).flex_none()
-              : c.tint ? svg(c.icon).size(14).flex_none().text_color(t.foreground) : image(c.icon).size(14).flex_none())
-            .child(div().flex_1().min_w(0).truncate().child(c.name))
-            .child(div().flex_none().text_size(11).text_color(mark).child(fixed ? "sandbox only" : c.via)), ...tip];
-        })))
-      .child(div().flex_none().h(1).mx(4).my(3).bg(t.border))
-      .child(h_flex().id("pick-unbound").h(31).flex_none().px(9).gap(10).rounded(7).items_center().cursor_pointer()
-        .text_color(open ? t.blocked : t.muted).hover((s) => s.bg(t.selected))
-        .on_click((_e, cx) => { this.unbound = !open; cx.notify(); })
-        .child(div().w(14).h(14).flex_none().rounded(3).border_1().border_color(open ? t.blocked : t.input)
-          .when(open, (b) => b.bg(t.blocked)))
-        .child(div().flex_1().child("No sandbox")));
   }
 
   // Runs the PRD's eligibility command once, as autopilot does (sh, in the PRD's checkout, on its machine),
@@ -841,7 +786,7 @@ export default class Runway extends View {
   }
 
   // Implement drains the whole backlog, with either driver. On a branch other than the default,
-  // every PRD it builds lands there, related to that branch or not: each row says so.
+  // every PRD it builds lands there, related to that branch or not: the popup says so below the rows.
   pickDriver(card, snap) {
     const branch = snap.checkouts.find((c) => c.main)?.branch ?? "";
     // ponytail: master and main are the default names; read origin/HEAD if a repo uses another.
@@ -849,11 +794,8 @@ export default class Runway extends View {
     const row = (key, name, argv) => ({ key, name, icon: `icons/${key === "autoclaude" ? "claude" : "codex"}.svg`,
       tint: false, via: key, disabled: false, tip, name_tab: key, argv, task: null });
     const choices = [row("autoclaude", "Claude", LOOP.argv), row("autocodex", "Codex", ["autocodex"])];
-    openOverlay({
-      mod: "runway", kind: "popup", width: 280, height: pickerHeight(choices, true),
-      props: { picker: { title: `Implement the backlog · ${snap.repo}`, choices,
-        folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path) } },
-    });
+    openRoster({ title: `Implement the backlog · ${snap.repo}`, choices,
+      folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path) });
   }
 
   renderContent(t) {
@@ -879,7 +821,6 @@ export default class Runway extends View {
   }
 
   render(cx) {
-    if (this.picker) return this.renderPicker(theme());
     if (this.help) {
       const t = theme();
       return renderHelp(t, { kind: (k) => kindColor(k, t), stage: (c) => stageColor(c, t), chip: (c) => chipColor(c, t) },

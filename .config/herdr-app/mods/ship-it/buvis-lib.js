@@ -1,9 +1,9 @@
-// sync-lib: copy of lib/buvis-lib.js sha256:e6a342c04df0ad8540623827283969da5aece786ddbd20e7fbea3abec9bc4495. Edit the source, then run bin/sync-lib.
+// sync-lib: copy of lib/buvis-lib.js sha256:3544eec674f4b77a8301dcbf2f1ee01abdbb8d9f1c28bd9460d2144abd795ed3. Edit the source, then run bin/sync-lib.
 // Helpers that several of our mods repeat. A mod cannot import from outside its folder, so
 // bin/sync-lib copies this file to mods/<mod>/buvis-lib.js. Edit this one, then run bin/sync-lib.
 // It imports only the host modules, so each copy is a complete unit.
 
-import { exec, run, spaces, panes, focused, home, appHome, layout, window, knownAgents, readTextFile } from "herdr";
+import { exec, run, spaces, panes, focused, home, appHome, layout, window, knownAgents, readTextFile, openOverlay } from "herdr";
 import { svg } from "gpui-kit";
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
@@ -133,6 +133,19 @@ export function agentArgv(agent, { argv = agent.run, unbound = false, prompt = f
   if (agent.key === "codex" && !out.includes("--no-daemon")) out.splice(out[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
   if (prompt && agent.key === "copilot" && !out.includes("-i")) out.push("-i");
   return out;
+}
+
+// The height of the agent popup (mods/roster): the title, one row per choice (or the "none" line),
+// two lines per tip, and the "No sandbox" switch with its divider.
+export const rosterHeight = (choices, tips) => 40 + Math.max(1, choices.length) * 31 + tips.length * 34 + 38;
+
+// Opens the agent popup at the pointer. A choice is { key, name, icon, tint, via, disabled, tip, name_tab,
+// argv, task }. With `reply`, the popup answers in that shared key: { key, unbound, at }. Without it, the
+// popup starts the chosen agent itself, in the space on `folder`.
+export function openRoster({ title, choices, tips = [...new Set(choices.map((c) => c.tip).filter(Boolean))],
+  reply = null, folder = null, on = null, paths = [] }) {
+  return openOverlay({ mod: "roster", kind: "popup", width: 280, height: rosterHeight(choices, tips),
+    props: { title, tips, choices, reply, folder, on, paths } });
 }
 
 // ---- worktrees

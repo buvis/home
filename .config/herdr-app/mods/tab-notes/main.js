@@ -477,7 +477,7 @@ export default class Notes extends View {
 
   // The play icon of a step: a new session of an agent works on the step. The agents are listed
   // at the click (Herdr keeps that check for a minute), and `listing` drops a second click until
-  // then. The popup is the agent popup of Runway, which a Runway card and an issue open too. It
+  // then. The popup is mods/roster, which a Runway card, an issue and a pull request open too. It
   // starts the chosen agent in a new tab of the checkout's space, or in a new space when no space
   // is in the checkout. `words`: the step as its copy icon gives it. The line above them names
   // the plan, so the session knows which step it works on and ticks at its end.
@@ -489,15 +489,19 @@ export default class Notes extends View {
     this.listing = true;
     this.act("Listing agents", cx, async () => {
       try {
-        const list = (await knownAgents({ on: plan.on })).filter((a) => a.installed && a.run?.length).sort((a, b) => (b.key === "claude") - (a.key === "claude"));
+        // The checkouts of the repo: a space in one that is nested below this one is not the space of this plan.
+        const [known, trees] = await Promise.all([knownAgents({ on: plan.on }),
+          plan.git ? exec("git", ["worktree", "list", "--porcelain"], { cwd: plan.root, on: plan.on }) : null]);
+        if (trees && trees.code !== 0) throw new Error(trees.stderr.trim() || "git worktree list failed");
+        const list = known.filter((a) => a.installed && a.run?.length).sort((a, b) => (b.key === "claude") - (a.key === "claude"));
+        const paths = [...(trees?.stdout ?? "").matchAll(/^worktree (.+)$/gm)].map((m) => m[1]);
         // The person looks at another plan by now: a popup for a step of this one would start an agent in the wrong project.
         if (place(this.at) !== place(at)) return;
-        // strunk: no `paths`, so a space in a checkout nested below this one can take the tab (the agent still starts in `plan.root`).
-        // To end that, send the paths of `git worktree list` as Runway does.
-        // 78: the title, and the No sandbox switch with its line. 31: a row for each agent, or the line "No agents available".
-        openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31,
-          props: { picker: { title: `Run step ${n} with`, folder: plan.root, on: plan.on, paths: [],
-            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `Step ${n} ${a.name}`, argv: argvOf(a), task })) } } });
+        // The height is rosterHeight(choices, []) of lib/buvis-lib.js. 78: the title, and the No sandbox switch with its line.
+        // 31: a row for each agent, or the line "No agents available".
+        openOverlay({ mod: "roster", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31,
+          props: { title: `Run step ${n} with`, tips: [], reply: null, folder: plan.root, on: plan.on, paths,
+            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `Step ${n} ${a.name}`, argv: argvOf(a), task })) } });
       } finally { this.listing = false; }
     });
   }

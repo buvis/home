@@ -1,4 +1,4 @@
-<!-- covers: runway -->
+<!-- covers: runway, roster -->
 # Runway
 
 Runway shows the planned work of a repository: PRDs, specs and ideas. From a card you can open the file, make a worktree or start an agent.
@@ -43,9 +43,12 @@ Runway shows the planned work of a repository: PRDs, specs and ideas. From a car
 
 ## Agent picker
 
-- Choose a row. The label says which workflow runs, or "direct".
-- A greyed row shows the reason when you hover.
-- **No sandbox** is off each time you open the picker.
+Runway, Issues, Pull requests and the Notes panel open the same picker.
+
+- Choose a row. In Runway, the label says which workflow runs, or "direct".
+- Keys: `1` to `9` choose that row. `Up` and `Down` move the highlight, and `Enter` chooses it. `Esc` closes the picker and starts nothing.
+- A greyed row cannot start. Its reason shows below the row, or the row says "sandbox only".
+- **No sandbox** is off each time you open the picker. Click it or press `s` to change it.
 - The agent starts in a new tab of the checkout space, or in a new space.
 
 ## Implement
@@ -64,5 +67,6 @@ The panel refreshes only while it shows: every 30 seconds, or every 2 minutes fo
 - Runway button: open or close.
 - Card click: open the file.
 - Green button: start an agent.
+- Agent picker: `1` to `9`, `Up`, `Down`, `Enter`, `s` (No sandbox), `Esc`.
 - Worktree: isolate the work first.
 - Move to worktree: moves everything from the main checkout.

@@ -10,13 +10,13 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
-import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, ring } from "./buvis-lib.js";
+import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, agentArgv, openRoster, ring } from "./buvis-lib.js";
 import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, existingBranch, issueStart } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
 const FILTERS = [["all", "All"], ["mine", "Assigned to me"]];
 const PAGE = 15;
-const PICK = "ship-it.pick"; // shared: the agent chosen in Runway's picker popup, { key, at }
+const PICK = "roster.pick.issues"; // shared: the agent chosen in the popup (mods/roster), { key, unbound, at }
 
 export default class Issues extends View {
   init(_p, cx) {
@@ -80,8 +80,8 @@ export default class Issues extends View {
     });
   }
 
-  // Lists the agents installed now (Herdr keeps that check for a minute), then opens the same
-  // agent popup as Runway's (its picker mode). The choice comes back in shared PICK.
+  // Lists the agents installed now (Herdr keeps that check for a minute), then opens the agent
+  // popup (mods/roster). The choice comes back in shared PICK.
   askAgent(issue, cx) {
     if (this.busy) return;
     const on = this.on, back = backTo();
@@ -90,9 +90,8 @@ export default class Issues extends View {
       try {
         const agents = this.agents[on ?? ""] = await installedAgents(on);
         this.pickingAgent = issue.number;
-        openOverlay({ mod: "runway", kind: "popup", width: 280, height: 78 + Math.max(1, agents.length) * 31, // title, rows, the "No sandbox" switch
-          props: { picker: { title: `Solve #${issue.number} with`, reply: PICK,
-            choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) } } });
+        openRoster({ title: `Solve #${issue.number} with`, reply: PICK,
+          choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) });
       } catch (e) { notify({ title: "Couldn't list agents", body: String(e?.message ?? e) || "The agent check failed", level: "error", timeout: 8000, ...back }); }
       finally { this.busy = null; cx.notify(); }
     });
@@ -214,9 +213,7 @@ export default class Issues extends View {
     const issue = this.issues.find((i) => i.number === number);
     const found = (this.agents[this.on ?? ""] ?? []).find((a) => a.key === pick.key);
     // The popup's "No sandbox" switch: run-agent --no-sandbox, as the *-unbound aliases do.
-    const agent = found && pick.unbound
-      ? { ...found, run: ["run-agent", "--no-sandbox", ...found.run.filter((a, i) => i > 0 || !/(^|[/\\])run-agent$/.test(a))] }
-      : found;
+    const agent = found && { ...found, run: agentArgv(found, { unbound: pick.unbound }) };
     if (issue && agent && Date.now() - pick.at < 5000) {
       const context = this.context;
       // The reply is read during render. Start work on the next tick so it can notify.

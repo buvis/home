@@ -179,7 +179,7 @@ test("a parked main spec offers Resume, which asks for an agent and starts Claud
   assert.equal(labelled(paused, LANE), undefined, "the parked PRD has no New worktree");
   await click(control, card);
   assert.deepEqual(calls.run, [], "Resume starts nothing before an agent is chosen");
-  assert.ok(await choose(panel, "Claude"));
+  assert.ok(await choose("Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
     ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", ...CLAUDE.run],
@@ -200,7 +200,7 @@ async function startIdeas(fixture, label, taskOf) {
     assert.equal(labelled(card, label === ELICIT ? CREATE : ELICIT), undefined, `${title}: only ${label}`);
     await press(panel, title, label);
     assert.deepEqual(calls.run, [], `${title}: the card click is stopped and nothing starts before a choice`);
-    assert.ok(await choose(panel, "Claude"), `${title}: ${label} asks which agent`);
+    assert.ok(await choose("Claude"), `${title}: ${label} asks which agent`);
     assert.deepEqual(calls.run, [
       ["space.select", {id: "s1"}],
       ["tab.new", {space: "s1", folder: "/work/app", name: `${name.slice(0, 5)} Claude`, argv: ["run-agent", ...CLAUDE.run],
@@ -244,7 +244,7 @@ test("Resume, Elicit and Create spec without a space for main open a new space o
     await unfoldIdeas(panel);
     if (c.parked) await unfoldParked(panel);
     await press(panel, c.title, c.label);
-    assert.ok(await choose(panel, "Claude"));
+    assert.ok(await choose("Claude"));
     const spaces = runsOf(calls, "space.new");
     assert.equal(spaces.length, 1, `${c.label}: one new space: ${JSON.stringify(calls.run)}`);
     const {folder, machine, argv, task} = spaces[0];
@@ -262,7 +262,7 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   await unfoldIdeas(panel);
   assert.doesNotMatch(norm(cardOf(panel.render(), "Late idea")), /Needs Claude Code/);
   await press(panel, "Late idea", ELICIT);
-  const tree = popup(panel);
+  const tree = popup();
   assert.match(norm(tree), /^Elicit · 00022/, "the popup says what it starts");
   assert.equal(rowOf(tree, "Claude"), undefined, "Claude is not installed");
   await click(rowOf(tree, "Codex"));
@@ -278,7 +278,7 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   const bare = await openPanel();
   await unfoldIdeas(bare);
   await press(bare, "Late idea", ELICIT);
-  const nothing = popup(bare);
+  const nothing = popup();
   assert.match(norm(nothing), /No agents available/);
   for (const node of walk(nothing).filter((n) => n.on.on_click)) await click(node);
   assert.deepEqual(started(empty.calls), [], "no agent tab");

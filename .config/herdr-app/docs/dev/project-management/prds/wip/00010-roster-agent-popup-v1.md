@@ -210,7 +210,7 @@ PRD 00009 is done (checked by `eligibility:`).
 - [ ] Hand this click list to the user, and record each result in the report. (depends on: Phase 2) - Acceptance: the report has a result for each step.
   1. In Runway, click a card's step button. The popup lists the agents, each with a digit. Press Down and Up: the highlight moves. Press Escape: the popup closes and nothing starts.
   2. Click the button again and press the digit of Claude. A tab named `<number> Claude` opens in the checkout's space and runs that card's workflow.
-  3. On a backlog PRD card of a local repository, open the popup and press `s`. `No sandbox` is checked, and the Codex row shows `sandbox only` and is dim. Press its digit: nothing starts. Press `s` again, then Escape.
+  3. In Runway, click `Implement` in the header of a local repository. Do not use a card's step button here: its rows can leave the sandbox, so after `s` a digit starts an agent without the sandbox. Press `s`: `No sandbox` is checked, both rows are dim and show `sandbox only`, and no row is highlighted. Press `1`, then `2`: nothing starts. Press `s` again, then Escape.
   4. In Issues, open an issue and click `Solve`. Press Enter. The panel asks for a branch name or uses the issue's worktree, and the highlighted agent starts there with the issue as its task.
   5. In PRs, open a PR. There is one `Review` button and no button per agent. The other buttons are one word each.
   6. Click `Review` and press a digit. A tab named `#<n> <agent>` opens in the PR's checkout, and the agent gets the review task for that PR.

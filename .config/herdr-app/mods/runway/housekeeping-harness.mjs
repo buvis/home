@@ -6,6 +6,7 @@ installHost({kit: {
   Input: {new: (state) => globalThis.__kit.div().input(state)},
   InputState: {new: ({value}) => ({text: value, value() { return this.text; }, focus() {}, on() {}})},
 }});
+const {default: Roster} = await import("../roster/main.js");
 export {TASK_ERRORS, makeCx, walk, norm, settle, hasSpinner};
 
 // An in-memory disk per world: path -> text (null for a folder).
@@ -197,24 +198,28 @@ export async function openPanel() {
   await settle();
   return {render: () => expand(view.render(makeCx())), Runway};
 }
-// The agent popup the last step button opened (a second copy of the mod with the overlay's props),
+// The popup's key hints (1-9, s) are left out of the tree: mods/roster/roster.test.mjs tests them.
+const isHint = (n) => Boolean(n.calls?.some(([m, a]) => m === "id" && String(a[0]).startsWith("pick-key-")));
+const unhinted = (n) => (typeof n === "string" ? n : {...n, kids: n.kids.filter((k) => !isHint(k)).map(unhinted)});
+// The agent popup the last step button opened (the roster mod with the overlay's props),
 // or null when no popup is waiting.
-export function popup(panel) {
+export function popup() {
   const spec = globalThis.__calls.overlay.pop();
   if (!spec) return null;
+  assert.equal(spec.mod, "roster");
   const props = globalThis.__herdr.props;
   globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
-  const view = new panel.Runway({});
-  view.init?.({}, makeCx());
-  const tree = expand(view.render(makeCx()));
+  const view = new Roster();
+  view.init({}, makeCx());
+  const tree = unhinted(expand(view.render(makeCx())));
   globalThis.__herdr.props = props;
   return tree;
 }
 // The popup's row for the agent called `name` (its text starts with the name).
 export const rowOf = (tree, name) => walk(tree).slice(1).find((n) => n.on.on_click && norm(n).split(" ")[0] === name);
 // Clicks that agent in the waiting popup; false when there is no popup or no such agent.
-export async function choose(panel, name) {
-  const row = rowOf(popup(panel), name);
+export async function choose(name) {
+  const row = rowOf(popup(), name);
   return row ? click(row) : false;
 }
 

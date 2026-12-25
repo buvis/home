@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {NODE, TASK_ERRORS, expand, hasSpinner, installHost, makeCx, norm, settle, textOf, walk} from "../../tests/harness.mjs";
 
 installHost({kit: {Scrollbar: {horizontal: () => globalThis.__kit.h_flex()}}});
+const {default: Roster} = await import("../roster/main.js");
 
 // A fake world: checkouts per machine (the first is the repo's main), spaces, and the focused pane.
 const SECTIONS = ["backlog", "wip", "hold", "done", "intake"];
@@ -111,16 +112,20 @@ async function openPanel() {
   await settle();
   return {render: () => expand(view.render(makeCx())), Runway};
 }
-// The popup an openOverlay spec opens: a second copy of the mod, given the spec's props.
-function popupViewOf(panel, spec) {
+// The popup's key hints (1-9, s) are left out of the tree: mods/roster/roster.test.mjs tests them.
+const isHint = (n) => Boolean(n.calls?.some(([m, a]) => m === "id" && String(a[0]).startsWith("pick-key-")));
+const unhinted = (n) => (typeof n === "string" ? n : {...n, kids: n.kids.filter((k) => !isHint(k)).map(unhinted)});
+// The popup an openOverlay spec opens: the roster mod, given the spec's props.
+function popupViewOf(spec) {
+  assert.equal(spec.mod, "roster");
   const props = globalThis.__herdr.props;
   globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
-  const view = new panel.Runway({});
-  view.init?.({}, makeCx());
+  const view = new Roster();
+  view.init({}, makeCx());
   globalThis.__herdr.props = props;
-  return {render: () => expand(view.render(makeCx()))};
+  return {render: () => unhinted(expand(view.render(makeCx())))};
 }
-const popupOf = (panel, spec) => popupViewOf(panel, spec).render();
+const popupOf = (spec) => popupViewOf(spec).render();
 
 const agent = (key, name, run) => ({key, name, run, installed: true, icon: null, tint: false, tile: null,
   color: null, shell: false, agent: true});
@@ -200,10 +205,32 @@ async function pickAgent(panel, title, kind = "start") {
   await click(trigger, card);
   if (overlays.length === before) return null;
   const spec = overlays.at(-1);
-  assert.equal(spec.mod, "runway");
+  assert.equal(spec.mod, "roster");
   assert.equal(spec.kind, "popup", "the picker is a popup at the pointer");
-  return popupOf(panel, spec);
+  return popupOf(spec);
 }
+
+test("runway_start_opens_roster", async () => {
+  const calls = world({...LOCAL, agents: AGENTS});
+  const panel = await openPanel();
+  await pickAgent(panel, "Queue beta");
+  const {props, height, ...frame} = calls.overlay.at(-1);
+  const {choices, ...rest} = props;
+  const tip = "autopilot 0.10.0 starts 00010-alpha.md first";
+  assert.deepEqual(frame, {mod: "roster", kind: "popup", width: 280});
+  assert.deepEqual(rest, {title: "Start build · 00011", tips: [tip], reply: null, folder: "/work/app", on: null,
+    paths: ["/work/app", "/wt/gamma"]}, "no reply key: the popup starts the agent in the card's checkout");
+  assert.deepEqual(choices.map((c) => [c.key, c.via, c.disabled, c.tip]), [["claude", "autopilot", true, tip],
+    ["claude-direct", "direct", false, null], ["codex", "direct", false, null], ["pi", "direct", false, null]]);
+  assert.equal(height, 40 + 4 * 31 + 34 + 38, "title, four rows, one tip, the switch");
+
+  // Implement opens the same popup with the two queue drivers.
+  await click(walk(panel.render()).find((n) => n.on.on_click && norm(n) === "Implement"));
+  const queue = calls.overlay.at(-1);
+  assert.equal(queue.mod, "roster");
+  assert.deepEqual(queue.props.choices.map((c) => c.argv), [["autoclaude"], ["autocodex"]]);
+  clean();
+});
 
 test("the stage button is the action and opens a popup of installed agents, Claude first, each with its workflow", async () => {
   const calls = world({...LOCAL, agents: AGENTS});
@@ -232,7 +259,7 @@ test("the No sandbox switch starts the chosen agent through run-agent --no-sandb
   const panel = await openPanel();
   const switchOf = (tree) => walk(tree).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound"));
   await pickAgent(panel, "Queue alpha");
-  const popup = popupViewOf(panel, calls.overlay.at(-1));
+  const popup = popupViewOf(calls.overlay.at(-1));
   assert.equal(norm(switchOf(popup.render())), "No sandbox");
   await click(switchOf(popup.render()));
   const on = popup.render();
@@ -613,14 +640,13 @@ test("both ship-it panels ignore expired, wrong-kind and already consumed reques
   }
 });
 
-test("the Issues panel's Solve opens Runway's agent popup and starts the agent chosen there, once", async (t) => {
+test("the Issues panel's Solve opens the agent popup and starts the agent chosen there, once", async (t) => {
   t.mock.timers.enable({apis: ["Date"], now: 10_000});
   const agent = {key: "codex", name: "Codex", run: ["run-agent", "codex"], icon: "icons/codex.svg", tint: true, installed: true};
   const calls = world({...LOCAL, agents: () => Promise.resolve([agent])});
   const values = new Map();
   Object.assign(globalThis.__herdr, {shared: (key) => values.get(key), setShared: (key, value) => values.set(key, value)});
   const {default: Issues} = await import("../ship-it-issues/main.js");
-  const {default: Runway} = await import("./main.js");
   const issue = {number: 294, title: "Markup error", author: "bob", labels: [], assignees: []};
   const sent = [];
   // The panel starts with no agent list: each Solve asks which agents are installed now.
@@ -640,10 +666,10 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   assert.equal(calls.knownAgents.length, 1);
   assert.deepEqual(sent, [], "opening the popup starts nothing");
   const spec = calls.overlay.at(-1);
-  assert.equal(spec.mod, "runway");
+  assert.equal(spec.mod, "roster");
   assert.equal(spec.kind, "popup");
 
-  const popup = popupOf({Runway}, spec);
+  const popup = popupOf(spec);
   assert.match(norm(popup), /^Solve #294 with Codex No sandbox$/, "title, agents and the sandbox switch");
   const row = buttonOf(popup, "Codex");
   assert.deepEqual(walk(row).filter((n) => n.path).map((n) => n.path), ["icons/codex.svg"]);
@@ -651,7 +677,7 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   assert.deepEqual(calls.run, [], "the popup starts nothing itself: the Issues panel does");
   view.takePick(makeCx());
   await settle();
-  assert.deepEqual(sent, [[issue, agent]]);
+  assert.deepEqual(sent, [[issue, {...agent, run: ["run-agent", "codex", "--no-daemon"]}]]);
   view.takePick(makeCx());
   await settle();
   assert.equal(sent.length, 1, "an answer is used once");
@@ -661,12 +687,12 @@ test("the Issues panel's Solve opens Runway's agent popup and starts the agent c
   action("send-to-agent").on.on_click(null, makeCx());
   await settle();
   assert.equal(calls.knownAgents.length, 2, "each Solve lists the agents again");
-  const second = popupViewOf({Runway}, calls.overlay.at(-1));
+  const second = popupViewOf(calls.overlay.at(-1));
   await click(walk(second.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound")));
   await click(buttonOf(second.render(), "Codex"));
   view.takePick(makeCx());
   await settle();
-  assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex"]}]);
+  assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex", "--no-daemon"]}]);
   assert.deepEqual(agent.run, ["run-agent", "codex"], "the listed agent is not changed");
 
   // One word per action button.

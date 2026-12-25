@@ -142,12 +142,12 @@ test("remote cards offer neither Create worktree nor the loop", async () => {
     await press(panel, "Remote thing", "Build");
     notBubbled(calls);
     if (agents !== WITH_CLAUDE) {
-      assert.equal(await choose(panel, "Claude"), false, "no Claude row without Claude");
+      assert.equal(await choose("Claude"), false, "no Claude row without Claude");
       assert.deepEqual(started(calls), [], "nothing starts without Claude");
       clean();
       continue;
     }
-    assert.ok(await choose(panel, "Claude"), "the popup offers Claude");
+    assert.ok(await choose("Claude"), "the popup offers Claude");
     assert.ok(runsOf(calls, "tab.new").some((a) => JSON.stringify(a.argv) === JSON.stringify(["run-agent", ...CLAUDE.run])),
       `the Claude control starts Claude: ${JSON.stringify(calls.run)}`);
     clean();
@@ -169,7 +169,7 @@ test("Run loop appears on the repository header and starts autoclaude in the pri
     assert.ok(labelled(header, LOOP), "the repository header has the loop");
     await click(labelled(header, LOOP));
     assert.deepEqual(calls.run, [], "Implement first asks which driver drains the queue");
-    assert.ok(await choose(panel, "Claude"));
+    assert.ok(await choose("Claude"));
     assert.deepEqual(runsOf(calls, "tab.new"),
       [{space: c.space, folder: c.folder, name: "autoclaude", argv: ["autoclaude"]}]);
     assert.ok(calls.run.every(([n]) => n === "space.select" || n === "tab.new"), `only the loop: ${JSON.stringify(calls.run)}`);
@@ -182,7 +182,7 @@ test("Implement offers both queue drivers and warns when the checkout is off the
     const {calls} = world({...LOCAL, checkouts: [{...LOCAL.checkouts[0], branch}, LOCAL.checkouts[1]], agents: WITH_CLAUDE});
     const panel = await openPanel();
     await click(labelled(panel.render(), LOOP));
-    const picker = popup(panel);
+    const picker = popup();
     const text = norm(picker);
     assert.match(text, /Claude autoclaude/);
     assert.match(text, /Codex autocodex/);
@@ -242,7 +242,7 @@ test("Run loop without a space for the checkout opens a new space on this comput
     const panel = await openPanel();
     if (c.scope) await allRepos(panel, c.scope);
     assert.ok(await click(labelled(panel.render(), LOOP)));
-    assert.ok(await choose(panel, "Claude"));
+    assert.ok(await choose("Claude"));
     const spaces = runsOf(calls, "space.new");
     assert.equal(spaces.length, 1, `${c.name}: one new space: ${JSON.stringify(calls.run)}`);
     const {folder, machine, argv} = spaces[0];
