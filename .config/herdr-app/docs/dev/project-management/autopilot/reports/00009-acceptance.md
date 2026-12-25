@@ -36,14 +36,20 @@ All four panels draw after the change. I cannot click in the window.
 
 | Step | Result |
 |---|---|
-| 1. Open the Runway panel. The cards of this repository show. | not run |
-| 2. Click a card's step button (for example `Build`). The agent popup lists the installed agents. Press Escape. | not run |
-| 3. Open Issues, open one issue, click `Solve`. The same popup shows. Press Escape. | not run |
-| 4. Open PRs, open a PR with no worktree, click `Create worktree`. A space opens under `~/git/src/worktrees`. | not run |
-| 5. Hide the Herdr window for one minute, then show it. Runway refreshes to the current cards. | not run |
-| 6. Open Projects. The ring shows while it reads the notes. | not run |
-| 7. Add a comment line to `lib/buvis-lib.js`, run `bin/sync-lib`, then `herdr-app status`. No mod error. | not run |
-| 8. Remove the comment line, run `bin/sync-lib`. `bin/sync-lib status` exits 0. | not run |
+| 1. Open the Runway panel. The cards of this repository show. | ok (Claude, 2026-12-25, screenshot) |
+| 2. Click a card's step button (for example `Build`). The agent popup lists the installed agents. Press Escape. | ok (person, 2026-12-25) |
+| 3. Open Issues, open one issue, click `Solve`. The same popup shows. Press Escape. | ok (person, 2026-12-25). Build adds a column for `autopilot` or `direct`; PRD 00010 moves both into one popup |
+| 4. Open PRs, open a PR with no worktree, click `Create worktree`. A space opens under `~/git/src/worktrees`. | ok (person, 2026-12-25), and `Remove worktree` worked |
+| 5. Hide the Herdr window for one minute, then show it. Runway refreshes to the current cards. | ok (person, 2026-12-25) |
+| 6. Open Projects. The ring shows while it reads the notes. | defect fixed, repeat (see Click list defects). Repeated 2026-12-25 about 01:15: the notes load with no error; the ring was not seen. ok (person, 2026-12-25) |
+| 7. Add a comment line to `lib/buvis-lib.js`, run `bin/sync-lib`, then `herdr-app status`. No mod error. | ok (Claude, 2026-12-25) |
+| 8. Remove the comment line, run `bin/sync-lib`. `bin/sync-lib status` exits 0. | ok (Claude, 2026-12-25) |
+
+## Click list defects
+
+- Row 6, seen by another session 2026-12-25 about 00:40, just after two `bin/sync-lib` runs: the Projects panel showed "exceeded the per-runtime outstanding host task limit of 1024". `bim-projects/main.js` started one read per note (991 notes). The likely trigger is a reload that overlapped a load (not reproduced in the window). Fixed: it reads in batches of 100. Test: `tests/bim-projects-local.test.mjs` (failed with 1100 reads outstanding before the fix, passes now). Not committed yet. The line is older than PRD 00009.
+- Seen by the person 2026-12-25, fixed, not committed. PRs showed "0 open" until a later visit: a load that landed after a space switch was dropped and not asked again (Issues had the same lines). Switching spaces closed the PRs, Issues or Review panel: `my-tabs` did not restore them. Test: `tests/panel-switch-local.test.mjs`.
+- Asked by the person 2026-12-25, done, not committed: the worktree create, remove and open dialogs and harpoon have buttons in place of key hints. Test: `tests/dialog-buttons-local.test.mjs`.
 
 ## Follow-ups (not done here)
 

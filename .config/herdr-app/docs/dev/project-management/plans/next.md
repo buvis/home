@@ -17,7 +17,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       file again from the work tree.
       Order: the commit of PRD 00009 (the next step) must not land with the old staged file.
       Done 2026-12-24: HEAD holds the icon order test, and `feed327d` is pushed.
->>> - [ ] Run PRD 00009 shared-mod-lib (attended), then its click list (waiting for the user)
+- [x] Run PRD 00009 shared-mod-lib (attended), then its click list (waiting for the user)
       PRD: `prds/wip/00009-shared-mod-lib-v1.md`.
       Done: the build is committed as `feed327d` and pushed.
       Do: run the 8 rows of the click list in `autopilot/reports/00009-acceptance.md`.
@@ -25,13 +25,15 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       The click list is Phase 3 of the PRD; the person runs it.
       Done 2026-12-25 (by Claude): steps 7 and 8 ran, both ok (9 copies synced, `status` exit 0,
       `herdr-app status` showed no errors). Steps 1 to 6 need clicks in the window.
+      Owner: the session "PRD 00009 shared-mod-lib click list". Only it asks the person for the
+      click list. Other sessions: do not list it as a follow-up or a call to action.
 4a. [ ] Commit the pager test harness migration (waiting for the pager session)
       Why: `mods/pager/step.test.mjs` already uses `tests/harness.mjs` in the work tree (PRD 00009),
       but the file also holds hunks of the pager session (plan reminders removed), so I did not stage it.
       Do: when the pager session commits its work, commit `mods/pager/step.test.mjs` with it.
       Check: `rg -l registerHooks mods tests` prints `tests/harness.mjs` only, also on a clean HEAD checkout.
       Order: it needs no step above; it must land before the harness is relied on in HEAD by PRD 00010.
-- [ ] Run PRD 00010 roster-agent-popup (attended)
+>>> - [ ] Run PRD 00010 roster-agent-popup (attended)
       PRD: `prds/hold/00010-roster-agent-popup-v1.md`. Starts when 00009 is in `prds/done`.
       Build as step 00009: attended, all review lenses, commit through warrant.
 - [ ] Run PRD 00011 mod-ui-kit (attended)
