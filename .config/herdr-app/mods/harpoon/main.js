@@ -149,12 +149,26 @@ export default class Harpoon extends View {
       .child(div().max_w(170).truncate().text_size(12).text_color(live ? t.dim : t.blocked).child(where));
   }
 
+  // Each button does what its key does, so both go through key().
+  buttons(t) {
+    const button = (id, label, key, shift = false) => h_flex().id(id).h(28).px(10).items_center().rounded(6)
+      .border_1().border_color(t.input).bg(t.raised).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+      .on_click((_e, cx) => this.key({ key, modifiers: { shift } }, cx)).child(label);
+    return h_flex().flex_none().gap(8).items_center()
+      .child(button("hp-add", "Add focused", "a"))
+      .child(button("hp-remove", "Remove", "d"))
+      .child(button("hp-up", "Move up", "k", true))
+      .child(button("hp-down", "Move down", "j", true))
+      .child(div().flex_1())
+      .child(button("hp-close", "Close", "q"))
+      .child(button("hp-open", "Open", "enter"));
+  }
+
   render(_cx) {
     if (this.headless) return div();
     const t = theme();
     const list = marks();
     const h = home();
-    const hint = "a add · 1-9 jump · j/k ⏎ · d remove · J/K move · Esc";
     return v_flex()
       .id("harpoon")
       .track_focus(this.handle)
@@ -166,12 +180,13 @@ export default class Harpoon extends View {
       .size_full().p(12).gap(8).bg(t.popover).text_size(13)
       .child(h_flex().justify_between().items_center().px(4)
         .child(div().font_semibold().text_color(t.foreground).child("Harpoon"))
-        .child(div().text_size(11).text_color(t.dim).truncate().child(this.flash ?? hint)))
+        .child(div().text_size(11).text_color(t.dim).truncate().child(this.flash ?? "")))
       .child(list.length
         ? v_flex().id("marks").flex_1().gap(2).overflow_y_scrollbar()
           .children(list.map((m, i) => this.row(m, i, t, h)))
         : v_flex().flex_1().items_center().justify_center().gap(6)
           .child(div().text_color(t.muted).child("No marks yet"))
-          .child(div().text_size(12).text_color(t.dim).child("Press a to mark what's focused")));
+          .child(div().text_size(12).text_color(t.dim).child("Add marks what's focused")))
+      .child(this.buttons(t));
   }
 }

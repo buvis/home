@@ -433,9 +433,25 @@ export default class Worktree extends View {
           ),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(h_flex().justify_end().gap(6).text_size(11).text_color(t.dim)
-        .when(this.busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .child(this.busy ? "working\u2026" : "\u2191\u2193 choose \u00b7 \u21b5 open or create \u00b7 esc close"));
+      .child(this.footer(t, [
+        ["wt-cancel", "Cancel", false, () => this.close()],
+        ...(rows[this.at] || fresh ? [["wt-ok", rows[this.at] ? "Open" : "Create", true, (_e, cx) => this.pick(cx)]] : []),
+      ]));
+  }
+
+  // Cancel stays first; while git works, the ring stands where the buttons were.
+  footer(t, buttons) {
+    return h_flex().justify_end().items_center().gap(8)
+      // Local edit: the one busy indicator, the same ring as the tab bar, agents list and Ship bar.
+      .when(this.busy, (el) => el
+        .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
+        .child(div().text_size(11).text_color(t.dim).child("working…")))
+      .when(!this.busy, (el) => el.children(buttons.map(([id, label, primary, onClick]) => {
+        const bg = !primary ? t.raised : label === "Remove" ? t.blocked : t.solid;
+        const fg = !primary ? t.foreground : label === "Remove" ? t.background : t.solid_foreground;
+        return h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(primary ? bg : t.input).bg(bg).text_color(fg)
+          .cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
+      })));
   }
 
   render(cx) {
@@ -486,15 +502,9 @@ export default class Worktree extends View {
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .child(div().flex_1())
-      .child(
-        h_flex()
-          .justify_end()
-          .text_size(11)
-          .text_color(t.dim)
-          .gap(6)
-          // Local edit: the one busy indicator, the same ring as the tab bar, agents list and Ship bar.
-          .when(this.busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-          .child(this.busy ? "working…" : blocked ? "esc close" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel"),
-      );
+      .child(this.footer(t, [
+        ["wt-cancel", blocked ? "Close" : "Cancel", false, () => this.close()],
+        ...(blocked ? [] : [["wt-ok", remove ? "Remove" : "Create", true, (_e, cx) => this.go(cx)]]),
+      ]));
   }
 }
