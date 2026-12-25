@@ -2,33 +2,26 @@
 // Run: node --test tests/guide-fixes-local.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "./harness.mjs";
 
 const mods = new URL("../mods/", import.meta.url);
 const source = (file) => readFileSync(new URL(file, mods), "utf8");
 const host = (globalThis.__fixes = { flags: "0", runs: [], settings: null });
-const stubs = {
-  "gpui-kit": "export class View {} export const div = null, svg = null;",
-  "gpui-base": "export const h_flex = null, v_flex = null;",
-  herdr: `const h = globalThis.__fixes;
-    export const exec = async (cmd, args) => {
-      if (cmd === "osascript") return { code: 0, stdout: h.flags };
-      if (args.includes("--git-common-dir")) return { code: 0, stdout: "/repo/.git" };
-      return { code: 0, stdout: "" }; };
-    export const run = (...a) => h.runs.push(a);
-    export const agents = () => [{ address: "t1", status: "blocked", seq: 1 }];
-    export const readTextFile = async () => h.settings;
-    export const appHome = () => "/app", nextCommand = () => new Promise(() => {});
-    export const props = () => ({}), closeOverlay = () => {}, theme = null, fonts = () => [], settings = () => ({});
-    export const spaces = () => [], panes = () => [], home = () => "/home/u";
-    export const focused = null, layout = null, shared = null, setShared = null, notify = null, knownAgents = null, hc = null, window = null;`,
-};
-registerHooks({
-  resolve(name, context, next) {
-    return Object.hasOwn(stubs, name) ? { url: `data:text/javascript,${encodeURIComponent(stubs[name])}`, shortCircuit: true } : next(name, context);
+globalThis.__herdr = {
+  exec: async (cmd, args) => {
+    if (cmd === "osascript") return { code: 0, stdout: host.flags };
+    if (args.includes("--git-common-dir")) return { code: 0, stdout: "/repo/.git" };
+    return { code: 0, stdout: "" };
   },
-});
+  run: (...a) => host.runs.push(a),
+  agents: () => [{ address: "t1", status: "blocked", seq: 1 }],
+  readTextFile: async () => host.settings,
+  appHome: () => "/app", nextCommand: () => new Promise(() => {}),
+  props: () => ({}), closeOverlay: () => {}, fonts: () => [], settings: () => ({}),
+  spaces: () => [], panes: () => [], home: () => "/home/u",
+};
+installHost();
 
 const { default: AttnNext } = await import("../mods/attn-next/main.js");
 const { addWorktree } = await import("../mods/ship-it-prs/prs.js");

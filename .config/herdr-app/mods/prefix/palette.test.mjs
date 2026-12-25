@@ -2,20 +2,12 @@
 // Run: node --test mods/prefix/palette.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { installHost } from "../../tests/harness.mjs";
 
-const modules = {
-  "gpui-kit": "export class View {} export const div = null;",
-  "gpui-base": "export const h_flex = null, v_flex = null;",
-  herdr: "export const closeOverlay = null, layout = null, openOverlay = null, props = null, run = null, setShared = null, shared = null, theme = null;",
-};
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    return Object.hasOwn(modules, name) ? { url: `data:text/javascript,${encodeURIComponent(modules[name])}`, shortCircuit: true } : next(name, context);
-  },
-});
+globalThis.__herdr = {};
+const hooks = installHost();
 const { MOD_ITEMS } = await import("./main.js");
 hooks.deregister();
 const { palette } = JSON.parse(readFileSync(new URL("./mod.json", import.meta.url), "utf8"));

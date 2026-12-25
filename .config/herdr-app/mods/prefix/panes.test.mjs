@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
 
 let props;
 let pane;
@@ -14,8 +14,8 @@ const element = new Proxy({}, {
     return element;
   },
 });
-globalThis.paneTest = {
-  div: () => element,
+globalThis.__herdr = {
+  keys: () => [],
   props: () => props,
   panes: () => [pane],
   terminals: () => terminals,
@@ -25,28 +25,13 @@ globalThis.paneTest = {
   openOverlay: spec => calls.push(["open", spec]),
   run: (...args) => calls.push(args),
 };
-const modules = {
-  "gpui-kit": `export class View {}
-    export const { div } = globalThis.paneTest;
-    export const svg = div, image = div;`,
-  "gpui-base": "export { div as h_flex, div as v_flex } from 'gpui-kit';",
-  herdr: `export const { props, panes, terminals, theme, home, closeOverlay, openOverlay, run } = globalThis.paneTest;
-    export const keys = () => [];
-    export const exec = null, hc = null, notify = null, window = null, layout = null,
-      spaces = null, shared = null, setShared = null, focused = null, readTextFile = null, appHome = null;`,
-};
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    if (!Object.hasOwn(modules, specifier)) return next(specifier, context);
-    return { url: `data:text/javascript,${encodeURIComponent(modules[specifier])}`, shortCircuit: true };
-  },
-});
+const own = () => element;
+const hooks = installHost({ kit: { div: own, svg: own, image: own, h_flex: own, v_flex: own } });
 const { default: Prefix } = await import("./main.js");
 const { default: Header } = await import("../my-pane/main.js");
 const { default: HeaderMenu } = await import("../my-menu/main.js");
 const { default: TerminalMenu } = await import("../on-screen/main.js");
 hooks.deregister();
-delete globalThis.paneTest;
 
 test("Ctrl-Q R keeps resizing until Enter or Escape", () => {
   props = { overlay: "prefix" };
