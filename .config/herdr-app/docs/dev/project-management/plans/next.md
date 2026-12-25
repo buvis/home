@@ -6,7 +6,7 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Attended, no autopilot loop here. The PRD is in prds/backlog.
 - [x] Commit the focused-folder fix and its tests (waiting for the user)
       `~/bin/warrant approve 7ed6244ed600f3f3615301300e2c7dcd`
-3a. [x] Approve the two commit requests of PRD 00009 (waiting for the user)
+- [x] Approve the two commit requests of PRD 00009 (waiting for the user)
       Why: request 3b952b51 commits the shared index as it is staged. Its staged form of
       `mods/tab-notes/run.test.mjs` lacks the icon order test of commit f1445480
       (found 2026-12-24). Request 3cf56e4b stages that file again from the work tree.
@@ -27,20 +27,20 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       `herdr-app status` showed no errors). Steps 1 to 6 need clicks in the window.
       Owner: the session "PRD 00009 shared-mod-lib click list". Only it asks the person for the
       click list. Other sessions: do not list it as a follow-up or a call to action.
-4b. [x] Commit the test harness move of PRD 00009 (waiting for the user)
+- [x] Commit the test harness move of PRD 00009 (waiting for the user)
       Why: `feed327d` held the harness, but not nine test files that move to it. On a clean HEAD
       export, `tests/ship-it-pr-actions-local.test.mjs` fails (found 2026-12-25).
       Do: approve the warrant request that runs `docs/dev/tmp/prd-00009/harness-commit.sh`.
       Check: `git --git-dir=$HOME/.buvis grep -l registerHooks HEAD -- .config/herdr-app` prints
       `tests/harness.mjs` and `mods/pager/step.test.mjs` only. The script ticks this step.
-      Order: before 4a, which commits the last of these files.
->>> 4a. [ ] Commit the pager test harness migration (waiting for the pager session)
-      Why: `mods/pager/step.test.mjs` already uses `tests/harness.mjs` in the work tree (PRD 00009),
-      but the file also holds hunks of the pager session (plan reminders removed), so I did not stage it.
-      Do: when the pager session commits its work, commit `mods/pager/step.test.mjs` with it.
+      Order: before the pager commit, which commits the last of these files.
+- [x] Commit the pager change and its test harness move (waiting for the user)
+      Why: `mods/pager/step.test.mjs` uses `tests/harness.mjs` (PRD 00009) and also holds the pager
+      change: plan reminders became notices. A Codex session finished it on 2026-12-20 and did not commit.
+      Do: approve the warrant request that runs `docs/dev/tmp/prd-00009/pager-commit.sh`.
       Check: `rg -l registerHooks mods tests` prints `tests/harness.mjs` only, also on a clean HEAD checkout.
       Order: it needs no step above; it must land before the harness is relied on in HEAD by PRD 00010.
-- [ ] Run PRD 00010 roster-agent-popup (attended)
+>>> - [ ] Run PRD 00010 roster-agent-popup (attended)
       PRD: `prds/hold/00010-roster-agent-popup-v1.md`. Starts when 00009 is in `prds/done`.
       Build as step 00009: attended, all review lenses, commit through warrant.
       Why: the person saw on 2026-12-25 that the agent list differs from panel to panel.
