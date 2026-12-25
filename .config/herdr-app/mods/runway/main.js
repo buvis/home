@@ -4,7 +4,7 @@ import { run, exec, appHome, writeTextFile, notify as notifyRaw, openOverlay, cl
 import { notify, home, window, props, shared, setShared } from "herdr";
 import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf, conditionOf, lookWait } from "./model.js";
 import { snapshot, texts, repos, location, panelShown, installedAgents, specflowHosts } from "./read.js";
-import { ring, openIn, openRoster, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
+import { ring, openRoster, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
 import { pickOf, startLabel, startWord, startFor, plainStartFor, actionStartFor } from "./start.js";
 import { laneBranch, planLane, openLane, actionFor, planMove, inspectMove, moveLane } from "./lane.js";
 import { tint, ringOf, renderHelp, HELP_SIZE } from "./help.js";
@@ -300,11 +300,6 @@ export default class Runway extends View {
       this.thisData = { snap: null, cards: [], error: msg };
       this.watching = null;
     }
-  }
-
-  startAgent(card, start, snap, agent) {
-    openIn({ folder: card.checkout, on: snap.on, paths: snap.checkouts.map((c) => c.path),
-      name: start.name, argv: argvFor(start, agent), task: start.task });
   }
 
   // Opens the agent popup (mods/roster) at the pointer, with the agents installed now (Herdr keeps that check
