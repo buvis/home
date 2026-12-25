@@ -85,6 +85,7 @@ NOWHERE = Path("/var/empty")  # root's, and always empty
 PANEL_TIMEOUT_SEC = 120
 PANEL_ROWS_MAX = 3000
 PANEL_TEXT_MAX = 400  # in one row: a longer one would not fit the screen
+SETTLE_SEC = 0.6  # until then a phone may not show a new list yet
 TYPED_MAX = 998  # fzf cuts its query line at 1000, without a word
 TASK_MAX = 20_000
 LOOKS = {"head": "1;36", "now": "1;33", "dim": "2", "good": "32", "warn": "33", "bad": "31", "plain": "0"}
@@ -770,6 +771,7 @@ class Answer(NamedTuple):
     value: object  # None: nothing matched what was typed
     key: str  # the key of `keys` that ended it, "" for Enter
     query: str
+    early: bool = False  # it came before a phone surely showed the list
 
 
 def ask(
@@ -800,6 +802,7 @@ def ask(
     if start and not query:
         # Not `load`: a key that comes before it would act on the first row, and Tab needs no Enter.
         argv += ["--sync", f"--bind=start:pos({start + 1})"]
+    begun = time.monotonic()
     try:
         done = subprocess.run(
             argv, input=lines, stdout=subprocess.PIPE, text=True, env=env, check=False
@@ -813,16 +816,18 @@ def ask(
     typed, *rest = done.stdout.split("\n")
     key = rest.pop(0) if keys and rest else ""
     chosen = rest[0].split("\t", 1)[0] if rest else ""
-    return Answer(rows[int(chosen)][0] if chosen else None, key, typed)
+    early = time.monotonic() - begun < SETTLE_SEC
+    return Answer(rows[int(chosen)][0] if chosen else None, key, typed, early)
 
 
 def pick(
-    rows: list[tuple[object, str]], prompt: str, header: str, at: object = None, wrap: bool = False
+    rows: list[tuple[object, str]], prompt: str, header: str, at: object = None, wrap: bool = False, settled: bool = False
 ) -> object | None:
-    """The value of the chosen row; None on Escape. Enter while nothing matched asks again."""
+    """The value of the chosen row; None on Escape. Enter while nothing matched asks again, and
+    with `settled` also a choice that came before the list was surely on the screen."""
     while True:
         answer = ask(rows, prompt, header, at=at, wrap=wrap)
-        if answer is None or answer.value is not None:
+        if answer is None or (answer.value is not None and not (settled and answer.early)):
             return answer and answer.value
 
 
@@ -1137,7 +1142,7 @@ def start_task(asked: dict, place: Place, places: list[Place]) -> str | None:
         header = "\n".join([where, *textwrap.wrap(next(iter(begins.values())), width)])
     else:  # each its own
         rows, header = [(program, f"{program}: {text}") for program, text in begins.items()], where
-    program = pick(rows, "run", header, wrap=True)
+    program = pick(rows, "run", header, wrap=True, settled=True)
     if program is None:
         return None
     if is_guarded(folder):  # it can have changed while you chose
@@ -1224,9 +1229,12 @@ def browse(panel: Panel, place: Place, places: list[Place]) -> str | None:
             continue
         if answer.value is None:
             continue
-        line, note = answer.value, ""
+        line = answer.value
         here.at = line.number
         does, body = line.on(answer.key)
+        if answer.early and does in ("act", "start"):
+            continue  # drop_keys() ran before fzf drew: this key was for the screen before
+        note = ""
         if does == "go":
             way.append(Open(body))
         elif does == "start":

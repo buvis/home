@@ -143,6 +143,8 @@ Press the right arrow on an agent or a project, then select a panel. Enter opens
 - **Runway**: the PRDs, specs and ideas of the project. Enter shows the text and the ways to start it. A parked PRD can go back to the backlog.
 - **Ship**: the pull request of the branch, its checks and review threads. You can merge it, ask an agent to create it, and remove a merged worktree. The merge and the removal each have a second screen.
 
+Before a merge, a removal or the deletion of a step, the screen starts on a line that does nothing. Move down to the action, then press Enter. A key that changes or starts something has no effect in the first 0.6 seconds of a new screen, because the phone does not show the screen yet.
+
 To edit, change the text and press Enter. Esc keeps the old text. A line of the details without text is removed. A text is one line of at most 998 characters: do not paste more lines.
 
 A session starts only after you select the agent. The screen shows the folder and the first words of the task. If the agents get different words, each agent shows its own.

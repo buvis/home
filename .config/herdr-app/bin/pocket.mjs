@@ -23,6 +23,7 @@
 //
 // The rules are the panels': this imports their modules, with a stand-in for the `herdr` host.
 import { execFile } from "node:child_process";
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { accessSync, constants, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -60,6 +61,8 @@ function read(path) {
 // Only over the text that was read, as in the app: an agent's newer text is never replaced.
 function write(path, text, expected) {
   if (read(path) !== expected) throw new Error("The file changed meanwhile. Look again.");
+  // Other bytes were read as U+FFFD: to write them back would lose them everywhere in the file.
+  if (expected !== null && !isUtf8(readFileSync(path))) throw new Error("This file is not UTF-8. Change it on the computer.");
   const temp = join(dirname(path), `.pocket-${process.pid}.tmp`);
   try {
     writeFileSync(temp, text, expected === null ? {} : { mode: statSync(path).mode });
@@ -108,6 +111,9 @@ const AGENTS = ["claude", "codex", "copilot", "kiro", "pi"].map((key) => ({ key,
 const everyone = (task) => Object.fromEntries(AGENTS.map((a) => [a.key, task]));
 const plain = (text, look) => ({ text, ...(look ? { look } : {}) });
 const head = (text) => plain(text, "head");
+// A question before something that cannot be taken back. It starts on a row that does nothing, so
+// that an Enter which was meant for the screen before does no harm.
+const sure = (title, notes, rows) => ({ title, notes, rows, at: 0 });
 const s = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const nothing = (title, text) => ({ title, notes: [], rows: [plain(text, "dim")] });
 const failed = (r, what) => { if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `${what} failed`); return r; };
@@ -144,11 +150,11 @@ function runOf(P, at, text, line) {
   return { folder: at.root, name: `Step ${step}`,
     task: `Work on ${which} of the worktree plan ${at.file.slice(at.root.length + 1)}:\n\n${P.content(text, line)}` };
 }
-// In a finished step an open sub-step counts as done: a tick there would change nothing that shows.
-const canTick = (r) => !r.done || r.own;
+// In a finished step each sub-step counts as done: a tick there would change nothing that shows.
+const canTick = (P, text, r, line) => !r.done || (r.own && !around(P, text, line).some((l) => P.parse(text)[l].done));
 // A step as a row of a list. `of`: the step whose screen shows it; none: the plan.
 const stepRow = (P, at, text, r, line, of) => ({ text: stepText(r), look: stepLook(r), go: { view: "step", line, sum: sumOf(text) },
-  ...(canTick(r) ? { tab: { view: "plan.toggle", line, sum: sumOf(text), of } } : {}), ...(r.done ? {} : { right: runOf(P, at, text, line) }) });
+  ...(canTick(P, text, r, line) ? { tab: { view: "plan.toggle", line, sum: sumOf(text), of } } : {}), ...(r.done ? {} : { right: runOf(P, at, text, line) }) });
 
 // `cursor`: the line to start on, or the step above it if that line went; none: the current step.
 async function plan({ cursor } = {}) {
@@ -187,8 +193,8 @@ async function step({ line, sum, cursor }) {
   const more = P.details(text, line);
   const act = (view, body) => ({ view, line, sum, ...body });
   const out = r.done ? [] : [{ text: "Run it with an agent", start: runOf(P, at, text, line) }];
-  if (canTick(r)) out.push({ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") });
-  out.push({ text: "Edit the text", ask: act("plan.text", { given: r.text }) });
+  if (canTick(P, text, r, line)) out.push({ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") });
+  out.push({ text: "Edit the text", ask: act("plan.text", { given: r.text.trim() }) });
   if (!r.done && !r.here) out.push({ text: "Make it the current step", act: act("plan.point") });
   out.push({ text: "Add a step before it", ask: act("plan.add") });
   for (const [name, by] of [["Move it up", -1], ["Move it down", 1]]) {
@@ -214,17 +220,18 @@ async function step({ line, sum, cursor }) {
 async function stepDelete({ line, sum }) {
   const { P, text } = await samePlan(sum), r = P.parse(text)[line], more = P.details(text, line).split("\n").filter((l) => !isEmpty(l)).length;
   if (!r?.step) throw new Error("This step is gone.");
-  return { title: `Delete step ${numberOf(r)}?`, notes: [], rows: [
-    { text: more ? `Delete it with ${s(more, "line")} below it` : "Delete it", look: "bad", act: { view: "plan.delete", line, sum } }, plain(r.text)] };
+  return sure(`Delete step ${numberOf(r)}?`, [], [plain(r.text),
+    { text: more ? `Delete it with ${s(more, "line")} below it` : "Delete it", look: "bad", act: { view: "plan.delete", line, sum } }]);
 }
 
 // The screens after a change, in the same answer: a phone should not wait for a second one. They
 // replace all that the person had open, because each of those holds the sum of the older text.
 // Esc goes out step by step, and each screen starts at the step that the person comes from.
 const toPlan = async (cursor) => [{ request: { view: "plan", cursor }, screen: await plan({ cursor }) }];
-async function toStep(P, text, line, { cursor, isAt = () => false }) {
+async function toStep(P, text, line, { cursor, isAt = [] }) {
   const sum = sumOf(text), all = [...around(P, text, line), line], request = { view: "step", line, sum, cursor };
-  const screen = await step(request), at = screen.rows.findIndex(isAt);
+  const screen = await step(request);
+  const at = [isAt].flat().map((is) => screen.rows.findIndex(is)).find((i) => i >= 0) ?? -1; // the first that is there
   return [{ request: { view: "plan", cursor: all[0] } },
     ...all.slice(0, -1).map((l, i) => ({ request: { view: "step", line: l, sum, cursor: all[i + 1] } })),
     { request, screen: at < 0 ? screen : { ...screen, at } }];
@@ -276,7 +283,7 @@ const planLine = (q) => changePlan(q, "Changed", (P, _N, text) => {
   if (!count) return P.redetail(text, q.line, typed);
   // Below the last line, as deep as the outermost of them. A line with `>>>` has its indent behind it.
   const rows = P.parse(text).slice(first, first + count), depth = Math.min(...rows.filter((r) => !r.blank).map((r) => r.indent));
-  const like = lines.slice(first, first + count).find((l, i) => rows[i].indent === depth && !l.startsWith(">>>"));
+  const like = lines.slice(first, first + count).find((l, i) => rows[i].indent === depth && !/^\s*>>>/.test(l));
   lines.splice(first + count, 0, (like ? /^\s*/.exec(like)[0] : " ".repeat(depth)) + typed + (lines[q.line].endsWith("\r") ? "\r" : ""));
   return lines.join("\n");
 }, (next, P) => toStep(P, next, q.line, q.at === undefined ? { isAt: (r) => r.ask?.view === "plan.line" && r.ask.at === undefined }
@@ -288,7 +295,7 @@ function planMove(q) {
   const by = q.by < 0 ? -1 : 1;
   return changePlan(q, "Moved", (P, _N, text) => { const m = P.moved(text, q.line, by); to = m.line; return m.text; }, async (next, P) => {
     const me = P.parse(next)[to].indent, above = P.parse(next).slice(0, to).findLast((r) => r.step && r.indent <= me);
-    const way = await toStep(P, next, to, { isAt: (r) => r.act?.view === "plan.move" && r.act.by === by });
+    const way = await toStep(P, next, to, { isAt: [(r) => r.act?.view === "plan.move" && r.act.by === by, (r) => r.act?.view === "plan.move"] });
     way.at(-1).screen.notes.push(above && above.indent === me ? `now after: ${above.text}` : "now the first");
     return way;
   });
@@ -473,9 +480,8 @@ async function shipAsk() {
   try { allowed = JSON.parse(r?.stdout || "{}"); } catch { /* the default below */ }
   const method = allowed.squashMergeAllowed !== false ? "squash" : allowed.mergeCommitAllowed ? "merge" : "rebase";
   const warn = warningsOf(here);
-  return { title: `Ship #${pr.number}?`, notes: [`${pr.headRefName} into ${pr.baseRefName}`], rows: [
-    { text: `${HOW[method]} #${pr.number}`, look: "good", act: { view: "ship.merge", number: pr.number, sha: pr.headRefOid, base: pr.baseRefName, method, warn } },
-    ...warn.map((w) => plain(`Note: ${w}`, "warn")), plain(pr.title)] };
+  return sure(`Ship #${pr.number}?`, [`${pr.headRefName} into ${pr.baseRefName}`], [plain(pr.title), ...warn.map((w) => plain(`Note: ${w}`, "warn")),
+    { text: `${HOW[method]} #${pr.number}`, look: "good", act: { view: "ship.merge", number: pr.number, sha: pr.headRefOid, base: pr.baseRefName, method, warn } }]);
 }
 
 // Exactly what the person saw, maybe hours ago: the same commit and base, and no newer reason to wait.
@@ -506,9 +512,9 @@ async function cleanupAsk() {
   const { git, pr } = await prOf();
   if (!git.worktree || pr.state !== "MERGED") throw new Error("Only a merged worktree can be cleaned up.");
   await checkRemovable(git.root);
-  return { title: `Clean up #${pr.number}?`, notes: [], rows: [
+  return sure(`Clean up #${pr.number}?`, [], [plain(git.root),
     { text: "Remove the worktree and its branch", look: "bad", act: { view: "cleanup", near: true, number: pr.number, sha: pr.headRefOid, branch: pr.headRefName } },
-    plain(git.root), plain(`Branch ${pr.headRefName}, here and on the remote. Uncommitted work or new commits stop it. The merged tip stays recoverable.`, "dim")] };
+    plain(`Branch ${pr.headRefName}, here and on the remote. Uncommitted work or new commits stop it. The merged tip stays recoverable.`, "dim")]);
 }
 
 async function cleanup({ number, sha, branch, terminals }) {

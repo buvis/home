@@ -37,7 +37,7 @@ function checkout(files = {}, gh = "echo 'no pull requests found' >&2; exit 1") 
     return JSON.parse(r.stdout);
   };
   const log = () => (existsSync(`${top}/gh.log`) ? readFileSync(`${top}/gh.log`, "utf8") : "");
-  return { dir, git, ask, log, read: (name) => readFileSync(join(dir, name), "utf8"), write: (name, text) => writeFileSync(join(dir, name), text) };
+  return { dir, git, ask, log, read: (name, as = "utf8") => readFileSync(join(dir, name), as), write: (name, text) => writeFileSync(join(dir, name), text) };
 }
 const row = (screen, text) => screen.rows.find((r) => r.text.includes(text));
 
@@ -185,10 +185,36 @@ test("adding before and deleting a sub-step stay in the step that holds it", () 
   assert.equal(c.read(PLAN_FILE), DEEP);
 });
 
-test("an open sub-step of a finished step has no tick that nobody would see", () => {
+test("a question before a loss starts on a row that does nothing", () => {
+  const c = checkout({ [PLAN_FILE]: PLAN }), del = c.ask(row(c.ask(row(c.ask({ view: "plan" }), "3. Three").go), "Delete it").go);
+  const ship = checkout({}, gh({})).ask({ view: "ship.ask" }), m = merged(), clean = m.ask({ view: "cleanup.ask" }, m.tree);
+  for (const screen of [del, ship, clean]) {
+    assert.deepEqual(Object.keys(screen.rows[screen.at]), ["text"], screen.title);
+    assert.equal(screen.rows.filter((r) => r.act).length, 1);
+  }
+});
+
+test("blanks at the end of a step do not stop an edit, and a file that is not UTF-8 is left alone", () => {
+  const c = checkout({ [PLAN_FILE]: "1. [ ] One  \n2. [ ] Two\n" });
+  assert.equal(row(c.ask(row(c.ask({ view: "plan" }), "1. One").go), "Edit the text").ask.given, "One");
+  const odd = Buffer.from("1. [ ] One\n2. [ ] Caf\xe9\n", "latin1");
+  c.write(PLAN_FILE, odd);
+  assert.match(c.ask(row(c.ask({ view: "plan" }), "1. One").tab).error, /not UTF-8/);
+  assert.deepEqual(Buffer.from(c.read(PLAN_FILE, "latin1"), "latin1"), odd);
+});
+
+test("a line of details stays in its step below a pointer with more blanks", () => {
+  const c = checkout({ [PLAN_FILE]: "1. [ ] One\n   - [ ] Mid\n   >>>    - [ ] Sub\n2. [ ] Two\n" });
+  const mid = c.ask(row(c.ask(row(c.ask({ view: "plan" }), "1. One").go), "Mid").go);
+  if (row(mid, "Sub")) shown(c.ask({ ...row(mid, "+ Add a line").ask, text: "a" }));
+  assert.match(c.read(PLAN_FILE), /- \[ \] Sub\n {4,}a\n2\./);
+});
+
+test("a sub-step of a finished step has no tick that nobody would see", () => {
   const c = checkout({ [PLAN_FILE]: RAW }), two = c.ask(row(c.ask({ view: "plan" }), "2. Two").go);
   assert.equal(row(two, "left").tab, undefined);
-  assert.ok(row(two, "ticked").tab);
+  assert.equal(row(two, "ticked").tab, undefined);
+  assert.equal(row(c.ask(row(two, "ticked").go), "Open it again"), undefined);
   assert.equal(row(c.ask(row(two, "left").go), "Mark it done"), undefined);
 });
 
@@ -205,7 +231,9 @@ test("a step moves up and down as often as you like, and its place is told", () 
   const once = shown(c.ask(row(step, "Move it up").act));
   assert.equal(cursor(once), "Move it up");
   assert.ok(once.notes.includes("now after: One"));
-  assert.ok(shown(c.ask(once.rows[once.at].act)).notes.includes("now the first"));
+  const top = shown(c.ask(once.rows[once.at].act));
+  assert.ok(top.notes.includes("now the first"));
+  assert.equal(cursor(top), "Move it down"); // never on the row that starts an agent
   assert.match(c.read(PLAN_FILE), /^1\. \[ \] Three\n>>> 2\. \[ \] One\n[^]*^3\. \[ \] Two/m);
 });
 

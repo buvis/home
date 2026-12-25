@@ -849,8 +849,8 @@ class Panels(unittest.TestCase):
             at = answers.pop(0)
             if isinstance(at, str):  # typed
                 return wicket.Answer(None, "", at)
-            at, key = at if isinstance(at, tuple) else (at, "")
-            return None if at is None else wicket.Answer(next(v for v, _ in rows if v.number == at), key, "")
+            at, key, *early = at if isinstance(at, tuple) else (at, "")
+            return None if at is None else wicket.Answer(next(v for v, _ in rows if v.number == at), key, "", *early)
 
         def spaces(live: list) -> list:
             return [space(sid, *(t["address"] for t in live if t["labels"]["herdr.space"] == sid)) for sid in ("s", "other")]
@@ -966,6 +966,30 @@ class Panels(unittest.TestCase):
         with mock.patch.object(wicket.subprocess, "run", autospec=True, return_value=mock.Mock(returncode=130, stdout="")) as run:
             wicket.ask([(1, "a"), (2, "b")], "›", "", at=2)
         self.assertLess({"--sync", "--bind=start:pos(2)"}, set(run.call_args.args[0]))
+
+    def test_a_key_that_comes_before_the_list_is_seen_changes_and_starts_nothing(self) -> None:
+        rows = [{"text": "a", "act": {"view": "x"}, "tab": {"view": "tick"}, "right": {"task": "x"}}, {"text": "b", "go": {"view": "step"}}]
+        with mock.patch.object(wicket, "start_task", autospec=True) as start:
+            answers = [(0, "", True), (0, "tab", True), (0, "right", True), (1, "", True), None, None]
+            _, ask, pocket = self.browse(answers, [{"rows": rows}, {"rows": []}])
+        start.assert_not_called()
+        self.assertEqual([c.args[1]["view"] for c in pocket.call_args_list], ["plan", "step"])  # to look is harmless
+        self.assertEqual(ask.call_args_list[1].kwargs["at"].number, 0)
+
+    def test_an_agent_is_not_chosen_before_the_list_is_seen(self) -> None:
+        for early, times in ((True, 2), (False, 1)):
+            answers = [wicket.Answer("claude", "", "", early), wicket.Answer("claude", "", "")]
+            with (self.subTest(early), mock.patch.object(wicket, "ask", autospec=True, side_effect=answers) as ask,
+                  mock.patch.object(wicket, "launch", autospec=True)):
+                wicket.start_task({"folder": str(self.repo), "task": "Do it"}, self.place(), [])
+            self.assertEqual(ask.call_count, times)
+
+    def test_an_answer_says_if_it_came_early(self) -> None:
+        done = mock.Mock(returncode=0, stdout="\n0\ta\n")
+        for later, early in ((0.1, True), (wicket.SETTLE_SEC, False)):
+            with (self.subTest(later), mock.patch.object(wicket.subprocess, "run", autospec=True, return_value=done),
+                  mock.patch.object(wicket.time, "monotonic", autospec=True, side_effect=[5.0, 5.0 + later + (0 if early else 0.01)])):
+                self.assertEqual(wicket.ask([(1, "a")], "›", ""), wicket.Answer(1, "", "", early))
 
     def test_keys_typed_ahead_press_nothing_in_the_next_list(self) -> None:
         with mock.patch.object(wicket, "drop_keys", autospec=True) as drop:
