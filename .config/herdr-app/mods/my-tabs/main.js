@@ -158,7 +158,7 @@ export default class Tabs extends View {
     };
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // The welcome's choice only governs Files and Changes.
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "projects", "tab-notes", "runway", "automations"];
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "projects", "tab-notes", "runway", "automations", "ship-it-prs", "ship-it-issues", "ship-it-review"];
     if (!focusMode) this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;

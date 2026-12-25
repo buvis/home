@@ -82,7 +82,8 @@ export default class PullRequests extends View {
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
-        if (this.key() !== context) return;
+        // Dropped for another folder: load again if this one shows, unless a newer load runs.
+        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
         if (top.code !== 0) { this.error = "Not a git repository"; return; }
         const root = top.stdout.trim();
         // The newest by update, a page at a time; the filters are GitHub searches,
@@ -93,7 +94,8 @@ export default class PullRequests extends View {
           exec("git", [...READ, "branch", "--show-current"], { cwd: root, on }),
           worktrees(root, on),
         ]);
-        if (this.key() !== context || this.filter !== filter) return;
+        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
+        if (this.filter !== filter) return;
         if (list.code !== 0) {
           const err = (list.stderr || "").toLowerCase();
           this.error = err.includes("no git remote") || err.includes("no default remote") ? "No supported remote" : err.includes("auth") ? "gh is not logged in" : (list.stderr || "gh failed").trim().split("\n")[0];
@@ -109,7 +111,7 @@ export default class PullRequests extends View {
         // Shared state redraws every mod: write it only when it changes.
         const count = this.total ?? this.prs.length, was = shared("ship-it.prs");
         if (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count) setShared("ship-it.prs", { root, on: on ?? null, count });
-      } catch (e) { if (this.key() === context) this.error = String(e); }
+      } catch (e) { if (this.key() === context) this.error = String(e); else this.stale ||= this.loading === started; }
       finally { if (this.loading === started) this.loading = 0; cx.notify(); }
     });
     // The agents this machine has, once; Claude Code first.

@@ -59,13 +59,15 @@ export default class Issues extends View {
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
-        if (this.key() !== context) return;
+        // Dropped for another folder: load again if this one shows, unless a newer load runs.
+        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
         if (top.code !== 0) { this.error = "Not a git repository"; return; }
         const root = top.stdout.trim();
         const forge = await forgeOf(root, on);
         if (!forge) { this.root = root; this.issues = []; this.error = "No supported remote"; return; }
         const [list, { trees, links }] = await Promise.all([listIssues(forge, root, on, filter === "mine", limit), checkoutState(root, on)]);
-        if (this.key() !== context || this.filter !== filter) return;
+        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
+        if (this.filter !== filter) return;
         this.root = root; this.on = on; this.forge = forge; this.trees = trees; this.links = links;
         if (list.error) { this.error = list.error; this.issues = []; return; }
         this.issues = list.issues; this.more = this.issues.length >= limit; this.error = null;
@@ -73,7 +75,7 @@ export default class Issues extends View {
         // Shared state redraws every mod: write it only when it changes.
         const count = this.issues.length, was = shared("ship-it.issues");
         if (filter === "all" && (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count || was?.more !== this.more)) setShared("ship-it.issues", { root, on: on ?? null, count, more: this.more });
-      } catch (e) { if (this.key() === context) this.error = String(e); }
+      } catch (e) { if (this.key() === context) this.error = String(e); else this.stale ||= this.loading === started; }
       finally { if (this.loading === started) this.loading = 0; cx.notify(); }
     });
   }
