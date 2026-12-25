@@ -8,7 +8,7 @@ import { installHost } from "./harness.mjs";
 
 const MODS = new URL("../mods/", import.meta.url);
 const source = (path) => readFileSync(new URL(path, MODS), "utf8");
-const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders"], muster: ["adopt"], automations: ["refresh"] };
+const POLLERS = { "ship-it": ["refreshGit", "refreshPr", "refreshCounts"], reviewer: ["refresh"], "my-space-folders": ["refreshMachines", "loadFolders", "refreshLoops"], muster: ["adopt"], automations: ["refresh"] };
 const LOADED = [...Object.keys(POLLERS), "ship-it-prs", "runway"];
 
 // herdr's functions answer from `data`; the shared harness stands in for the host modules.

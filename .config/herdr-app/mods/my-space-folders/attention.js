@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { LOOP, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, loopAgents } from "./agents.js";
+import { LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, outOfLoops, stays, tucksAway, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -16,7 +16,7 @@ export const attention = {
   // under its parent, not as an agent of its own. `rows`: ordered()'s, for the
   // repo each space is in.
   agentState(rows, all) {
-    const loop = loopAgents(this.running ?? [], panes(), spaces(), agents());
+    const loop = loopAgents(this.running ?? [], panes(), spaces(), agents(), this.loopMarks(), new Set(all.filter((k) => k.labels?.[PIN]).map((k) => k.address)));
     const raw = [...agents(), ...loop.added];
     const listed = new Map(raw.map((a) => [a.address, a.status]));
     const since = new Map(raw.map((a) => [a.address, a.since ?? 0]));
@@ -24,8 +24,10 @@ export const attention = {
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
     const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
-    // The registry doesn't say autoclaude or autocodex.
-    for (const e of this.running ?? []) if (e.terminal && !loops.get(e.terminal)) loops.set(e.terminal, "loop");
+    // The registry doesn't say autoclaude or autocodex, and the row of a stopped loop doesn't either.
+    for (const address of [...loop.own, ...loop.added.map((a) => a.address)]) if (!loops.get(address)) loops.set(address, "loop");
+    // That loop has a line of its own: the row is another program's.
+    for (const address of loop.stale) loops.set(address, null);
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
@@ -78,7 +80,11 @@ export const attention = {
       this.wait(a.address, "");
     }
 
-    return { list, bySpace, listed, project, unlisted: loop.unlisted };
+    // A loop in a helper's pane shows under its parent, not in the list: the loops block has it too.
+    const tucked = raw.filter((a) => nested.has(a.address) && loops.get(a.address))
+      .map((a) => ({ ...a, named: tabs.get(a.tab)?.named ?? true, loop: loops.get(a.address), at: a.since ?? 0 }));
+
+    return { list, bySpace, listed, project, unlisted: loop.unlisted, tucked };
   },
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:

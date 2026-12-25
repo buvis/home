@@ -52,6 +52,14 @@ Each agent has its own row below its space.
 
 Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting). Idle marks are faint. A done mark fades as it gets older.
 
+An autopilot loop (`autoclaude`, `autocodex`) has **↻** before its name. Its row is working while the loop runs. When the loop stops, the row stays and shows how it ended:
+
+- Done: the loop finished all its work.
+- Blocked: the loop stopped for another reason (paused, failed or killed). It needs you.
+- The row goes when you have been on its pane and left it, or when you press Enter at its "loop stopped" prompt.
+- A loop that you stop with Ctrl-C while it is in front leaves no row.
+- A loop that runs behind the prompt always leaves a row when it stops. This is a loop in an older shell, or one that you left with **q** in tracon.
+
 ## Folders
 
 - Click the folder-plus button in the header to make a folder.
@@ -88,6 +96,7 @@ In the filter row:
 - Click a state (blocked, done, idle, working, waiting) to hide or show it.
 - Right-click a state to show only that state. Right-click again, or click **Back**, to return.
 - Click the clock to hide agents older than 4 hours. Right-click it to show only those.
+- Click **↻** to show only autopilot loops. The states and the clock still apply, and a line names the loops that they hide.
 - Click **×** to show all states and ages.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
@@ -118,6 +127,20 @@ The list keys need a visible sidebar.
 
 - **Needs you** at the top lists blocked agents. Click one to go to it.
 - **Decisions (n)** opens the questions that agents sent to you. See the agents guide.
+
+## Loops
+
+The **Loops** block below **Needs you** shows all autopilot loops together, one line for each loop. It looks like a folder of the list: a heading with the ↻ sign, then the lines. The filters and the focus do not hide its lines. The rail does not show the block.
+
+- A line shows the space, the loop, its age and its state. The color of the name shows the state, as for an agent: yellow at work, red when blocked. Blocked loops are first, then done loops, then loops at work.
+- The line of the loop that you are on is highlighted.
+- A loop that you put to wait shows the hourglass. It is last in the block, and the heading does not count it as new. Point at the hourglass to read what the loop waits for. To end the wait, click the hourglass on the row of the loop in the list.
+- Click a line to go to the pane of the loop.
+- A loop without a pane shows its repo and **no tab**. This occurs when you close its pane while the loop runs, or when the loop starts outside Herdr.
+- A loop shows its repo and **shares a tab** when another program has the row of its pane. Click the line to go to that pane.
+- When a loop without a pane stops, its line stays and shows how it ended. Click the line to remove it.
+- The heading shows **N new** when loops stopped and you did not look at them. The text is red when one of them is blocked.
+- Click the heading to fold the block. The folded heading also shows a ring while a loop works, and the number of loops.
 
 ## Space switcher
 

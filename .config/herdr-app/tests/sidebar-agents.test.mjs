@@ -3,7 +3,8 @@
 // Run: node --test tests/sidebar-agents.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, loopAgents } from "../mods/my-space-folders/agents.js";
+import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outOfLoops, outsideAutomations, queue, stays, loopAgents,
+  endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, shellSpeaks, silentLoops } from "../mods/my-space-folders/agents.js";
 
 test("the filter badges do not count agents of automation spaces", () => {
   const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);
@@ -49,17 +50,186 @@ const loopPanes = [{ pane: "p1", terminal: "t1", tab: "tb", title: "bash", focus
 const loopSpaces = [{ id: "s1", name: "repo", tabs: [{ id: "tb", name: "step" }] }];
 
 test("a running loop with no status becomes a working agent of its terminal's space", () => {
-  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: "t1" }], loopPanes, loopSpaces, []);
+  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: "t1", silent: true }], loopPanes, loopSpaces, []);
   assert.deepEqual([added[0].space, added[0].pane, added[0].tab_name, added[0].status, unlisted.length], ["s1", "p1", "step", "working", 0]);
 });
 
-test("a loop that reports its status is not listed twice", () => {
-  assert.deepEqual(loopAgents([{ root: "/r/a", terminal: "t1" }], loopPanes, loopSpaces, [{ address: "t1" }]), { added: [], unlisted: [] });
+test("the row of a loop with no status shows the pin of its terminal, so a second right-click takes it off", () => {
+  const loop = [{ root: "/r/a", terminal: "t1", silent: true }], mark = [{ terminal: "t1", root: "/r/a", state: "done", at: 5 }];
+  assert.deepEqual(loopAgents(loop, loopPanes, loopSpaces, [], [], new Set(["t1"])).added.map((a) => a.pinned), [true]);
+  assert.deepEqual(loopAgents([], loopPanes, loopSpaces, [], mark, new Set(["t1"])).added.map((a) => a.pinned), [true]);
+  assert.deepEqual(loopAgents(loop, loopPanes, loopSpaces, [], [], new Set(["t2"])).added.map((a) => a.pinned), [false]);
+  assert.deepEqual(loopAgents(loop, loopPanes, loopSpaces, []).added.map((a) => a.pinned), [false]);
+});
+
+test("a loop whose terminal reports for it is that terminal's row, and is not listed twice", () => {
+  assert.deepEqual(loopAgents([{ root: "/r/a", terminal: "t1", silent: false }], loopPanes, loopSpaces, [{ address: "t1" }]), { added: [], unlisted: [], own: ["t1"], stale: [] });
+});
+
+test("a silent loop on a terminal that another program reports on gets a line of its own, and that row loses the loop's old label", () => {
+  const { added, unlisted, own, stale } = loopAgents([{ root: "/r/a", terminal: "t1", silent: true }], loopPanes, loopSpaces, [{ address: "t1" }]);
+  assert.deepEqual([added, unlisted.map((l) => [l.name, l.pane]), own, stale], [[], [["r/a", "p1"]], [], ["t1"]]);
+  // The next loop there, in front, is the row: its label is its own.
+  const both = loopAgents([{ root: "/r/a", terminal: "t1", silent: true }, { root: "/r/b", terminal: "t1", silent: false }], loopPanes, loopSpaces, [{ address: "t1" }]);
+  assert.deepEqual([both.unlisted.map((l) => l.name), both.own, both.stale], [["r/a"], ["t1"], []]);
+});
+
+test("a terminal has one row: the second loop on it gets a line of its own", () => {
+  const { added, unlisted, stale } = loopAgents([{ root: "/r/a", terminal: "t1", silent: true }, { root: "/r/b", terminal: "t1", silent: true }], loopPanes, loopSpaces, []);
+  assert.deepEqual([added.map((a) => a.address), unlisted.map((l) => [l.name, l.pane]), stale], [["t1"], [["r/b", "p1"]], []]);
 });
 
 test("a running loop whose terminal no tab shows stays a line of its own", () => {
-  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: null }], loopPanes, loopSpaces, []);
-  assert.deepEqual([added.length, unlisted[0].name], [0, "r/a"]);
+  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: null, silent: true }], loopPanes, loopSpaces, []);
+  assert.deepEqual([added.length, unlisted[0].name, unlisted[0].pane], [0, "r/a", null]);
+});
+
+test("a loop started outside Herdr is not put on a mod pane", () => {
+  const panes = [{ pane: "pm", terminal: null, mod: "markdown-panel", tab: "tb", title: "notes", focused: false }, ...loopPanes];
+  const { added, unlisted } = loopAgents([{ root: "/r/a", terminal: null, silent: true }], panes, loopSpaces, []);
+  assert.deepEqual([added.length, unlisted[0]?.name], [0, "r/a"]);
+});
+
+test("a loop the registry lists no more has ended; a pid that comes again is another loop", () => {
+  const seen = [{ pid: 7, started_at: "a" }, { pid: 8, started_at: "b" }];
+  assert.deepEqual(endedLoops(seen, [{ pid: 8, started_at: "b" }]), [seen[0]]);
+  assert.deepEqual(endedLoops(seen, [{ pid: 7, started_at: "later" }, { pid: 8, started_at: "b" }]), [seen[0]]);
+});
+
+test("a terminal reports when it lives and has a status word, with a pane or without one", () => {
+  const all = [{ address: "t1", state: "live", status: "working" }, { address: "t2", state: "live", status: "idle" }, { address: "t3", state: "live", status: null },
+    { address: "t4", state: "live" }, { address: "t5", state: "finished", status: "done" }, { address: "t6", state: "live", status: "error" },
+    { address: "t7", state: "live", status: "blocked" }, { address: "t8", state: "live", status: "done" }];
+  assert.deepEqual([...reporting(all)], ["t1", "t2", "t7", "t8"]);
+});
+
+test("a loop is left behind when its terminal wears the loop's label and reports no more; a terminal with no label is your own stop", () => {
+  const worn = { "buvis.loop": "autoclaude" }, loop = (pid, terminal, silent = false) => ({ pid, started_at: "a", terminal, silent });
+  const seen = [loop(1, "t1"), loop(2, "t2"), loop(3, "t3"), loop(4, "t4"), loop(5, "t5", true), loop(6, null), loop(7, "t7")];
+  const all = [
+    { address: "t1", state: "live", labels: worn }, // tracon was left with q
+    { address: "t2", state: "live", labels: worn, status: "working" }, // the loop is in front
+    { address: "t3", state: "live", labels: {} }, // Ctrl-C or Enter: the label went first, the status after it
+    { address: "t4", state: "finished", labels: worn }, // the terminal ended: the read of the registry marks it
+    { address: "t5", state: "live", labels: worn },
+    { address: "t7", state: "live" },
+  ];
+  const next = leftLoops(seen, all);
+  assert.deepEqual(next.map((l) => [l.pid, l.silent]), [[1, true], [2, false], [3, false], [4, false], [5, true], [6, false], [7, false]]);
+  // The other loops are the same objects, and a second look gives the same list: nothing to write.
+  assert.deepEqual([next[1] === seen[1], next[4] === seen[4], leftLoops(next, all) === next, leftLoops(seen, []) === seen], [true, true, true, true]);
+});
+
+test("a loop is silent when its terminal reports no status, and stays so", () => {
+  const loop = { pid: 7, started_at: "a", terminal: "t1" }, reports = new Set(["t1"]);
+  assert.deepEqual(silentLoops([loop], [], reports), [{ ...loop, silent: false }]);
+  assert.deepEqual(silentLoops([loop], [], new Set()), [{ ...loop, silent: true }]);
+  // It was silent at the last read: what reports there now is another program.
+  assert.deepEqual(silentLoops([loop], [{ ...loop, silent: true }], reports), [{ ...loop, silent: true }]);
+  // Another run with the same pid is another loop.
+  assert.deepEqual(silentLoops([loop], [{ ...loop, started_at: "before", silent: true }], reports), [{ ...loop, silent: false }]);
+  // A loop that began outside Herdr has no terminal to speak for it.
+  assert.deepEqual(silentLoops([{ ...loop, terminal: null }], [], reports).map((l) => l.silent), [true]);
+});
+
+test("a stopped loop needs no mark only where its shell tells you itself", () => {
+  const loop = { terminal: "t1", silent: false }, on = new Set(["t1"]), off = new Set();
+  // The shell holds the end until Enter, and a row shows it.
+  assert.equal(shellSpeaks(loop, { shows: on, paned: off, witnessed: false }), true);
+  // Your own Ctrl-C: a tab shows the terminal, and this sidebar saw the loop run.
+  assert.equal(shellSpeaks(loop, { shows: off, paned: on, witnessed: true }), true);
+  // Its terminal ended with it or has no pane, or nobody saw it stop.
+  assert.equal(shellSpeaks(loop, { shows: off, paned: off, witnessed: true }), false);
+  assert.equal(shellSpeaks(loop, { shows: off, paned: on, witnessed: false }), false);
+  // A silent loop, or one that an older build saw run: no shell spoke for it.
+  assert.equal(shellSpeaks({ terminal: "t1", silent: true }, { shows: on, paned: on, witnessed: true }), false);
+  assert.equal(shellSpeaks({ terminal: "t1" }, { shows: on, paned: on, witnessed: true }), false);
+});
+
+test("the last session row of a metrics file counts, not a row of another kind after it", () => {
+  const session = { ts_end: 2000, signal: "done" };
+  const text = [{ ts_end: 1000, signal: "continue" }, session, { event: "review_converged", ts: 2000 }].map((r) => JSON.stringify(r)).join("\n");
+  assert.deepEqual(lastSession(`${text}\n`), session);
+  // A row that was not written whole is no row.
+  assert.deepEqual(lastSession(`${JSON.stringify(session)}\n{"ts_end":3000,"sig`), session);
+  assert.equal(lastSession(""), null);
+  assert.equal(lastSession(JSON.stringify({ event: "review_converged", ts: 2000 })), null);
+});
+
+test("a stopped loop is done only when its last session drained the backlog", () => {
+  const started = 1_000_000, row = (signal, more = {}) => ({ ts_end: 2000, signal, ...more });
+  assert.deepEqual(loopOutcome({ paused: false, rows: [row("done")], started }), { state: "done", at: 2_000_000 });
+  assert.equal(loopOutcome({ paused: false, rows: [row("instant_exit", { then: "done" })], started }).state, "done");
+  // Stopped in the middle, died, or paused for you: it needs you.
+  assert.equal(loopOutcome({ paused: false, rows: [row("continue")], started }).state, "blocked");
+  assert.equal(loopOutcome({ paused: false, rows: [row("instant_exit", { then: "continue" })], started }).state, "blocked");
+  assert.equal(loopOutcome({ paused: false, rows: [row("died")], started }).state, "blocked");
+  assert.equal(loopOutcome({ paused: true, rows: [row("done")], started }).state, "blocked");
+});
+
+test("a row from before the loop began does not make it done", () => {
+  assert.deepEqual(loopOutcome({ paused: false, rows: [{ ts_end: 500, signal: "done" }], started: 1_000_000 }), { state: "blocked", at: null });
+  assert.deepEqual(loopOutcome({ paused: false, rows: [null], started: 1_000_000 }), { state: "blocked", at: null });
+});
+
+test("of the two metrics files, the newer row says how the loop ended", () => {
+  const rows = [{ ts_end: 2000.5, signal: "done" }, { ts_end: 3000, signal: "continue" }];
+  assert.deepEqual(loopOutcome({ paused: false, rows, started: 1_000_000 }), { state: "blocked", at: 3_000_000 });
+  assert.deepEqual(loopOutcome({ paused: false, rows: [...rows].reverse(), started: 1_000_000 }), { state: "blocked", at: 3_000_000 });
+});
+
+test("a stopped loop keeps a row with how it ended, since it ended", () => {
+  const { added } = loopAgents([], loopPanes, loopSpaces, [], [{ terminal: "t1", root: "/r/a", state: "done", at: 5 }]);
+  assert.deepEqual([added[0].address, added[0].space, added[0].status, added[0].since], ["t1", "s1", "done", 5]);
+});
+
+test("a stopped loop whose terminal has another's row keeps a line of its own, with the pane to go to", () => {
+  const mark = { terminal: "t1", root: "/r/a", state: "blocked", at: 5 };
+  // Another program reports there.
+  const beside = loopAgents([], loopPanes, loopSpaces, [{ address: "t1" }], [mark]);
+  assert.deepEqual([beside.added, beside.unlisted.map((l) => [l.name, l.state, l.pane])], [[], [["r/a", "blocked", "p1"]]]);
+  // A loop runs there: the row is the running loop's.
+  const under = loopAgents([{ root: "/r/b", terminal: "t1", silent: true }], loopPanes, loopSpaces, [], [mark]);
+  assert.deepEqual([under.added.map((a) => a.status), under.unlisted.map((l) => [l.name, l.state, l.pane])], [["working"], [["r/a", "blocked", "p1"]]]);
+});
+
+test("a stopped loop that no tab shows keeps a line of its own, with how it ended", () => {
+  // Its pane was closed while it ran, or it began outside Herdr.
+  for (const terminal of ["gone", null]) {
+    const { added, unlisted } = loopAgents([], loopPanes, loopSpaces, [], [{ terminal, root: "/r/a", state: "done", at: 5 }]);
+    assert.deepEqual([added.length, unlisted.map((l) => [l.name, l.state, l.at, l.pane])], [0, [["r/a", "done", 5, null]]], String(terminal));
+  }
+});
+
+test("a mark goes when a loop starts on its terminal or in its repo; a loop that ran beside it takes nothing", () => {
+  const old = { terminal: "t1", root: "/r/a", state: "blocked", at: 1, seen: true }, other = { terminal: "t2", root: "/r/b", state: "done", at: 2, seen: false };
+  const fresh = { terminal: "t1", root: "/r/c", state: "done", at: 3, seen: false };
+  // With no loop that began since the last read, every mark stays: also two on one terminal.
+  assert.deepEqual(keepMarks([old, other], [fresh], []), [old, other, fresh]);
+  assert.deepEqual(keepMarks([old, other], [], [{ terminal: "t2", root: "/r/z" }]), [old]);
+  // The repo's next loop runs on another terminal, or on none: the old end is no news.
+  assert.deepEqual(keepMarks([old, other], [], [{ terminal: "t7", root: "/r/a" }, { terminal: null, root: "/r/b" }]), []);
+  // A loop that stopped and began again between two reads: the new one takes the fresh mark too.
+  assert.deepEqual(keepMarks([other], [fresh], [{ terminal: "t1", root: "/r/c" }]), [other]);
+  // A loop with no terminal: its mark is its repo's.
+  const bare = { terminal: null, root: "/r/a", state: "done", at: 4, seen: false };
+  assert.deepEqual(keepMarks([bare], [], [{ terminal: null, root: "/r/q" }]), [bare]);
+  assert.deepEqual(keepMarks([bare], [], [{ terminal: null, root: "/r/a" }]), []);
+});
+
+test("a mark stays until you have been on its terminal and left it", () => {
+  const mark = { terminal: "t1", state: "done", at: 1, seen: false };
+  // Not looked at: another pane is in front, or its own is with the window behind another app.
+  assert.deepEqual(lookAtMarks([mark], "t2", true), [mark]);
+  assert.deepEqual(lookAtMarks([mark], "t1", false), [mark]);
+  const seen = lookAtMarks([mark], "t1", true);
+  assert.deepEqual(seen, [{ ...mark, seen: true }]);
+  // Still on it: the row stays, as a finished agent's does. Leaving ends it.
+  assert.deepEqual(lookAtMarks(seen, "t1", false), seen);
+  assert.deepEqual(lookAtMarks(seen, "t2", true), []);
+  // A mark with no terminal has no pane to look at, also when no terminal is in front.
+  const bare = { terminal: null, root: "/r/a", state: "done", at: 1, seen: false };
+  assert.deepEqual(lookAtMarks([bare], null, true), [bare]);
 });
 
 test("the walk takes the agent that has waited longest first", () => {

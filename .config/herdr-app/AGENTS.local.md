@@ -219,9 +219,117 @@ led to agents that were still at work.
   A loop is a terminal with the label `buvis.loop`, set by `autoclaude` and
   `autocodex` in `~/.config/bash/plugins/development.plugin.bash`. Its row
   reads `↻ autoclaude`.
-  A running loop with no status (old shell, detached tracon) still gets a
-  `working` row in its space: `loops.js` reads `~/.claude/autopilot-loops/`, and
-  the loop's `HC_TERMINAL_ID`. With no tab for it, it is a line above the list.
+  A running loop whose terminal reports no status (old shell, detached tracon)
+  still gets a `working` row in its space: `loops.js` reads
+  `~/.claude/autopilot-loops/`, and the loop's `HC_TERMINAL_ID`. A terminal has
+  one row. A loop with no row of its own is a line in the Loops block: no tab
+  shows its terminal ("no tab"), or another program has that row ("shares a
+  tab").
+- The Loops block (`loopBlock` in `loops.js`, under "Needs you") lists every
+  loop on one line, in each view but the rail (asked 2026-12-25: "loops deserve
+  a special treatment like automations or needs you", all together). Its lines
+  are the agent rows with a loop (`a.loop`; a helper's too, `tucked`) and the
+  loops with no row (`unlisted`). The filters and the focus do not apply to
+  it. Blocked first, then done, then at work. A click goes to the pane; on a
+  stopped loop with no tab it removes the line (`dropMark`). The heading folds
+  the block (localStorage `loops.folded`).
+- The Loops block looks as a folder of the tree does, and Automations is the
+  model (asked 2026-12-25: "styling should correspond to automations"; the
+  first build was a framed card like "Needs you", and the person found it not
+  consistent). The head has the measures of `folderHead` (a tile with ↻, the
+  bold name), a line those of `runRows` (a step in), at each sidebar size, and
+  a thin line ends the block as between two folders. A line follows a run's
+  row: the name has the color of `nameInk`, the line of the loop you are on is
+  lit, and the state at the end is the tree's `stateSlot`, so it fades with
+  age. The head says "N new" for the loops that stopped, in red when one is
+  blocked; folded, also the ring while a loop works and the count. A loop that
+  you put to wait (the hourglass) is not new, as in "Needs you": it goes after
+  all others, the idle too, with the hourglass in place of its age and no
+  state. The hourglass has the box of the tree's (`agentEnd`) and says what the
+  loop waits for; the row in the tree ends the wait. In a narrow sidebar the
+  label gives way before the name. The name's least width (48) leaves room for
+  the age and the state at 160 px, the narrowest open sidebar: a test does the
+  sum. Keep the 8 px at each side: head, names and states line up with the
+  list's.
+- A loop that stops keeps a row, `done` or `blocked` (asked 2026-12-25: stopped
+  loops vanished). A current shell with the loop in front reports the state
+  itself and holds the terminal at "press Enter" (`_loop_hold`); after your own
+  Ctrl-C it says nothing, on purpose. For the rest, `loops.js` is the witness.
+  It keeps the loops of the last read in localStorage `loops.log` (`seen`), and
+  one that is gone leaves a mark `{terminal, root, state, at, seen}` (`ended`),
+  also over a restart. `done` needs a last session row with `signal: "done"`
+  (the newer of `loop-metrics.jsonl` and `autocodex-metrics.jsonl`, not older
+  than the loop; the `review_converged` row that follows it does not count)
+  and no `paused-by-operator`. All else is `blocked`, also a clean one-shot run
+  (`--once`): the exit code is not known.
+- Which stop gets a mark (`shellSpeaks` in `agents.js`). A loop is `silent`
+  once a read finds it on a terminal that reports no status (old shell, tracon
+  left with q, no terminal), and it stays silent. "Reports" is the status word
+  in `terminals()` (`reporting`), not `agents()`: a terminal with no pane
+  (parked, or moved by a merge) reports on, and `agents()` leaves it out.
+  While the window is hidden no read runs, so the tick asks Herdr alone
+  (`latchLoops`, `leftLoops`): a loop turns silent when its terminal wears the
+  `buvis.loop` label and reports no more. That is tracon left with q. At your
+  Ctrl-C and at your Enter the shell takes the label off before the status
+  goes, so the label tells the two apart. (`caffeinate` does not die of
+  Ctrl-C: it waits for the loop and passes its exit code on, so bash keeps the
+  shell function and `_loop_hold` runs. Probed 2026-12-25. A function that
+  bash drops some other way leaves the label, and reads as q.) A silent loop
+  always gets a mark. A loop whose shell reports gets one only where no row
+  can show that shell: its terminal ended with it or has no pane, or the
+  sidebar did not run when it stopped. With none of this computer's terminals
+  listed (Herdr's list is
+  empty until the core answers), a loop on a terminal waits for the next
+  read, for 30 s at most. Limits: no mark for a loop that stops in the 10 s
+  after a tracon detach, none when another program starts to report on its
+  terminal in those 10 s, and none when a core crash replaces its terminal
+  while the window stays open. A label of its own that the shell sets at a
+  detach (say `buvis.loop.left`), read when the loop stops, would close the
+  first two (shell plugin, not done). Never make the shell take `buvis.loop`
+  off at a detach: `leftLoops` reads that label.
+- The row of a loop that reports nothing takes its pin from the terminal's
+  label `herdr.pinned` (`PIN`): `terminal.pin` works on any terminal, and
+  `agents()` gives `pinned` only for a terminal that reports.
+- A mark goes when the person has been on its terminal and left it (the window
+  in front and visible), or when a loop starts on its terminal or in its repo.
+  A loop that ran there already takes nothing. A mark whose terminal no tab
+  shows stays as a line until a click: the pane was closed (the ddb loop of
+  2026-12-25 vanished this way), or the loop began outside Herdr.
+- The registry is read at the start, every 10 s while the window shows, and
+  when its folder changes (`watchLoops`: a folder watch, so an event and not a
+  poll). The rule "polls stop while the window is hidden" holds, and a loop
+  that starts and stops behind another window still leaves its mark. The
+  first read that finds the registry starts the watch (the read at the start,
+  as a rule). Each tick (`loopTick`) starts it again when it is over, also
+  while the window is hidden, and reads nothing there: a loop that starts
+  while no watch runs and stops before the window shows leaves no mark. A
+  watch that Herdr refuses goes to the error log, once for each reason. A
+  killed loop leaves its entry and makes no event: the first read with the
+  window in view finds it. A loop counts as stopped only on a clear answer:
+  its entry is gone, or `ps` exits 1 with no output. A read that gives no
+  answer (the folder, an entry, `ps`, a program that does not start) changes
+  nothing and goes to the error log, once for each reason. `loops.log` is read
+  at each use, never kept: a build that a reload replaced can still write it.
+  Rules: `agents.js` from `loopAgents` to `lookAtMarks`. Tests:
+  `tests/sidebar-loops.test.mjs`, the loop tests in
+  `tests/sidebar-agents.test.mjs`, the last three in `tests/mod-ports.test.mjs`
+  (the timers, the block in `render`, its measures against a folder's head and
+  a run's row), and `tests/window-hidden.test.mjs`.
+- To test loops in the live app without a real loop: `hc run --bg --no-parent
+  -- sleep 900`, then a registry entry `{pid, root, ap_dir, started_at}` with
+  the pid that `hc get <t>` gives (write it under a name without `.json`, then
+  rename it to `<pid>.json`). Use a scratch folder as `root`. Wait a few
+  seconds after a save of the mod: the read at the start begins the watch. The
+  loop shows with "no tab". Take the entry away, and watch `loops.log` in
+  `data/my-space-folders/store.json`. Give `started_at` a date far in the
+  future, and the session row in `loop-metrics.jsonl` a later `ts_end`: a real
+  loop that gets a usage warning waits for the reset when another entry with
+  a live pid is older (`_yield_at_warning` in autopilot's `loop_decision.py`),
+  and a probe must never be that entry. The mark of a probe goes with a click
+  on its line, or when a second probe starts in the same `root`. Run the
+  second one from a process of your own terminal: that terminal reports, so
+  the probe leaves no mark. Remove the entries and `hc rm` the terminals
+  after the test.
 - Every agent row has a state mark and an age (the person, 2026-12-23: a missing
   status is worse than many marks). Reduce noise by fading, never by hiding:
   idle is faint, an unread done fades in steps (`fade` in `comfort.js`).
@@ -512,6 +620,12 @@ panel in each space you touched.
   "cx is no longer valid". Wrap it: `on_click((_e, cx) => cx.spawn(async (cx) => ...))`.
 - `exec(cmd, args, {cwd})` rejects with an empty reason when `cwd` is gone.
   Give error text a fallback.
+- `fs/promises` reads inside the home folder only. For a path outside it,
+  `readFile` throws at once ("outside every granted read root"): it does not
+  reject, so a `.catch()` never runs. Read in a `try` with `await`, or through
+  `exec` (`tail`, `test -e`: `readOutcome` in the sidebar's `loops.js`). A task
+  (`cx.spawn`) that throws ends without a word, also in `herdr-app status`:
+  catch in the task and `notify` (`refreshLoops` in the sidebar's `loops.js`).
 - `focus()` inside `render` throws. Call it from a timer, a task or a handler.
 - Tab and Shift-Tab never reach `on_key_down`: Herdr's focus traversal takes
   them. Bind them with `cx.bind_keys` and handle them with `on_action` in a

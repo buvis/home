@@ -153,11 +153,14 @@ export default class Spaces extends View {
       const y = this.scroll.offset().y;
 
       if (y !== this.scrolled) { this.scrolled = y; cx.notify(); }
+      // Where you are, for the loops that stop (loops.js): a hidden sidebar does not render.
+      this.loopMarks();
     });
     // "5h" turns "6h" with nothing else changing.
     cx.timer.every(60000, (cx) => { if (window()?.visible !== false) cx.notify(); });
+    // The loops (loops.js): a read now, then the tick, which polls nothing while the window is hidden.
     this.refreshLoops(cx);
-    cx.timer.every(10000, cx => { if (window()?.visible !== false) this.refreshLoops(cx); });
+    cx.timer.every(10000, cx => this.loopTick(cx));
     this.refreshMachines(cx);
     // No machine or folder reads while the window is hidden (minimized, covered, on another Space).
     cx.timer.every(15000, cx => { if (window()?.visible !== false) this.refreshMachines(cx); });
@@ -338,7 +341,6 @@ export default class Spaces extends View {
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
       .when(!collapsed && !this.noChips, el => el.child(this.stateToggles(t)))
       .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
-      .when(!collapsed && this.loopsOnly, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())
         .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).text_color(t.blocked).cursor_pointer()
@@ -346,6 +348,8 @@ export default class Spaces extends View {
           .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
       // The plain list starts with its blocked group, so it needs no block over it.
       .when(!collapsed && (!flat || this.ag.scoped.some((a) => kind(a) === "blocked" && !this.order.includes(a.address))), el => { const block = this.needs(t); return block ? el.child(block) : el; })
+      // Every loop, together (loops.js).
+      .when(!collapsed, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         .on_size_change((s, cx) => { const width = s.width / (settings()?.zoom ?? 1) - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })

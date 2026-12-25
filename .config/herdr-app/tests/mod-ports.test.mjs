@@ -77,6 +77,8 @@ function start(Class, given = cx) {
   // These independent async probes are not part of saved-state initialization.
   if (view.refreshMachines) view.refreshMachines = () => {};
   if (view.loadFolders) view.loadFolders = () => {};
+  // The read of autopilot's registry has tests of its own (sidebar-loops).
+  if (view.refreshLoops) view.refreshLoops = () => {};
   view.init?.({}, given);
   return view;
 }
@@ -1353,4 +1355,71 @@ test("both layouts show one list: the agents block is the unseen decision inbox,
   // The walk and the search box have no button: the palette reaches them.
   const palette = json("mods/my-space-folders/mod.json").palette.map(entry => entry.command);
   for (const command of ["attend", "search"]) assert.ok(palette.includes(`my-space-folders.${command}`), command);
+});
+
+// The loops of the sidebar (tests/sidebar-loops.test.mjs has the rules): here, what main.js does with them.
+test("the loops are read every ten seconds while the window shows and not while it is hidden, and a look counts when no render saw it", () => {
+  const timers = [];
+  const kept = { ...cx, timer: { every: (ms, tick) => timers.push([ms, tick]), after() {} } };
+  const fire = ms => { for (const [every, tick] of timers) if (every === ms) tick(kept); };
+  const view = new Folders();
+  let reads = 0, watches = 0, latches = 0;
+  view.refreshMachines = () => {};
+  view.loadFolders = () => {};
+  view.refreshLoops = () => { reads += 1; };
+  view.watchLoops = () => { watches += 1; };
+  view.latchLoops = () => { latches += 1; };
+  view.init({}, kept);
+  assert.deepEqual([reads, watches, latches], [1, 0, 0]); // at the start: a read. The watch is that read's to start: it must find the registry.
+  fire(10000);
+  assert.deepEqual([reads, watches, latches], [2, 1, 0]); // the tick asks for the watch too: it starts one that is over
+  // Polls stop while the window is hidden. There the tick still starts the watch again, and reads what needs no program.
+  data.window = { platform: "macos", visible: false, active: false };
+  fire(10000);
+  assert.deepEqual([reads, watches, latches], [2, 2, 1]);
+  // A stopped loop on t1, and you go there while the sidebar is folded away: nothing renders.
+  stored["loops.log"] = JSON.stringify({ seen: [], ended: [{ terminal: "t1", root: "/r/a", state: "done", at: 1, seen: false }] });
+  data.window = { platform: "macos", visible: true, active: true };
+  data.focused = { terminal: "t1" };
+  fire(150);
+  assert.equal(JSON.parse(stored["loops.log"]).ended[0].seen, true);
+});
+
+test("the loops block shows with no filter on, keeps its lines under a search and a space focus, and the rail has none", () => {
+  const { view } = sidebar([]);
+  view.running = [{ pid: 7, root: "/r/a", started_at: "2026-01-01T00:00:00Z", terminal: "t9", silent: true }];
+  data.panes = [{ pane: "p9", terminal: "t9", tab: "tb1" }];
+  assert.match(text(find(view.render(), "loops-all")), /^↻\s*Loops/);
+  assert.ok(find(type(view, "nowhere"), "loops-t9"));
+  type(view, "");
+  view.toggleFocus("s2");
+  assert.ok(find(view.render(), "loops-t9"));
+  data.layout = { id: "sidebar", size: { px: 44 } };
+  assert.equal(find(view.render(), "loops-all"), undefined);
+});
+
+test("the loops block has the measures of the list's own parts at every sidebar size: the head of a folder, and the row of an automation's run", () => {
+  const measures = (node, names) => names.map((name) => style(node)[name]?.[0] ?? null);
+  for (const sidebar_size of ["compact", "normal", "roomy"]) {
+    data.layoutOptions = { sidebar_size };
+    const { view } = sidebar([agent("t2", "s2", "tb2", "working", 1)], scheduled());
+    view.running = [{ pid: 7, root: "/r/a", started_at: "2026-01-01T00:00:00Z", terminal: "t9", silent: true }];
+    data.panes = [{ pane: "p9", terminal: "t9", tab: "tb1" }];
+    const root = view.render(), list = find(root, "space-list");
+    const t = { ...data.theme, dim: data.theme.muted }; // the theme as render hands it to its parts
+    // The head: a folder's, with its tile and its bold name. It starts where a folder's does in the list.
+    const head = find(root, "loops-fold"), folder = plain(view.folderHead({ id: "f1", name: "Work", folded: false }, 0, null, [], t, false));
+    assert.deepEqual(measures(head, ["h", "gap", "rounded"]), measures(folder, ["h", "gap", "rounded"]), sidebar_size);
+    assert.deepEqual(measures(head, ["mx", "px"]), [style(list).px[0], style(folder).pl[0]], sidebar_size);
+    assert.deepEqual(measures(head.kids[0], ["size", "rounded", "bg"]), measures(folder.kids[0], ["size", "rounded", "bg"]), sidebar_size);
+    assert.equal(style(head.kids[0].kids[0]).text_color[0], style(folder.kids[0].kids[0]).text_color[0], sidebar_size);
+    assert.deepEqual([measures(head.kids[1], ["text_size"]), "font_bold" in style(head.kids[1])], [measures(folder.kids[1], ["text_size"]), true], sidebar_size);
+    // A line: the row of a run, the name in the same color for the same state, and the state in the same slot at the end.
+    const [a] = view.ag.bySpace.get("s2");
+    const line = find(root, "loops-t9"), ran = plain(view.runRows({ w: data.spaces[1], folder: "automations", nested: false }, t, a)[0]);
+    assert.deepEqual(measures(line, ["h", "pl", "pr", "gap", "rounded"]), measures(ran, ["h", "pl", "pr", "gap", "rounded"]), sidebar_size);
+    assert.equal(style(line).mx[0], style(list).px[0], sidebar_size);
+    assert.deepEqual([a.status, style(find(line, "loops-name-t9")).text_color[0]], ["working", style(ran.kids[0]).text_color[0]], sidebar_size);
+    assert.deepEqual(measures(line.kids.at(-1), ["w", "opacity"]), measures(ran.kids.at(-1), ["w", "opacity"]), sidebar_size);
+  }
 });

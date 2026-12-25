@@ -111,6 +111,10 @@ export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused |
 // the shell functions of that name.
 export const LOOP = "buvis.loop";
 
+// The terminal label of a pin, set by terminal.pin. agents() gives it as
+// `pinned`; the row of a loop that reports nothing (loopAgents) reads the label.
+export const PIN = "herdr.pinned";
+
 // "Loops only" is one more filter, on top of the states and the age.
 export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
 
@@ -119,30 +123,143 @@ export const outOfLoops = (a) => !a.loop && !(a.held || a.focused || a.pinned);
 export const hiddenLoops = (hidden) => hidden.length
   ? `${hidden.length} ${hidden.length === 1 ? "loop" : "loops"} hidden by your filter: ${[...new Set(hidden.map(kind))].join(", ")}` : null;
 
-// Running loops that report no status (an older shell, a detached tracon),
-// as agents of their terminal, so they sit in their folder and space like any
-// other. `entries`: autopilot's registry, live ones, each with its `terminal`.
-// One whose terminal no tab shows comes back in `unlisted`.
-export function loopAgents(entries, panes, spaces, agents) {
-  const listed = new Set(agents.map((a) => a.address));
+// Two loops, or a loop and a mark, in one place: on one terminal, or in one repo.
+const sameSpot = (a, b) => Boolean(a.terminal && a.terminal === b.terminal) || Boolean(a.root && a.root === b.root);
+
+// One run of a loop. A pid comes again: the start tells them apart.
+export const sameLoop = (a, b) => a.pid === b.pid && a.started_at === b.started_at;
+
+// The loops as rows and lines. `entries`: the loops that run (autopilot's
+// registry), each with its `terminal` and `silent` (below). `marks`: the loops
+// that stopped (below), each in the state it ended in, since it ended.
+// A terminal has one row. A loop whose terminal reports for it is that row
+// (`own`). One that reports nothing gets a row made here (`added`), so it sits
+// in its folder and space like any other agent. A loop with no row to sit on
+// comes back in `unlisted`, for a line of its own in the loops block: no tab
+// shows its terminal (its pane was closed while it ran, or it began outside
+// Herdr), or the row of that terminal is another's (`pane`: where to go).
+// `stale`: the rows beside such a line that wear the label of that loop, which
+// the shell did not take off (it was left with tracon's q). `pins`: the
+// terminals with a pin (terminal.pin works on a row made here too).
+export function loopAgents(entries, panes, spaces, agents, marks = [], pins = new Set()) {
+  const listed = new Set(agents.map((a) => a.address)), rows = new Set(listed), own = new Set();
   const tabs = new Map(spaces.flatMap((s) => (s.tabs ?? []).map((tab, i) => [tab.id, { s, tab, i }])));
   const added = [], unlisted = [];
 
-  for (const e of entries) {
-    if (listed.has(e.terminal)) continue;
+  for (const e of [...entries, ...marks]) {
+    if (!e.state && !e.silent && listed.has(e.terminal)) { own.add(e.terminal); continue; }
 
-    const pane = panes.find((p) => p.terminal === e.terminal), at = pane && tabs.get(pane.tab);
+    // A loop started outside Herdr has no terminal; a mod pane has none either.
+    const pane = e.terminal && panes.find((p) => p.terminal === e.terminal), at = pane && tabs.get(pane.tab);
 
-    if (!at) unlisted.push({ ...e, name: e.root.split("/").slice(-2).join("/") });
-    else added.push({
+    if (!at || rows.has(e.terminal)) { unlisted.push({ ...e, name: e.root.split("/").slice(-2).join("/"), pane: at ? pane.pane : null }); continue; }
+    rows.add(e.terminal);
+    added.push({
       address: e.terminal, pane: pane.pane, space: at.s.id, space_name: at.s.name, tab: pane.tab,
-      tab_index: at.i + 1, tab_name: at.tab.name, status: "working", since: Date.parse(e.started_at) || null,
-      app: null, program: pane.program, title: pane.title, pane_name: pane.name, seq: 0, pinned: false, focused: pane.focused,
+      tab_index: at.i + 1, tab_name: at.tab.name, status: e.state ?? "working", since: e.state ? e.at : Date.parse(e.started_at) || null,
+      app: null, program: pane.program, title: pane.title, pane_name: pane.name, seq: 0, pinned: pins.has(e.terminal), focused: pane.focused,
     });
   }
+  const stale = unlisted.filter((l) => l.pane && listed.has(l.terminal) && !own.has(l.terminal)).map((l) => l.terminal);
 
-  return { added, unlisted };
+  return { added, unlisted, own: [...own], stale: [...new Set(stale)] };
 }
+
+// ---- loops that stopped ----
+// A loop that stops says nothing to Herdr unless its shell does: an older
+// shell has no hold for it, and one you left with tracon's q has no terminal
+// to hold. The sidebar is the witness. It keeps the loops it saw running, and
+// one that is gone leaves a mark: { terminal, root, state: "done" | "blocked",
+// at, seen }. `terminal` is null for a loop that began outside Herdr; `root`
+// is its repo.
+
+// The loops of `before` that run no more.
+export const endedLoops = (before, running) => before.filter((b) => !running.some((r) => sameLoop(r, b)));
+
+// The terminals that report a status now, with a pane or without one (agents()
+// has only those with a pane). `all`: this computer's terminals().
+export const reporting = (all) => new Set(all.filter((t) => t.state === "live" && RANK[t.status] > 0).map((t) => t.address));
+
+// A loop is `silent` when no shell speaks for it: a read of the registry found
+// it on a terminal that reports no status, or it has no terminal. It stays so:
+// what reports on that terminal later is another program. `before`: the loops
+// of the last read. `reports`: the terminals that report a status now
+// (reporting). A terminal that is parked, or on its way to another space,
+// reports on: it does not make its loop silent.
+export const silentLoops = (found, before, reports) => found.map((e) => ({
+  ...e, silent: before.some((b) => sameLoop(b, e) && b.silent === true) || !reports.has(e.terminal),
+}));
+
+// The loops of the last read (`seen`) that their shell left behind: tracon was
+// left with q, so the terminal wears the loop's label still and reports no
+// more. Such a loop is silent from now on. This needs no read of the registry,
+// so it runs while the window is hidden too. Your own Ctrl-C and your Enter at
+// the hold are not this: there the shell takes the label off before the status
+// goes. `all`: this computer's terminals(). The same list when nothing changes.
+export function leftLoops(seen, all) {
+  const reports = reporting(all), worn = new Set(all.filter((t) => t.state === "live" && t.labels?.[LOOP]).map((t) => t.address));
+  const next = seen.map((e) => (e.silent !== true && worn.has(e.terminal) && !reports.has(e.terminal) ? { ...e, silent: true } : e));
+
+  return next.some((e, i) => e !== seen[i]) ? next : seen;
+}
+
+// A stopped loop leaves no mark where its shell tells you itself how it ended.
+// The shell reported for the loop all along (`silent` is false), and now a row
+// shows what its terminal reports (`shows`: the shell holds the loop's end
+// until Enter), or a tab still shows that terminal where this sidebar saw the
+// loop run (`paned`, `witnessed`): your own Ctrl-C there says nothing, on
+// purpose, and so does your Enter at the hold. Every other stop gets a mark: a
+// silent loop's, one whose terminal ended with it or has no pane (its hold
+// shows nowhere), one from while the sidebar did not run.
+export const shellSpeaks = (loop, { shows, paned, witnessed }) => loop.silent === false
+  && (shows.has(loop.terminal) || (witnessed && paned.has(loop.terminal)));
+
+// The last session row of a metrics file's last lines (`text`), null for none.
+// A session row has `ts_end` and `signal`. Other rows come after it: a review
+// that converges writes one of its own.
+export function lastSession(text) {
+  for (const line of (text ?? "").trimEnd().split("\n").reverse()) {
+    let row;
+
+    try { row = JSON.parse(line); } catch { continue; } // not a whole row
+
+    if (typeof row?.ts_end === "number" && typeof row.signal === "string") return row;
+  }
+
+  return null;
+}
+
+// How a stopped loop ended, by what it left in its autopilot folder: "done"
+// when its last session drained the backlog. All else needs you, as the
+// shell's _loop_hold reads it: paused, died, killed, stopped half way.
+// `rows`: the last session row of each metrics file (autoclaude's and
+// autocodex's), null for none; one from before the loop began (`started`, ms)
+// is another loop's. `at`: when that session ended, null when unknown.
+export function loopOutcome({ paused, rows, started }) {
+  const row = rows.filter((r) => r?.ts_end * 1000 >= started).sort((x, y) => y.ts_end - x.ts_end)[0];
+  const signal = row?.signal === "instant_exit" ? row.then : row?.signal;
+
+  return { state: !paused && signal === "done" ? "done" : "blocked", at: row ? Math.round(row.ts_end * 1000) : null };
+}
+
+// The marks after a read of the registry: those there were and the `fresh`
+// ones, but for a place where a loop began since the last read (`started`).
+// The next loop of the repo, or of the terminal, takes the mark's place. A
+// loop that ran beside the one that stopped takes nothing: both show.
+export const keepMarks = (marks, fresh, started) => [...marks, ...fresh].filter((m) => !started.some((r) => sameSpot(r, m)));
+
+// What a look does to the marks, as with a finished agent: a mark is `seen`
+// once you are on its terminal (`front`: the focused one) and look at it
+// (`looking`: the window is in front and shows). It stays while you are
+// there, and goes when you leave. A mark whose terminal no tab shows has no
+// pane to look at: a click on its line takes it.
+export const lookAtMarks = (marks, front, looking) => marks.flatMap((m) => {
+  const on = Boolean(m.terminal) && m.terminal === front;
+
+  if (m.seen) return on ? [m] : [];
+
+  return on && looking ? [{ ...m, seen: true }] : [m];
+});
 
 // The search: every typed word is somewhere in `text`, case ignored. Nothing typed matches all.
 export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
