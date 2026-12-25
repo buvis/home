@@ -50,6 +50,28 @@ test("un-park moves the hold PRD to backlog on the card's machine, checks it lan
   }
 });
 
+test("un-park works when nothing is queued: git keeps no empty backlog folder", async () => {
+  const checkouts = [{...LOCAL.checkouts[0], backlog: []}, LOCAL.checkouts[1]];
+  const {calls, fs} = world({...LOCAL, checkouts, agents: WITH_CLAUDE});
+  const panel = await openPanel();
+  const {card, control} = await parkedControl(panel, "Paused thing", UNPARK);
+  await click(control, card);
+  assert.deepEqual(calls.notify.filter(failed), [], "no failure toast");
+  assert.ok(exists(fs, `/work/app/${PM}/prds/backlog/00030-paused.md`), "the PRD is queued");
+  clean();
+});
+
+test("un-park makes no folder when the parked PRD is gone, such as with its worktree", async () => {
+  const {calls, fs} = world({...LOCAL, agents: WITH_CLAUDE});
+  const panel = await openPanel();
+  const {card, control} = await parkedControl(panel, "Paused thing", UNPARK);
+  fs.delete(`/work/app/${PM}/prds/hold/00030-paused.md`);
+  await click(control, card);
+  assert.deepEqual(mutations(calls), [], "nothing is made or moved");
+  assert.ok(calls.notify.some((n) => n.level === "error"), "it says so");
+  clean();
+});
+
 test("un-park shows the busy ring on its card until the move settles", async () => {
   let release;
   const gate = new Promise((r) => { release = r; });

@@ -495,6 +495,10 @@ export default class Runway extends View {
     cx.spawn(async (cx) => {
       try {
         if (await there(dst, on)) throw new Error(`${name} is already in backlog; nothing moved`);
+        // Else mkdir would make the folder of a removed worktree again.
+        if (!(await there(card.file, on))) throw new Error(`${name} is not in hold any more; nothing moved`);
+        // git keeps no empty folder: with nothing queued there is no backlog to move into.
+        await checked("mkdir", ["-p", "--", dst.slice(0, dst.lastIndexOf("/"))], { on });
         await checked("mv", ["-n", "--", card.file, dst], { on });
         if (!(await there(dst, on)) || (await there(card.file, on))) {
           notify({ title: "Runway", body: `Un-park did not complete for ${name}`, level: "error" });
