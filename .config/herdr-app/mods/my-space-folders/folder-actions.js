@@ -148,8 +148,9 @@ export const folderActions = {
 
     if (!was?.id || sp.some((s) => s.id === was.id)) return;
 
-    // A merge closed it, and shows where its tabs went (see mergeTwin in tree.js). If none
-    // moved, Herdr's own choice of the next space stays.
+    // A merge closed it, and one from the button shows where its tabs went (see mergeTwin in
+    // tree.js). If none moved, or the merge ran by itself, Herdr's own choice of the next
+    // space stays.
     if (this.merging?.has(was.id)) return;
     this.front = null;
 

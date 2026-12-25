@@ -24,9 +24,18 @@ The sidebar shows all spaces and their agents in one list. You can sort them int
 - If no space has the main checkout, its worktrees show under a heading with the repo name.
 - Click that heading to open a space on the main checkout. Drag it to move the group to a folder.
 - A space without a name shows the name of the repo of its first terminal. Two spaces in one repo thus show the same name.
-- One of two spaces with the same name has a merge button at the end of its row. It is the lower one when both are in the same folder. The button is always in view.
-- Click it to move the tabs of that space into the other one. Herdr then shows the moved tabs. Programs keep running, and the empty space closes. The panes of a split tab arrive side by side.
-- A tab that holds a panel stays in its space. To keep both spaces, give one of them a name.
+- Two spaces that show the same name merge without a click when they are one place of work.
+- One place of work: all terminals of both spaces are in the same repo (else in the same folder).
+- A space with a name that you gave also gets a space without a name that shows this name. All terminals of that space must be in its repo. The first terminal of the named space must be in that repo, or in a folder above it that is in no repo.
+- The merge occurs one minute after both spaces are out of view, while the Herdr window is visible. It does not occur while you type in the space that moves, or while you drag a row.
+- The space that moves is the one without a given name. Else it is the one that has shown the name for the shorter time, then the one with fewer terminals, then the lower one.
+- Its tabs move into the other space. Your view does not change. A notification tells you, and a click on it shows the moved tabs. Programs keep running, and the empty space closes. The panes of a split tab arrive side by side. The note of a tab moves with it.
+- If you go to one of the two spaces during the merge, the merge stops before the next tab. The notification says so.
+- Until the merge, the lower of the two spaces has a merge button at the end of its row, always in view. Click it to merge immediately. Herdr then shows the moved tabs.
+- Two spaces in different repos or folders (for example two worktrees with the same name) only have the button.
+- A merge that fails or stops is not tried again without a click. The reason of a failure is in the error log. If tabs moved before the failure, a notification shows where they are.
+- A tab that holds a panel stays in its space. Runs of an automation do not merge.
+- To keep two spaces apart, give one of them another name.
 - To give a folder its own icon, add `.herdr/icon.svg` or `.herdr/icon.png` to it (this computer only).
 
 ## Agent rows

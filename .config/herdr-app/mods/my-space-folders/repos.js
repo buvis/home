@@ -12,6 +12,7 @@ export const repoState = {
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     this.closed(sp);
     this.join(sp, now, this.adopt(sp, now));
+    this.mergeSettled(cx, now);
     // A folder's own icon, independent of git: probe every local folder a space's
     // panes sit in (plus its home fallback), and its git working-tree root.
     for (const s of sp) {

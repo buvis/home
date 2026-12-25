@@ -96,6 +96,88 @@ led to agents that were still at work.
   so wicket did not. If the mod reloads or the layout changes between the park
   and the label, the terminal runs without a pane: `hc ls` shows it, and
   `hc label <t> herdr.space=<space id> herdr.tab=<any id>` gives it a pane again.
+- Twins merge by themselves, with no click (the person, 2026-12-25: "keep
+  this automated, I will tell you if it causes any annoying issues"). `checkNew`
+  calls `mergeSettled` (`tree.js`), which asks `nextMerge` (`twins.js`) once a
+  second. A pair merges when all of this held for one minute (`SETTLE_MS`)
+  without a break. One place: the first terminals of the two are in one
+  checkout (else in one folder: `spot`), and every terminal of both is there
+  (`allAt`: inside the checkout, or exactly in the folder when it is no
+  checkout or git has not answered). Or one of the two has a given name: then
+  every terminal of the other one is at its own place, and the first terminal
+  of the named one is at that place, or in a folder above it that is in no
+  repo (git said so). Above is any depth: a named space whose first terminal
+  is in the home folder takes its twin from any checkout below it. A named
+  space in a folder that is not above stays apart.
+  Out of view: both, and the keyboard is in none of the terminals that move.
+  Whole: each terminal of both is live in `terminals()` (before that an
+  automation's run is not known as one), and a tab can move.
+- The twin that moves: the one without a given name; else the one that has
+  shown the name for the shorter time, as far as the sidebar saw it (`names`;
+  an app start or a reload of the mod makes all names equally old); else the
+  one with fewer terminals; else the later row. One try for a pair, and the
+  sidebar does not forget it until it starts again (`tried`: pairs of ids; a
+  space that went back after a failure is made again, comes last, and can be
+  without its row or its name for a moment): a failure goes to the error log,
+  and the button stays. If tabs moved before the failure, a toast says where
+  they are (the log is not in view). The view does not change (`quiet`: no
+  `pane.focus`), a toast leads to the moved tabs, and a quiet merge stops
+  before the next tab when the person comes to one of the two (`stopped`).
+- A look that finds a hold starts every wait again. The holds: a merge runs,
+  the person drags a row or a folder (`pressed`, `moving`; `pressed` can stay
+  set after a release outside the list, until the next click in the list),
+  the window is out of sight (`window()?.visible === false`). A merge that is
+  over within a second is seen by no look, so pairs that are due together
+  merge a second or two apart (seen live). Why two twins are still two:
+  `jq -r '.["twins.why"]' data/my-space-folders/store.json` (`tell`) gives
+  the hold, or what each pair waits for. A look takes about 4 ms (measured
+  with 46 spaces).
+- Limits that a review found and that stay on purpose (2026-12-25; each is
+  rare, or on the safe side: no merge, and the button stays). The wait is wall
+  time: after a sleep of the computer, a pair that waited can merge at the
+  first look. The holds are read when a merge starts: if the window goes out
+  of sight during a merge, recall can list the moved tabs as closed, and a row
+  drag that starts during a merge can drop on the next row. A later twin pairs
+  with the first space of its name only: of three spaces with one name, the
+  second and the third never merge with each other. A terminal folder that
+  goes through a link never matches git's top, which is a real path: such a
+  pair says "not one place" (none of 37 terminal folders here went through a
+  link). A note that is left over goes to the first tab made from its tab's
+  id; if that tab has another note, the note is not written and nothing says
+  so (it needs a merge that a reload tore, or tab ids made by hand).
+- The rule was "only a new space that never showed another name" for some
+  hours (2026-12-25). Do not go back to it: it did not merge the person's own
+  cases. `mkdocs-zettelkasten`: a space made elsewhere whose shell ran `cd`
+  into the repo of another space. `cricut-projects`: a space named by hand
+  with its first terminal in the folder above the checkout, and a shell in the
+  checkout. Check a tighter rule against these two before you build on it.
+- Do not drop "every terminal is there" either. Measured 2026-12-25: 22 of 33
+  spaces here were made in one repo and went to another one (a new space
+  starts in the folder of the focused terminal, and the person goes on from
+  there). A space whose first shell passes through another repo shows that
+  repo's name meanwhile. With the first terminal as the only test, a place of
+  work with terminals in other folders went into the space of that repo.
+- A merge gives each moved tab a new id (`merge-<old id>-<stamp>`): a tab closes
+  with its last pane, so it cannot keep its id on the way. What a mod keeps by
+  tab id stays behind. `mergeTwin` cures two cases. The Notes panel removes the
+  note of a tab that is gone, so the merge reads each tab's note first and
+  writes it at the new id as soon as the tab is there (`tabNotes`, `keepNote`,
+  `keepNotes` for the rest; `noteFile` copies the path rule of
+  `mods/tab-notes`). The gallery mod `recall` lists the moved tab as a
+  closed tab, so the merge takes that row out of `recall.closed-tabs`
+  (`uncloseMoved`). `move-pane` moves a pane the same way and cures neither.
+- A test space that you make without a name in the folder of a repo that has a
+  space is a twin of that space: after a minute the two merge. After a reload
+  of the sidebar the smaller one moves, so the person's space can go into your
+  test space: look at its tabs (`herdr-app ls`) before you close it. Make test
+  spaces in a scratch folder, or give them a name of their own.
+- A test space that you close leaves a row in recall's closed-tab list (40 rows
+  at most, so it pushes out the person's oldest rows). Before you close test
+  spaces, save the list: `jq '.["recall.closed-tabs"]' shared.json`. No command
+  writes shared state: take your rows out with a one-time `setShared` in a
+  live mod, then remove that code. Take them out before you close a second
+  batch. On 2026-12-25 two batches pushed 12 rows of the person out, and they
+  went back in from the saved list.
 - The order rules are in `mods/my-space-folders/agents.js`. Their tests are in
   `tests/sidebar-agents.test.mjs`.
 - Alt-Shift-Down (`my-space-folders.attend`) goes to the agent that waited
@@ -441,6 +523,19 @@ panel in each space you touched.
 - Herdr's JavaScript engine is about 12 times slower than node for compute,
   and long synchronous work is interrupted. Precompute in node or split the
   work across timer ticks.
+- The app stops a render that runs for about 50 ms (measured 2026-12-25: a
+  render that spins for 60 ms fails with "interrupted", in `herdr-app check`
+  and in the window; one of 50 ms passes; the first render after a reload ran
+  100 ms). A stopped render shows "This view could not be re-rendered" over
+  the last good frame. The next render that fits clears it. `herdr-app status`
+  does not list it: look at a picture (`herdr-app shot`). The sidebar
+  (`my-space-folders`) needs about 22 ms for a render with 46 spaces and 41
+  agents, and about 0.6 ms more for each space. On 2026-12-25 it stood still
+  under that banner for some minutes while test spaces and test runs loaded
+  the machine (cause not proven; three tries to repeat it failed). To measure,
+  wrap `this.render` of the live copy from a timer, count the renders that
+  start and the renders that end (a stopped render runs no `finally`), and
+  write the counts to `localStorage`.
 - `exec` from a mod uses a non-interactive login shell: tools come from the
   mise shims that `~/.profile` puts on PATH. herdr-core keeps the PATH it
   started with, so in `hc run` use `/bin/sh -lc`.

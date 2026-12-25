@@ -105,12 +105,20 @@ async function move(io, terminal, to, tab) {
   }
 }
 
+// A tab cannot keep its id on the way: the id of the tab that a merge makes from the tab `id`,
+// and the test for it (the sidebar finds the new tab of a tab's note with it).
+const madeId = (id, stamp) => `merge-${id}-${stamp}`;
+export const madeFrom = (id) => (now) => now.startsWith(`merge-${id}-`);
+
 // The terminals of the space `from` go to the space `to`, tab by tab: the panes of a tab stay
 // together, and a tab or a pane with a name keeps it. Herdr closes `from` with its last tab.
 // A panel (a mod pane) cannot move, and a tab is not torn apart: a tab with a panel stays
 // whole, and so does its space (`stayed` counts such tabs). `ended`: the terminals that closed
-// during the merge. At the end the tab that `from` showed is in front.
-export async function mergeSpaces({ from, to }, io) {
+// during the merge. At the end the tab that `from` showed is in front (`front`: a terminal
+// of it), but not after a `quiet` merge: nobody asked for that one, so the view stays, and
+// it stops before the next tab when the person comes to one of the two (`stopped`).
+// `io.landed(old tab id, new tab id)`, if given, is awaited when a tab is whole in its new place.
+export async function mergeSpaces({ from, to, quiet = false }, io) {
   const source = io.spaces().find((s) => s.id === from), target = io.spaces().find((s) => s.id === to);
 
   if (!source || !target || from === to) throw new Error("One of the two spaces is gone");
@@ -119,33 +127,120 @@ export async function mergeSpaces({ from, to }, io) {
   const mine = io.panes().filter((p) => source.tabs.some((t) => t.id === p.tab));
   const stamp = Date.now().toString(36);
   const ended = [];
-  let moved = 0, stayed = 0, front = null;
+  let moved = 0, stayed = 0, front = null, stopped = false;
 
   try {
     for (const tab of source.tabs) {
       const here = mine.filter((p) => p.tab === tab.id);
 
       if (here.some((p) => !p.terminal)) { stayed += 1; continue; }
+
+      if (quiet && io.spaces().some((s) => s.active && (s.id === from || s.id === to))) { stopped = true; break; }
       let landed = null;
 
       for (const { terminal } of here) {
-        const pane = await move(io, terminal, to, landed?.tab ?? `merge-${tab.id}-${stamp}`);
+        const pane = await move(io, terminal, to, landed?.tab ?? madeId(tab.id, stamp));
 
         if (!pane) { ended.push(terminal); continue; }
 
         if (!landed && tab.named) io.run("tab.rename", { id: pane.tab, name: tab.name });
+
+        // With the first pane of a tab: a failure at its next pane must know where to lead.
+        if (!landed && (tab.active || !front)) front = pane.terminal;
         landed ??= pane;
         moved += 1;
       }
 
-      if (landed && (tab.active || !front)) front = landed.terminal;
+      if (landed) await io.landed?.(tab.id, landed.tab);
     }
   } catch (e) {
-    // What failed must not hide the terminals that closed before it.
-    throw ended.length ? new Error(`${ended.join(", ")} closed during the merge. ${reason(e)}`) : e;
+    // What failed must not hide the terminals that closed before it, nor the terminals that
+    // moved before it: the error says how many (`moved`), and where they are (`front`).
+    const said = ended.length ? `${ended.join(", ")} closed during the merge. ${reason(e)}` : reason(e);
+
+    throw Object.assign(new Error(said), { moved, front });
   }
 
-  if (front) io.run("pane.focus", { terminal: front });
+  if (front && !quiet) io.run("pane.focus", { terminal: front });
 
-  return { moved, stayed, ended };
+  return { moved, stayed, ended, front, stopped };
+}
+
+export const SETTLE_MS = 60000;
+
+// What Herdr knows of a space is whole: each tab has a pane, and each terminal in them is
+// live in the core's list. Before that a space can show a name that is not its own, and an
+// automation's run is not known as one. `tabs`: the panes of each tab.
+const whole = (tabs, live) => tabs.every((mine) => mine.length > 0 && mine.every((p) => !p.terminal || live.has(p.terminal)));
+
+// Every terminal of a space is at its place: in the checkout, or in the very folder when the
+// place is no checkout (a folder like the home folder holds everything). A space with a
+// terminal somewhere else is a place of work of its own, whatever its first terminal shows today.
+const allAt = ({ at, repo }, tabs) => Boolean(at) && tabs.flat().every((p) => !p.terminal || p.cwd === at || (repo === true && String(p.cwd ?? "").startsWith(`${at}/`)));
+
+// The space that merges now, with no click (`pair`: the space that moves, and the id of the
+// one that gets its tabs), and what to keep for the next look. Two spaces that show one name
+// merge by themselves when all of this held for SETTLE_MS, without a break:
+// - they are one place: their first terminals are in one checkout, else in one folder
+//   (`place`: { at, repo }, see spot in tree.js), and every terminal of both is there. Two
+//   worktrees "feature-x" of two repos show one name too. Or somebody gave one of the two
+//   its name: then the other one is at its place with every terminal, and the first terminal
+//   of the named one is at that place too, or in a folder above it that is in no repo (a named
+//   space in the folder above its checkout). A named space in another checkout, or in a
+//   folder that is not above, is another thing;
+// - both are out of view, and the keyboard is in none of the terminals that move (`typing`);
+// - Herdr knows both whole, and a tab can move.
+// The one that moves: the one without a given name; else the one that has shown the name for
+// the shorter time, as far as the sidebar saw it (`names`: id -> { name, since }), so a space
+// whose first terminal came by goes into the one that is at home there; else the one with
+// fewer terminals; else the later row.
+// One try for a pair, and the try is not forgotten (`tried`: the pairs of ids): what failed
+// fails again, and the merge button stays. `waits`: later id -> { from, to, since }. `why`:
+// for each pair, what it waits for (the rule is silent, and somebody will ask why two spaces
+// are still two).
+export function nextMerge(rows, { panes, terminals, place, typing }, { names = new Map(), waits = new Map(), tried = [] }, now) {
+  const next = { names: new Map(), waits: new Map(), tried: [...tried], pair: null, why: [] };
+  const live = new Set(terminals.filter((t) => t.state === "live").map((t) => t.address));
+  const byId = new Map(rows.map(({ w }) => [w.id, w]));
+  const tabsOf = (w) => w.tabs.map((tab) => panes.filter((p) => p.tab === tab.id));
+  const size = (w) => tabsOf(w).flat().filter((p) => p.terminal).length;
+
+  for (const { w } of rows) {
+    const was = names.get(w.id);
+    next.names.set(w.id, was?.name === w.name ? was : { name: w.name, since: now });
+  }
+  const since = (w) => next.names.get(w.id).since;
+
+  for (const { w: later, twin } of rows) {
+    if (!twin) continue;
+    const say = (why) => next.why.push({ name: later.name, later: later.id, first: twin, why });
+
+    // Whichever of the two is the later row now, and whatever the two showed meanwhile: a
+    // space that went back after a failed merge is a new space for Herdr. It comes last,
+    // and it can be without its row or its name for a moment.
+    if (next.tried.some((pair) => pair.includes(later.id) && pair.includes(twin))) { say("tried once: the merge button is left"); continue; }
+    const first = byId.get(twin), named = first.named !== later.named;
+    const firstMoves = named ? later.named : since(first) !== since(later) ? since(first) > since(later) : size(first) < size(later);
+    const [from, to] = firstMoves ? [first, later] : [later, first];
+    const mine = tabsOf(from), theirs = tabsOf(to), at = place(from), there = place(to);
+    const same = at.at === there.at;
+    const onePlace = allAt(at, mine) && (named ? same || (there.repo === false && at.at.startsWith(`${there.at}/`)) : same && allAt(there, theirs));
+    const away = !from.active && !to.active && !(typing && mine.flat().some((p) => p.terminal === typing));
+    const movable = mine.some((tab) => tab.length > 0 && tab.every((p) => p.terminal));
+    const stop = !onePlace ? "not one place" : !away ? "in view, or the keyboard is there" : !movable ? "no tab can move"
+      : !whole(mine, live) || !whole(theirs, live) ? "Herdr does not know every terminal of the two" : null;
+
+    if (stop) { say(stop); continue; }
+    const was = waits.get(later.id);
+    const wait = { from: from.id, to: to.id, since: was?.from === from.id && was.to === to.id ? was.since : now };
+    next.waits.set(later.id, wait);
+    say(`waits: ${from.id} goes into ${to.id}`);
+
+    if (!next.pair && now - wait.since >= SETTLE_MS) {
+      next.pair = { from, to: to.id };
+      next.tried.push([later.id, twin]);
+    }
+  }
+
+  return next;
 }

@@ -1,89 +1,12 @@
 // Rule: two spaces that show one name are one too many. The later one gets a merge
-// button, and a click moves its terminals to the first one.
+// button, and a click moves its terminals to the first one. When the two are one place,
+// one of them goes into the other by itself after a wait, out of the person's view.
+// Here: the logic (mods/my-space-folders/twins.js). The sidebar that uses it: sidebar-twins-view.test.mjs.
 // Run: node --test tests/sidebar-twins.test.mjs
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
-import { installHost, expand, walk, makeCx, settle, hasSpinner, TASK_ERRORS } from "./harness.mjs";
-
-// A stand-in for Herdr's spaces. `terminal.park` takes a terminal's pane away, and an empty
-// tab and an empty space close. A label on a terminal without a pane gives it a new pane
-// where the label says; a tab or a space that is not there is made, without a name.
-// With `lag`, a pane goes and comes that many waits later, as in the app.
-function herdr(spaces, { refuse = () => null, lag = 0 } = {}) {
-  const model = structuredClone(spaces), parked = new Set(), ended = new Set(), log = [], due = [];
-  const known = model.flatMap((s) => s.tabs.flatMap((t) => t.panes.map((p) => p.terminal))).filter(Boolean);
-  let made = 0;
-  const later = (apply) => (lag ? due.push({ left: lag, apply }) : apply());
-  const drop = (terminal) => {
-    const had = model.some((s) => s.tabs.some((t) => t.panes.some((p) => p.terminal === terminal)));
-    for (const s of model) for (const t of s.tabs) t.panes = t.panes.filter((p) => p.terminal !== terminal);
-    for (const s of model) s.tabs = s.tabs.filter((t) => t.panes.length);
-    model.splice(0, model.length, ...model.filter((s) => s.tabs.length));
-
-    return had;
-  };
-  const host = {
-    spaces: () => model.map((s) => ({ id: s.id, name: s.name, named: Boolean(s.named), machine: s.machine ?? null, folder: "/work",
-      tabs: s.tabs.map((t, i) => ({ id: t.id, name: t.name ?? String(i + 1), named: Boolean(t.name), active: Boolean(t.active), panes: t.panes.length })) })),
-    panes: () => model.flatMap((s) => s.tabs.flatMap((t) => t.panes.map((p) => ({ terminal: null, name: null, cwd: null, ...p, tab: t.id })))),
-    // A parked terminal stays in the list; one that ended is no longer in it, as in herdr-core.
-    terminals: () => known.filter((address) => !ended.has(address)).map((address) => ({ address, state: "live" })),
-    run(name, args) {
-      log.push([name, args]);
-
-      if (name === "terminal.park") later(() => { if (drop(args.terminal)) parked.add(args.terminal); });
-
-      if (name === "space.rename") model.find((s) => s.id === args.id).name = args.name;
-
-      if (name === "tab.rename") model.flatMap((s) => s.tabs).find((t) => t.id === args.id).name = args.name;
-
-      if (name === "pane.rename") model.flatMap((s) => s.tabs).flatMap((t) => t.panes).find((p) => p.pane === args.pane).name = args.name;
-
-      return null;
-    },
-    async hc([command, terminal, space, tab]) {
-      const to = { space: space.split("=")[1], tab: tab.split("=")[1] };
-      log.push([`hc ${command}`, terminal, to.space, to.tab]);
-      const error = ended.has(terminal) ? `no terminal ${terminal}` : refuse(terminal, to);
-
-      if (error) return { code: 1, stdout: "", stderr: error };
-
-      later(() => {
-        if (!parked.delete(terminal)) return;
-        let s = model.find((x) => x.id === to.space);
-
-        if (!s) model.push(s = { id: to.space, name: "new", tabs: [] });
-        let t = s.tabs.find((x) => x.id === to.tab);
-
-        if (!t) s.tabs.push(t = { id: to.tab, panes: [] });
-        t.panes.push({ pane: `made-${++made}`, terminal });
-      });
-
-      return { code: 0, stdout: "", stderr: "" };
-    },
-    sleep: async () => { for (const wait of due.splice(0)) { if (--wait.left) due.push(wait); else wait.apply(); } },
-  };
-  // The program of a terminal ends: its pane goes with it.
-  const exit = (terminal) => { ended.add(terminal); parked.delete(terminal); drop(terminal); };
-  // What a person sees: each space, its tabs by name, and each tab's panes by name or content.
-  const look = () => Object.fromEntries(model.map((s) => [s.id, s.tabs.map((t) => [t.name ?? null, t.panes.map((p) => p.name ?? p.terminal ?? p.mod)])]));
-
-  return { host, log, look, exit, ran: (name) => log.filter(([n]) => n === name).map(([, args]) => args) };
-}
-
-const notes = [], state = new Map();
-let live = herdr([]);
-globalThis.localStorage = { getItem: () => null, setItem() {} };
-installHost({ herdr: {
-  spaces: () => live.host.spaces(), panes: () => live.host.panes(), terminals: () => live.host.terminals(),
-  run: (...args) => live.host.run(...args), hc: (...args) => live.host.hc(...args),
-  notify: (note) => notes.push(note), shared: (key) => state.get(key), setShared: (key, value) => state.set(key, value),
-  layoutOptions: () => ({}), agents: () => [], focused: () => null,
-} });
-const { twins, mergeSpaces, TIMEOUT_MS, POLL_MS } = await import("../mods/my-space-folders/twins.js");
-const { default: Spaces } = await import("../mods/my-space-folders/main.js");
-
-beforeEach(() => { notes.length = TASK_ERRORS.length = 0; state.clear(); });
+import { test } from "node:test";
+import { herdr, pair, others, full } from "./twins-host.mjs";
+import { twins, mergeSpaces, nextMerge, TIMEOUT_MS, POLL_MS, SETTLE_MS } from "../mods/my-space-folders/twins.js";
 
 const row = (id, name, more = {}) => ({ w: { id, name, machine: more.machine ?? null }, automation: more.automation });
 
@@ -106,28 +29,19 @@ test("a space on another machine is no twin and no first: a terminal cannot move
   assert.deepEqual([...found], [["b", "a"]]);
 });
 
-const pair = () => [
-  { id: "first", name: "notes", tabs: [{ id: "f1", active: true, panes: [{ pane: "p0", terminal: "t0" }] }] },
-  { id: "second", name: "notes", tabs: [
-    { id: "s1", name: "review", panes: [{ pane: "p1", terminal: "t1" }, { pane: "p2", terminal: "t2", name: "logs" }] },
-    { id: "s2", active: true, panes: [{ pane: "p3", terminal: "t3" }] },
-  ] },
-];
 const merge = (h, io = h.host) => mergeSpaces({ from: "second", to: "first" }, io);
-// The first space takes nothing, or not the one terminal.
-const full = (only) => (terminal, to) => (to.space === "first" && (!only || terminal === only) ? "no such space" : null);
 
 test("a merge moves every terminal to the first space, tab by tab, and the emptied space closes", async () => {
   const h = herdr(pair());
   const result = await merge(h);
   assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["t1", "logs"]], [null, ["t3"]]] });
-  assert.deepEqual(result, { moved: 3, stayed: 0, ended: [] });
+  assert.deepEqual(result, { moved: 3, stayed: 0, ended: [], front: "t3", stopped: false });
   assert.deepEqual(h.host.panes().map((p) => p.terminal), ["t0", "t1", "t2", "t3"], "the panes of a tab stay together, in order");
 });
 
 test("a pane that goes a moment after the park, and comes a moment after the labels, is waited for", async () => {
   const h = herdr(pair(), { lag: 3 });
-  assert.deepEqual(await merge(h), { moved: 3, stayed: 0, ended: [] });
+  assert.deepEqual(await merge(h), { moved: 3, stayed: 0, ended: [], front: "t3", stopped: false });
   assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["t1", "logs"]], [null, ["t3"]]] });
 });
 
@@ -135,7 +49,7 @@ test("a terminal that has its new pane has moved, whatever herdr-core said about
   const h = herdr(pair());
   // The call fails at once, and the pane is there all the same.
   const io = { ...h.host, hc: (args) => { h.host.hc(args); return { then: (done) => done({ code: 1, stdout: "", stderr: "odd" }) }; } };
-  assert.deepEqual(await merge(h, io), { moved: 3, stayed: 0, ended: [] });
+  assert.deepEqual(await merge(h, io), { moved: 3, stayed: 0, ended: [], front: "t3", stopped: false });
 });
 
 test("a tab and a pane keep the name that a person gave them", async () => {
@@ -151,13 +65,56 @@ test("the tab that the old space showed is in front after the merge", async () =
   assert.deepEqual(h.ran("pane.focus"), [{ terminal: "t3" }]);
 });
 
+test("a merge that nobody asked for leaves the view alone, and still says which terminal the old space showed", async () => {
+  const h = herdr(pair());
+  const result = await mergeSpaces({ from: "second", to: "first", quiet: true }, h.host);
+  assert.deepEqual(Object.keys(h.look()), ["first"]);
+  assert.deepEqual(h.ran("pane.focus"), []);
+  assert.equal(result.front, "t3");
+});
+
+// The person goes to the space `id` while the terminal t2 moves.
+const comes = (h, id) => ({ ...h.host, run(name, args) {
+  if (name === "terminal.park" && args.terminal === "t2") h.show(id);
+
+  return h.host.run(name, args);
+} });
+
+test("a merge that nobody asked for stops before the next tab when the person comes to one of the two", async () => {
+  for (const id of ["second", "first"]) {
+    const h = herdr(pair());
+    const result = await mergeSpaces({ from: "second", to: "first", quiet: true }, comes(h, id));
+    assert.deepEqual(result, { moved: 2, stayed: 0, ended: [], front: "t1", stopped: true }, id);
+    assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["t1", "logs"]]], second: [[null, ["t3"]]] }, "the tab on its way is not torn apart");
+  }
+});
+
+test("a merge from the button goes on when the person comes: they asked for it", async () => {
+  const h = herdr(pair());
+  const result = await mergeSpaces({ from: "second", to: "first" }, comes(h, "second"));
+  assert.deepEqual(result, { moved: 3, stayed: 0, ended: [], front: "t3", stopped: false });
+});
+
+test("a merge says when a tab is whole in its new place, with its old and its new id", async () => {
+  // The tab s3 holds a panel and stays. t3, the only terminal of the tab s2, ends on its way.
+  const spaces = pair();
+  spaces[1].tabs.push({ id: "s3", panes: [{ pane: "p4", mod: "folio" }] });
+  const h = herdr(spaces), landed = [];
+  const io = { ...h.host, run: (name, args) => (name === "terminal.park" && args.terminal === "t3" ? h.exit("t3") : h.host.run(name, args)),
+    landed: async (was, now) => { landed.push([was, now, h.host.panes().filter((p) => p.tab === now).map((p) => p.terminal)]); } };
+  await mergeSpaces({ from: "second", to: "first" }, io);
+  assert.equal(landed.length, 1);
+  assert.deepEqual([landed[0][0], landed[0][2]], ["s1", ["t1", "t2"]]);
+  assert.match(landed[0][1], /^merge-s1-/);
+});
+
 test("a panel cannot move: a tab that holds one stays whole, and its space stays open", async () => {
   const spaces = pair();
   spaces[1].tabs.push({ id: "s3", name: "notes", panes: [{ pane: "p4", terminal: "t4" }, { pane: "p5", mod: "folio" }] });
   const h = herdr(spaces);
   const result = await merge(h);
   assert.deepEqual(h.look().second, [["notes", ["t4", "folio"]]], "the terminal beside the panel stays with it");
-  assert.deepEqual(result, { moved: 3, stayed: 1, ended: [] });
+  assert.deepEqual(result, { moved: 3, stayed: 1, ended: [], front: "t3", stopped: false });
 });
 
 test("when the tab in front stays, the first tab that moved is in front", async () => {
@@ -177,7 +134,7 @@ const t2Ends = (h) => ({ ...h.host, run(name, args) {
 
 test("a terminal that closed before its turn is named, and the tabs after it still move", async () => {
   const h = herdr(pair());
-  assert.deepEqual(await merge(h, t2Ends(h)), { moved: 2, stayed: 0, ended: ["t2"] });
+  assert.deepEqual(await merge(h, t2Ends(h)), { moved: 2, stayed: 0, ended: ["t2"], front: "t3", stopped: false });
   assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["t1"]], [null, ["t3"]]] });
 });
 
@@ -187,6 +144,14 @@ test("a merge that fails still names the terminals that closed before the failur
   await assert.rejects(merge(h, t2Ends(h)), /^Error: t2 closed during the merge\. no such space\. t3 is back in its tab\.$/);
 });
 
+test("a merge that fails says what moved before the failure: how many terminals, and a terminal that leads to them", async () => {
+  // The first space does not take t3 (the tab before it is whole there), t2 (its tab is torn), or any terminal.
+  for (const [refused, moved, front] of [["t3", 2, "t1"], ["t2", 1, "t1"], [undefined, 0, null]]) {
+    const h = herdr(pair(), { refuse: full(refused) });
+    await assert.rejects(merge(h), (e) => { assert.deepEqual([e.moved, e.front], [moved, front], `refused: ${refused ?? "all"}`); return true; });
+  }
+});
+
 test("a terminal whose program ends during its own move is named, with no error, and the rest still moves", async () => {
   // Gone from Herdr's list, or still in it and not live.
   for (const listed of [false, true]) {
@@ -194,7 +159,7 @@ test("a terminal whose program ends during its own move is named, with no error,
     // t1 ends at the moment it is parked: its pane goes, and herdr-core does not know it any more.
     const io = { ...h.host, run: (name, args) => (name === "terminal.park" && args.terminal === "t1" ? h.exit("t1") : h.host.run(name, args)),
       terminals: () => [...h.host.terminals(), ...(listed ? [{ address: "t1", state: "exited" }] : [])] };
-    assert.deepEqual(await merge(h, io), { moved: 2, stayed: 0, ended: ["t1"] });
+    assert.deepEqual(await merge(h, io), { moved: 2, stayed: 0, ended: ["t1"], front: "t3", stopped: false });
     assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["logs"]], [null, ["t3"]]] });
   }
 });
@@ -222,7 +187,7 @@ test("a terminal whose program ends on its way back is named, and not said to ru
 
     return h.host.hc(args);
   } };
-  assert.deepEqual(await merge(h, io), { moved: 2, stayed: 0, ended: ["t1"] });
+  assert.deepEqual(await merge(h, io), { moved: 2, stayed: 0, ended: ["t1"], front: "t3", stopped: false });
   assert.deepEqual(h.look(), { first: [[null, ["t0"]], ["review", ["logs"]], [null, ["t3"]]] });
 });
 
@@ -317,142 +282,262 @@ test("a space that closed meanwhile is refused before anything moves", async () 
   assert.deepEqual(h.log, []);
 });
 
-// ---- the sidebar: the mark on the row, and the click
+// ---- two spaces merge by themselves: the rule
 
-function sidebar(spaces, options) {
-  live = herdr(spaces, options);
-  const ids = live.host.spaces().map((s) => s.id);
+// A space called notes with one tab for each of these folders, and a terminal in each tab.
+const at = (id, cwds, more = {}) => ({ id, name: "notes", ...more,
+  tabs: cwds.map((cwd, n) => ({ id: `${id}-${n}`, panes: [{ pane: `${id}-p${n}`, terminal: `${id}-t${n}`, cwd }] })) });
+const space = (id, terminals, more) => at(id, Array(terminals).fill("/work"), more);
+// What the sidebar gives the rule: the rows in order, each with its twin, and what Herdr
+// says beside them. Here every space is in the checkout /work, and the keyboard is elsewhere.
+function seen(h, more = {}) {
+  const list = h.host.spaces().map((w) => ({ w })), same = twins(list);
 
-  return Object.assign(new Spaces(), { shown: new Set(ids), born: {}, git: {}, folderIcon: {}, pressed: null, over: null,
-    hoveredSpace: null, front: null, ag: { out: new Set(), bySpace: new Map() } });
+  return [list.map((r) => ({ ...r, twin: same.get(r.w.id) ?? null })),
+    { panes: h.host.panes(), terminals: h.host.terminals(), place: () => ({ at: "/work", repo: true }), typing: null, ...more }];
 }
-const has = (node, id) => node.calls?.some(([name, args]) => name === "id" && args[0] === id);
-const drawn = (view, r) => expand(view.row({ ...r, folder: null, nested: false }, {}, []));
-const button = (view, r) => walk(drawn(view, r)).find((node) => has(node, `merge-${r.w.id}`));
-const ring = (view, r) => hasSpinner(drawn(view, r));
-const others = () => [{ id: "other", name: "gems", tabs: [{ id: "o1", panes: [{ pane: "p9", terminal: "t9" }] }] }];
-// As the 250 ms check keeps it: the space in front, and the space shown next to it.
-const front = (id, near) => ({ id, machine: null, folder: null, near });
-const click = (view) => button(view, view.ordered(new Map())[1]).on.on_click({}, makeCx());
+// What the rule kept when it saw the spaces come one by one, in the order of their rows:
+// each later row has shown its name for a shorter time.
+const inOrder = (h) => ({ names: new Map(h.host.spaces().map((s, n) => [s.id, { name: s.name, since: n - 1e6 }])) });
+// The rule, look after look: each look gets what the look before it kept. A look answers
+// with the pair to merge (the space that moves, the one that gets its tabs), else null.
+function watch(h, more, kept = inOrder(h)) {
+  return (now, other = more) => {
+    kept = nextMerge(...seen(h, other), kept, now);
 
-test("the sidebar draws the merge button on the later twin only", () => {
-  const view = sidebar([...pair(), ...others()]);
-  const rows = view.ordered(new Map());
-  assert.deepEqual(rows.map((r) => [r.w.id, r.twin]), [["first", null], ["second", "first"], ["other", null]]);
-  assert.deepEqual(rows.map((r) => Boolean(button(view, r))), [false, true, false]);
+    return kept.pair && [kept.pair.from.id, kept.pair.to];
+  };
+}
+const NOTES = ["second", "first"];
+
+test("two spaces that show one name merge by themselves when they were one place, out of view, for the whole wait, and not before", () => {
+  const look = watch(herdr(pair()));
+  assert.deepEqual([look(0), look(SETTLE_MS - 1), look(SETTLE_MS)], [null, null, NOTES]);
 });
 
-test("a click on the merge button moves the twin's terminals to the first space", async () => {
-  const view = sidebar(pair());
-  click(view);
-  await settle();
-  assert.deepEqual(TASK_ERRORS, []);
-  assert.deepEqual(Object.keys(live.look()), ["first"]);
-  assert.deepEqual(live.host.panes().map((p) => p.terminal), ["t0", "t1", "t2", "t3"]);
-  assert.deepEqual(notes, []);
+test("the one that moves: the one without a given name, else the one that has shown the name for the shorter time, else the one with fewer terminals, else the later row", () => {
+  const moves = (spaces, kept) => {
+    const look = watch(herdr(spaces), undefined, kept);
+    look(0);
+
+    return look(SETTLE_MS);
+  };
+  const ages = (first, second) => ({ names: new Map([["first", { name: "notes", since: first }], ["second", { name: "notes", since: second }]]) });
+  // A given name counts before all: the named one stays, also as the younger, the smaller and the later one.
+  assert.deepEqual(moves([space("first", 3), space("second", 1, { named: true })], ages(-9, -1)), ["first", "second"]);
+  assert.deepEqual(moves([space("first", 1, { named: true }), space("second", 3)], ages(-1, -9)), ["second", "first"]);
+  // Then the time: the one with the younger name moves, also from the first row and with more terminals.
+  assert.deepEqual(moves([space("first", 3), space("second", 1)], ages(-1, -9)), ["first", "second"]);
+  assert.deepEqual(moves([space("first", 1), space("second", 3)], ages(-9, -1)), ["second", "first"]);
+  // Then the size: both have shown the name for the same time, as after a start of the app.
+  assert.deepEqual(moves([space("first", 1), space("second", 3)], {}), ["first", "second"]);
+  assert.deepEqual(moves([space("first", 3), space("second", 1)], {}), ["second", "first"]);
+  // Then the row.
+  assert.deepEqual(moves([space("first", 2), space("second", 2)], {}), ["second", "first"]);
+  // Two given names are no given name: the time decides.
+  assert.deepEqual(moves([space("first", 1, { named: true }), space("second", 1, { named: true })], ages(-1, -9)), ["first", "second"]);
 });
 
-test("while a merge runs, its button is the busy ring, and no other merge starts", async () => {
-  const more = pair().map((s) => ({ ...s, id: `x-${s.id}`, name: "gems", tabs: s.tabs.map((t) => ({ ...t, id: `x-${t.id}`,
-    panes: t.panes.map((p) => ({ ...p, pane: `x-${p.pane}`, terminal: `x-${p.terminal}` })) })) }));
-  const view = sidebar([...pair(), ...more]);
-  const rows = view.ordered(new Map());
-  assert.equal(ring(view, rows[1]), false);
-  button(view, rows[1]).on.on_click({}, makeCx());
-  button(view, rows[3]).on.on_click({}, makeCx());
-  assert.deepEqual([ring(view, rows[1]), ring(view, rows[3])], [true, false]);
-  await settle();
-  assert.deepEqual(Object.keys(live.look()), ["first", "x-first", "x-second"], "the second click did nothing");
-  assert.equal(view.merging.size, 0);
-});
-
-test("the busy ring stays on the row while its merge runs, also when the space shows another name by then", async () => {
-  // A tab with a panel stays, and so does its space.
+test("a space whose first terminal came by takes the name later: it goes into the one that is at home there, also from the first row", () => {
   const spaces = pair();
-  spaces[1].tabs.push({ id: "s3", panes: [{ pane: "p4", mod: "folio" }] });
-  const view = sidebar(spaces);
-  click(view);
-  // A space without a name is called after its first terminal: with its first tab gone, the name can change.
-  live.host.run("space.rename", { id: "second", name: "~" });
-  const row = () => view.ordered(new Map()).find((r) => r.w.id === "second");
-  assert.equal(row().twin, null);
-  assert.equal(ring(view, row()), true);
-  await settle();
-  assert.deepEqual(TASK_ERRORS, []);
-  assert.deepEqual([ring(view, row()), Boolean(button(view, row()))], [false, false], "no twin any more: the button goes with the merge");
+  spaces[0].name = "gems";
+  const h = herdr(spaces), look = watch(h);
+  look(0);
+  // Its shell runs `cd` into the repo of the other one.
+  h.host.run("space.rename", { id: "first", name: "notes" });
+  assert.deepEqual([look(1000), look(1000 + SETTLE_MS - 1), look(1000 + SETTLE_MS)], [null, null, ["first", "second"]]);
 });
 
-test("after a merge of the space in front, the sidebar does not go to that space's neighbor", async () => {
-  const view = sidebar([...pair(), ...others()]);
-  view.front = front("second", "other");
-  click(view);
-  // A check while the merge runs, with the twin already closed.
-  view.closed(live.host.spaces().filter((s) => s.id !== "second"));
-  await settle();
-  // A check after the merge.
-  view.closed(live.host.spaces());
-  assert.deepEqual(live.ran("space.select"), []);
-  assert.deepEqual(live.ran("pane.focus"), [{ terminal: "t3" }]);
+test("a space that takes the name of two others goes into the first of them, after a wait of its own", () => {
+  const h = herdr([{ id: "zero", name: "gems", tabs: [{ id: "z1", panes: [{ pane: "p8", terminal: "t8" }] }] }, ...pair()]), look = watch(h);
+  look(0);
+  h.host.run("space.rename", { id: "zero", name: "notes" });
+  assert.deepEqual([look(SETTLE_MS / 2), look(SETTLE_MS), look(SETTLE_MS * 1.5)], [null, null, ["zero", "first"]]);
 });
 
-test("a space in front that closes by itself still sends the sidebar to its neighbor, also while a merge runs", async () => {
-  const view = sidebar([...pair(), ...others()]);
-  view.front = front("other", "first");
-  click(view);
-  view.closed(live.host.spaces().filter((s) => s.id !== "other"));
-  assert.deepEqual(live.ran("space.select"), [{ id: "first" }]);
-  await settle();
+test("the wait starts again when the other one of the two is the one that moves by then", () => {
+  // Both have shown the name for the same time: the smaller one moves.
+  const h = herdr(pair()), look = watch(h, undefined, {});
+  assert.equal(look(0), null);
+  // Two terminals of the bigger one end: the two are of one size now, and the later row moves.
+  h.exit("t2");
+  h.exit("t3");
+  assert.deepEqual([look(SETTLE_MS / 2), look(SETTLE_MS), look(SETTLE_MS * 1.5)], [null, null, NOTES]);
 });
 
-test("a merge leaves the space in front alone when it is another space, or a twin that stays open", async () => {
-  const kept = pair();
-  kept[1].tabs.push({ id: "s3", panes: [{ pane: "p4", mod: "folio" }] });
+test("the wait starts again when the one that moves gets another target", () => {
+  const a = space("a", 1), b = space("b", 1), c = space("c", 1);
+  // The person drags the row of c above the row of a: b goes into c now, not into a.
+  const before = herdr([a, c, b]), after = herdr([c, a, b]);
+  let kept = nextMerge(...seen(before), { names: new Map([["a", { name: "notes", since: -3 }], ["c", { name: "notes", since: -2 }], ["b", { name: "notes", since: -1 }]]) }, 0);
+  const pairs = [SETTLE_MS / 2, SETTLE_MS, SETTLE_MS * 1.5].map((now) => {
+    kept = nextMerge(...seen(after), kept, now);
 
-  for (const [spaces, id] of [[[...pair(), ...others()], "other"], [kept, "second"]]) {
-    const view = sidebar(spaces);
-    view.front = front(id, "first");
-    click(view);
-    await settle();
-    assert.equal(view.front?.id, id);
+    return kept.pair && [kept.pair.from.id, kept.pair.to];
+  });
+  assert.deepEqual(pairs, [null, null, ["c", "a"]]);
+});
+
+test("two spaces are one place when their first terminals are in one checkout, else in one folder, and every terminal of both is there", () => {
+  const A = "/a/notes", B = "/b/notes", repo = (top) => ({ at: top, repo: true }), plain = (dir, known) => ({ at: dir, repo: known ? false : null });
+  const lost = { at: null, repo: null };
+  const cases = [
+    ["two checkouts that show one name", [[A], [B]], [repo(A), repo(B)], false],
+    ["one checkout", [[A], [A]], [repo(A), repo(A)], true],
+    ["one checkout, and terminals below its top", [[`${A}/src`], [A, `${A}/docs/x`]], [repo(A), repo(A)], true],
+    ["a terminal of the one that moves is elsewhere", [[A], [A, B]], [repo(A), repo(A)], false],
+    ["a terminal of the one that stays is elsewhere", [[A, B], [A]], [repo(A), repo(A)], false],
+    ["a folder that only starts like the checkout", [[A], [A, `${A}-old`]], [repo(A), repo(A)], false],
+    ["one folder that is no checkout", [[A], [A]], [plain(A, true), plain(A, true)], true],
+    ["one folder, and git has not said what it is", [[A], [A]], [plain(A), plain(A)], true],
+    ["a terminal below a folder that is no checkout", [[A], [A, `${A}/sub`]], [plain(A, true), plain(A, true)], false],
+    ["a terminal below a folder, and git has not said what it is", [[A], [A, `${A}/sub`]], [plain(A), plain(A)], false],
+    ["two folders", [[A], [B]], [plain(A, true), plain(B, true)], false],
+    ["nobody knows where the one that moves is", [[A], [null]], [repo(A), lost], false],
+    ["nobody knows where the one that stays is", [[null], [A]], [lost, repo(A)], false],
+    ["nobody knows where the two are", [[null], [null]], [lost, lost], false],
+  ];
+
+  for (const [what, cwds, spots, merges] of cases) {
+    const look = watch(herdr([at("first", cwds[0]), at("second", cwds[1])]), { place: (w) => spots[w.id === "first" ? 0 : 1] });
+    assert.deepEqual([look(0), look(SETTLE_MS)], [null, merges ? NOTES : null], what);
   }
 });
 
-test("a merge that fails goes to the error log, with the way back to the twin's terminal", async () => {
-  const view = sidebar(pair(), { refuse: (_terminal, to) => (to.space === "first" ? "core is away" : null) });
-  click(view);
-  await settle();
-  assert.equal(notes.length, 1);
-  assert.equal(notes[0].level, "error");
-  assert.match(notes[0].body, /^core is away\. t1 is back in its tab\.$/);
-  assert.deepEqual(notes[0].action, { name: "pane.focus", args: { terminal: "t1" } });
-  assert.equal(view.merging.size, 0, "the button works again");
+test("a given name makes one place of two: the other one is at its place with every terminal, and the named one's first terminal is there too, or in a folder above it that is in no repo", () => {
+  const A = "/code/notes", repo = (top) => ({ at: top, repo: true }), above = { at: "/code", repo: false };
+  const cases = [
+    ["the named one is in the folder above, and git says that this is no repo", ["/code"], [A, `${A}/src`], above, repo(A), true],
+    ["the named one is two folders above", ["/x"], [`/x${A}`], { at: "/x", repo: false }, repo(`/x${A}`), true],
+    ["the named one is in a folder that is in no repo, and not above", ["/elsewhere"], [A], { at: "/elsewhere", repo: false }, repo(A), false],
+    ["the folder of the named one only starts like the folder above", ["/cod"], [A], { at: "/cod", repo: false }, repo(A), false],
+    ["the named one's first terminal is in the same checkout, and another one of it is elsewhere", [`${A}/docs`, "/elsewhere"], [A], repo(A), repo(A), true],
+    ["the named one is in another checkout", ["/code/other"], [A], repo("/code/other"), repo(A), false],
+    ["git has not said whether the named one is in a repo", ["/code"], [A], { at: "/code", repo: null }, repo(A), false],
+    ["a terminal of the other one is elsewhere", ["/code"], [A, "/code/other"], above, repo(A), false],
+    ["nobody knows where the other one is", ["/code"], [null], above, { at: null, repo: null }, false],
+  ];
+
+  for (const [what, namedCwds, plainCwds, namedSpot, plainSpot, merges] of cases) {
+    for (const namedFirst of [true, false]) {
+      const named = at("named", namedCwds, { named: true }), plain = at("plain", plainCwds);
+      const look = watch(herdr(namedFirst ? [named, plain] : [plain, named]), { place: (w) => (w.id === "named" ? namedSpot : plainSpot) });
+      assert.deepEqual([look(0), look(SETTLE_MS)], [null, merges ? ["plain", "named"] : null], `${what}; the named one is the ${namedFirst ? "first" : "later"} row`);
+    }
+  }
+  // Two given names are no given name: two places stay two.
+  const both = watch(herdr([at("plain", [A], { named: true }), at("named", ["/code"], { named: true })]), { place: (w) => (w.id === "named" ? above : repo(A)) });
+  assert.deepEqual([both(0), both(SETTLE_MS)], [null, null]);
 });
 
-test("a merge that leaves a tab with a panel behind says so", async () => {
-  const spaces = pair();
-  spaces[1].tabs.push({ id: "s3", panes: [{ pane: "p4", mod: "folio" }] });
-  const view = sidebar(spaces);
-  click(view);
-  await settle();
-  assert.equal(notes.length, 1);
-  assert.ok(!["error", "warning"].includes(notes[0].level), "a toast: errors and warnings go to the log unseen");
-  assert.match(notes[0].title, /notes stays open/);
-  assert.match(notes[0].body, /A tab with a panel stays there/);
+test("the two wait while one of them is in view, and their wait starts when the person leaves it", () => {
+  // No tab leaves the space that the person looks at, and none comes into it.
+  for (const id of ["second", "first"]) {
+    const h = herdr([...pair(), ...others()]), look = watch(h);
+    h.show(id);
+    assert.deepEqual([look(0), look(SETTLE_MS * 2)], [null, null], id);
+    h.show("other");
+    assert.deepEqual([look(SETTLE_MS * 2 + 1), look(SETTLE_MS * 3), look(SETTLE_MS * 3 + 1)], [null, null, NOTES], id);
+  }
 });
 
-test("a merge names the terminals that closed during it", async () => {
-  const view = sidebar(pair());
-  const { run } = live.host;
-  // t2 ends while t1 moves.
-  live.host.run = (name, args) => {
-    if (name === "terminal.park" && args.terminal === "t1") live.exit("t2");
+test("a visit to one of the two starts their wait again", () => {
+  for (const id of ["second", "first"]) {
+    const h = herdr([...pair(), ...others()]), look = watch(h);
+    look(0);
+    h.show(id);
+    look(SETTLE_MS / 2);
+    h.show("other");
+    assert.deepEqual([look(SETTLE_MS), look(SETTLE_MS * 2 - 1), look(SETTLE_MS * 2)], [null, null, NOTES], id);
+  }
+});
 
-    return run(name, args);
+test("the two wait while the keyboard is in a terminal of the one that moves: a window can show a terminal of a space that is out of view", () => {
+  const h = herdr(pair()), look = watch(h, { typing: "t2" });
+  assert.deepEqual([look(0), look(SETTLE_MS)], [null, null]);
+  assert.deepEqual([look(SETTLE_MS + 1, {}), look(SETTLE_MS * 2 + 1, {})], [null, NOTES]);
+  // The keyboard in the one that stays holds nothing: its terminals stay where they are.
+  const other = watch(herdr(pair()), { typing: "t0" });
+  assert.deepEqual([other(0), other(SETTLE_MS)], [null, NOTES]);
+});
+
+test("nothing merges by itself while Herdr does not know every terminal of the two: an automation's run is not known as one before that", () => {
+  const h = herdr(pair()), all = h.host.terminals(), panes = h.host.panes();
+  const gaps = {
+    "the core has not answered": { terminals: [] },
+    "a terminal of the one that stays is not listed": { terminals: all.filter((t) => t.address !== "t0") },
+    "a terminal of the one that moves is listed, and not live": { terminals: all.map((t) => (t.address === "t3" ? { ...t, state: "exited" } : t)) },
+    "a tab of the one that stays has no pane yet": { panes: panes.filter((p) => p.tab !== "f1") },
+    "a tab of the one that moves has no pane yet": { panes: panes.filter((p) => p.tab !== "s2") },
   };
-  click(view);
-  await settle();
-  assert.equal(notes.length, 1);
-  assert.ok(!["error", "warning"].includes(notes[0].level), "a toast: errors and warnings go to the log unseen");
-  assert.equal(notes[0].title, "Merged notes without t2");
-  assert.equal(notes[0].body, "It closed during the merge.");
+
+  for (const [gap, data] of Object.entries(gaps)) {
+    const look = watch(h, data);
+    assert.deepEqual([look(0), look(SETTLE_MS)], [null, null], gap);
+  }
+});
+
+test("a space whose tabs all hold a panel is left alone: nothing of it can move", () => {
+  const spaces = pair();
+  // A panel is in no folder, and that says nothing about the place of its space.
+  spaces[1].tabs[0].panes.push({ pane: "p5", mod: "folio", cwd: null });
+  const some = watch(herdr(spaces));
+  assert.deepEqual([some(0), some(SETTLE_MS)], [null, NOTES], "one tab can move");
+  spaces[1].tabs[1].panes.push({ pane: "p6", mod: "folio", cwd: null });
+  const none = watch(herdr(spaces));
+  assert.deepEqual([none(0), none(SETTLE_MS), none(SETTLE_MS * 9)], [null, null, null]);
+});
+
+test("a pair is tried once, and the try is not forgotten: what failed fails again, whichever of the two is the later row by then, and whatever the two showed meanwhile", () => {
+  const h = herdr(pair());
+  let kept = nextMerge(...seen(h), inOrder(h), 0);
+  kept = nextMerge(...seen(h), kept, SETTLE_MS);
+  assert.deepEqual([kept.pair.from.id, kept.pair.to], NOTES);
+  assert.deepEqual(kept.tried, [NOTES], "the rule keeps the try itself");
+  kept = nextMerge(...seen(h), kept, SETTLE_MS * 3);
+  assert.equal(kept.pair, null);
+  // A space that went back after a failed merge is a new space for Herdr, and comes last: the rows change places.
+  const back = herdr([pair()[1], pair()[0]]);
+  kept = nextMerge(...seen(back), kept, SETTLE_MS * 4);
+  kept = nextMerge(...seen(back), kept, SETTLE_MS * 6);
+  assert.equal(kept.pair, null);
+  // Such a space can show another name for a moment (Herdr names it after its terminal, and a
+  // given name comes back with a command of its own), or have no row yet: no pair at that look.
+  back.host.run("space.rename", { id: "first", name: "new" });
+  kept = nextMerge(...seen(back), kept, SETTLE_MS * 7);
+  kept = nextMerge(...seen(herdr([pair()[1]])), kept, SETTLE_MS * 7 + 1000);
+  assert.deepEqual(kept.why, []);
+  back.host.run("space.rename", { id: "first", name: "notes" });
+  kept = nextMerge(...seen(back), kept, SETTLE_MS * 8);
+  kept = nextMerge(...seen(back), kept, SETTLE_MS * 10);
+  assert.equal(kept.pair, null, "the pair is not tried again");
+  assert.deepEqual(kept.why.map((pair) => pair.why), ["tried once: the merge button is left"]);
+  // A try with another space does not count for this pair.
+  const other = herdr(pair());
+  kept = nextMerge(...seen(other), { ...inOrder(other), tried: [["second", "gone"], ["gone", "first"]] }, 0);
+  assert.equal(nextMerge(...seen(other), kept, SETTLE_MS).pair?.to, "first");
+});
+
+test("one merge at a time, in the order of the rows", () => {
+  const third = { id: "third", name: "notes", tabs: [{ id: "x1", panes: [{ pane: "p7", terminal: "t7" }] }] };
+  const h = herdr([...pair(), third]);
+  let kept = nextMerge(...seen(h), inOrder(h), 0);
+  kept = nextMerge(...seen(h), kept, SETTLE_MS);
+  assert.deepEqual([kept.pair.from.id, kept.pair.to], NOTES);
+  assert.deepEqual([...kept.tried], [NOTES], "this look does not try the other pair");
+});
+
+test("the rule says for each pair what it waits for", () => {
+  const h = herdr([...pair(), ...others()]);
+  const why = (more, kept = inOrder(h)) => nextMerge(...seen(h, more), kept, 0).why;
+  const says = (text) => [{ name: "notes", later: "second", first: "first", why: text }];
+  assert.deepEqual(why(), says("waits: second goes into first"));
+  assert.deepEqual(why({ place: (w) => ({ at: `/${w.id}`, repo: true }) }), says("not one place"));
+  assert.deepEqual(why({ typing: "t1" }), says("in view, or the keyboard is there"));
+  assert.deepEqual(why({ terminals: [] }), says("Herdr does not know every terminal of the two"));
+  assert.deepEqual(why({}, { ...inOrder(h), tried: [NOTES] }), says("tried once: the merge button is left"));
+  const stuck = pair();
+  for (const tab of stuck[1].tabs) tab.panes.push({ pane: `${tab.id}-m`, mod: "folio" });
+  const held = herdr(stuck);
+  assert.deepEqual(nextMerge(...seen(held), inOrder(held), 0).why, says("no tab can move"));
 });

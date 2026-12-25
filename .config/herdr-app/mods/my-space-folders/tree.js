@@ -2,12 +2,16 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, run, hc, notify, openOverlay, closeOverlay, shared, setShared } from "herdr";
+import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, closeOverlay, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
 import { automationNames, duration, needsYou } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
-import { twins, mergeSpaces } from "./twins.js";
+import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
 import { AUTOMATIONS, folders, URGENT, indent, newSpaceIn, folderOf, machineFolder, saveFolders, rowHeight, where, glyph, tone, isPicture } from "./model.js";
+
+// The Notes panel (mods/tab-notes) keeps a tab's own note in a file with the tab's id as its
+// name, and removes the note of a tab that is gone. A merge gives a tab a new id.
+const noteFile = (tab) => `${appHome()}/tab-notes/${encodeURIComponent(tab)}.md`;
 
 export const treeViews = {
   // A machine's folders, each with its spaces and the machines it takes in,
@@ -402,9 +406,54 @@ export const treeViews = {
     return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(label);
   },
 
+  // Where a space is, to tell two spaces that show one name apart: the checkout of its first
+  // terminal (`repo`: true), else that terminal's folder (`repo`: false when git says that it
+  // is in no repo, null while git has not said).
+  spot(w, ps) {
+    const key = where(w, ps), top = this.git[key]?.top;
+
+    return top ? { at: top, repo: true } : { at: JSON.parse(key)[1] ?? null, repo: key in this.git && this.git[key] === null && !this.unsure.has(key) ? false : null };
+  },
+
+  // Two spaces that show one name merge by themselves, with no click (see nextMerge in
+  // twins.js). One look a second is enough for a wait of a minute, and the rows are not cheap
+  // (a look takes about 4 ms here, measured 2026-12-25 with 46 spaces).
+  // A look that finds one of these holds starts each wait again: a merge runs (it closes a
+  // space, and the pair that it tries must stay tried), the person drags a row or a folder (a
+  // space that closes moves the rows under the pointer), or the window is out of sight (nobody
+  // would see the note, and the recall mod would list the moved tabs as closed later). A merge
+  // that is over within a second is seen by no look: pairs that are due together merge a second
+  // or two apart.
+  mergeSettled(cx, now) {
+    if (now - (this.looked ?? -Infinity) < 1000) return;
+    this.looked = now;
+    const held = this.merging?.size ? "a merge runs" : this.pressed !== null || this.moving ? "a row or a folder is dragged"
+      : window()?.visible === false ? "the window is out of sight" : null;
+
+    if (held) { this.settling = { ...this.settling, waits: new Map() }; this.tell({ held }); return; }
+    const all = terminals(), ps = panes();
+    const { pair, why, ...kept } = nextMerge(this.ordered(automationNames(all)),
+      { panes: ps, terminals: all, place: (w) => this.spot(w, ps), typing: focused()?.terminal ?? null }, this.settling ?? {}, now);
+    this.settling = kept;
+    this.tell({ pairs: why });
+
+    if (pair) this.mergeTwin(pair.from, pair.to, cx, true);
+  },
+
+  // Why two spaces that show one name are still two, for whoever asks: "twins.why" in this
+  // mod's store (data/my-space-folders/store.json). Written when it changes.
+  tell(why) {
+    const text = JSON.stringify(why);
+
+    if (text === this.told) return;
+    this.told = text;
+    localStorage.setItem("twins.why", text);
+  },
+
   // Two spaces that show one name become one: the terminals of `w` go to the space `to`.
   // One merge at a time: each one closes a space, and the next would start from an old list.
-  mergeTwin(w, to, cx) {
+  // `quiet`: nobody clicked (see mergeSettled). The view stays, and a note leads to the tabs.
+  mergeTwin(w, to, cx, quiet = false) {
     this.merging ??= new Set();
 
     if (this.merging.size) return;
@@ -414,8 +463,21 @@ export const treeViews = {
     this.merging.add(w.id);
     cx.notify();
     cx.spawn(async (cx) => {
+      const notes = new Map();
+      // After a merge that nobody asked for, a toast leads to the tabs that moved (`front`: a
+      // terminal of them). `part`: why only some of them did.
+      const announce = (moved, front, part) => {
+        if (quiet && moved) notify({ title: `Merged ${part ? "a part of " : ""}two spaces called ${w.name}`, body: `${part ? `${part} Some tabs` : "The tabs of one of them"} are in the other one now. Click to go to them.`, action: { name: "pane.focus", args: { terminal: front } } });
+      };
+
       try {
-        const { stayed, ended } = await mergeSpaces({ from: w.id, to }, { spaces, panes, terminals, run, hc, sleep: (ms) => cx.sleep(ms) });
+        // Read before a tab goes: its note does not outlive it (see noteFile).
+        for (const [id, text] of await this.tabNotes(w.tabs)) notes.set(id, text);
+        // Each note goes to its tab as soon as the tab is there: a reload of this mod can end
+        // this task before the merge is over.
+        const landed = async (was, now) => { if (notes.has(was)) { await this.keepNote(now, notes.get(was)); notes.delete(was); } };
+        const { moved, stayed, ended, front, stopped } = await mergeSpaces({ from: w.id, to, quiet }, { spaces, panes, terminals, run, hc, sleep: (ms) => cx.sleep(ms), landed });
+        announce(moved, front, stopped && "The merge stopped when you came to one of them.");
 
         if (stayed) notify({ title: `${w.name} stays open`, body: `${stayed === 1 ? "A tab with a panel stays" : `${stayed} tabs with a panel stay`} there: a panel cannot move.` });
 
@@ -423,14 +485,69 @@ export const treeViews = {
         if (ended.length) notify({ title: `Merged ${w.name} without ${ended.join(", ")}`, body: `${ended.length === 1 ? "It" : "They"} closed during the merge.` });
       } catch (e) {
         notify({ level: "error", title: `Could not merge ${w.name}`, body: e?.message || String(e), ...(terminal ? { action: { name: "pane.focus", args: { terminal } } } : {}) });
+        // The error log is not in view, and the tabs that moved before the failure stay moved.
+        announce(e?.moved, e?.front, "The merge failed on its way (see the error log).");
       } finally {
+        // First what needs no `cx`: after a reload of this mod, the next use of it ends this task.
+        await this.keepNotes(notes);
+        this.uncloseMoved(w.tabs);
         // The merge closed the space in front and showed where its tabs went: `closed` must not
-        // go to its neighbor now. (If no tab moved, Herdr's own choice of the next space stays.)
+        // go to its neighbor now. (If no tab moved, or the merge was a quiet one, Herdr's own
+        // choice of the next space stays.)
         if (this.front?.id === w.id && !spaces().some((s) => s.id === w.id)) this.front = null;
         this.merging.delete(w.id);
         cx.notify();
       }
     });
+  },
+
+  // The recall mod lists a tab whose id is gone as a closed tab (its shared
+  // "recall.closed-tabs"). A tab that the merge made again under a new id did not close, and
+  // neither did one that went back to its space: its row goes from that list. The rows of
+  // other tabs stay.
+  uncloseMoved(tabs) {
+    const ids = spaces().flatMap((s) => s.tabs.map((tab) => tab.id));
+    const open = new Set(tabs.map((tab) => tab.id).filter((id) => ids.includes(id) || ids.some(madeFrom(id))));
+    const closed = shared("recall.closed-tabs");
+
+    if (Array.isArray(closed) && closed.some((row) => open.has(row?.id))) setShared("recall.closed-tabs", closed.filter((row) => !open.has(row?.id)));
+  },
+
+  // The notes of these tabs: [tab id, text] for each tab that has one.
+  async tabNotes(tabs) {
+    const notes = [];
+
+    for (const { id } of tabs) {
+      const text = await readTextFile(noteFile(id));
+
+      if (text) notes.push([id, text]);
+    }
+
+    return notes;
+  },
+
+  // A note for the tab `tab`, written only where no note is. A note that cannot be written
+  // goes to the log with its text: the Notes panel has removed its file by now.
+  async keepNote(tab, text) {
+    try {
+      if (await readTextFile(noteFile(tab)) === null) await writeTextFile(noteFile(tab), text, null);
+    } catch (e) {
+      notify({ level: "error", title: "The note of a merged tab was not kept", body: `${e?.message || String(e)}. The note: ${text}` });
+    }
+  },
+
+  // After a merge each note that is left is with the tab that its tab is now: the same one
+  // (it stayed, or it went back), else the one that the merge made from it. A note whose tab
+  // is nowhere goes to the log with its text.
+  async keepNotes(notes) {
+    const ids = spaces().flatMap((s) => s.tabs.map((tab) => tab.id));
+
+    for (const [id, text] of notes) {
+      const now = ids.includes(id) ? id : ids.find(madeFrom(id));
+
+      if (now) await this.keepNote(now, text);
+      else notify({ level: "error", title: "The note of a merged tab was not kept", body: `Its tab is not there any more. The note: ${text}` });
+    }
   },
 
   // On the later of two spaces that show one name, always in view: the rows look the same.
