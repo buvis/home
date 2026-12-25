@@ -96,7 +96,7 @@ else if (cmd === "waits") {
   if (!list.length) console.log("no step waits");
   else if (how.through) console.error(`plan: this shell is outside the agent sandbox: each check runs through ${how.through}`);
   for (const w of list) {
-    const result = w.hand ? "ends by hand (no command can see it: ask the person, or look for the result)"
+    const result = w.hand ? "ends by hand (no command can see it: look for the result yourself; if you find none, the wait stays and your report names it)"
       : !w.check ? `no check (write one: plan wait L${w.line + 1} "<who or what>" --check "<command>")`
       : w.unfit ? `not run (the check ${w.unfit})`
       : how.why ? `not run (${how.why}: read the command, and run it yourself only if you would run it as your own command)`

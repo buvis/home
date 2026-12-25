@@ -140,7 +140,9 @@ test("waits from a shell outside the agent sandbox runs each check through the s
   assert.equal(before.stderr, `plan: this shell is outside the agent sandbox: each check runs through ${join(user.dir, "bin/run-agent")}\n`);
   assert.equal(before.stdout.split("\n").filter((l) => l.startsWith("  result: ")).length, 4, "a finished step is not listed");
   assert.match(before.stdout, /^1\. One\n  waits for: the build\n  check: test -f built\.txt\n  result: still waiting \(exit 1\)\n/);
-  assert.match(before.stdout, /\n2\. Two\n  waits for: the user\n  check: false\n  result: ends by hand /);
+  assert.match(before.stdout, /\n2\. Two\n  waits for: the user\n  check: false\n  result: ends by hand \(no command can see it: look for the result yourself[^\n]*\)\n/);
+  // 2026-12-25: no agent asks the person to report that something finished, so `waits` does not say it.
+  assert.doesNotMatch(before.stdout.split("\n").find((l) => l.startsWith("  result: ends by hand")), /\bask\b/);
   assert.match(before.stdout, /\n3\. Three\n  waits for: a tool\n  check: no-such-program-of-the-plan\n  result: still waiting \(exit 127: /);
   assert.match(before.stdout, /\n4\. Four\n  waits for: nobody yet\n  check: none\n  result: no check \(write one: plan wait L7 /);
   // One start of the launcher for each check that runs, where no repo is.

@@ -224,10 +224,11 @@ Test the fact that ends the wait, not a sign that is near it:
    step, or tell the person that it can go on. For each wait that still
    holds, read it again: correct who or what it waits for, and correct a
    command that no longer tests the right fact. A wait with
-   `Wait check: false` has no command: ask the person, or look for the
-   result yourself. If `waits` prints `not run`, it gives the reason and the
-   command. Read the command. Run it yourself only if you would run it as
-   your own command.
+   `Wait check: false` has no command: look for the result yourself. The
+   words of the person in this session also end it. Do not ask the person
+   if it is over: the wait stays, and your report names it. If `waits`
+   prints `not run`, it gives the reason and the command. Read the command.
+   Run it yourself only if you would run it as your own command.
 
 ## The plan command
 
