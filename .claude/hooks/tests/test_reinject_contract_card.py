@@ -47,6 +47,15 @@ def test_state_card_preferred_over_scratch(tmp_path: Path) -> None:
     assert "SCRATCH" not in ctx
 
 
+def test_card_binds_only_a_session_that_runs_an_autopilot_skill(tmp_path: Path) -> None:
+    _write_card(tmp_path, state_card="next: claim task 4")
+    proc = _run({"source": "compact", "cwd": str(tmp_path)}, tmp_path)
+    ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "If this session runs an autopilot skill" in ctx
+    assert "If this session does not run one of these skills, ignore the card" in ctx
+    assert "This is the active skill's contract" not in ctx
+
+
 def test_silent_on_startup(tmp_path: Path) -> None:
     _write_card(tmp_path, scratch="CARD")
     proc = _run({"source": "startup", "cwd": str(tmp_path)}, tmp_path)

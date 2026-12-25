@@ -69,9 +69,18 @@ def main() -> None:
     envelope = {
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
+            # The card belongs to the repository, not to this session: the
+            # hook cannot see which skill the session runs. So the message is
+            # conditional. An unconditional "follow it" told a session that ran
+            # no autopilot skill to claim a task of another session's PRD
+            # (doogat/ddb, 2026-12-13).
             "additionalContext": (
-                "Contract card — re-anchoring after compaction. This is the "
-                "active skill's contract; follow it, do not drift:\n\n" + card
+                "Contract card of the autopilot state in this repository, "
+                "printed again after compaction. If this session runs an "
+                "autopilot skill (work, run-autopilot, review-work-completion), "
+                "the card is its contract: follow it, do not drift. If this "
+                "session does not run one of these skills, ignore the card: it "
+                "belongs to another session.\n\n" + card
             ),
         }
     }
