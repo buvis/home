@@ -81,6 +81,21 @@ led to agents that were still at work.
   another repo leaves them without a parent. The folders file's `repos` keeps
   each repo's last folder (`remember`): the heading's group goes there. Drag
   the heading or one of its worktrees to a folder to change it.
+- Two spaces on this computer that show the same name are twins (`twins.js`;
+  asked 2026-12-25, two rows `mkdocs-zettelkasten`). It happens when the first
+  terminal of a second space goes into a repo that has a space: neither has a
+  name, so both show the repo's name. The later twin in Herdr's order has a
+  merge button, always in view and last on its row (not the drawn order: a
+  filter or a fold must not move the button). A click moves its terminals to
+  the first twin, tab by tab (`mergeSpaces`: `terminal.park`, then `hc label`
+  with `herdr.space` and a new `herdr.tab`). Herdr closes the empty space, and
+  the moved tabs show (`closed` in `folder-actions.js` does not go to the
+  neighbor of a merged space). A tab that holds a mod pane stays whole. A
+  terminal that the first twin refuses goes back to its tab. Automation runs
+  and spaces on other machines are no twins. Order and groups did not change,
+  so wicket did not. If the mod reloads or the layout changes between the park
+  and the label, the terminal runs without a pane: `hc ls` shows it, and
+  `hc label <t> herdr.space=<space id> herdr.tab=<any id>` gives it a pane again.
 - The order rules are in `mods/my-space-folders/agents.js`. Their tests are in
   `tests/sidebar-agents.test.mjs`.
 - Alt-Shift-Down (`my-space-folders.attend`) goes to the agent that waited
@@ -92,7 +107,8 @@ led to agents that were still at work.
   (git state, icons), `attention.js` (filter, focus, waiting), `agent-rows.js`,
   `folder-actions.js`, `list.js` (flat list), `filters.js` (filter row),
   `look.js` (shared looks), `comfort.js` (age, fade and fit rules, no herdr
-  imports), `agents.js`, `space-focus.js`. The last lines of `main.js` attach
+  imports), `agents.js`, `space-focus.js`, `twins.js` (spaces with one name and
+  their merge, no herdr imports). The last lines of `main.js` attach
   the method files to the sidebar class. No new file imports `main.js`, and
   each has 800 lines or fewer (`tests/sidebar-files.test.mjs`).
 - The header has two rows with two jobs (asked 2026-12-23; keep them apart).

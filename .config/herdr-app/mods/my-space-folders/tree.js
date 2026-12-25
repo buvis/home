@@ -2,9 +2,10 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, run, openOverlay, closeOverlay, shared, setShared } from "herdr";
+import { spaces, machines, panes, agents, terminals, run, hc, notify, openOverlay, closeOverlay, shared, setShared } from "herdr";
 import { automationNames, duration, needsYou } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
+import { twins, mergeSpaces } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
 import { AUTOMATIONS, folders, URGENT, indent, newSpaceIn, folderOf, machineFolder, saveFolders, rowHeight, where, glyph, tone, isPicture } from "./model.js";
 
@@ -221,7 +222,8 @@ export const treeViews = {
           .on_click((_e, cx) => { cx.stop_propagation(); closeOverlay(this.popup); run("space.close", { id: w.id }); })
           .child("\u00d7"))));  },
 
-  // Spaces in order, each worktree space moved under its main checkout's.
+  // Spaces in order, each worktree space moved under its main checkout's. `twin`: the
+  // earlier space that shows the same name (see twins.js), else null.
   ordered(names) {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
@@ -252,7 +254,9 @@ export const treeViews = {
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
 
-    return gatherOrphans(out);
+    const rows = gatherOrphans(out), same = twins(rows);
+
+    return rows.map((r) => ({ ...r, twin: same.get(r.w.id) ?? null }));
   },
 
   // Whether a machine's spaces are still coming in.
@@ -398,7 +402,51 @@ export const treeViews = {
     return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(label);
   },
 
-  row({ w, i, g, tree, folder, nested, automation }, t, mine = []) {
+  // Two spaces that show one name become one: the terminals of `w` go to the space `to`.
+  // One merge at a time: each one closes a space, and the next would start from an old list.
+  mergeTwin(w, to, cx) {
+    this.merging ??= new Set();
+
+    if (this.merging.size) return;
+    const tabs = new Set(w.tabs.map((tab) => tab.id));
+    // Read before the first await: where the log's entry leads back to.
+    const terminal = panes().find((p) => tabs.has(p.tab) && p.terminal)?.terminal;
+    this.merging.add(w.id);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const { stayed, ended } = await mergeSpaces({ from: w.id, to }, { spaces, panes, terminals, run, hc, sleep: (ms) => cx.sleep(ms) });
+
+        if (stayed) notify({ title: `${w.name} stays open`, body: `${stayed === 1 ? "A tab with a panel stays" : `${stayed} tabs with a panel stay`} there: a panel cannot move.` });
+
+        // Said, not only skipped: if Herdr's list was wrong, the address is what finds the terminal.
+        if (ended.length) notify({ title: `Merged ${w.name} without ${ended.join(", ")}`, body: `${ended.length === 1 ? "It" : "They"} closed during the merge.` });
+      } catch (e) {
+        notify({ level: "error", title: `Could not merge ${w.name}`, body: e?.message || String(e), ...(terminal ? { action: { name: "pane.focus", args: { terminal } } } : {}) });
+      } finally {
+        // The merge closed the space in front and showed where its tabs went: `closed` must not
+        // go to its neighbor now. (If no tab moved, Herdr's own choice of the next space stays.)
+        if (this.front?.id === w.id && !spaces().some((s) => s.id === w.id)) this.front = null;
+        this.merging.delete(w.id);
+        cx.notify();
+      }
+    });
+  },
+
+  // On the later of two spaces that show one name, always in view: the rows look the same.
+  mergeButton(w, twin, t) {
+    const busy = Boolean(this.merging?.has(w.id));
+
+    return div().id(`merge-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.dim)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground))
+      .tooltip(busy ? "Moving its tabs" : `Another space is called ${w.name} too. Click to move this one's tabs there.`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.mergeTwin(w, twin, cx); })
+      .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900) : svg("mods/my-space-folders/merge.svg").size(14));
+  },
+
+  row({ w, i, g, tree, folder, nested, automation, twin }, t, mine = []) {
     // A lit agent row carries the highlight. A shell tab with no agent lights its space.
     const on = w.active && !this.showing(mine).some((a) => this.lit(a));
     const inFocus = this.focusSpace === w.id;
@@ -460,7 +508,10 @@ export const treeViews = {
             .tooltip(inFocus ? "Show all spaces" : `Focus ${w.name} and its worktrees`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFocus(w.id); cx.notify(); })
-            .child(svg("mods/my-space-folders/focus.svg").size(14)))),
+            .child(svg("mods/my-space-folders/focus.svg").size(14))))
+          // Last, so it stays in its place when the buttons under the pointer come in. It stays
+          // while its merge runs: a space without a name can get another one when its first tab goes.
+          .when(Boolean(twin || this.merging?.has(w.id)), (el) => el.child(this.mergeButton(w, twin, t))),
       );
   },
 

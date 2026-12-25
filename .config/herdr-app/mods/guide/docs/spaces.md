@@ -23,6 +23,10 @@ The sidebar shows all spaces and their agents in one list. You can sort them int
 - Worktrees show below their main checkout.
 - If no space has the main checkout, its worktrees show under a heading with the repo name.
 - Click that heading to open a space on the main checkout. Drag it to move the group to a folder.
+- A space without a name shows the name of the repo of its first terminal. Two spaces in one repo thus show the same name.
+- One of two spaces with the same name has a merge button at the end of its row. It is the lower one when both are in the same folder. The button is always in view.
+- Click it to move the tabs of that space into the other one. Herdr then shows the moved tabs. Programs keep running, and the empty space closes. The panes of a split tab arrive side by side.
+- A tab that holds a panel stays in its space. To keep both spaces, give one of them a name.
 - To give a folder its own icon, add `.herdr/icon.svg` or `.herdr/icon.png` to it (this computer only).
 
 ## Agent rows

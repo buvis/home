@@ -147,6 +147,10 @@ export const folderActions = {
     const was = this.front;
 
     if (!was?.id || sp.some((s) => s.id === was.id)) return;
+
+    // A merge closed it, and shows where its tabs went (see mergeTwin in tree.js). If none
+    // moved, Herdr's own choice of the next space stays.
+    if (this.merging?.has(was.id)) return;
     this.front = null;
 
     if (was.near && sp.some((s) => s.id === was.near)) run("space.select", { id: was.near });
