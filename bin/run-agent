@@ -31,12 +31,14 @@ fi
 RESOLVED_HOME="$(cd "$HOME" && pwd -P)"
 PROJECT_DIR="$(pwd -P)"
 
-# Use Git repository root when available.
-GIT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-
-if [[ -n "$GIT_ROOT" ]]; then
-  PROJECT_DIR="$(cd "$GIT_ROOT" && pwd -P)"
-fi
+# Use the checkout this folder is in: the nearest folder up that holds .git.
+# Not asked from git: `git rev-parse --show-toplevel` prints core.worktree, and
+# an agent that wrote a repo's config could name any folder there (PRD 00188).
+CHECKOUT="$PROJECT_DIR"
+while [[ -n "$CHECKOUT" && ! -e "$CHECKOUT/.git" ]]; do
+  CHECKOUT="${CHECKOUT%/*}"
+done
+PROJECT_DIR="${CHECKOUT:-$PROJECT_DIR}"
 
 # Prevent accidentally granting write access to HOME.
 if [[ $SANDBOX -eq 1 && "$PROJECT_DIR" == "$RESOLVED_HOME" ]]; then

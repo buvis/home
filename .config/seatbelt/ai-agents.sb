@@ -241,3 +241,83 @@
 (deny file-write* (regex (string-append "^" (regex-quote (param "_HOME")) "/git/src/.*/\\.claude/(settings[^/]*\\.json|hooks)(/|$)")))
 (deny file-write* (regex (string-append "^" (regex-quote (param "_HOME")) "/git/src/.*/\\.codex(/|$)")))
 (deny file-write* (regex (string-append "^" (regex-quote (param "_HOME")) "/\\.(claude|codex)/(settings[^/]*\\.json|config\\.toml|hooks)(/|$)")))
+
+;; ---------------------------------------------------------------------------
+;; What the user's shell, launchd or warrant runs stays read-only also when the
+;; project holds it, as in a session in ~/.local, ~/.config or ~/bin (PRD 00188).
+;; A folder that a link in a listed folder points into is listed too: a deny on
+;; a folder of links does not protect the targets.
+;; A folder that holds the commands of a runner outside the sandbox is listed
+;; too: sysup, the gita shell hook, the herdr-automations launchd job.
+;; A folder that each start of a tool loads code or settings from is listed
+;; too: the per-user Python folders (~/.local/lib and ~/Library/Python: a .pth
+;; file there runs in each python3 of the user, also in warrant) and
+;; ~/.config/homebrew (brew.env sets the environment of each brew run).
+;; The settings of a job that launchd keeps running are listed too
+;; (~/.config/osewa, ~/.config/moshi), and so are the settings of the package
+;; tools that the sysup run starts (~/.config/uv, ~/.config/pip), ~/.homebrew
+;; (the brew.env that brew reads when XDG_CONFIG_HOME is not set, as in
+;; ~/.profile), ~/.local/Applications (where that brew.env puts cask apps) and
+;; ~/.rustup (the toolchains that the proxies in ~/.cargo/bin start).
+;; ~/.local/secrets, ~/.config/gh and ~/.config/op are secret folders that the
+;; read denies above hide: a rename needs only the write right, so without this
+;; deny a session whose project holds them could move a secret to another name
+;; and read it.
+;; Last match wins: keep this after every allow.
+;; ---------------------------------------------------------------------------
+(deny file-write*
+    (subpath (string-append (param "_HOME") "/bin"))
+    (subpath (string-append (param "_HOME") "/.config/seatbelt"))
+    (subpath (string-append (param "_HOME") "/.config/warrant"))
+    (subpath (string-append (param "_HOME") "/.config/wicket"))
+    (subpath (string-append (param "_HOME") "/.config/mise"))
+    (subpath (string-append (param "_HOME") "/.config/bash"))
+    (subpath (string-append (param "_HOME") "/.config/git"))
+    (subpath (string-append (param "_HOME") "/.config/shell-hooks"))
+    (subpath (string-append (param "_HOME") "/.config/buvis"))
+    (subpath (string-append (param "_HOME") "/.local/.config/mise"))
+    (subpath (string-append (param "_HOME") "/.local/.config/shell-hooks"))
+    (subpath (string-append (param "_HOME") "/.local/bin"))
+    (subpath (string-append (param "_HOME") "/.local/share/mise"))
+    (subpath (string-append (param "_HOME") "/.local/share/claude"))
+    (subpath (string-append (param "_HOME") "/.local/share/uv"))
+    (subpath (string-append (param "_HOME") "/.local/share/herdr-core"))
+    (subpath (string-append (param "_HOME") "/.llama-app"))
+    (subpath (string-append (param "_HOME") "/.bash_it"))
+    (subpath (string-append (param "_HOME") "/.krew"))
+    (subpath (string-append (param "_HOME") "/.corral"))
+    (subpath (string-append (param "_HOME") "/.cargo/bin"))
+    (subpath (string-append (param "_HOME") "/go/bin"))
+    (subpath (string-append (param "_HOME") "/Applications"))
+    (subpath (string-append (param "_HOME") "/Library/LaunchAgents"))
+    (subpath (string-append (param "_HOME") "/Library/pnpm/bin"))
+    (subpath (string-append (param "_HOME") "/.local/.config/buvis"))
+    (subpath (string-append (param "_HOME") "/.config/gita"))
+    (subpath (string-append (param "_HOME") "/.local/.config/gita"))
+    (subpath (string-append (param "_HOME") "/.local/.config/herdr-automations"))
+    (subpath (string-append (param "_HOME") "/.config/herdr"))
+    (subpath (string-append (param "_HOME") "/.config/herdr-core"))
+    (subpath (string-append (param "_HOME") "/.local/lib"))
+    (subpath (string-append (param "_HOME") "/.config/homebrew"))
+    (subpath (string-append (param "_HOME") "/Library/Python"))
+    (subpath (string-append (param "_HOME") "/.config/osewa"))
+    (subpath (string-append (param "_HOME") "/.config/moshi"))
+    (subpath (string-append (param "_HOME") "/.config/uv"))
+    (subpath (string-append (param "_HOME") "/.config/pip"))
+    (subpath (string-append (param "_HOME") "/.homebrew"))
+    (subpath (string-append (param "_HOME") "/.local/Applications"))
+    (subpath (string-append (param "_HOME") "/.rustup"))
+    (subpath (string-append (param "_HOME") "/.local/secrets"))
+    (subpath (string-append (param "_HOME") "/.config/gh"))
+    (subpath (string-append (param "_HOME") "/.config/op")))
+;; The folders above them, by name only: moving one away would take the denied
+;; path with it, and another tree could be moved into its place.
+(deny file-write*
+    (literal (string-append (param "_HOME") "/.config"))
+    (literal (string-append (param "_HOME") "/.local"))
+    (literal (string-append (param "_HOME") "/.local/.config"))
+    (literal (string-append (param "_HOME") "/.local/share"))
+    (literal (string-append (param "_HOME") "/.cargo"))
+    (literal (string-append (param "_HOME") "/go"))
+    (literal (string-append (param "_HOME") "/Library"))
+    (literal (string-append (param "_HOME") "/Library/pnpm")))
