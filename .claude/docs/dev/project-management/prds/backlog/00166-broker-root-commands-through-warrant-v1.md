@@ -28,9 +28,11 @@ during review kills `approve` with a raw errno instead of producing a verdict.
 `review()` hashes the resolved executable with `sha256_file(op.exe)`, which
 opens the file; `/usr/bin/sudo` is mode 4511 (exec-only, root-readable only),
 so the open raises `PermissionError`. `decide()` catches only `Refused` and
-`ValueError`, so the error escapes to `main()`, which prints the errno and
-exits 126 with no ledger line, no result file, and the agent's `warrant wait`
-blocked until the request's 24h TTL expires. This is a crash independent of
+`ValueError`, so the error escapes to the `__main__` guard at the end of the
+script, which prints the errno and exits 126 with no ledger line and no result
+file. The agent's `warrant wait` then has no end: `wait_for()` has no TTL, and
+a later `approve` runs `review()` before the TTL check in `decide()`, so it
+fails the same way (re-read 2026-12-24). This is a crash independent of
 sudo: any exec-only binary or root-only file argument (e.g. `/etc/sudoers` at
 mode 0440) strands the request.
 
@@ -150,12 +152,20 @@ always charged.
   Resolve `argv[1]` through `resolve_exe()` (trusted root, not agent-writable,
   fingerprinted), carry it so `show()` prints a second `exe` line, exclude it
   from `file_args()`, and launch it by absolute path so sudo's PATH never picks
-  the program. A sudo request whose cwd is agent-writable is refused (root
+  the program. Two code points follow, and both belong to this feature
+  (re-read 2026-12-24). `launch()` reports each argument that names a file and
+  has no reviewed index as `(appeared)`, so that check must skip index 1 of a
+  sudo op; the inner command is re-checked by its own fingerprint, like the
+  executable. `execute()` builds the child argv from `op.argv[1:]`, so for a
+  sudo op it must put the resolved inner path in place of `argv[1]`. Without
+  the first, `sudo /usr/bin/true` is refused as changed after review. Without
+  the second, `sudo true` lets sudo's PATH pick the program. A sudo request
+  whose cwd is agent-writable is refused (root
   would run code the agent controls: Makefile, git hooks, package scripts);
   agent-writable file arguments stay allowed, their head shown and re-hashed.
   The ban keeps one canonical shape, not a security boundary (`sudo sh -c`,
-  `sudo env`, `sudo sudo` reach the same power); requirement 4's password is
-  the gate. `New symbols:` below.
+  `sudo env`, `sudo sudo` reach the same power); the forced password of the
+  next feature is the gate. `New symbols:` below.
 
 #### Feature: Force the password with sudo -k before launch
 
@@ -178,8 +188,9 @@ always charged.
   does so when any entry does. Either probe exiting 0 means the policy needs
   no password for some command: run `-k` once more and refuse. Only when both
   probes exit non-zero does the launch continue. Neither probe runs the inner
-  command. Settings that override `verifypw` or `listpw`, or a per-command
-  `!authenticate`, can hide an exemption from both probes; the Phase 1 host
+  command. Settings that override the verifypw or listpw defaults (sudoers
+  manual), or a per-command `!authenticate`, can hide an exemption from both
+  probes; the Phase 1 host
   qualification covers the sudoers state, and a later change stays a named
   risk. Resolved decisions: discovery open question 1, force the prompt; open
   question 4, launch probe plus host check (backlog review 2026-10-19).
@@ -218,19 +229,20 @@ detached from the controlling terminal, and the review states the rule.
 ### Repository Structure
 
 ```
-bin/
+docs/dev/tmp/00166-stage/bin/
 ├── warrant                     # Maps to: all four capabilities (single-file broker)
 └── tests/
     └── test_warrant.py         # Maps to: tests shipped with each behaviour
 ```
 
-Both files live outside the agent write allowlist and are deployed by a human
-warrant act (Phase 1); the agent edits staged copies under
-`docs/dev/tmp/00166-stage/`.
+Paths are relative to `~/.claude` unless they start with `~/`. The live files
+(`~/bin/warrant`, `~/bin/tests/test_warrant.py`) are outside the agent write
+allowlist and are deployed by a human warrant act (Phase 1); the agent edits
+the staged copies above.
 
 ### Module: warrant
 
-- **Location**: `bin/warrant`
+- **Location**: `docs/dev/tmp/00166-stage/bin/warrant`
 - **Maps to capability**: Review failures become verdicts; Fingerprint
   unreadable trusted paths by identity; Broker sudo in one canonical shape;
   Fail accidental tty use closed.
@@ -242,21 +254,26 @@ warrant act (Phase 1); the agent edits staged copies under
   - `review()` - detect sudo, resolve the inner command, call `fingerprint()`,
     refuse agent-writable sudo cwd.
   - `launch()` - re-check with `fingerprint()`; its re-check `OSError` routes
-    through `refuse()`; for a sudo op, run `sudo -k` and the two no-prompt
-    probes, and refuse on a failed `-k` or a probe that exits 0.
+    through `refuse()`; for a sudo op, skip index 1 in the `(appeared)` check,
+    re-check the inner command's fingerprint, run `sudo -k` and the two
+    no-prompt probes, and refuse on a failed `-k` or a probe that exits 0.
   - `decide()` - catch `OSError` alongside `Refused` and `ValueError`.
-  - `execute()` - pass `start_new_session=True` for non-sudo children.
+  - `execute()` - pass `start_new_session=True` for non-sudo children; for a
+    sudo op, pass the resolved inner path in place of `argv[1]`.
   - `show()` - print the stat-pinned marker and the `password:` line.
 - New symbols: `fingerprint`
 
 ### Module: test_warrant
 
-- **Location**: `bin/tests/test_warrant.py`
+- **Location**: `docs/dev/tmp/00166-stage/bin/tests/test_warrant.py`
 - **Maps to capability**: all four (one test per shipped behaviour).
 - **Responsibility**: Pin each behaviour inside the sandbox. Loads the script
   with `SourceFileLoader`; `WarrantCase.setUp` builds a `Site` with
-  `trusted_exe_roots` `/usr/bin` and `/bin` and fakes executables with
-  `chmod 0o755`; tests name the rule they enforce.
+  `trusted_exe_roots` `/usr/bin` and `/bin` and `exec_path` `/usr/bin:/bin`.
+  It fakes no executable (re-read 2026-12-24). A test that needs a fake `sudo`
+  or an exec-only binary "in a trusted root" makes a folder under `self.tmp`,
+  outside `self.agentw`, and adds it to `trusted_exe_roots` and `exec_path` of
+  `self.site.config` for that test. Tests name the rule they enforce.
 - **Exports** (new test methods on `WarrantCase`):
   - `test_unreadable_agent_writable_file_arg_refuses` - chmod 000 file argument
     under the fixture's agent-writable root (`self.agentw`) refuses, settles,
@@ -275,7 +292,9 @@ warrant act (Phase 1); the agent edits staged copies under
   - `test_sudo_options_and_assignments_refuse` - `-u`, `-E` and `FOO=1` forms
     refuse with the options message.
   - `test_sudo_launch_runs_dash_k_before_the_command` - the launch log shows
-    `-k`, then the `-n -v` and `-n -l` probes, then the command.
+    `-k`, then the `-n -v` and `-n -l` probes, then the command. One subtest
+    gives the inner command by absolute path and one by bare name; in both the
+    fake sudo receives the resolved absolute path as its first argument.
   - `test_sudo_failed_dash_k_refuses` - a fake sudo whose `-k` exits 1: the
     request refuses with the `-k` message, settles, and the command never
     runs.
@@ -345,8 +364,10 @@ password forced, and detaches non-sudo children — all pinned by staged tests.
   `test_stat_pinned_executable_swapped_inode_refuses` pass.
 - [ ] In `docs/dev/tmp/00166-stage/bin/warrant`, add the sudo branch to
   `review()`: plain-form check on `argv[1]`, resolve the inner command via
-  `resolve_exe()`, carry it on the `Op`, exclude it from `file_args()`, refuse
-  an agent-writable sudo cwd (depends on: fingerprint()) - Acceptance:
+  `resolve_exe()`, carry it on the `Op`, exclude it from `file_args()`, skip
+  its index in the `(appeared)` check of `launch()`, pass its resolved path in
+  `execute()`, refuse an agent-writable sudo cwd (depends on: fingerprint()) -
+  Acceptance:
   `test_sudo_plain_form_resolves_inner_command`,
   `test_sudo_options_and_assignments_refuse` and
   `test_sudo_from_agent_writable_cwd_refuses` pass.
@@ -357,7 +378,8 @@ password forced, and detaches non-sudo children — all pinned by staged tests.
   `test_sudo_launch_runs_dash_k_before_the_command`,
   `test_sudo_failed_dash_k_refuses`,
   `test_sudo_passwordless_policy_refuses` and
-  `test_detached_child_cannot_open_dev_tty` pass.
+  `test_detached_child_cannot_open_dev_tty` pass; the last one skips when the
+  test process has no tty, which is the case in an agent session.
 - [ ] In `docs/dev/tmp/00166-stage/bin/warrant`, add the `stat-pinned` marker
   and the `password:` line to `show()` (depends on: fingerprint(), sudo branch)
   - Acceptance: `test_show_prints_password_rule` passes and
@@ -378,18 +400,19 @@ shows the helper and its call sites.
 **Goal**: The hardened `warrant` and tests reach `~/bin`, the host suite is
 green against the real sudo, and the sudo protocol runs or refuses as specified.
 
-Premise for every task here: the staged files are tested and the live host
-sudo differs from the sandbox (unreadable in the sandbox). Re-check at
-execution; a failed premise means skip and report, never force. Deploy is a
-human warrant act as in PRD 00159 Phase 1: draft in the scratchpad, `cp` request
-so the source is hashed.
+Premise for every task here: the staged files are tested, the real sudo cannot
+run in an agent session (warden denies `sudo`), and the live
+`trusted_exe_roots` hold `/usr/bin` (agents cannot read the broker config, so
+the approver checks it). Re-check at execution; a failed premise means skip and
+report, never force. Deploy is a human warrant act as in PRD 00163: `cp`
+requests from the staged copies, so each source is hashed.
 
 **Tasks**:
 - [ ] `cp docs/dev/tmp/00166-stage/bin/warrant ~/bin/warrant` and
   `cp docs/dev/tmp/00166-stage/bin/tests/test_warrant.py ~/bin/tests/test_warrant.py`
   via warrant requests the human approves (depends on: Phase 0) - Acceptance:
   `~/bin/warrant list` passes preflight against the real profile and prints the
-  spool or `warrant: nothing pending`; a `diff` of the deployed files against
+  spool or `warrant: spool empty`; a `diff` of the deployed files against
   the staged copies is empty.
 - [ ] Run the host suite
   (depends on: deploy) - Acceptance:
@@ -410,16 +433,17 @@ so the source is hashed.
   `~/bin/warrant request -- sudo -u bob id` and `-- sudo FOO=1 id` are refused
   with the options message and nothing runs;
   `~/bin/warrant request -- sh -c 'echo x > /dev/tty'` executes with a non-zero
-  exit and nothing appears on the approver's terminal; the historical stranded
-  request `bf2aa6d0`, if still in the spool, settles as refused (expired) on
-  `~/bin/warrant approve bf2aa6d0b6903a15de1888ff8bde4c9e` without asking for
-  the PIN. Never re-run the old `mdutil -E /` job to verify the fix (discovery
+  exit and nothing appears on the approver's terminal. The stranded request of
+  discovery 00164 is no longer in the spool (checked 2026-12-24), so no step
+  settles it. Never re-run the old `mdutil -E /` job to verify the fix (discovery
   00164 success criteria; resolved discovery open question 3).
 - [ ] One commit for the two paths, then push (depends on: host suite green) -
   Acceptance:
-  `git --git-dir=~/.buvis --work-tree=~ commit -m "feat(warrant): broker root commands through sudo hardening" -- ':(top)bin/warrant' ':(top)bin/tests/test_warrant.py'`
-  then `git --git-dir=~/.buvis --work-tree=~ show --stat HEAD` lists exactly
-  those two paths; never stage `passphrase.scrypt` or `ledger.jsonl`.
+  `git --git-dir="$HOME/.buvis" --work-tree="$HOME" commit -m "feat(warrant): broker root commands through sudo hardening" -- ':(top)bin/warrant' ':(top)bin/tests/test_warrant.py'`
+  then `git --git-dir="$HOME/.buvis" --work-tree="$HOME" show --stat HEAD` lists
+  exactly those two paths; never stage `passphrase.scrypt` or `ledger.jsonl`.
+  Write `$HOME`, not a tilde: bash does not expand a tilde after `=` in an
+  option (measured 2026-12-24: `fatal: not a git repository: '~/.buvis'`).
 
 **Exit Criteria**: Host suite green, sudo protocol passed, commit pushed.
 
@@ -431,9 +455,10 @@ so the source is hashed.
   stat-pinned and shown, inner `/usr/bin/true` resolved and shown, `sudo -k`
   and both no-prompt probes run before the command, password prompted,
   `executed exit 0` recorded.
-- **Edge case**: unreadable non-agent-writable file argument (a copy of
-  `/bin/echo` at mode 0111 in a trusted root) → Expected: stat-pinned and runs;
-  the same binary swapped for a new inode after review → refused as changed.
+- **Edge case**: unreadable executable (a copy of `/bin/echo` at mode 0111 in
+  a trusted root) → Expected: stat-pinned and runs; the same binary swapped for
+  a new inode after review → refused as changed. An unreadable file argument
+  outside every agent-writable root → Expected: stat-pinned and runs.
 - **Error case**: unreadable agent-writable file argument (chmod 000 under an
   agent-writable root) → Expected: `refused`, ledger line, result file,
   `warrant wait` exits 126 within one poll — never a stranded request.
@@ -445,9 +470,9 @@ so the source is hashed.
   launch when `-k` fails or a no-prompt probe shows the policy needs no
   password; the review shows the real inner program resolved under trusted
   roots and launched by absolute path.
-- **Hidden sudo exemptions**: Settings that override `verifypw` or `listpw`,
-  or a per-command `!authenticate`, can hide a password-free command from both
-  probes. Mitigated by the Phase 1 host qualification; re-run it after any
+- **Hidden sudo exemptions**: Settings that override the verifypw or listpw
+  defaults, or a per-command `!authenticate`, can hide a password-free command
+  from both probes. Mitigated by the Phase 1 host qualification; re-run it after any
   sudoers change.
 - **Root running agent-controlled code**: Mitigated by refusing a sudo request
   whose cwd is agent-writable (`sudo make install` would hand root to the

@@ -34,13 +34,16 @@ The human side shows escaped history and settles expired requests before pruning
 - **Description**: Add warrant log without a tty or PIN.
 - **Inputs**: Protected ledger and --id PREFIX, --since YYYY-MM-DD, repeated --decision NAME, and --last N filters.
 - **Outputs**: Oldest-first matching rows, limited to the newest N matches with default 50.
-- **Behavior**: Display local timestamp, short ID, decision, exit/reason, shell-quoted argv and cwd, plus escaped unknown fields. Apply guard/visible to every field. A malformed ledger line prints INVALID line N and does not abort listing. Reject malformed filters; the date starts at local midnight. Read only the ledger; optional result-body display and reason/agent ledger enrichment are deferred. Premise: no log subcommand exists (`main`, `~/bin/warrant` lines 623-666); recheck before adding it.
+- **Behavior**: Display local timestamp, short ID, decision, exit/reason, shell-quoted argv and cwd, plus escaped unknown fields. Apply guard/visible to every field. A malformed ledger line prints INVALID line N and does not abort listing. Reject malformed filters; the date starts at local midnight. Read only the ledger; optional result-body display and reason/agent ledger enrichment are deferred. Premise: no log subcommand exists in `main` of `~/bin/warrant` (find it by name; line numbers move with each warrant PRD); recheck before adding it.
 
 #### Feature: Settle before pruning
 - **Description**: Maintain spool delivery without rewriting authoritative history.
 - **Inputs**: Current protected TTLs, protected ledger terminal time, direct request/result files and the per-request lock approve takes.
 - **Outputs**: Refused expired requests, retained active/fresh/unknown entries and a pruned-count summary.
-- **Behavior**: One helper, `settle_expired(site, now)`, runs at the start of list and approve. It takes the same nonblocking per-request `flock` that `approve_one` takes and skips busy requests. Validate canonical lowercase 32-hex filename IDs, reject symlinks and revalidate file identity under lock. Expired requests settle using the existing refusal path; a malformed body or mismatched embedded ID never settles another identity. Invalid filenames are reported without new ledger IDs. Never overwrite an existing terminal record. Prune only direct regular results with a terminal ledger settlement older than result_ttl_sec, using that protected time, never mtime. Unknown or corrupt history retains files with diagnostics. Missing spool directories are tolerated. PRD 00181's service poll will call this same pass; list/approve alone never promise autonomous expiry. Premise: `list_requests` neither settles nor prunes (`~/bin/warrant` lines 587-603); recheck before editing.
+- **Behavior**: One helper, `settle_expired(site, now)`, runs at the start of list and approve. It takes the same nonblocking per-request `flock` that `approve_one` takes and skips busy requests. Validate canonical lowercase 32-hex filename IDs, reject symlinks and revalidate file identity under lock. Expired requests settle using the existing refusal path; a malformed body or mismatched embedded ID never settles another identity. Invalid filenames are reported without new ledger IDs. Never overwrite an existing terminal record. Prune only direct regular results with a terminal ledger settlement older than result_ttl_sec, using that protected time, never mtime. Unknown or corrupt history retains files with diagnostics. Missing spool directories are tolerated. PRD 00181's service poll will call this same pass; list/approve alone never promise autonomous expiry. Premise: `list_requests` of `~/bin/warrant` neither settles nor prunes; recheck before editing. Three contract points from the backlog review of 2026-12-24 (code re-read on that date):
+  - `result_ttl_sec` is a new, optional config key, read with the default of 86400 seconds. `REQUIRED_CONFIG` stays unchanged (discovery 00171 says so). The live `config.json` is human-only and does not hold the key, so a required key stops the broker at start after the deploy. One test loads a config without the key.
+  - `settle_expired` asks `decided()` first and settles through `refuse()` directly. It never calls `decide()`: for an ID that the ledger already settled, `decide()` writes a second `refused` row and a new result file, which breaks "never overwrite an existing terminal record".
+  - `decided()` stops on the first ledger line that is not JSON. The settle pass and `log` need a reader that keeps going: a line that cannot be parsed makes history unknown for the pass, files stay, and a diagnostic names the line number.
 
 ### Capability: Qualification and delivery
 Preserve a reviewable implementation and honest operational status.
@@ -60,7 +63,7 @@ docs/dev/tmp/00177-stage/
 └── bin/
     ├── warrant                         # staged copy of ~/bin/warrant
     └── tests/
-        ├── test_warrant.py             # staged copy of ~/bin/tests/test_warrant.py, unchanged regression suite
+        ├── test_warrant.py             # staged copy of ~/bin/tests/test_warrant.py, unchanged regression suite; each other live test_warrant*.py is copied beside it, unchanged
         └── test_warrant_history.py     # new contract tests
 docs/dev/procedures/recover-lost-warrant-output.md
 ```
@@ -105,7 +108,7 @@ No internal dependencies - staged copies of the live files are made first.
 **Goal**: Stage the live broker and its suite without changing them.
 
 **Tasks**:
-- [ ] Copy `~/bin/warrant` and `~/bin/tests/test_warrant.py` into the staged layout above (no deps) - Acceptance: `/opt/homebrew/bin/python3 -m unittest discover -s docs/dev/tmp/00177-stage/bin/tests -t docs/dev/tmp/00177-stage/bin/tests -p 'test_warrant.py'` exits 0 before any edit.
+- [ ] Copy `~/bin/warrant` and every live `~/bin/tests/test_warrant*.py` into the staged layout above (no deps) - Reason for every file: the contract tests of earlier warrant PRDs must run against this staged broker in the sandbox, not for the first time at the host deploy. Acceptance: `/opt/homebrew/bin/python3 -m unittest discover -s docs/dev/tmp/00177-stage/bin/tests -t docs/dev/tmp/00177-stage/bin/tests -p 'test_warrant*.py'` exits 0 before any edit.
 
 **Exit Criteria**: The staged regression suite is green before any edit.
 
@@ -145,5 +148,6 @@ No internal dependencies - staged copies of the live files are made first.
 
 - **Operational limits**: Ledger membership does not authenticate result bytes. Keep the untrusted spool boundary explicit and preserve unrelated terminal and lockout records.
 - **Later automatic claims**: PRD 00181 adds durable automatic-execution claims that outlive the per-request lock. Until it extends this pass to skip claimed requests, no claim exists to protect; after it lands, its tests own that rule.
+- **Second front end**: `~/bin/wicket` (new on 2026-12-23) lists pending requests from the spool itself and runs `warrant approve`. The settle pass then also runs under wicket, and it can settle a request that wicket still lists. That is the intended result; wicket needs no change in this PRD.
 - **Concurrent repository changes**: Re-read live code and current configuration before staging; preserve unrelated work.
 - **Scope drift**: No live spool cleanup or additional discovery scope enters this PRD's acceptance.

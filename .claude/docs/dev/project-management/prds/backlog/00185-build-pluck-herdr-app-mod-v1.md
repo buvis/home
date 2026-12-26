@@ -8,15 +8,15 @@ eligibility: /usr/bin/false
 
 Source: herdr-plugins PRD 00001 and the desktop part of herdr-plugins intake 00002 (its phone half is discovery 00186). herdr-plugins was retired on 2026-11-09; its full history is the git bundle `~/.local/share/archive/herdr-plugins.bundle`, and the code this PRD ports is copied to `~/.claude/docs/dev/project-management/discovery/00185-pluck-reference/`. Also: and the user's decisions of 2026-11-08: JavaScript mod in herdr-app, the Python core retired, mods versioned in buvis, commands plus more kinds, a pi session reporter.
 
-Before launching: `export _AUTOPILOT_WRITE_SCOPE_EXTRA="$HOME/.config/herdr-app:$HOME/.pi/agent/extensions"` (the write-scope fence denies these roots otherwise). The run-agent Seatbelt profile also denies writes under `~/.config/herdr-app` and `~/.pi` to a session whose project root is elsewhere (an `EPERM` was observed 2026-11-08), so launch the build from a session whose project root is `~/.config/herdr-app`, and file the `~/.pi/agent/extensions/pluck-session.ts` write and every buvis `add`/`commit` through `~/bin/warrant request`.
+Write access (re-read 2026-12-24): the run-agent Seatbelt profile denies writes under `~/.config/herdr-app` to a session whose project root is elsewhere (an `EPERM` was observed 2026-11-08), so launch the build from a session whose project root is `~/.config/herdr-app`. The profile has an allow form for `~/.pi` in every session, so `~/.pi/agent/extensions/pluck-session.ts` is written directly (not write-tested: on `EPERM`, file that one write through `~/bin/warrant request`). Every buvis `add`/`commit` goes through `~/bin/warrant request`. The write-scope fence (`_AUTOPILOT_WRITE_SCOPE_EXTRA`) is armed only in an unattended run; this lane does not need the export.
 
-Lane (backlog review 2026-12-10): hand-built in an attended session like PRDs 00165 and 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because the loop runs with project root `~/.claude`, where the Seatbelt profile denies the mod writes. The user starts the build from a session whose project root is `~/.config/herdr-app`. The deploy of `~/.pi/agent/extensions/pluck-session.ts` and the buvis commits are the user's warrant acts: the session files each one with `~/bin/warrant request --no-wait` and reports the request ids, and the user approves them with the PIN. Preserve all required review lenses and the fresh-session build-to-review handoff.
+Lane (backlog review 2026-12-10): hand-built in an attended session like PRDs 00165 and 00174. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because the loop runs with project root `~/.claude`, where the Seatbelt profile denies the mod writes. The user starts the build from a session whose project root is `~/.config/herdr-app`. The buvis commits are the user's warrant acts: the session files each one with `~/bin/warrant request --no-wait` and reports the request ids, and the user approves them with the PIN. herdr-app has its own PRD tree since 2026-11-16; the backlog review of 2026-12-24 did not move this PRD there, so the build session reads and ticks it by its absolute path in `~/.claude`. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
 ## Overview
 
 ### Problem Statement
 
-The user runs coding agents (Claude Code, pi) in the herdr-app desktop window on herdr-core (`hc`). Copying a command, code block, URL, path or whole answer from agent output means dragging over rendered terminal text, which loses boundaries and keeps renderer line breaks. Pluck solved this for the Herdr TUI by reading the agent's own transcript, but herdr-app does not load TUI plugins. The transcript logic is Python (`pluck_transcripts.py`, copied to the 00185 reference folder); herdr-app mods are JavaScript.
+The user runs coding agents (Claude Code, pi) in the herdr-app desktop window on herdr-core (`hc`). Copying a command, code block, URL, path or whole answer from agent output means dragging over rendered terminal text, which loses boundaries and keeps renderer line breaks. The `on-screen` mod already copies a command, path or link that is visible on the screen (`y` in its menu). It does not cover code blocks, whole answers, text that scrolled off, pi answers as exact bytes, or anything that the renderer wrapped. Pluck solved this for the Herdr TUI by reading the agent's own transcript, but herdr-app does not load TUI plugins. The transcript logic is Python (`pluck_transcripts.py`, copied to the 00185 reference folder); herdr-app mods are JavaScript.
 
 ### Target Users
 
@@ -26,7 +26,7 @@ The solo developer on macOS who works in herdr-app with Claude Code and pi termi
 
 - `node ~/.config/herdr-app/mods/pluck/test.mjs` exits 0.
 - `herdr-app check ~/.config/herdr-app/mods/pluck` prints `check passed`.
-- `jq -r '.global["cmd-shift-y"]' ~/.config/herdr-app/keys.json` prints `mod.open:pluck`.
+- `rg -c "pluck" ~/.config/herdr-app/mods/prefix/main.js ~/.config/herdr-app/mods/prefix/mod.json` counts a hit in both files, and `node --test ~/.config/herdr-app/mods/prefix/palette.test.mjs` passes.
 - `git --git-dir=$HOME/.buvis --work-tree=$HOME ls-files ':(top).config/herdr-app/mods/pluck' ':(top).pi/agent/extensions/pluck-session.ts'` lists every source file named in the Repository Structure.
 
 ## Functional Decomposition
@@ -39,7 +39,7 @@ Map the terminal the person was in to exactly one transcript, or ask them to cho
 - **Description**: Record which terminal Pluck was opened from, once, when the mod opens.
 - **Inputs**: `focused()` from the `herdr` module; `spaces()` for the focused space's `machine`.
 - **Outputs**: `{ address, cwd }` of the source terminal.
-- **Behavior**: In `init`, read `focused().terminal`. Null (a mod pane has focus) is the error `Pluck needs a terminal: focus an agent terminal first`. A focused space whose `machine` is non-null is the error `Pluck reads local transcripts only; this terminal runs on <machine>`. Never re-read focus later in the session.
+- **Behavior**: In `init`, read `focused()?.terminal`: `focused()` itself can return null (`herdr.d.ts`). `herdr-app check` runs `init` for real, so when `checking()` from `herdr` is true, `init` does no IO and reports no error; without this the `check passed` gate can fail. Null (a mod pane has focus) is the error `Pluck needs a terminal: focus an agent terminal first`. A focused space whose `machine` is non-null is the error `Pluck reads local transcripts only; this terminal runs on <machine>`. Never re-read focus later in the session.
 
 #### Feature: Resolve native identity
 - **Description**: Turn the terminal's foreground process into a transcript path without guessing.
@@ -64,7 +64,8 @@ Map the terminal the person was in to exactly one transcript, or ask them to cho
 - **Inputs**: pi's `session_start` and `agent_start` events and their `ctx`.
 - **Outputs**: `~/.local/state/pluck/pi/<process.pid>.json` holding `{ "pid", "sessionFile", "sessionId", "cwd", "updatedAt" }`.
 - New symbols: `sessionFile`
-- **Behavior**: Only when `ctx.mode === "tui"`. Read `ctx.sessionManager.getSessionFile()` and `getSessionId()` as `herdr-agent-state.ts` does; write only when the file path is absolute. Write atomically: a temp file in the same folder, then rename. Create the folder with mode `0700`. Never throw into pi: any write error is swallowed after one `console.error` line. That pi's `process.pid` equals hc's foreground pid for a pi terminal is assumed (guess); when it does not hold, the mod finds no record and uses the explicit choice.
+- **Check first (backlog review 2026-12-24)**: the Revive mod (0.14.2, installed) already has a pi extension, `~/.pi/agent/extensions/herdr-revive.ts`, that reports the pi session id and session file to the terminal on `session_start`. Read: `hc get` of a Claude terminal shows the labels `revive.agent` and `revive.session`. Not seen on a live pi terminal, because none ran. Before this feature is built, look at a live pi terminal. If the labels are there and the session file follows from them (pi names its files `<time>_<sessionId>.jsonl`), the design step records one choice: read the labels and drop this extension, or keep this extension and say why two reporters are needed.
+- **Behavior**: Only when `ctx.mode === "tui"`. Read `ctx.sessionManager.getSessionFile()` and `getSessionId()` as `~/.config/herdr-app/mods/revive/lib/extension.js` does (the file `herdr-agent-state.ts`, which this line named before, does not exist); write only when the file path is absolute. Write atomically: a temp file in the same folder, then rename. Create the folder with mode `0700`. Never throw into pi: any write error is swallowed after one `console.error` line. That pi's `process.pid` equals hc's foreground pid for a pi terminal is assumed (guess); when it does not hold, the mod finds no record and uses the explicit choice.
 
 ### Capability: Read and extract
 
@@ -74,13 +75,13 @@ Port the Python reader and extractor, then add more kinds.
 - **Description**: Read the newest assistant text from a Claude or pi transcript.
 - **Inputs**: Transcript path, agent, lookback 20.
 - **Outputs**: Entries `{ text, messageIndex, sourceOrder }`, messageIndex 0 for the newest message.
-- **Behavior**: Exactly the behavior of `read_claude_entries`, `read_pi_entries`, `_read_jsonl` and `_walk_pi_chain` in the 00185 reference folder's `pluck_transcripts.py`: blank lines skipped; an unparseable last line without a trailing newline ignored (a writer mid-append); any other unparseable line is `<path>: malformed record on line <n>`; Claude keeps `type == "assistant"` records whose `isSidechain` is not true and whose content blocks include text, thinking or tool_use; pi follows `parentId` links back from the last record and rejects unknown parents and cycles. Read with `fs/promises` `readFile`, not `readTextFile` (its 1 MiB cap is smaller than real transcripts).
+- **Behavior**: Exactly the behavior of `read_claude_entries`, `read_pi_entries`, `_read_jsonl` and `_walk_pi_chain` in the 00185 reference folder's `pluck_transcripts.py` (link-ok: the four functions are in that file, checked 2026-12-24; the grounding scan does not read discovery folders): blank lines skipped; an unparseable last line without a trailing newline ignored (a writer mid-append); any other unparseable line is `<path>: malformed record on line <n>`; Claude reads `type == "assistant"` records whose `isSidechain` is not true and takes text from `text` blocks only, so a record with only thinking or tool_use blocks gives no entry; content that is not a list, or that holds none of text, thinking and tool_use, is the error `unsupported Claude format`; pi follows `parentId` links back from the last record and rejects unknown parents and cycles. Read with `fs/promises` `readFile`, not `readTextFile` (its 1 MiB cap is smaller than real transcripts).
 
 #### Feature: Extract commands
 - **Description**: The command kind, ported as is.
 - **Inputs**: Entries.
 - **Outputs**: Items `{ kind: "command", raw, display, tier, messageIndex, sourceOrder }`.
-- **Behavior**: Exactly the behavior of `extract_snippets` and `_extract_fence_bodies` in `~/.claude/docs/dev/project-management/discovery/00185-pluck-reference/pluck_transcripts.py` (herdr-plugins commit d8ec3d2 behavior): the fence tag is the first word of the info string, lowercased; bash/sh/zsh/fish fences are one command, prompts stripped only when the first non-blank line is a `$ ` prompt; console and untagged fences yield only their `$ ` lines; standalone `$ ` lines outside fences; an odd number of trailing backslashes continues a command and a `> ` continuation prefix is stripped; tier 0 for bash/sh/zsh/fish fences, 1 when the prose since the previous block matches `\b(run|in another terminal|in a second pane)\b` (case-insensitive), else 2.
+- **Behavior**: Exactly the behavior of `extract_snippets` and `_extract_fence_bodies` in `~/.claude/docs/dev/project-management/discovery/00185-pluck-reference/pluck_transcripts.py` (link-ok: both functions are in that file, checked 2026-12-24; its README names herdr-plugins commit 4362ef4 as the source of the copy): the fence tag is the first word of the info string, lowercased; bash/sh/zsh/fish fences are one command, prompts stripped only when the first non-blank line is a `$ ` prompt; console and untagged fences yield only their `$ ` lines; standalone `$ ` lines outside fences; an odd number of trailing backslashes continues a command and a `> ` continuation prefix is stripped; tier 0 for bash/sh/zsh/fish fences, 1 when the prose since the previous block matches `\b(run|in another terminal|in a second pane)\b` (case-insensitive), else 2.
 
 #### Feature: Extract more kinds
 - **Description**: Code blocks, URLs, paths and whole answers.
@@ -97,8 +98,8 @@ Port the Python reader and extractor, then add more kinds.
 ### Capability: Pick and copy
 
 #### Feature: Open the picker
-- **Description**: A key opens Pluck over the window.
-- **Inputs**: `keys.json` binding `"cmd-shift-y": "mod.open:pluck"` in `global`; `mod.json`.
+- **Description**: Pluck opens over the window from the Ctrl-Q mods popup (Ctrl-Q `m` `y`) and by name from the command palette. It gets no global key: on 2026-11-15 the per-mod keys left `keys.json` (`~/.config/herdr-app/GALLERY.md`), so the `cmd-shift-y` binding that this PRD had is dropped (backlog review 2026-12-24).
+- **Inputs**: One row in `MOD_ITEMS` of `~/.config/herdr-app/mods/prefix/main.js` (key `y`, label `pluck`, action `open("pluck")`), its mirror in the `palette` list of `~/.config/herdr-app/mods/prefix/mod.json`, and this mod's `mod.json`.
 - **Outputs**: A popup overlay.
 - **Behavior**: `mod.json` is `{ "place": "none", "title": "Pluck", "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 720, "height": 0.8 } }`, the shape of the shipped `picker` mod.
 
@@ -106,7 +107,7 @@ Port the Python reader and extractor, then add more kinds.
 - **Description**: Filter, preview and copy one item.
 - **Inputs**: Items, keyboard.
 - **Outputs**: The clipboard holds the item's exact `raw`.
-- **Behavior**: The header names the source terminal and `native` or `heuristic`. A filter input matches `display` case-insensitively. Tab and Shift-Tab cycle the kind tab in the order command, code, url, path, answer; the first tab with items opens first. Up/Down move the selection; the preview shows the selected item. Enter runs the re-check, then `cx.write_to_clipboard(raw)`, then `notify({ title: "Copied <kind>", body: display, level: "success" })`, then closes. Esc closes without copying. Errors show inside the popup until Esc and never touch the clipboard. Empty extraction shows `Nothing to copy in the last 20 answers.`
+- **Behavior**: The header names the source terminal and `native` or `heuristic`. A filter input matches `display` case-insensitively. Tab and Shift-Tab cycle the kind tab in the order command, code, url, path, answer; the first tab with items opens first. Tab and Shift-Tab never reach `on_key_down` (Herdr's focus traversal takes them): bind them with `cx.bind_keys` and handle them with `on_action` in a `key_context`, as `mods/space-switch` and `mods/prefix` do. Up/Down move the selection; the preview shows the selected item. Enter runs the re-check, then `cx.write_to_clipboard(raw)`, then `notify({ title: "Copied <kind>", body: display, level: "success" })`, then closes. Esc closes without copying. Errors show inside the popup until Esc and never touch the clipboard. Empty extraction shows `Nothing to copy in the last 20 answers.`
 
 ### Capability: Version the mod
 
@@ -114,7 +115,7 @@ Port the Python reader and extractor, then add more kinds.
 - **Description**: Pluck's source files get history in the dotfiles repo.
 - **Inputs**: The files in the Repository Structure.
 - **Outputs**: A buvis commit.
-- **Behavior**: Stage only the listed source files by explicit `:(top)` pathspecs, never the generated `gpui-kit.d.ts` or `jsconfig.json` and never other mods. When the buvis index is not writable in the sandbox, file `git --git-dir=$HOME/.buvis --work-tree=$HOME add ...` and `commit` through `~/bin/warrant request --no-wait` and report the request ids.
+- **Behavior**: Stage only the listed source files by explicit `:(top)` pathspecs, never the generated `gpui-kit.d.ts` or `jsconfig.json` and never other mods, except the two `prefix` files that hold the Pluck row. When the buvis index is not writable in the sandbox, file `git --git-dir=$HOME/.buvis --work-tree=$HOME add ...` and `commit` through `~/bin/warrant request --no-wait` and report the request ids.
 
 ## Structural Decomposition
 
@@ -128,7 +129,8 @@ Port the Python reader and extractor, then add more kinds.
 ├── transcripts.js    # Maps to: Read transcripts
 ├── extract.js        # Maps to: Extract commands, Extract more kinds, Render safely
 └── test.mjs          # node self-check for identity.js, transcripts.js, extract.js
-~/.config/herdr-app/keys.json                 # one added binding
+~/.config/herdr-app/mods/prefix/main.js       # one added row in MOD_ITEMS
+~/.config/herdr-app/mods/prefix/mod.json      # its mirror in the palette list
 ~/.pi/agent/extensions/pluck-session.ts      # Maps to: Report pi sessions
 # Read-only reference (behavior to port, not edited):
 ~/.claude/docs/dev/project-management/discovery/00185-pluck-reference/pluck_transcripts.py
@@ -156,7 +158,7 @@ Port the Python reader and extractor, then add more kinds.
 
 ### Module: identity
 - **Maps to capability**: Identify the source transcript
-- **Responsibility**: Map a terminal to a transcript, list heuristic candidates, and re-check. IO is injected (`hcGet`, `readText`, `listDir`, `stat`) so node can test it without the app.
+- **Responsibility**: Map a terminal to a transcript, list heuristic candidates, and re-check. IO is injected (`hcGet`, `readText`, `listDir`, `stat`) so node can test it without the app. The mod's `fs/promises` has no `stat` (`gpui-kit.d.ts`, checked 2026-12-24), so `main.js` supplies `stat` through `exec` (for example `stat -f %m`).
 - **Location**: `~/.config/herdr-app/mods/pluck/identity.js`
 - **Exports**:
   - `resolveNative(terminal, io)` - native identity or `null`
@@ -167,7 +169,7 @@ Port the Python reader and extractor, then add more kinds.
 ### Module: ui
 - **Maps to capability**: Pick and copy
 - **Responsibility**: The overlay: capture, picker states (candidates, items, error), copy.
-- **Location**: `~/.config/herdr-app/mods/pluck/main.js`, `~/.config/herdr-app/mods/pluck/mod.json`, `~/.config/herdr-app/keys.json`
+- **Location**: `~/.config/herdr-app/mods/pluck/main.js`, `~/.config/herdr-app/mods/pluck/mod.json`, `~/.config/herdr-app/mods/prefix/main.js`, `~/.config/herdr-app/mods/prefix/mod.json`
 - **Exports**: default `View` class
 
 ### Module: pi reporter
@@ -207,7 +209,7 @@ No dependencies - built first.
 **Goal**: Terminal-to-transcript resolution.
 
 **Tasks**:
-- [ ] Implement `~/.config/herdr-app/mods/pluck/identity.js` with injected IO; tests in `~/.config/herdr-app/mods/pluck/test.mjs` (depends on: Phase 0) - Acceptance: `node ~/.config/herdr-app/mods/pluck/test.mjs` exits 0 and prints "ok <name>" for "claude native", "claude pid mismatch", "claude duplicate session refused", "pi native", "pi record header mismatch", "missing record is heuristic", "malformed record is error", "heuristic same cwd only", "heuristic skips subagents", "re-check detects change". Every check ends with a nonzero exit when it fails.
+- [ ] Implement `~/.config/herdr-app/mods/pluck/identity.js` with injected IO; tests in `~/.config/herdr-app/mods/pluck/test.mjs` (depends on: Phase 0) - Acceptance: `node ~/.config/herdr-app/mods/pluck/test.mjs` exits 0 and prints "ok <name>" for "claude native", "claude pid mismatch", "claude duplicate session refused", "pi native", "pi record header mismatch", "missing record is heuristic", "malformed record is error", "heuristic same cwd only", "heuristic skips subagents", "re-check detects change", "claude tool in foreground" (the foreground pid is a tool's pid, no record matches, the result is `null` and never another session's transcript). Every check ends with a nonzero exit when it fails.
 
 **Exit Criteria**: Every identity rule above has a passing named check.
 
@@ -216,8 +218,8 @@ No dependencies - built first.
 
 **Tasks**:
 - [ ] Build `~/.config/herdr-app/mods/pluck/main.js` and `~/.config/herdr-app/mods/pluck/mod.json` (depends on: Phase 1) - Acceptance: `herdr-app check ~/.config/herdr-app/mods/pluck` prints `check passed`; `rg -n 'write_to_clipboard' ~/.config/herdr-app/mods/pluck/main.js` finds exactly one call, and `rg -n 'sameIdentity' ~/.config/herdr-app/mods/pluck/main.js` finds the re-check.
-- [ ] Add `"cmd-shift-y": "mod.open:pluck"` to `global` in `~/.config/herdr-app/keys.json` (depends on: previous task). Premise: `cmd-shift-y` is unbound in every section of that file. Re-check at execution with `jq '[.. | objects | keys[]] | index("cmd-shift-y")' ~/.config/herdr-app/keys.json`; on a hit, skip this task and report the existing binding - Acceptance: `jq -r '.global["cmd-shift-y"]' ~/.config/herdr-app/keys.json` prints `mod.open:pluck` and `jq . ~/.config/herdr-app/keys.json` exits 0.
-- [ ] Commit the sources to buvis (depends on: previous tasks) - Acceptance: the Success Metrics `ls-files` command lists `mod.json`, `main.js`, `identity.js`, `transcripts.js`, `extract.js`, `test.mjs` and `pluck-session.ts`, and does not list `gpui-kit.d.ts` or `jsconfig.json`.
+- [ ] Add the Pluck row to `MOD_ITEMS` in `~/.config/herdr-app/mods/prefix/main.js` and its mirror to the `palette` list in `~/.config/herdr-app/mods/prefix/mod.json` (depends on: previous task). Premise: the key `y` is free in `MOD_ITEMS` (taken on 2026-12-24: o O m t b p r u i x w). Re-check at execution; on a hit, take the next free letter and report it - Acceptance: `node --test ~/.config/herdr-app/mods/prefix/palette.test.mjs` passes (it fails when the two lists drift), `jq . ~/.config/herdr-app/mods/prefix/mod.json` exits 0, and `herdr-app check ~/.config/herdr-app/mods/prefix` prints `check passed`.
+- [ ] Commit the sources to buvis (depends on: previous tasks) - Acceptance: the Success Metrics `ls-files` command lists `mod.json`, `main.js`, `identity.js`, `transcripts.js`, `extract.js`, `test.mjs` and `pluck-session.ts` (when that extension was built), and does not list `gpui-kit.d.ts` or `jsconfig.json`; the commit also holds the two changed `prefix` files.
 
 **Exit Criteria**: Every Success Metric holds.
 
@@ -231,7 +233,9 @@ No dependencies - built first.
 
 ## Risks
 
-- **Claude's session file is internal**: `~/.claude/sessions/<pid>.json` is not a documented interface (seen in Claude Code 2.1.318 and 2.1.319). If it disappears or changes shape, resolution returns `null` and Pluck falls back to the explicit choice; it never guesses silently.
+- **Claude's session file is internal**: `~/.claude/sessions/<pid>.json` is not a documented interface (seen in Claude Code 2.1.318 to 2.1.357). If it disappears or changes shape, resolution returns `null` and Pluck falls back to the explicit choice; it never guesses silently.
 - **pi pid match**: If pi's `process.pid` is not hc's foreground pid, pi terminals always use the explicit choice. The reporter record still carries `cwd` for a later fix.
 - **Untrusted text**: Transcript text reaches the screen only through `stripControls`, and the clipboard only through `write_to_clipboard(raw)`; Pluck never runs selected text.
-- **Mod runtime differences**: Modules shared with `node` may import only `fs/promises` and `path`, never `herdr` or `gpui-kit`; `main.js` alone touches the app API.
+- **Mod runtime differences**: Modules shared with `node` may import only `fs/promises` and `path`, never `herdr` or `gpui-kit`; `main.js` alone touches the app API. From the two modules use only `readFile`, `readdir`, `join`, `dirname` and `basename`: the mod's versions have no `stat` and no test for an absolute path (use `startsWith("/")`).
+- **Claude tool in the foreground** (read in `mods/obsidian/agent.js`, not reproduced): while Claude Code runs a tool, hc's foreground process is the tool. Then no session record matches, resolution returns `null`, and Pluck asks for an explicit choice. A tool that starts between opening and Enter gives the "changed session" error. Both fail safe; the Phase 1 check "claude tool in foreground" keeps it so.
+- **Large transcripts**: transcripts of 5 MB exist in `~/.claude/projects`, and the mod engine is about 12 times slower than node for compute and interrupts long synchronous work (`~/.config/herdr-app/AGENTS.local.md`). Only the last 20 assistant messages are needed, so the design may read a tail of the file, as `mods/obsidian/agent.js` does. A tail that does not start at byte 0 drops its first line before the "malformed record" rule applies. Add a node check with a fixture of 5 MB or more.

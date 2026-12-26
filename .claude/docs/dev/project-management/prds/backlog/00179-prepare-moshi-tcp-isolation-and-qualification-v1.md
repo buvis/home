@@ -12,6 +12,12 @@ Authoring decisions: Prepare a narrow TCP-isolation candidate and automated qual
 
 Lane (backlog review 2026-10-19): hand-built in an attended session like PRDs 00163 and 00166. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because the deploy targets sit outside the sandbox write allowlist. Implementation writes staged files under `docs/dev/tmp/00179-stage/`; every path below is relative to `~/.claude` unless it starts with `~/`. Tests load the staged tool, never an installed copy. Build acceptance is headless; the Phase 3 deploy tasks are human warrant acts, as in PRD 00166 Phase 1. Profile installation and phone checks stay outside this PRD: they follow the repeatable procedure it writes. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
+Re-ground (backlog review 2026-12-24, read-only, from the Moshi service log and the launchd folder): the installed Moshi is no longer the version that discovery 00173 measured, and the log shows a new version every few days. The log also shows a loopback peer check that the discovery did not see. More processes than the gateway and the proxy listen now, and not each of them uses a fixed port. Consequences for this PRD, as constraints for its design step:
+- Phase 0 repeats the read-only inventory of the discovery (version, listeners by process, the peer check) and records it. The design uses that record, not the numbers of the discovery.
+- A version change makes an evidence report stale. So the drift check is one cheap read-only command, and each report names the version it was made for.
+- A listener that has no fixed address is "ambiguous or unsupported endpoint evidence": the generator does not call such a candidate complete.
+- The candidate is the base profile plus Moshi deny lines only, after every allow form, with each base form kept in its order (PRDs 00188 and 00187 add deny forms at the end of the profile). Host mode gives `sandbox-exec` the three `-D` values that the launcher gives (`_HOME`, `_PROJECT_DIR`, `_TMPDIR`); the profile does not load without them.
+
 ## Overview
 
 ### Problem Statement
@@ -102,9 +108,9 @@ No internal dependencies - the premise is checked first.
 **Goal**: Confirm the premise before writing anything.
 
 **Tasks**:
-- [ ] Recheck that the live profile `~/.config/seatbelt/ai-agents.sb:32-40` holds the herdr deny and no Moshi rule (no deps) - Acceptance: `rg -n -i "moshi|2454[34]" ~/.config/seatbelt/ai-agents.sb` prints nothing. Any hit means a Moshi rule already exists: skip the duplicate rule and report it.
+- [ ] Recheck that the network section of the live profile `~/.config/seatbelt/ai-agents.sb` holds the herdr deny and no Moshi rule, and repeat the read-only inventory of the re-ground note (no deps) - Acceptance: `rg -n -i "moshi|2454[34]" ~/.config/seatbelt/ai-agents.sb` prints nothing. Any hit means a Moshi rule already exists: skip the duplicate rule and report it. The record holds the installed version, each listener with its process, and the commands that produced them. No request goes to a Moshi port.
 
-**Exit Criteria**: The premise is recorded with the command output.
+**Exit Criteria**: The premise and the inventory are recorded with the command output.
 
 ### Phase 1: Core
 **Goal**: Implement the two functional features with their contract tests.

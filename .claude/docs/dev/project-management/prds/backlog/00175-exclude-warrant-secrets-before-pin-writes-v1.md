@@ -34,7 +34,7 @@ The solo developer and sandboxed agents using the local warrant and Seatbelt wor
 - **Description**: Set and verify the directory exclusion before creating the hash or its temporary file.
 - **Inputs**: The existing Site configuration directory and successful PIN confirmation.
 - **Outputs**: An excluded directory followed by the normal hash write, or a visible degraded-protection warning followed by that write.
-- **Behavior**: In `set_pin`, after creating the directory and before `atomic_write`, run `/usr/bin/tmutil addexclusion DIR` with the directory as one argv element. Read the attribute back with `/usr/bin/xattr -p com.apple.metadata:com_apple_backup_excludeItem DIR`; the host interpreter has no `os.getxattr` on macOS (checked 2026-10-19). Missing command, nonzero exit, missing attribute or read-back failure emits an escaped warning that backup protection is unverified, then retains the existing initialization behavior. Never change PIN length, scrypt settings, current-secret verification or hash serialization. Premise: live `set_pin` has no exclusion call (`~/bin/warrant` lines 298-309); recheck and skip an obsolete duplicate edit if already fixed.
+- **Behavior**: In `set_pin`, after creating the directory and before `atomic_write`, run `/usr/bin/tmutil addexclusion DIR` with the directory as one argv element. Read the attribute back with `/usr/bin/xattr -p com.apple.metadata:com_apple_backup_excludeItem DIR`; the host interpreter has no `os.getxattr` on macOS (checked 2026-10-19). Missing command, nonzero exit, missing attribute or read-back failure emits an escaped warning that backup protection is unverified, then retains the existing initialization behavior. Never change PIN length, scrypt settings, current-secret verification or hash serialization. Call shape (backlog review 2026-12-24): `set_pin(site, read_secret)` stays call-compatible, and the exclusion step is replaceable from a test without a new required parameter (a keyword parameter with a default, or a module function that the test patches). Reason: the unchanged `test_warrant.py` calls `set_pin` with two arguments in every `setUp`. After the edit those calls run the real exclusion against fixture temp folders, so that suite must stay green whether `tmutil` succeeds or not. Premise: live `set_pin` has no exclusion call (find `set_pin` in `~/bin/warrant` by name, because line numbers move with each warrant PRD; true on 2026-12-24); recheck and skip an obsolete duplicate edit if already fixed.
 
 #### Feature: Separate current protection from old copies
 - **Description**: Document the host sequence without claiming an exclusion removes historical backups.
@@ -89,7 +89,7 @@ docs/dev/procedures/rotate-warrant-pin.md
 ### Foundation Layer (Phase 0)
 No internal dependencies - staged copies of the live files are made first.
 - **Implementation**: the staged broker, identical to the live one before any edit.
-- **External prerequisites**: None.
+- **External prerequisites**: None for the behavior. Order: PRDs 00165 and 00166 change the same broker file and come first in the ascending build. Take the stage only after both are deployed. If the live broker changes between Phase 0 and the Phase 3 copy, stage again and run Phases 0 to 2 again, or the copy reverts that change.
 
 ### Core Layer (Phase 1)
 - **Contract tests**: Depends on [Implementation]; the named cases load the staged broker, and the implementation edit lands in the same task. Re-read the actual live code; do not copy stale tuple shapes or line numbers.

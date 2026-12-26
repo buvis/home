@@ -8,7 +8,7 @@ eligibility: /usr/bin/false
 
 Source: [Discovery 00170](../../discovery/00170-hash-file-paths-inside-flag-arguments.md). Created 2026-10-19 after the user requested the missing PRDs.
 
-Authoring decisions: Include dashless KEY=value and agent-writable directory warnings. Land after root-command PRD 00166 so one representation retains its fingerprint and sudo normalization semantics. Pin direct argv candidates only; shell programs, Git pathspec magic and indirect reads remain outside scope.
+Authoring decisions: Include dashless KEY=value and agent-writable directory warnings. Land after root-command PRD 00166 so one representation retains its fingerprint and its sudo plain-form semantics. Pin direct argv candidates only; shell programs, Git pathspec magic and indirect reads remain outside scope.
 
 Lane (backlog review 2026-10-19): hand-built in an attended session like PRDs 00163 and 00166. `eligibility: /usr/bin/false` keeps the unattended drain from picking it, because the deploy target sits outside the sandbox write allowlist. Lands after: PRD 00166, deployed. Implementation edits staged copies under `docs/dev/tmp/00176-stage/`; every path below is relative to `~/.claude` unless it starts with `~/`. Tests load the staged broker, never the installed live copy. Build acceptance is headless; the Phase 3 deploy tasks are human warrant acts, as in PRD 00166 Phase 1. Preserve all required review lenses and the fresh-session build-to-review handoff.
 
@@ -32,9 +32,9 @@ Review and launch inspect the same file candidates, including values glued to fl
 
 #### Feature: One candidate grammar
 - **Description**: Extract the same candidate identities during review and launch.
-- **Inputs**: The normalized command argv and fixed resolved cwd.
+- **Inputs**: The reviewed argv and fixed resolved cwd. For a sudo op of PRD 00166, `argv[1]` is the inner command: a second resolved executable, not a candidate.
 - **Outputs**: Candidate identities containing argv index, form and original substring, with resolved file or directory evidence.
-- **Behavior**: For each eligible argv entry consider the whole token; for --name=value consider text after the first equals; for single-dash tokens longer than two characters consider text after the first two characters; for dashless KEY=value consider text after the first equals. Do not interpret double-dash tokens as short flags. Apply the existing regular-file predicate and filesystem resolution. Preserve all distinct matched forms when one token has multiple matches. Keep the immutable reviewed argv, and reuse the same extractor for launch checks. Honor PRD 00166 command normalization and stat-only fingerprints for unreadable trusted inputs. Premise: whole-token-only `file_args` exists today (`~/bin/warrant` lines 357-367); recheck after the prerequisite and adapt its actual representation.
+- **Behavior**: For each eligible argv entry consider the whole token; for --name=value consider text after the first equals; for single-dash tokens longer than two characters consider text after the first two characters; for dashless KEY=value consider text after the first equals. Do not interpret double-dash tokens as short flags. Apply the existing regular-file predicate and filesystem resolution. Preserve all distinct matched forms when one token has multiple matches. Keep the immutable reviewed argv, and reuse the same extractor for launch checks. Honor the sudo plain form of PRD 00166 and its stat-only fingerprints for unreadable trusted inputs. PRD 00166 defines no "normalization": it keeps `argv[1]` of a sudo op out of `file_args` and out of the `(appeared)` check of `launch`, and this PRD keeps both exclusions. Premise: whole-token-only `file_args` exists today in `~/bin/warrant` (find it by name; line numbers move with each warrant PRD); recheck after the prerequisite and adapt its actual representation.
 
 #### Feature: Display and enforce reviewed candidates
 - **Description**: Extend existing file review and mutation refusal to every candidate.
@@ -60,7 +60,7 @@ docs/dev/tmp/00176-stage/
 └── bin/
     ├── warrant                          # staged copy of ~/bin/warrant after PRD 00166; candidate grammar and module docstring
     └── tests/
-        ├── test_warrant.py              # staged copy of ~/bin/tests/test_warrant.py, unchanged regression suite
+        ├── test_warrant.py              # staged copy of ~/bin/tests/test_warrant.py, unchanged regression suite; each other live test_warrant*.py is copied beside it, unchanged
         └── test_warrant_arguments.py    # new contract tests
 ```
 
@@ -97,7 +97,7 @@ No internal dependencies - staged copies of the live files are made first.
 **Goal**: Stage the live broker after its prerequisite.
 
 **Tasks**:
-- [ ] Copy `~/bin/warrant` and `~/bin/tests/test_warrant.py` into the staged layout above (no deps) - Acceptance: `test -f docs/dev/project-management/prds/done/00166-broker-root-commands-through-warrant-v1.md` exits 0 and `rg -n "def fingerprint" docs/dev/tmp/00176-stage/bin/warrant` prints one line, so PRD 00166 is done and deployed (link-ok: future done path); `/opt/homebrew/bin/python3 -m unittest discover -s docs/dev/tmp/00176-stage/bin/tests -t docs/dev/tmp/00176-stage/bin/tests -p 'test_warrant.py'` exits 0 before any edit.
+- [ ] Copy `~/bin/warrant` and every live `~/bin/tests/test_warrant*.py` into the staged layout above (no deps) - Reason for every file: the contract tests of earlier warrant PRDs must run against this staged broker in the sandbox, not for the first time at the host deploy. Acceptance: `test -f docs/dev/project-management/prds/done/00166-broker-root-commands-through-warrant-v1.md` exits 0 and `rg -n "def fingerprint" docs/dev/tmp/00176-stage/bin/warrant` prints one line, so PRD 00166 is done and deployed (link-ok: future done path); `/opt/homebrew/bin/python3 -m unittest discover -s docs/dev/tmp/00176-stage/bin/tests -t docs/dev/tmp/00176-stage/bin/tests -p 'test_warrant*.py'` exits 0 before any edit.
 
 **Exit Criteria**: The prerequisite is confirmed and the staged regression suite is green before any edit.
 
@@ -113,7 +113,7 @@ No internal dependencies - staged copies of the live files are made first.
 **Goal**: Verify edge cases and document the argv boundary.
 
 **Tasks**:
-- [ ] Add `test_candidate_identity_and_directory_warnings` to `docs/dev/tmp/00176-stage/bin/tests/test_warrant_arguments.py` and update the module docstring of `docs/dev/tmp/00176-stage/bin/warrant` (depends on: Phase 1) - Acceptance: the Phase 1 command with `-k test_candidate_identity_and_directory_warnings` passes. Exercise multiple candidates at one argv index, ordinary literals, a real file named 5, directory warnings and root-command normalization. `/opt/homebrew/bin/python3 docs/dev/tmp/00176-stage/bin/warrant --help` prints the covered argv forms and names `sh -c` strings, Git pathspec magic and indirect reads as uncovered; the `ponytail:` note about whole arguments is gone from `file_args`.
+- [ ] Add `test_candidate_identity_and_directory_warnings` to `docs/dev/tmp/00176-stage/bin/tests/test_warrant_arguments.py` and update the module docstring of `docs/dev/tmp/00176-stage/bin/warrant` (depends on: Phase 1) - Acceptance: the Phase 1 command with `-k test_candidate_identity_and_directory_warnings` passes. Exercise multiple candidates at one argv index, ordinary literals, a real file named 5, directory warnings and a sudo op in the plain form of PRD 00166 (its inner command is not a candidate; its other arguments are). `/opt/homebrew/bin/python3 docs/dev/tmp/00176-stage/bin/warrant --help` prints the covered argv forms and names `sh -c` strings, Git pathspec magic and indirect reads as uncovered; the `ponytail:` note about whole arguments is gone from `file_args`.
 
 **Exit Criteria**: `/opt/homebrew/bin/python3 -m unittest discover -s docs/dev/tmp/00176-stage/bin/tests -t docs/dev/tmp/00176-stage/bin/tests -p 'test_*.py'` passes once against the staged files. The fresh-session review closes before Phase 3.
 
