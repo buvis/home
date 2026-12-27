@@ -511,8 +511,10 @@ not in a tab note, so that every tab, every agent and the phone see it.
   usage limit a step starts again on the next open agent, at the same level
   (`docs/plan-runner.md`, "A usage limit"). The agents are claude, codex, kiro,
   copilot and pi ("you forgot we also have copilot, kiro and pi", 2026-12-27):
-  count all five in a failover design. Pi's hosted models take the usage of
-  GitHub Copilot. OVCAQ PRD 00072 carries that rule:
+  count all five in a failover design. Pi takes local models or OpenRouter,
+  never the usage of GitHub Copilot ("why Pi would take from Copilot usage?
+  Let Pi use either local models or my openrouter sub", 2026-12-27). OVCAQ PRD
+  00072 carries that rule:
   retire this runner only when its PRDs 00071 and 00072 are done. How it works:
   `docs/plan-runner.md`; settings:
   `plan-runner.json`. It changes the rule "never on a timer" above for itself

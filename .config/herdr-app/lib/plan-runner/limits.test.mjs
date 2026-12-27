@@ -81,11 +81,20 @@ test("a notice counts only on the screen of its own agent: a session that quotes
   for (const [agent, mine] of Object.entries(own)) assert.deepEqual(Object.keys(notices).filter((of) => seen(notices[of], agent)), mine, agent);
 });
 
-test("the error that Pi shows for a model of GitHub Copilot is a limit of the account of Copilot", () => {
-  const now = Date.UTC(2026, 11, 27, 8, 0), pi = { agent: "pi", model: "github-copilot/claude-opus-5.5" }, seen = limitOf("────\n\n Error: 429 quota exceeded\n\n If this looks like a pi bug, use /bug\n", now, now, "pi");
-  assert.deepEqual(seen, { line: "Error: 429 quota exceeded", model: false, until: now + HOUR });
-  assert.deepEqual([lockKey(seen, pi), lockKey(seen, { agent: "pi", model: "llamacpp/qwen" }), lockKey(seen, { agent: "copilot", model: "claude-opus-5.6" })], ["copilot", "pi", "copilot"]);
-  assert.equal(lockedUntil({ copilot: { until: 7, why: "quota" } }, pi), 7, "the lock of Copilot holds Pi too");
+test("the error that Pi shows for its provider is a limit when its status is 429 or 402, and the line ends the notice", () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0), pi = (text) => limitOf(text, now, now, "pi");
+  assert.deepEqual(pi("────\n\n Error: 429 quota exceeded   \n\n If this looks like a pi bug, use /bug\n"), { line: "Error: 429 quota exceeded", model: false, until: now + HOUR });
+  assert.equal(pi(" Error: 402 This request requires more credits\n\n > ").line, "Error: 402 This request requires more credits");
+  for (const other of [" Error: 500 Internal Server Error", " Error: 401 No auth credentials found", " Error: connect ECONNREFUSED 127.0.0.1:8001", "   The server said: Error: 429 slow down"]) assert.equal(pi(other), null, other);
+});
+
+// The person, 2026-12-27: Pi takes local models or OpenRouter, not the usage of GitHub Copilot.
+test("a limit of Pi locks the provider of its model only, and a model of GitHub Copilot in Pi shares the lock of Copilot", () => {
+  const limit = { model: false }, key = (model) => lockKey(limit, { agent: "pi", model });
+  assert.deepEqual([key("openrouter/anthropic/claude-opus-5.6"), key("llamacpp/unsloth/Qwen3.6-27B-MTP-GGUF:UD-Q6_K_XL"), key("github-copilot/claude-opus-5.5"), lockKey(limit, { agent: "copilot", model: "claude-opus-5.6" })], ["pi openrouter", "pi llamacpp", "copilot", "copilot"]);
+  const locked = { "pi openrouter": { until: 7, why: "credits" } };
+  assert.deepEqual([lockedUntil(locked, { agent: "pi", model: "openrouter/anthropic/claude-sonnet-5.6" }), lockedUntil(locked, { agent: "pi", model: "llamacpp/qwen" })], [7, 0], "a model of this machine goes on");
+  assert.equal(lockedUntil({ copilot: { until: 7, why: "quota" } }, { agent: "pi", model: "github-copilot/claude-opus-5.5" }), 7, "the lock of Copilot holds its models in Pi too");
 });
 
 // The record of a Copilot session: one event for each line.
@@ -144,7 +153,8 @@ test("the level of a session is the lowest level of the settings that is not wea
   assert.deepEqual(["low", "medium", "high"].map((e) => level("codex", "gpt-6.3-astra", e)), ["light", "standard", "deep"]);
   assert.equal(level("claude", "fable", "low"), "deep", "a model that the settings do not name never goes to a weaker route");
   // Kiro takes no "medium" (tried on this machine, 2026-12-27), so its routes have "high" there: never weaker than the level.
-  assert.deepEqual([level("kiro", "claude-sonnet-5.5", "high"), level("kiro", "claude-opus-5.5", "high"), level("kiro", "claude-opus-5.5", "xhigh"), level("copilot", "claude-opus-5.6", "xhigh"), level("pi", "github-copilot/claude-opus-5.5", "medium")], ["light", "standard", "deep", "deep", "standard"]);
+  assert.deepEqual([level("kiro", "claude-sonnet-5.5", "high"), level("kiro", "claude-opus-5.5", "high"), level("kiro", "claude-opus-5.5", "xhigh"), level("copilot", "claude-opus-5.6", "xhigh"), level("pi", "openrouter/anthropic/claude-opus-5.6", "medium")], ["light", "standard", "deep", "deep", "standard"]);
+  assert.equal(level("pi", "llamacpp/unsloth/Qwen3.6-27B-MTP-GGUF:UD-Q6_K_XL", "medium"), "deep", "a model of this machine is in no level: its step never goes to a weaker route");
 });
 
 test("when more agents are locked, the step goes to the next agent that its level names, in the order of the settings", () => {
@@ -153,9 +163,11 @@ test("when more agents are locked, the step goes to the next agent that its leve
   assert.deepEqual(Object.keys(profiles.deep), ["claude", "codex", "kiro", "copilot", "pi"], "the order that the tests below expect");
   assert.deepEqual(next("claude", "codex"), ["kiro", "claude-opus-5.5", "xhigh"]);
   assert.deepEqual(next("claude", "codex", "kiro"), ["copilot", "claude-opus-5.6", "xhigh"]);
-  assert.deepEqual(routeFor(profiles, lock("claude", "codex", "kiro", "copilot"), how, now, false), { until: now + 2 * HOUR, limit: "claude" }, "Pi takes the usage of Copilot, so it is no route then");
+  assert.deepEqual(next("claude", "codex", "kiro", "copilot"), ["pi", "openrouter/anthropic/claude-opus-5.6", "xhigh"], "Pi has usage of its own (OpenRouter), so a limit of Copilot does not stop it");
+  assert.deepEqual(routeFor(profiles, lock("claude", "codex", "kiro", "copilot", "pi openrouter"), how, now, false), { until: now + 2 * HOUR, limit: "claude" });
+  // A step can still name a model of GitHub Copilot in Pi: that one takes the usage of Copilot.
   const pi = routeFor(profiles, lock("copilot"), { agent: "pi", model: "github-copilot/claude-opus-5.5", effort: "medium" }, now, false);
-  assert.deepEqual([pi.agent, pi.model, pi.effort, pi.limit], ["claude", "opus", "medium", "copilot"]);
+  assert.deepEqual([pi.agent, pi.model, pi.effort, pi.limit], ["pi", "openrouter/anthropic/claude-opus-5.6", "xhigh", "copilot"]);
 });
 
 test("an agent that a level does not name is no route at that level", () => {
@@ -185,7 +197,7 @@ test("a limit of one model moves the step to the model of the same level on the 
 test("a step that only its agent can do waits for the reset, and so does a step whose every route is locked", () => {
   const now = at(2026, 11, 27, 9, 0), how = { kind: "prd", agent: "claude", model: "opus", effort: "medium" };
   assert.deepEqual(routeFor(profiles, { claude: { until: now + 3 * HOUR, why: WEEKLY } }, how, now, true), { until: now + 3 * HOUR, limit: WEEKLY });
-  const all = { claude: { until: now + 3 * HOUR, why: WEEKLY }, codex: { until: now + HOUR, why: CODEX }, kiro: { until: now + 2 * HOUR, why: "Kiro" }, copilot: { until: now + 4 * HOUR, why: "Copilot" } };
+  const all = { claude: { until: now + 3 * HOUR, why: WEEKLY }, codex: { until: now + HOUR, why: CODEX }, kiro: { until: now + 2 * HOUR, why: "Kiro" }, copilot: { until: now + 4 * HOUR, why: "Copilot" }, "pi openrouter": { until: now + 5 * HOUR, why: "Pi" } };
   assert.deepEqual(routeFor(profiles, all, how, now, false), { until: now + HOUR, limit: WEEKLY }, "the first reset ends the wait");
 });
 

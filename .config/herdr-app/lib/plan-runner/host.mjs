@@ -108,6 +108,13 @@ const terminals = (space) => ({
     try { readSync(fd, buffer, 0, size, total - size); } finally { closeSync(fd); }
     return (agent === "claude" ? recordLimit : copilotLimit)(buffer.toString("utf8"), Date.now());
   },
+  // Pi takes each model through a provider. `pi auth check` says whether that provider is ready, and it
+  // prints no credential. Null: it is ready. Else the reason of Pi: "credentials_not_configured" when the
+  // person did not log in (OpenRouter on this machine, 2026-12-27), "invalid_state" for no such provider.
+  async unready(model) {
+    const r = await exec("pi", ["auth", "check", "--model", model, "--json"], { timeout: 30000 });
+    return r.code === 0 ? null : /"reason":"([^"]+)"/.exec(r.stdout)?.[1] ?? `exit code ${r.code}`;
+  },
   // A message to a session. A question on its screen is closed first (Escape), and the answer goes
   // in as text. hc refuses a blocked session, so a permission prompt never gets an answer here.
   async reply(terminal, text, question) {

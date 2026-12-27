@@ -40,7 +40,8 @@ All are optional, in lower case, one for each line, in the details of the step:
   does the PRD. A step that starts with `/autopilot:run-autopilot <file>` is a
   PRD step too.
 - `agent: <claude, codex, copilot, kiro or pi> <model> <low, medium, high or xhigh>`:
-  the agent. A model of Pi has its provider in front: `github-copilot/claude-opus-5.5`.
+  the agent. A model of Pi has its provider in front: `openrouter/anthropic/claude-opus-5.6`,
+  or `llamacpp/<id>` for a model of this machine.
 - `check: <command>`: exit code 0 shows that the step is finished. It follows
   the rules of a wait check, but it can take 10 minutes and it can write
   (a test run does).
@@ -128,16 +129,19 @@ until a reset. Code finds that (`limits.mjs`), and no model is asked:
   the turn ended. Only the notice of the agent itself counts. Codex: "You've hit your usage limit ... try again at 3:05 PM".
   Kiro: "You've reached your monthly usage limit" (also weekly, daily, hourly, or
   with no period), "You've reached your overage limit", and "You're using credits
-  faster than your rate limit allows. Please wait up to 2 hours". Pi: "Error: 429
-  quota exceeded", the error of GitHub Copilot.
+  faster than your rate limit allows. Please wait up to 2 hours". Pi: a line that
+  starts with "Error: 429" or "Error: 402", the error of its provider (too many
+  requests, or no credits left).
 
 Then the runner does this:
 
 1. It locks the agent, or that one model of it, until the reset. A notice with no
    time that code can read locks until the end of the period that it names: a month
    ends at the first of the next one, a week or a day at the next midnight, both
-   UTC. A notice with no period locks for one hour. Pi with a model of GitHub
-   Copilot takes the usage of Copilot, so one lock (`copilot`) holds both.
+   UTC. A notice with no period locks for one hour. A limit of Pi locks the
+   provider of its model only (`pi openrouter`): a model of this machine goes on.
+   A step that names a model of GitHub Copilot in Pi takes the usage of Copilot,
+   so the lock `copilot` holds it too.
 2. It ends the session and opens the step again. This is no failed try. The
    commits and the work tree stay, and the next session is told to go on from
    them.
@@ -152,6 +156,12 @@ Then the runner does this:
      `[model, effort]` of that level. This also moves a step with an `agent:` line.
    - An agent that a level does not name is no route there: a step never goes to
      a weaker model.
+   - Pi takes a model through a provider that the person logs in. Before a session
+     starts in Pi, the runner asks `pi auth check --model <model>`. A model whose
+     provider is not ready is no route: that model of Pi is locked for one hour,
+     with the reason of Pi (`credentials_not_configured`: not logged in), and the
+     step goes to the next route. Log in once with `pi auth login openrouter --api-key`.
+     The lock holds until the hour ends or until you resume the run.
 4. Only Claude can do a PRD step and a step that names a slash command
    (`/autopilot:...`). Such a step waits for the reset of Claude. The wait itself
    uses no call to Dredd and no try. As for each step that is stuck, Dredd says
@@ -220,7 +230,12 @@ from the sandbox of a project it has no way to Herdr.
   level must be equal in strength: at a usage limit a step moves between them, in
   the order of the file. Each level names claude and codex. Copilot, Kiro and Pi are
   routes at the levels that name them. Kiro refuses the effort `medium` for its
-  Claude models (tried 2026-12-27), so its pairs say `high` there.
+  Claude models (tried 2026-12-27), so its pairs say `high` there. The pairs of Pi
+  name models of OpenRouter (the person, 2026-12-27: Pi takes local models or
+  OpenRouter, not the usage of GitHub Copilot). OpenRouter bills each token. A
+  model of this machine is in no level: the `use-qwen` skill measured it as
+  trusted for work in one file, and its server does not always run. A step can
+  name one in its `agent:` line.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and calls to Dredd (`judge_calls`); for one step, tries, replies
@@ -255,18 +270,25 @@ the log actions `limit`, `moved` and `question closed`.
   notices come from the text in their programs. A notice that is not found goes to
   Dredd as before. A report of Codex, Kiro or Pi that quotes its own notice in its
   last 20 lines counts as a limit: the session ends, and the step starts again on
-  the next agent.
+  the next agent. For Pi that is each line that starts with "Error: 429" or
+  "Error: 402", also in the text of a step or in the output of a tool.
 - Kiro has no effort `medium`, so `high` stands for it in the settings. A step that
   names Kiro with `high` thus counts as `standard` (`light` for its Sonnet model),
   and at a limit it goes to `medium` on the next agent. Write `xhigh` for `deep`.
-- The error of Pi names no period, so it locks Copilot and Pi for one hour only. A
-  step that names Pi tries Pi again each hour while each other agent is locked, up
-  to the sessions of one run. A stop of Copilot itself locks both until the first
-  of the next month.
-- Copilot and Pi: GitHub Copilot had no usage left on 2026-12-27. So the stop itself
-  is proven on real sessions (the record of Copilot, the screen of Pi), and a turn
-  that works is not: the model names passed the check of Copilot, their efforts are
-  not tried. The rate-limit notices of Copilot come from the text in its program.
+- The error of Pi names no period, so it locks its provider for one hour only. A
+  step whose only open route is Pi tries Pi again each hour, up to the sessions of
+  one run. Credits that are used up do not come back by themselves.
+- Pi: OpenRouter was not logged in on this machine (2026-12-27), so no turn of Pi
+  with a model of the settings ran yet, and the efforts of those models are not
+  tried. The error line of Pi was seen with a model of GitHub Copilot; "Error:
+  402" comes from the documentation of OpenRouter. A model of this machine needs
+  its llama.cpp server: the runner does not start it. Without it Pi shows
+  "Connection error" (seen 2026-12-27), which is no limit: Dredd judges that
+  session as each session that did not finish.
+- Copilot: GitHub Copilot had no usage left on 2026-12-27. So the stop itself is
+  proven on a real session (its record), and a turn that works is not: the model
+  names passed the check of Copilot, their efforts are not tried. The rate-limit
+  notices of Copilot come from the text in its program.
 - Kiro as a model of Dredd reads the steering files of the person (`~/.kiro/steering`):
   Kiro has no option to leave them out. The runner checks its answer as each answer.
 - A step that names a path such as `/login` or `/health` counts as a step with a

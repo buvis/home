@@ -7,7 +7,7 @@ export const START = {
   codex: (model, effort, words) => ["codex", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "on-request", "-m", model, "-c", `model_reasoning_effort="${effort}"`, words],
   copilot: (model, effort, words, session) => ["copilot", "--allow-all", "--model", model, "--reasoning-effort", effort, "--session-id", session, "-i", words],
   kiro: (model, effort, words) => ["kiro-cli", "chat", "--trust-all-tools", "--model", model, "--effort", effort, words],
-  // Pi names a model with its provider: github-copilot/claude-opus-5.5. It has no entry in programs.json,
+  // Pi names a model with its provider: openrouter/anthropic/claude-opus-5.6. It has no entry in programs.json,
   // and it asks for no permission.
   pi: (model, effort, words) => ["pi", "--model", model, "--thinking", effort, words],
 };

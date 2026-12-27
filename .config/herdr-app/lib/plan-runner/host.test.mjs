@@ -132,6 +132,18 @@ test("an error of hc shows its message, not its JSON", async (t) => {
   await assert.rejects(hosted().host.reply("t1", "go on", false), { message: "hc send: hc-relay: t1 is a kept terminal" });
 });
 
+// The answers of `pi auth check --json` on this machine, 2026-12-27: exit 0 "ready", exit 1 "not_ready", exit 2 "invalid".
+test("Pi says for each model whether its provider is ready, and the reason goes on when it is not", async (t) => {
+  const bin = temp("plan-bin-"), words = join(bin, "words"), path = process.env.PATH;
+  writeFileSync(join(bin, "pi"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${words}'\ncase "$4" in\n  github-copilot/*) echo '{"status":"ready","provider":"github-copilot","authType":"oauth"}';;\n  openrouter/*) echo '{"status":"not_ready","provider":"openrouter","reason":"credentials_not_configured"}'; exit 1;;\n  broken/*) exit 3;;\n  *) echo '{"status":"invalid","provider":"'"$4"'","reason":"invalid_state"}'; exit 2;;\nesac\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = `${bin}:${path}`;
+  const { host } = hosted(), said = [];
+  for (const model of ["github-copilot/claude-opus-5.5", "openrouter/anthropic/claude-opus-5.6", "nosuch/model", "broken/model"]) said.push(await host.unready(model));
+  assert.deepEqual(said, [null, "credentials_not_configured", "invalid_state", "exit code 3"]);
+  assert.deepEqual(readFileSync(words, "utf8").trim().split("\n"), ["auth", "check", "--model", "broken/model", "--json"], "it asks for the state only, never for a credential");
+});
+
 test("a question that needs no answer any more is closed in the inbox, and an answer that came first is not lost", async (t) => {
   const was = process.env.XDG_STATE_HOME, { host } = hosted();
   t.after(() => { if (was === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = was; });

@@ -10,15 +10,17 @@ const LEVELS = ["light", "standard", "deep"], HOUR = 3600000, MONTHS = "janfebma
 // <model>". Kiro, from the text in its program (2.37.1, no stop was seen here): "You've reached your
 // monthly usage limit. Please return next month to continue building.", also weekly, daily, hourly and
 // with no period, "You've reached your overage limit.", and "You're using credits faster than your rate
-// limit allows. Please wait up to 2 hours before trying again." Pi shows the error of its provider:
-// "Error: 429 quota exceeded" for a model of GitHub Copilot (seen on this machine, 2026-12-27). The
-// notices of Kiro and Pi name no model: each is a limit of the account. Copilot: see copilotLimit.
+// limit allows. Please wait up to 2 hours before trying again." Pi shows the error of its provider on a
+// line of its own, with the HTTP status first: " Error: 429 quota exceeded" (seen on this machine for
+// GitHub Copilot, 2026-12-27). 429 is "too many requests", and 402 is "payment required": OpenRouter
+// gives it when no credits are left (from its documentation: no such stop was seen here). The notices
+// of Kiro and Pi name no model: each is a limit of the account. Copilot: see copilotLimit.
 // Each agent has its own notice: a session that quotes the notice of another agent did not stop at it.
 const HIT = String.raw`You['’]ve hit your (?<kind>.{1,40}?) limit(?<model> for [\w.-]+)?`;
 const NOTICES = {
   claude: HIT, codex: HIT,
   kiro: String.raw`You['’]ve reached your (?:(?<period>\w+) )?(?:usage|overage) limit|You['’]re using credits faster than your rate limit allows\. Please wait (?<wait>[\w ]{1,30}?) before trying again`,
-  pi: "Error: 429 quota exceeded",
+  pi: String.raw`^[ \t]*Error: (?:402|429)\b[^\n]*`,
 };
 const WHEN = /(?:resets|try again at|reset on)\s+(?:([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:(\d{4}),?\s+)?(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?: \([\w/+-]+\))?/i;
 // These words name a limit of the account. Every other word names one model.
@@ -47,10 +49,12 @@ function resetOf([, month, day, year, hour, minute = "0", half], now, since) {
 // model, so the other models of the agent still work. `until` can be past: that limit is over. A
 // notice without a time that code can read locks for one hour. `since`: when the session that shows
 // the text started. `agent`: whose notice counts. An agent with no notice on its screen gives null.
+// The screen breaks a long notice into lines, so the text is read as one line. Not for Pi: its notice
+// is one line, and the end of that line ends it.
 export function limitOf(text, now, since = now, agent = "claude") {
-  const flat = String(text).replace(/\s+/g, " "), hit = NOTICES[agent] ? [...flat.matchAll(new RegExp(NOTICES[agent], "gi"))].at(-1) : null;
+  const flat = String(text).replace(/\s+/g, " "), hit = NOTICES[agent] ? [...(agent === "pi" ? String(text) : flat).matchAll(new RegExp(NOTICES[agent], "gim"))].at(-1) : null;
   if (!hit) return null;
-  const [found] = hit, { kind, model, period, wait } = hit.groups ?? {};
+  const found = hit[0].trim(), { kind, model, period, wait } = hit.groups ?? {};
   if (kind === undefined) return { line: found, model: false, until: (wait ? waitOf(wait, now) : periodEnd(period, now)) ?? now + HOUR };
   const rest = flat.slice(hit.index, hit.index + 400), when = WHEN.exec(rest);
   return { line: when ? rest.slice(0, when.index + when[0].length) : found, model: Boolean(model) || !ACCOUNT.test(kind.trim()), until: (when && resetOf(when, now, since)) ?? now + HOUR };
@@ -108,9 +112,15 @@ export function recordLimit(lines, now) {
 // to a weaker route.
 export const levelOf = (profiles, { agent, model, effort }) => LEVELS.find((l) => profiles[l][agent]?.[0] === model && EFFORTS.indexOf(profiles[l][agent][1]) >= EFFORTS.indexOf(effort)) ?? "deep";
 
-// Whose usage a route takes. Pi with a model of GitHub Copilot takes the usage of Copilot: both stopped
-// in the same minute on this machine (2026-12-27). So one lock holds both.
-const account = ({ agent, model }) => (agent === "pi" && String(model).startsWith("github-copilot/") ? "copilot" : agent);
+// Whose usage a route takes. Pi takes a model through a provider, the first part of the name
+// ("openrouter/anthropic/claude-opus-5.6"), and the usage is of that provider: a limit of OpenRouter does
+// not stop a model of this machine. GitHub Copilot as the provider is the account of Copilot itself:
+// both stopped in the same minute on this machine (2026-12-27), so one lock holds both.
+const account = ({ agent, model }) => {
+  if (agent !== "pi") return agent;
+  const provider = String(model).split("/")[0];
+  return provider === "github-copilot" ? "copilot" : `pi ${provider}`;
+};
 // Until when a route is locked: by a limit of its account, or of its model. 0: it is open.
 export const lockedUntil = (locked, way) => Math.max(locked[account(way)]?.until ?? 0, locked[`${way.agent} ${way.model}`]?.until ?? 0);
 // The key of a lock: the account, or one model of the agent.

@@ -7,7 +7,7 @@ import { basename } from "node:path";
 import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf, waitMark } from "./plan.mjs";
 import { ask } from "./judge.mjs";
 import { decideFacts, freeFacts, task } from "./facts.mjs";
-import { bound, clock, lockedUntil, routeFor } from "./limits.mjs";
+import { bound, clock, lockKey, lockedUntil, routeFor } from "./limits.mjs";
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 import { RECORDED, START } from "./agents.mjs";
@@ -363,7 +363,16 @@ export class Runner {
     if (now - s.started_at > limits.hours * 60 * MIN) throw new Halt(`The run is older than ${limits.hours} hours, which is its limit. Resume starts the time again.`);
     // A usage limit locks an agent, or one of its models. The step goes to the open route of the same
     // level, or it waits for the reset: that asks no judge and counts no try.
-    const own = bound(how, `${step.title}\n${step.details}`), way = routeFor(this.config.profiles, s.locked, how, now, own);
+    const own = bound(how, `${step.title}\n${step.details}`), route = () => routeFor(this.config.profiles, s.locked, how, now, own);
+    let way = route();
+    // Pi takes a model through a provider that the person logs in. One that is not ready is no route:
+    // that model of Pi is locked for one hour, as at a limit, and the step goes to the next route. The
+    // lock is of the model, not of the account: the account of a model of GitHub Copilot is Copilot itself.
+    for (let why; way.agent === "pi" && (why = await this.host.unready(way.model)); way = route()) {
+      const limit = { model: true, until: now + 60 * MIN, line: `Pi is not ready for ${way.model}: "pi auth check" says ${why}` };
+      s.locked[lockKey(limit, way)] = { until: limit.until, why: limit.line };
+      this.note(step, "limit", `${way.agent} ${way.model} ${way.effort}: ${limit.line}`);
+    }
     if (way.until) {
       const at = clock(way.until, now);
       Object.assign(rec, { why: `${way.limit}. ${own ? `Only ${how.agent} can do this step, so it waits until ${at}` : `Each agent of its level is at a limit, so it waits until the first reset, at ${at}`}.`, retry_at: way.until });

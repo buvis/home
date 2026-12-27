@@ -30,6 +30,8 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     withdraw: async (id, revision) => { assert.deepEqual([w.asked[id].state, revision], ["pending", 1]); w.asked[id].state = "dismissed"; },
     launch: async (spec) => { w.launched.push(spec); w.session = { alive: true, state: "idle", kind: null, msg: "" }; w.on.launch?.(w); return `t${w.launched.length}`; },
     look: async (t) => ({ address: t, ...w.session }), screen: async () => w.screen, stopped: (agent, cwd, session) => { if (!session) return null; w.read = [agent, cwd, session]; return w.limit; },
+    // `unready`: the providers of Pi that the person did not log in.
+    unready: async (model) => ((w.unready ?? []).includes(model.split("/")[0]) ? "credentials_not_configured" : null),
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
     others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
     report: (state) => { w.report = state; }, entry: (e) => { w.entries.push(e); }, status: (status, line) => { w.shown.push([status, line]); },
@@ -49,7 +51,7 @@ test("a step declares its run, check and agent in lower-case detail lines, and p
   assert.equal(declare("a", "run: prd 00071").prd, "00071");
   assert.equal(declare("/autopilot:run-autopilot 00231-x-v1.md", "").prd, "00231-x-v1.md");
   assert.deepEqual(declare("a", "Check: the PRD is in done/\nRun: the tests\n```\nrun: session\n```"), { kind: null, prd: null, check: null, agent: null, faults: [] });
-  assert.deepEqual(declare("a", "agent: pi github-copilot/claude-opus-5.5 xhigh").agent, { agent: "pi", model: "github-copilot/claude-opus-5.5", effort: "xhigh" }, "a model of Pi has its provider in front");
+  assert.deepEqual(declare("a", "agent: pi openrouter/anthropic/claude-opus-5.6 xhigh").agent, { agent: "pi", model: "openrouter/anthropic/claude-opus-5.6", effort: "xhigh" }, "a model of Pi has its provider in front");
   for (const bad of ["run: loop", "run: session\nrun: session", "agent: gemini pro high", "agent: claude opus", "check:", "run: prd 00071\ncheck: true"]) assert.equal(declare("a", bad).faults.length, 1, bad);
 });
 
@@ -74,7 +76,8 @@ test("the judge falls back to the next model when an answer fails or does not fi
   assert.deepEqual(asked, ["codex", "claude"]);
   // Kiro, Copilot and Pi run models of Anthropic here: the name of the model says who made it, not the agent.
   const kiro = { agent: "kiro", model: "claude-opus-5.5" }, order = async (agent, model) => { const seen = []; await ask("independent", "", { chain: [...chain, kiro], avoid: agent && { agent, model }, call: async (m) => { seen.push(m.agent); throw new Error("no"); } }).catch(() => {}); return seen; };
-  assert.deepEqual([await order("pi", "github-copilot/claude-opus-5.5"), await order("kiro", "claude-sonnet-5.5"), await order("codex", "gpt-6.3-astra"), await order(null)], [["codex", "claude", "kiro"], ["codex", "claude", "kiro"], ["claude", "kiro", "codex"], ["claude", "codex", "kiro"]]);
+  assert.deepEqual(await order("pi", "llamacpp/unsloth/Qwen3.6-27B-MTP-GGUF:UD-Q6_K_XL"), ["claude", "codex", "kiro"], "a model of this machine is of no maker of a judge");
+  assert.deepEqual([await order("pi", "openrouter/anthropic/claude-opus-5.6"), await order("kiro", "claude-sonnet-5.5"), await order("codex", "gpt-6.3-astra"), await order(null)], [["codex", "claude", "kiro"], ["codex", "claude", "kiro"], ["claude", "kiro", "codex"], ["claude", "codex", "kiro"]]);
   // Claude and Codex each run the models of one maker, whatever the name of the model says.
   assert.deepEqual([await order("claude", "default"), await order("codex", "o9"), await order("kiro", "auto")], [["codex", "claude", "kiro"], ["claude", "kiro", "codex"], ["claude", "codex", "kiro"]]);
   await assert.rejects(ask("independent", "", { chain, call: async () => { throw new Error("quota"); } }), /claude: quota; codex: quota/);
@@ -672,17 +675,18 @@ const PRDS = { "00231": { bucket: "backlog", file: "00231-x-v1.md", hard: false 
 const TWO = { judge: CONFIG.judge.slice(0, 2), profiles: Object.fromEntries(Object.entries(CONFIG.profiles).map(([level, named]) => [level, { claude: named.claude, codex: named.codex }])) };
 // The end of the screen of a session that stopped at a limit, with what each program draws under its notice.
 const KIRO = `  Work on step 1\n\n• You've reached your monthly usage limit. Please return next month to continue building. (Request ID: 1f0c)\n\n${"─".repeat(60)}\n Trust All Tools active, confirmations are off · /quit to exit\n${"─".repeat(60)}\nDefault · claude-opus-5.5 · xhigh · ◔ 7%   ~/repo\n\n›  ask a question or describe a task ↵\n   /sessions to resume · /copy to clipboard\n[hc] incomplete: older output may be missing`;
-// Seen on this machine, 2026-12-27, in a terminal of 120 rows: Pi keeps its last lines at the bottom, and
-// the rows between its error and them are empty.
-const PI = `${"─".repeat(60)}\n\n Error: 429 quota exceeded\n\n If this looks like a pi bug, use /bug to send a report to the developers.\n${"\n".repeat(77)}${"─".repeat(60)}\n\n${"─".repeat(60)}\n~/repo\n$0.000 (sub) 4.0%/1.0M (auto)   (github-copilot) claude-opus-5.5 • medium\n[hc] only its screen: it is error; history is not scrolled in this state`;
+// Seen on this machine, 2026-12-27, in a terminal of 120 rows, with a model of GitHub Copilot: Pi keeps its
+// last lines at the bottom, and the rows between its error and them are empty.
+const PI = `${"─".repeat(60)}\n\n Error: 429 quota exceeded\n\n If this looks like a pi bug, use /bug to send a report to the developers.\n${"\n".repeat(77)}${"─".repeat(60)}\n\n${"─".repeat(60)}\n~/repo\n$0.000 4.0%/1.0M (auto)   (openrouter) anthropic/claude-opus-5.6 • medium\n[hc] only its screen: it is error; history is not scrolled in this state`;
 // A step that names its agent, with a check that passes: no judge is asked.
 const agentStep = (agent) => world(`1. [ ] A\n   run: session\n   agent: ${agent}\n   check: make test\n`, { checks: { "make test": true } });
 
 test("each agent starts with its model, its effort and the task as its first message", async () => {
   const started = async (agent) => { const w = agentStep(agent); await w.go(); return w.launched[0].argv; };
-  const kiro = await started("kiro claude-opus-5.5 high"), copilot = await started("copilot claude-opus-5.6 xhigh"), pi = await started("pi github-copilot/claude-opus-5.5 medium");
+  const kiro = await started("kiro claude-opus-5.5 high"), copilot = await started("copilot claude-opus-5.6 xhigh"), pi = await started("pi openrouter/anthropic/claude-opus-5.6 medium");
   assert.deepEqual(kiro.slice(0, -1), ["kiro-cli", "chat", "--trust-all-tools", "--model", "claude-opus-5.5", "--effort", "high"]);
-  assert.deepEqual(pi.slice(0, -1), ["pi", "--model", "github-copilot/claude-opus-5.5", "--thinking", "medium"]);
+  assert.deepEqual(pi.slice(0, -1), ["pi", "--model", "openrouter/anthropic/claude-opus-5.6", "--thinking", "medium"]);
+  assert.equal((await started("pi llamacpp/unsloth/Qwen3.6-27B-MTP-GGUF:UD-Q6_K_XL medium"))[2], "llamacpp/unsloth/Qwen3.6-27B-MTP-GGUF:UD-Q6_K_XL", "a model of this machine, with its quant after the colon");
   assert.deepEqual([...copilot.slice(0, 7), copilot[8]], ["copilot", "--allow-all", "--model", "claude-opus-5.6", "--reasoning-effort", "xhigh", "--session-id", "-i"]);
   assert.match(copilot[7], /^[0-9a-f-]{36}$/, "Copilot writes its record under an id of the runner");
   for (const argv of [kiro, copilot, pi]) assert.match(argv.at(-1), /^Work on step 1 of the worktree plan /);
@@ -716,11 +720,37 @@ test("a Copilot session that its record shows at a limit gives its step to the n
   assert.deepEqual(w.read.slice(0, 2), ["claude", "/repo/bim"], "the record of each session is read under its own agent");
 });
 
-test("a Pi session that stops at the quota of GitHub Copilot locks Copilot, so the step does not go there", async () => {
-  const w = agentStep("pi github-copilot/claude-opus-5.5 medium");
+test("a Pi session that stops at a limit of its provider locks that provider, and the step goes to Claude at the same level", async () => {
+  const w = agentStep("pi openrouter/anthropic/claude-opus-5.6 medium");
   w.on.launch = (w) => { w.screen = w.launched.length === 1 ? PI : "screen"; };
   const s = await w.go();
-  assert.deepEqual([w.launched[0].argv[0], claude(w, 1), Object.keys(s.locked)], ["pi", "claude --model opus --effort medium", ["copilot"]]);
+  assert.deepEqual([w.launched[0].argv[0], claude(w, 1), Object.keys(s.locked)], ["pi", "claude --model opus --effort medium", ["pi openrouter"]]);
+});
+
+// OpenRouter was not logged in on this machine (2026-12-27): a session there cannot work, and it would count as a failed try.
+test("a provider of Pi that the person did not log in is no route: no session starts there, and the step goes to the next agent", async () => {
+  const w = agentStep("pi openrouter/anthropic/claude-opus-5.6 medium");
+  w.unready = ["openrouter"];
+  const s = await w.go();
+  const lock = s.locked["pi openrouter/anthropic/claude-opus-5.6"];
+  assert.deepEqual([w.launched.length, claude(w), lock.until - 1e12, Object.values(s.steps)[0].tries], [1, "claude --model opus --effort medium", HOUR, 0]);
+  assert.equal(lock.why, 'Pi is not ready for openrouter/anthropic/claude-opus-5.6: "pi auth check" says credentials_not_configured');
+  // Each other agent is at a limit too: the step waits, and it starts in Pi when the person logged in.
+  const all = agentStep("pi openrouter/anthropic/claude-opus-5.6 medium");
+  all.unready = ["openrouter"];
+  Object.assign(all.r.state.locked, Object.fromEntries(["claude", "codex", "kiro", "copilot"].map((agent) => [agent, { until: 1e12 + 3 * HOUR, why: agent }])));
+  assert.deepEqual([(await all.go((w, s) => s.status === "waiting")).status, all.launched.length], ["waiting", 0]);
+  all.unready = [];
+  await all.go((w) => w.launched.length === 1);
+  assert.deepEqual([all.launched[0].argv[0], all.clock - 1e12 >= HOUR], ["pi", true], "the lock of one hour is over");
+});
+
+test("a model of GitHub Copilot that Pi cannot use locks that model of Pi only: Copilot itself stays a route", async () => {
+  const w = agentStep("pi github-copilot/claude-opus-5.5 xhigh");
+  w.unready = ["github-copilot"];
+  const s = await w.go();
+  assert.deepEqual(Object.keys(s.locked), ["pi github-copilot/claude-opus-5.5"], "the login of Copilot is another one");
+  assert.deepEqual(w.launched[0].argv.slice(0, 5), ["pi", "--model", "openrouter/anthropic/claude-opus-5.6", "--thinking", "xhigh"], "the model that the settings give Pi at that level");
 });
 
 test("a usage limit is no failed try: the step starts again on the other agent, never below its level", async () => {

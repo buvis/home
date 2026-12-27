@@ -60,7 +60,7 @@ export function declare(title, details) {
   if (check !== null && (!check || P.unfit(check))) faults.push(`has a "check:" line that cannot run: it ${check ? P.unfit(check) : "is empty"}`);
   if (agent !== undefined) {
     const [name, model, effort, ...rest] = agent.split(/\s+/);
-    // A model of Pi has its provider in front: github-copilot/claude-opus-5.5.
+    // A model of Pi has its provider in front: openrouter/anthropic/claude-opus-5.6, llamacpp/<id>:<quant>.
     if (AGENTS.includes(name) && /^[\w.[\]/:-]+$/.test(model ?? "") && EFFORTS.includes(effort) && !rest.length) out.agent = { agent: name, model, effort };
     else faults.push(`has an unknown "agent:" value: write "agent: claude opus high" (one of ${AGENTS.join(", ")}; a model; one of ${EFFORTS.join(", ")})`);
   }
