@@ -220,6 +220,7 @@ export class Runner {
   async askPerson(step, rec, question, why, judge = null) {
     rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why) };
     this.note(step, "asked you", question, judge);
+    this.host.print("Answer it with the Answer button in the Plan panel, or with Decisions in the sidebar. Text that you type here goes nowhere.");
     return this.stuck(step, `Your answer is needed (Decisions): ${short(why)}`, { person: true, until: this.host.now() + 10000 });
   }
 

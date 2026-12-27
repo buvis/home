@@ -263,7 +263,7 @@ export default class Notes extends View {
     this.jobs++;
     cx.notify();
     cx.spawn(async (cx) => {
-      try { await work(); }
+      try { await work(cx); } // the task's own cx: the one of the click is dead by now
       catch (e) { notify({ title: `${label}: failed`, body: reason(e), level: "error", ...(terminal && { action: { name: "pane.focus", args: { terminal } } }) }); }
       if (!--this.jobs) this.busy = null;
       if (place(this.at) === place(at)) await this.load(cx);

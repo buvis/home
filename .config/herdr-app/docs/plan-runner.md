@@ -69,7 +69,8 @@ starts the next session. It never starts an autopilot loop.
 ## What always goes to the person
 
 - An irreversible action, and a change of direction (gate 1 of `AGENTS.md`).
-  The question comes to **Decisions** in the sidebar. The answer goes to the
+  The question comes to **Decisions** in the sidebar, and **Answer** in the
+  Plan panel opens it. The answer goes to the
   session, or to the judge when no session runs.
 - A step that is new, or whose text, run, check or agent line changed after the
   start. It is held until **Accept**. An agent can add steps, so this is the

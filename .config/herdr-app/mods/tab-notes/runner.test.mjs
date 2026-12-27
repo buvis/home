@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
-let clicks, said, used, files, ran, commands, visible, answer;
+let clicks, said, used, files, ran, commands, visible, answer, meanwhile;
 // As in the app: an element takes no builder after it got a parent.
 const owned = new WeakSet();
 const own = (e) => { if (e === null || typeof e !== "function") return; assert.ok(!owned.has(e), "an element was added to a parent twice"); owned.add(e); };
@@ -30,7 +30,8 @@ const el = () => {
 globalThis.__herdr = {
   home: () => "/home", appHome: () => "/app", window: () => ({ visible }), spaces: () => [{ id: "s1" }, { id: "s2", active: true }],
   readTextFile: async (path) => { if (path in files) return files[path]; throw new Error("no such file"); },
-  exec: async (...a) => { ran.push(a); return answer; }, run: (...a) => { commands.push(a); },
+  openOverlay: (o) => { commands.push(["openOverlay", o.mod, o.props]); },
+  exec: async (...a) => { ran.push(a); meanwhile?.(); return answer; }, run: (...a) => { commands.push(a); },
 };
 const hooks = installHost({ kit: { div: el, v_flex: el, h_flex: el } });
 const { PlanRunner, stateFile } = await import("./runner.js");
@@ -40,20 +41,22 @@ const PLAN = { root: "/repo", file: "/repo/next.md", on: null }, T = new Proxy({
 const state = (more = {}) => ({ version: 1, root: "/repo", terminal: "t9", status: "running", line: "Step 2, claude: works", paused: null, beat: Date.now(), held: [], active: null,
   log: [{ at: Date.now(), step: "1", action: "done", why: "Its check passed", judge: null }, { at: Date.now(), step: "2", action: "started", why: "small work", judge: "claude opus" }], ...more });
 const ACTIVE = { terminal: "t5", label: "2", agent: "claude", model: "sonnet", effort: "low", why: "small work" };
-beforeEach(() => { files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
+beforeEach(() => { meanwhile = null; files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
 
 // The bar for a state file. `look` draws it; `click` clicks in what was drawn last.
 async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   if (saved) files[stateFile("/repo")] = JSON.stringify(saved);
   const r = new PlanRunner(), drawn = { count: 0 }, jobs = [], failed = [];
   const cx = { notify() { drawn.count++; }, spawn: (work) => { jobs.push(work(cx)); } };
-  const act = (_label, cx, work) => { jobs.push(work().catch((e) => { failed.push(e.message); })); };
+  // As in the app: the context of a click is dead once the click is over, and the task has its own.
+  const act = (_label, _cx, work) => { jobs.push(work(cx).catch((e) => { failed.push(e.message); })); };
+  const clicked = () => { let over = false; queueMicrotask(() => { over = true; }); const live = (f) => (...a) => { if (over) throw new Error("cx is no longer valid"); return f(...a); }; return { notify: live(cx.notify), spawn: live(cx.spawn) }; };
   const ui = { chip: (label) => { said.push(label); return el(); }, ring: el, button: (id, label, _c, _tip, run) => { said.push(label); return el().id(id).on_click((_e, cx) => run(cx)); } };
   ui.tool = (id, icon, _c, tip, run) => { assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
   const look = () => { clicks = new Map(); said = []; const o = { plan, open, free, ui, act }; r.controls(T, o); drawn.bar = r.bar(T, o) !== null; return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
   await r.read(plan, cx);
-  return { r, cx, look, drawn, failed, settle, click: async (id) => { clicks.get(`notes-runner-${id}`)(null, cx); await settle(); } };
+  return { r, cx, look, drawn, failed, settle, click: async (id) => { clicks.get(`notes-runner-${id}`)(null, clicked()); await settle(); } };
 }
 const orders = () => ran.map(([cmd, args, options]) => [cmd, ...args, options.cwd]);
 
@@ -62,6 +65,15 @@ test("a plan with open steps and no run offers a run, in the shown space", async
   assert.deepEqual(b.look(), ["start"]);
   await b.click("start");
   assert.deepEqual(orders(), [["node", "/app/bin/plan-run.mjs", "start", "--space", "s2", "/repo"]]);
+});
+
+test("a start that works is not reported as failed, although the click is long over", async () => {
+  const b = await bar(null);
+  b.look();
+  meanwhile = () => { files[stateFile("/repo")] = JSON.stringify(state()); };
+  await b.click("start");
+  assert.deepEqual(b.failed, []);
+  assert.ok(b.look().includes("pause"), "the new run shows at once");
 });
 
 test("no row below the header while there is nothing to say: only its icons are in the header", async () => {
@@ -98,6 +110,20 @@ test("steps on hold wait for a click that accepts them", async () => {
   assert.ok(said.includes("Accept 2 new steps") && said.includes("Needs you"));
   await b.click("accept");
   assert.equal(orders()[0][2], "accept");
+});
+
+test("a question of the runner has a button that opens it, also while its line speaks of something else", async () => {
+  const steps = { a: { title: "Ship it", question: { id: "q1", why: "w" } }, b: { title: "Done", question: null } };
+  const b = await bar(state({ status: "person", steps }));
+  assert.ok(b.look().includes("answer"));
+  assert.ok(said.includes("Answer"));
+  await b.click("answer");
+  assert.deepEqual(commands, [["openOverlay", "my-agents", { decisions: true, request: "q1" }]]);
+  files = {};
+  const two = await bar(state({ steps: { ...steps, b: { title: "Second", question: { id: "q2" } } } }));
+  two.look();
+  assert.ok(said.includes("Answer 2 questions"));
+  assert.ok(!(await bar(state({ steps: { b: steps.b } }))).look().includes("answer"));
 });
 
 test("a paused run goes on with Resume, and says that its session still works", async () => {

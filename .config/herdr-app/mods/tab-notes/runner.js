@@ -4,7 +4,7 @@
 // sends it orders. How it works: docs/plan-runner.md.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, run, spaces, window } from "herdr";
+import { exec, home, appHome, openOverlay, readTextFile, run, spaces, window } from "herdr";
 
 const LIVE = ["running", "waiting", "person", "paused"], STALE = 90000, SHOWN = 10;
 const PLAY = "mods/tab-notes/play.svg", PAUSE = "mods/tab-notes/pause.svg", STOP = "mods/workspace-chrome/square.svg", LOG = "mods/tab-notes/history.svg";
@@ -52,11 +52,11 @@ export class PlanRunner {
 
   // The icons for the header: run, or pause (resume) and stop, and the decisions. `ui`: the chip,
   // the ring and the buttons of the panel (`tool`: an icon). `open`: the plan has open steps. `free`:
-  // no action of the panel runs. `act(label, cx, work)` runs one under the ring and reports its failure.
+  // no action of the panel runs. `act(label, cx, work)` runs work(cx) under the ring and reports its failure.
   controls(t, { plan, open, free, ui, act }) {
     const { s, live } = this.shown(plan), out = [];
     if (!plan || plan.on || (!open && !live)) return out;
-    const press = (id, icon, c, tip, command, busy) => out.push(ui.tool(id, icon, c, tip, (cx) => act(busy, cx, () => this.order(plan, command, cx))));
+    const press = (id, icon, c, tip, command, busy) => out.push(ui.tool(id, icon, c, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))));
     if (free && !live) press("notes-runner-start", PLAY, t.accent, "Run plan: work through the open steps: one agent session for each step, in tabs of this space. The start accepts the plan as it is now.", "start", "Starting the runner");
     if (free && live) {
       if (s.paused) press("notes-runner-resume", PLAY, t.accent, "Resume: go on, with new limits", "resume", "Resuming");
@@ -73,7 +73,7 @@ export class PlanRunner {
     const { s, live } = this.shown(plan), died = Boolean(s) && !live && LIVE.includes(s.status);
     if (!plan || plan.on || !s || (!open && !live) || !(live || died || this.open)) return null;
     // An element takes no child after it got a parent, so the parts are collected first.
-    const parts = live ? this.running(s, t, free, ui, (id, label, c, tip, command, busy) => ui.button(id, label, c, tip, (cx) => act(busy, cx, () => this.order(plan, command, cx))))
+    const parts = live ? this.running(s, t, free, ui, (id, label, c, tip, command, busy) => ui.button(id, label, c, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))))
       : [div().text_color(died ? t.blocked : t.dim).child(died ? "The last run ended without a word" : `Last run: ${s.line}`)];
     if (this.open && s.log.length) parts.push(this.history(s, t));
     return v_flex().flex_none().gap(4).px(14).py(6).text_size(11).border_b(1).border_color(t.border).children(parts);
@@ -84,6 +84,10 @@ export class PlanRunner {
     const calm = s.status === "running" || s.status === "waiting", row = [ui.chip(s.paused && s.active ? "Paused after this step" : WORDS[s.status], calm ? t.working : t.blocked)];
     if (s.status === "running") row.push(ui.ring(t));
     if (s.active?.terminal) row.push(ui.button("notes-runner-session", `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, t.accent, `Go to its tab. ${s.active.why}`, () => run("pane.focus", { terminal: s.active.terminal })));
+    // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
+    const asked = Object.values(s.steps ?? {}).filter((r) => r.question);
+    if (asked.length) row.push(ui.button("notes-runner-answer", asked.length === 1 ? "Answer" : `Answer ${asked.length} questions`, t.blocked, `Read and answer:\n${asked.map((r) => r.title).join("\n")}`,
+      () => openOverlay({ mod: "my-agents", kind: "dialog", width: 660, height: 480, props: { decisions: true, request: asked[0].question.id } })));
     if (free && s.held.length) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, t.blocked, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
     return [h_flex().flex_wrap().gap(6).items_center().children(row), div().id("notes-runner-line").text_color(calm ? t.muted : t.blocked).child(s.line)];
   }

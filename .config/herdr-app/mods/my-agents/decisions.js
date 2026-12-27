@@ -80,7 +80,9 @@ export class DecisionDialog {
     });
     if (checking) return;
     this.inbox.start(cx, (current) => {
-      if (!current.some(({ id }) => id === this.selected)) this.select(current[0]?.id);
+      // `request`: the question that the opener wants answered, when it still waits.
+      const has = (id) => current.some((r) => r.id === id);
+      if (!has(this.selected)) this.select(has(props()?.request) ? props().request : current[0]?.id);
     });
   }
 
