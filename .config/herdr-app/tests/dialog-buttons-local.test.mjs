@@ -73,6 +73,22 @@ test("harpoon_offers_a_button_for_every_key_action", () => {
   assert.match(norm(tree), /Add focused Remove Move up Move down Close Open/);
 });
 
+test("harpoon_fills_only_open_so_close_does_not_look_like_it", () => {
+  props = {};
+  const plain = host.theme;
+  host.theme = () => new Proxy({}, { get: (_t, name) => String(name) });
+  try {
+    const view = new Harpoon();
+    Object.assign(view, { sel: 0, flash: null, handle: {} });
+    const tree = expand(view.render(makeCx()));
+    const fill = (id) => walk(tree).find((n) => n.calls.some(([c, a]) => c === "id" && a[0] === id)).calls.find(([c]) => c === "bg")[1][0];
+    assert.deepEqual(["hp-add", "hp-remove", "hp-up", "hp-down", "hp-close", "hp-open"].map(fill),
+      ["raised", "raised", "raised", "raised", "raised", "solid"]);
+  } finally {
+    host.theme = plain;
+  }
+});
+
 test("a_dialog_that_cannot_act_offers_only_close", () => {
   const { calls, tree, click } = dialog("remove", { name: "repo", top: "/code/repo", linked: false });
   click("wt-cancel");

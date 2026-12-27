@@ -151,8 +151,10 @@ export default class Harpoon extends View {
 
   // Each button does what its key does, so both go through key().
   buttons(t) {
-    const button = (id, label, key, shift = false) => h_flex().id(id).h(28).px(10).items_center().rounded(6)
-      .border_1().border_color(t.input).bg(t.raised).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+    // `main`: the one filled button, so Open does not look like Close.
+    const button = (id, label, key, shift = false, main = false) => h_flex().id(id).h(28).px(10).items_center().rounded(6)
+      .border_1().border_color(main ? t.solid : t.input).bg(main ? t.solid : t.raised).text_color(main ? t.solid_foreground : t.foreground)
+      .cursor_pointer().hover((s) => s.opacity(0.88))
       .on_click((_e, cx) => this.key({ key, modifiers: { shift } }, cx)).child(label);
     return h_flex().flex_none().gap(8).items_center()
       .child(button("hp-add", "Add focused", "a"))
@@ -161,7 +163,7 @@ export default class Harpoon extends View {
       .child(button("hp-down", "Move down", "j", true))
       .child(div().flex_1())
       .child(button("hp-close", "Close", "q"))
-      .child(button("hp-open", "Open", "enter"));
+      .child(button("hp-open", "Open", "enter", false, true));
   }
 
   render(_cx) {
