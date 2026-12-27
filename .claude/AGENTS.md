@@ -95,8 +95,8 @@ The user comes back after hours of agent work and does not remember the details.
 
 The user runs a hand-off top to bottom and does not read ahead. Write it so that order is safe.
 
-- One numbered list, steps in execution order, commands inline. A precondition is its own step placed before the step that needs it. A warning that applies to a step comes before that step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
-- Write hand-offs in Simplified Technical English (ASD-STE100): one instruction per sentence, imperative mood, present tense, at most 20 words, one word for one meaning, no idioms, no synonyms for the same thing. State the expected result of a step when the user needs it to continue.
+- One numbered list, steps in execution order, commands inline. Give a terminal command, not browser steps, when one can do it. A precondition is its own step before the step that needs it. A warning comes before its step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
+- Write hand-offs in Simplified Technical English (ASD-STE100): one instruction per sentence, imperative mood, present tense, at most 20 words, one word for one meaning, no idioms. State the expected result of a step when the user needs it to continue.
 
 ## Communicating and deciding
 
