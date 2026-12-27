@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { byTitle, changedSteps, declare, faultsOf, snapshot, stepsOf } from "./plan.mjs";
 import { SCHEMAS, ask, fits } from "./judge.mjs";
-import { Runner, foresee } from "./engine.mjs";
+import { Runner } from "./engine.mjs";
 
 const CONFIG = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
 const RUN = { action: "run", kind: "session", prd: null, repo: null, profile: "standard", agent: "claude", note: null, minutes: null, question: null, irreversible: false, direction_change: false, why: "ready" };
@@ -304,11 +304,4 @@ test("a plan with a format fault or a wrong declaration starts nothing", async (
   const w = world("1. [ ] A\n   run: loop\n");
   assert.equal((await w.go(undefined, 5)).status, "person");
   assert.equal(w.judged.length, 0);
-});
-
-test("a dry run says what it would do with each open step, and starts and writes nothing", async () => {
-  const text = "1. [x] A\n2. [ ] B\n3. [ ] C\n   run: prd 00231\n", w = world(text, { answers: [{ ...RUN, repo: "gems" }], prds: { "00231": { bucket: "backlog", file: "00231-x.md" } } }), out = [];
-  await foresee(w.r, (line) => out.push(line));
-  assert.match(out.join("\n"), /2 B\n {3}session with claude opus medium in gems\n {3}why: ready \(claude opus\)\n3 C\n {3}autopilot for 00231-x\.md \(backlog\)/);
-  assert.deepEqual([w.text, w.launched.length, actions(w)], [text, 0, []]);
 });

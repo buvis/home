@@ -5,24 +5,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { P, exec, hash } from "../lib/plan-runner/plan.mjs";
-import { Runner, foresee } from "../lib/plan-runner/engine.mjs";
+import { Runner } from "../lib/plan-runner/engine.mjs";
 import { openHost } from "../lib/plan-runner/host.mjs";
 import { live, openStore } from "../lib/plan-runner/store.mjs";
 import { route } from "./sandbox.mjs";
 
 const USAGE = `plan-run start [--space ID]  start the runner for this checkout, in a terminal of its own
-plan-run dry-run [--space ID] open a tab that says what a run would do with each open step
 plan-run status [--json]     what the runner does now, and its last decisions
 plan-run pause | resume      start no new session | go on, with new limits
 plan-run accept              accept the steps that are new or changed since the run started
 plan-run stop                end the runner; the session of the current step runs on
 plan-run stop-session        end the runner and that session
-plan-run run                 the runner itself (in the agent sandbox only; "start" runs it)
-plan-run foresee             the dry run itself (as "run")`;
+plan-run run                 the runner itself (in the agent sandbox only; "start" runs it)`;
 const fail = (msg) => { console.error(msg); process.exit(1); };
 const [cmd, ...options] = process.argv.slice(2);
 const ORDERS = ["pause", "resume", "accept", "stop", "stop-session"];
-if (!["start", "dry-run", "status", "run", "foresee", ...ORDERS].includes(cmd)) fail(USAGE);
+if (!["start", "status", "run", ...ORDERS].includes(cmd)) fail(USAGE);
 const spaceAt = options.indexOf("--space");
 let space = spaceAt < 0 ? null : options[spaceAt + 1] ?? fail(USAGE);
 
@@ -46,24 +44,22 @@ function settings() {
   return config;
 }
 
-async function open(command) {
+async function start() {
   settings();
   const state = store.read();
-  if (command === "run" && live(state)) fail(`plan-run: a runner works here already (${state.terminal ?? `process ${state.pid}`})`);
+  if (live(state)) fail(`plan-run: a runner works here already (${state.terminal ?? `process ${state.pid}`})`);
   // The space of the terminal that asks, when it names none: the tabs of the sessions go there.
   if (!space && process.env.HC_TERMINAL_ID) {
     const r = await exec("hc", ["get", process.env.HC_TERMINAL_ID, "--json"]);
     if (r.code === 0) space = JSON.parse(r.stdout).labels?.["herdr.space"] ?? null;
   }
-  const id = hash(`${plan.root} ${Date.now()}`).slice(0, 10), tab = `tbplan-run-${id}`, title = command === "run" ? "plan-runner" : "plan-dry-run";
-  // The terminal of a run ends with the run. The one of a dry run stays open, for its text.
-  const script = command === "run" ? 'exec "$@"' : '"$@"; exec bash -l';
+  const id = hash(`${plan.root} ${Date.now()}`).slice(0, 10), tab = `tbplan-run-${id}`;
   const r = await exec("hc", ["run", "--json", "--bg", "--no-parent", "--no-notify", "--cwd", plan.root, ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : []),
-    "--", "/opt/homebrew/bin/bash", "-lc", script, "bash", join(homedir(), "bin/run-agent"), "node", join(import.meta.dirname, "plan-run.mjs"), command, ...(space ? ["--space", space] : [])]);
+    "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", join(homedir(), "bin/run-agent"), "node", join(import.meta.dirname, "plan-run.mjs"), "run", ...(space ? ["--space", space] : [])]);
   if (r.code !== 0) fail(`plan-run: the terminal did not start: ${r.stderr.trim()}`);
   const { address } = JSON.parse(r.stdout);
   if (space) for (let i = 0; i < 4; i++) {
-    if ((await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", title], { timeout: 10000 }).catch(() => ({ code: 1 }))).code === 0) break;
+    if ((await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", "plan-runner"], { timeout: 10000 }).catch(() => ({ code: 1 }))).code === 0) break;
     await new Promise((done) => setTimeout(done, 500));
   }
   console.log(address);
@@ -71,10 +67,10 @@ async function open(command) {
 
 // An agent wrote the plan, and the config of a repo can name programs that git runs: so the runner
 // works with the rights of an agent, never with those of the person.
-function runner(files) {
+function runner() {
   const how = route();
-  if (!how.direct) fail('plan-run: this runs in the agent sandbox only. Use "plan-run start" or "plan-run dry-run".');
-  const config = settings(), r = new Runner({ plan, config, store: files, host: openHost({ plan, config, route: how, space, store }) });
+  if (!how.direct) fail('plan-run: this runs in the agent sandbox only. Use "plan-run start".');
+  const config = settings(), r = new Runner({ plan, config, store, host: openHost({ plan, config, route: how, space, store }) });
   r.begin({ pid: process.pid, terminal: process.env.HC_TERMINAL_ID ?? null });
   return r;
 }
@@ -82,7 +78,7 @@ function runner(files) {
 async function run() {
   if (live(store.read())) fail("plan-run: a runner works here already");
   store.take(); // An order for the run before this one.
-  const r = runner(store);
+  const r = runner();
   r.save();
   // Two starts at the same moment: the last one that wrote its number stays.
   await new Promise((done) => setTimeout(done, 1500));
@@ -106,9 +102,7 @@ function status() {
 }
 
 if (cmd === "status") status();
-else if (cmd === "start") await open("run");
-else if (cmd === "dry-run") await open("foresee");
+else if (cmd === "start") await start();
 else if (cmd === "run") await run();
-else if (cmd === "foresee") await foresee(runner({ read: () => store.read(), save() {}, log() {}, take: () => null }), (line) => console.log(line.split("\n").map(P.unhidden).join("\n")));
 else if (live(store.read())) { store.order(cmd); console.log(`${cmd}: sent`); }
 else fail("plan-run: no runner works for this checkout");

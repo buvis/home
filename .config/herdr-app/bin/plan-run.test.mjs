@@ -67,11 +67,9 @@ test("a second runner does not start in the same checkout", () => {
 
 test("outside the agent sandbox the runner itself refuses to work", () => {
   // A home folder that this process can write: the sign of a shell outside the sandbox.
-  for (const cmd of ["run", "foresee"]) {
-    const r = checkout({ env: { HOME: temp("plan-home-") } }).run(cmd);
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /in the agent sandbox only/);
-  }
+  const r = checkout({ env: { HOME: temp("plan-home-") } }).run("run");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /in the agent sandbox only/);
 });
 
 test("a run counts as live only while its process is there and it wrote lately", () => {

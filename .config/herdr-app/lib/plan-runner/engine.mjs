@@ -290,22 +290,3 @@ export class Runner {
     if (a) await watch.close(this, a);
   }
 }
-
-// What a run would do now with each open step. It starts nothing and writes nothing.
-export async function foresee(runner, print) {
-  const { host, config } = runner, text = host.readPlan(), short100 = (t) => short(t, 100);
-  for (const f of faultsOf(text)) print(`fault: ${f}`);
-  for (const step of stepsOf(text).filter((x) => !x.done)) {
-    const { decl, wait } = step, seen = wait?.check && !wait.hand && !wait.unfit ? await host.probe(wait.check) : null, prd = decl.prd && host.prd(decl.prd);
-    let line;
-    if (decl.kind === "prd" && !wait) line = prd ? `autopilot for ${prd.file} (${prd.bucket})` : `asks you: PRD ${decl.prd} is not here`;
-    else if (decl.kind === "session" && decl.agent && !wait) line = `session with ${Object.values(decl.agent).join(" ")}: the step names it`;
-    else if (seen?.over) line = "the wait is over, so the step can start";
-    else {
-      const d = await runner.judge("decide", await runner.facts(text, step, runner.rec(step), seen), step), [model, effort] = config.profiles[d.profile][d.agent];
-      const start = d.kind === "prd" && !d.repo ? `autopilot for PRD ${d.prd}` : `session with ${d.agent} ${model} ${effort}${d.repo ? ` in ${d.repo}` : ""}`;
-      line = `${d.action === "person" || d.irreversible || d.direction_change ? `asks you: ${d.question ?? d.why}` : d.action === "wait" ? "waits" : start}\n   why: ${d.why} (${d.judge})`;
-    }
-    print(`${step.label} ${short100(step.title)}\n   ${line}${decl.check ? `\n   check: ${P.visible(decl.check)}` : ""}`);
-  }
-}
