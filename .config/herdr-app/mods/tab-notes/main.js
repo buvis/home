@@ -592,7 +592,7 @@ export default class Notes extends View {
     }
     // The steps that wait, also those that are out of view or inside the details of a step. Not red: a wait is no error.
     const held = this.text ? waits(this.text) : [];
-    if (held.length) parts.push(div().id("notes-waits").flex_none().px(5).py(1).rounded(4).bg(tint(t.muted, "1a")).text_color(t.muted)
+    if (held.length) parts.push(div().id("notes-waits").flex_none().px(5).py(1).rounded(4).bg(tint(t.ansi3, "1a")).text_color(t.ansi3)
       .tooltip(held.map((w) => `${w.label} ${w.title}: waiting for ${w.who}`).join("\n")).child(`${held.length} ${held.length === 1 ? "step waits" : "steps wait"}`));
     if (this.old && local) {
       parts.push(chip("this tab has an old note", t.muted));
@@ -633,7 +633,7 @@ export default class Notes extends View {
   // wait shows only there, and where the plan has no check: these are faults of the plan.
   waiting(r, key, t, can) {
     const at = this.at, { who, check, hand, ask, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
-    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), asks = Boolean(seen?.asks), said = seen && !busy && !asks, c = seen?.over ? t.done : t.muted, mono = settings().font_family;
+    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), asks = Boolean(seen?.asks), said = seen && !busy && !asks, c = seen?.over ? t.done : t.ansi3, mono = settings().font_family;
     const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
       : check ? unfit && `This check does not run: it ${unfit}.` : 'No "Wait check:" line: no command checks this wait.';
     // A check that could not run is a failure, so its words are red. The wait itself never is (verdict and probe in plan.js give these words).
@@ -649,8 +649,11 @@ export default class Notes extends View {
     };
     return v_flex().ml(16).mt(3).gap(2).text_size(11)
       .child(h_flex().gap(6).items_center()
-        .child(svg(CLOCK).size(12).flex_none().text_color(c))
-        .child(div().id(`${key}-wait`).flex_1().min_w(0).text_color(c).child(`Waiting for ${who}`))
+        // A chip, as "N steps wait" in the header: gray text was lost between the steps (the person, 2026-12-27).
+        .child(h_flex().id(`${key}-wait`).min_w(0).gap(6).items_center().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c)
+          .child(svg(CLOCK).size(12).flex_none().text_color(c))
+          .child(div().min_w(0).child(`Waiting for ${who}`)))
+        .child(div().flex_1())
         .when(busy, (e) => e.child(ring(t)))
         .when(can && runs && !busy, (e) => e.child(glyph(`${key}-check`, REFRESH, t.accent, "Check now, in the agent sandbox. If the wait is over, it ends",
           (cx) => this.check(at, r, id, check, cx))))
@@ -663,7 +666,7 @@ export default class Notes extends View {
       .when(can && asks, (e) => e.child(h_flex().gap(6).mt(2)
         .child(button(`${key}-yes`, "Succeeded", t.accent, "The wait is over: it ends", answer({ over: true, text: "the wait is over" })))
         .child(button(`${key}-no`, "Not yet", t.muted, "The step still waits", answer({ over: false, text: "still waiting (you said: not yet)" })))))
-      .when(Boolean(says), (e) => e.child(div().text_color(broken ? t.blocked : said ? c : t.dim).child(says)));
+      .when(Boolean(says), (e) => e.child(div().text_color(broken ? t.blocked : seen?.over ? t.done : said ? t.muted : t.dim).child(says)));
   }
 
   // The plan as rows. A step has a box to tick and its number in the list; the arrow and the

@@ -158,8 +158,9 @@ test("a step that waits has a line with its wait, one button to check it or to e
   assert.deepEqual([...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types)), []);
 });
 
-// The person, 2026-12-27: red "is color for error, but waiting isn't an error".
-test("a step that waits is drawn in the quiet color, not in the color of an error, and its end in the color of done", () => {
+// The person, 2026-12-27: red "is color for error, but waiting isn't an error". Then, on the gray that came
+// after it: "I appreciate that waiting isn't red, but this way it isn't standing out at all!"
+test("a step that waits stands out in yellow on a tinted ground, not in the color of an error or of quiet text, and its end in the color of done", () => {
   const { theme } = globalThis.__herdr, quiet = { spawn() {}, notify() {} };
   const look = (seen) => {
     const view = new Notes();
@@ -169,18 +170,20 @@ test("a step that waits is drawn in the quiet color, not in the color of an erro
       loaded: true, text: "1. Go (waiting for the user)\n   Wait check: `test -f x`\n", info: { prds: {}, behind: 0, stale: false, dirty: false } });
     if (seen) view.checked.set("\n/repo/plan.md\nGo (waiting for the user)\ntest -f x", { ...seen, at: Date.now() });
     ids.clear();
-    colors.length = 0;
+    colors.length = grounds.length = 0;
     view.render(quiet);
-    return ["notes-waits", "notes-row-0-wait", "notes-row-0-check"].map((id) => colors.find(([at]) => at === id)?.[1]);
+    const of = (list, id) => list.find(([at]) => at === id)?.[1];
+    assert.deepEqual(["notes-waits", "notes-row-0-wait"].map((id) => of(grounds, id)), ["notes-waits", "notes-row-0-wait"].map((id) => of(colors, id)), "each is a chip: its ground has the hue of its words");
+    return ["notes-waits", "notes-row-0-wait", "notes-row-0-check"].map((id) => of(colors, id));
   };
   globalThis.__herdr.theme = () => new Proxy({}, { get: (_target, name) => `<${String(name)}>` });
   try {
-    assert.deepEqual(look(), ["<muted>", "<muted>", "<accent>"]);
-    assert.deepEqual(look({ over: false, text: "still waiting (exit 1)" }), ["<muted>", "<muted>", "<accent>"]);
+    assert.deepEqual(look(), ["<ansi3>", "<ansi3>", "<accent>"]);
+    assert.deepEqual(look({ over: false, text: "still waiting (exit 1)" }), ["<ansi3>", "<ansi3>", "<accent>"]);
     assert.equal(colors.some(([, c]) => c === "<blocked>"), false, "nothing of a wait is red");
-    assert.deepEqual(look({ over: true, text: "the wait is over" }), ["<muted>", "<done>", "<accent>"]);
+    assert.deepEqual(look({ over: true, text: "the wait is over" }), ["<ansi3>", "<done>", "<accent>"]);
     for (const text of ["still waiting (exit 127: ghh: not found)", "still waiting (exit 126: not run: no terminal)", "still waiting (no result: timed out)", "still waiting (not run: no launcher)"]) {
-      assert.deepEqual(look({ over: false, text }), ["<muted>", "<muted>", "<accent>"]);
+      assert.deepEqual(look({ over: false, text }), ["<ansi3>", "<ansi3>", "<accent>"]);
       assert.equal(colors.filter(([, c]) => c === "<blocked>").length, 1, `a check that could not run is a failure: ${text}`);
     }
   } finally { globalThis.__herdr.theme = theme; }

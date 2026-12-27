@@ -57,12 +57,16 @@ they change it. The rest is an agent's note: change it when it is wrong.
 | `t.working` yellow | at work | the ring |
 | `t.done` | finished, not seen yet | a full dot |
 | `t.idle` | idle | an empty dot |
-| `t.muted` gray | waits | the hourglass |
-| `t.ansi3` yellow | needs care, nothing failed | none: words (not committed, behind) |
+| `t.muted` gray | an agent or a card waits | the hourglass |
+| `t.ansi3` yellow | needs care, nothing failed; a step of a plan waits | none: words (not committed, behind, waiting for) |
 
 - A wait is no error, so it is never red (2026-12-27: red "is color for error, but
   waiting isn't an error"). Its end is `t.done`. In a terminal, a wait for the person is
   yellow. One exception: "on hold" in Runway is red (PRD 00012).
+- A step that waits must stand out in its plan (2026-12-27, on gray words: "I appreciate
+  that waiting isn't red, but this way it isn't standing out at all!"). "Waiting for ..."
+  is a yellow chip with a clock, as "N steps wait" in the header. The command or the
+  instructions below it stay `t.dim`, and the result of a check that does not pass is gray.
 - A color alone does not say a state. Give it a word, a mark or a tooltip.
 - Every agent row keeps its state mark and its age (2026-12-23). Quiet marks fade.
   They do not go.
