@@ -561,7 +561,7 @@ export default class Notes extends View {
         // 31: a row for each agent, or the line "No agents available".
         openOverlay({ mod: "roster", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31,
           props: { title: `Run step ${n} with`, tips: [], reply: null, folder: plan.root, on: plan.on, paths,
-            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `Step ${n} ${a.name}`, argv: argvOf(a), task })) } });
+            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ Step ${n} ${a.name}`, argv: argvOf(a), task })) } });
       } finally { this.listing = false; }
     });
   }

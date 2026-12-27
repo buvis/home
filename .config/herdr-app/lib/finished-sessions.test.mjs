@@ -4,12 +4,12 @@
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, ASKS, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
+import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
 
 const NOW = 1_800_000_000_000;
 const STEPS = [{ label: "7", done: true }, { label: "8", done: false }, { label: "22e", done: true }, { label: "9", done: true }, { label: "9", done: true }];
 const PRDS = { done: ["00183-eval-v2.md", "00300-again.md"], wip: ["00300-again.md"], hold: ["00263-x.md"], backlog: [] };
-const work = (tab) => finishedWork(tab, { steps: STEPS, prds: PRDS });
+const work = (tab, mark = MARK + " ") => finishedWork(mark + tab, { steps: STEPS, prds: PRDS });
 
 test("a tab is finished only with one ticked step of its number, or a PRD that is in done and nowhere else", () => {
   assert.equal(work("step-7"), "step 7");
@@ -17,6 +17,7 @@ test("a tab is finished only with one ticked step of its number, or a PRD that i
   assert.equal(work("00183-review-3"), "PRD 00183");
   assert.equal(work("finish-00183"), "PRD 00183");
   for (const open of ["step-8", "step-9", "step-70", "run-00263", "00300-build", "run-100183", "validate-design", "1"]) assert.equal(work(open), null, open);
+  for (const own of ["step-7", "Step 22e Claude Code", "00183-review-3"]) assert.equal(work(own, ""), null, `${own}: without the mark it is a tab of the person`);
 });
 
 const word = (...answers) => readReports(answers).word;
@@ -140,7 +141,7 @@ function windowOf(tabs, sessions, reports, replies = {}) {
     close: async (tab, keep) => { did.push(["close", tab, keep]); open = open.filter((x) => x.id !== tab); },
   };
 }
-const tabOf = (n, name) => ({ id: `tb${n}`, name, active: false, terminals: [{ terminal: `t${n}`, sub_agents: [] }] });
+const tabOf = (n, name, mark = MARK + " ") => ({ id: `tb${n}`, name: mark + name, active: false, terminals: [{ terminal: `t${n}`, sub_agents: [] }] });
 const of = (id, labels = {}) => session({ "revive.session": id, ...labels });
 const whats = async (w, act = true) => (await sweep(w, { act })).map((r) => r.what);
 const NONE = "Required: none.", YES = "HERDR-CLOSE: yes";
@@ -150,6 +151,11 @@ test("it asks each ready session and closes the ones that say they are done; the
   const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: NONE, b: NONE }, { a: YES, b: YES });
   assert.deepEqual(await whats(w), ["closed", "closed"]);
   assert.deepEqual(w.did, [["ask", "t1"], [ASKED, "t1", "1"], ["close", "tb1", null], ["ask", "t2"], [ASKED, "t2", "1"], ["close", "tb2", { space: "sp1", folder: "/repo" }]]);
+});
+
+test("a tab without the mark is the person's own: it is not looked at, asked or closed", async () => {
+  const w = windowOf([tabOf(1, "step-7", ""), tabOf(2, "00183-review", ""), tabOf(3, "210", "")], { t1: of("a"), t2: of("b"), t3: of("c") }, { a: NONE, b: NONE, c: "Required: decide." }, { a: YES, b: YES });
+  assert.deepEqual([await whats(w), w.did], [[], []]);
 });
 
 test("a session that says no stays, and is asked again only after new work", async () => {

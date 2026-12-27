@@ -4,6 +4,7 @@
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { MARK, STEP } from "../finished-sessions.mjs";
 import { recordLimit } from "./limits.mjs";
 import { P, exec } from "./plan.mjs";
 import { openTerminal } from "./terminal.mjs";
@@ -76,11 +77,11 @@ const terminals = (space) => ({
   // --no-parent and makes the runner its parent: with --outlive-parent the session still lives on
   // when the runner stops. The name lets a new runner find it.
   async launch({ name, cwd, title, argv }) {
-    const tab = `tb${name}`, labels = space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [];
+    const tab = `tb${name}`, labels = ["--label", `${STEP}=${title}`, ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [])];
     const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
-    // The name of the tab helps the person only, and Herdr can be closed: a failure is no fault.
+    // Herdr can be closed, so a failure is no fault: the label has the name too (mods/reaper/step-names.js).
     for (let i = 0; space && i < 4; i++) {
-      const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", title], { timeout: 10000 }).catch(() => ({ code: 1 }));
+      const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", `${MARK} ${title}`], { timeout: 10000 }).catch(() => ({ code: 1 }));
       if (r.code === 0) break;
       await pause(500);
     }

@@ -12,10 +12,16 @@ const ANSWER_MS = 60000, LATER_MS = 60000;
 
 const cut = (text, max = 160) => { const line = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim(); return line.length > max ? line.slice(0, max - 1) + "…" : line; };
 
-// The step or the PRD that a tab name speaks of, when it is finished; else null. "steps": the steps
-// of the plan of that checkout ({ label, done }). "prds": the PRD file names by folder.
-export function finishedWork(tab, { steps, prds }) {
-  const label = /^step[- ]?(\d+\w*)\b/i.exec(tab)?.[1].toLowerCase();
+// The mark in front of the name of a tab that works on a step of a plan: "☰ step-7", "☰ 00183-review".
+// The person never uses it (2026-12-27), so a tab without it is their own and nothing here touches it.
+export const MARK = "☰";
+export const STEP = "buvis.step"; // the terminal label with that name, when the starter cannot name the tab (mods/reaper/step-names.js sets it)
+
+// The step or the PRD that the name of a marked tab speaks of, when it is finished; else null. "steps":
+// the steps of the plan of that checkout ({ label, done }). "prds": the PRD file names by folder.
+export function finishedWork(name, { steps, prds }) {
+  if (!name.startsWith(MARK)) return null;
+  const tab = name.slice(MARK.length).trim(), label = /^step[- ]?(\d+\w*)\b/i.exec(tab)?.[1].toLowerCase();
   if (label) {
     const hits = steps.filter((s) => s.label.toLowerCase() === label);
     return hits.length === 1 && hits[0].done ? "step " + label : null;
@@ -180,7 +186,7 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
 export async function sweep(host, { act = false } = {}) {
   const out = [];
   for (const space of (await host.spaces()).filter((s) => !s.machine)) {
-    for (const tab of space.tabs.filter((x) => /^step[- ]?\d|\d{5}/i.test(x.name ?? ""))) {
+    for (const tab of space.tabs.filter((x) => x.name?.startsWith(MARK))) {
       for (const { terminal } of tab.terminals) {
         const row = { tab: tab.name, space: space.name, terminal };
         try {

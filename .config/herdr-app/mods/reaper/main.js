@@ -4,15 +4,18 @@
 // (the pager mod's presence: not idle 5 min, no screensaver, lid open), this
 // ends Moshi `hc attach` sessions the phone has left. Nothing is lost: the
 // core keeps the terminals. It also closes the agent sessions that are left over
-// from a finished step or PRD (bin/close-finished.mjs has the rule).
+// from a finished step or PRD (bin/close-finished.mjs has the rule), and names the tab of a session
+// that a sandboxed agent started for a plan step (step-names.js).
 // Lives in an empty floating block, draws nothing.
 import { View, div } from "gpui-kit";
-import { exec, home, appHome, notify, setShared, window } from "herdr";
+import { exec, home, appHome, notify, panes, run, setShared, spaces, terminals, window } from "herdr";
+import { stepNames } from "./step-names.js";
 import { detachedAttachIds } from "./sweep.js";
 
 export default class Reaper extends View {
   init(_props, cx) {
     this.osewa = `${home()}/.local/bin/osewa`;
+    this.namedTabs = new Set();
     cx.timer.every(5 * 60_000, (cx) => cx.spawn(async () => this.sweep()));
     cx.timer.every(5 * 60_000, (cx) => { if (window()?.visible !== false) cx.spawn(async () => this.closeFinished()); });
   }
@@ -53,7 +56,13 @@ export default class Reaper extends View {
     }
   }
 
-  render() {
+  render(cx) {
+    // Once for each tab: a name that the person changes or takes away later is theirs.
+    for (const tab of stepNames(terminals(), panes, spaces)) {
+      if (this.namedTabs.has(tab.id)) continue;
+      this.namedTabs.add(tab.id);
+      cx.spawn(async () => run("tab.rename", tab));
+    }
     return div();
   }
 }

@@ -5,6 +5,7 @@
 // the step as the task, and that popup starts the agent.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { finishedWork } from "../../lib/finished-sessions.mjs";
 import { installHost } from "../../tests/harness.mjs";
 
 let clicks, opened, alerts, known, files;
@@ -102,8 +103,8 @@ test("run opens the agent popup with the installed agents, and each choice start
   assert.deepEqual(rest, { title: "Run step 2 with", tips: [], reply: null, folder: "/repo", on: null, paths: [] }, "no reply key: the popup starts the agent, in the space of the checkout");
   const task = "Work on step 2 of the worktree plan docs/dev/project-management/plans/next-feature-x.md:\n\nRun PRD 00009 (attended)\n\nPRD: `prds/wip/00009.md`.\n\nBuild attended.";
   assert.deepEqual(choices, [
-    { key: "claude", name: "Claude", icon: "icons/claude.svg", tint: true, via: "", name_tab: "Step 2 Claude", argv: ["run-agent", "claude"], task },
-    { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, via: "", name_tab: "Step 2 Codex", argv: ["run-agent", "codex", "--no-daemon", "--sandbox", "danger-full-access"], task },
+    { key: "claude", name: "Claude", icon: "icons/claude.svg", tint: true, via: "", name_tab: "☰ Step 2 Claude", argv: ["run-agent", "claude"], task },
+    { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, via: "", name_tab: "☰ Step 2 Codex", argv: ["run-agent", "codex", "--no-daemon", "--sandbox", "danger-full-access"], task },
   ], "installed agents with a start only, Claude first; the task is the step as its copy icon gives it, under one line that names the plan");
 });
 
@@ -146,7 +147,8 @@ test("a step without a written number is named by its place in the list, and a s
   click("notes-row-2-run");
   await settle();
   assert.equal(opened[1].props.title, "Run step 3a with");
-  assert.equal(opened[1].props.choices[0].name_tab, "Step 3a Claude");
+  assert.equal(opened[1].props.choices[0].name_tab, "☰ Step 3a Claude");
+  assert.equal(finishedWork(opened[1].props.choices[0].name_tab, { steps: [{ label: "3a", done: true }], prds: {} }), "step 3a", "Herdr knows the tab as a plan step");
 });
 
 test("a failed agent check goes to the alert log, opens no popup, and the next click works", async () => {
@@ -209,7 +211,7 @@ test("plan_step_opens_roster", async (t) => {
   clicks = new Map();
   popup.render();
   clicks.get("pick-claude")({}, {});
-  assert.deepEqual(events, [["close", "o1"], ["space.select", { id: "s1" }], ["tab.new", { space: "s1", folder: "/repo", name: "Step 2 Claude",
+  assert.deepEqual(events, [["close", "o1"], ["space.select", { id: "s1" }], ["tab.new", { space: "s1", folder: "/repo", name: "☰ Step 2 Claude",
     argv: ["run-agent", "claude"], task: props.choices[0].task }]], "a new tab in the space of the plan's checkout");
   assert.match(props.choices[0].task, /^Work on step 2 of the worktree plan /);
 });

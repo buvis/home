@@ -47,6 +47,10 @@ export function rememberClosed(previous, current, history, now) {
   return [...lost.map(([, tab]) => ({ ...tab, at: now })), ...history].slice(0, 40);
 }
 
+// The name of a tab that the person opens again. Without the mark of a plan step (MARK in
+// lib/finished-sessions.mjs) it is their own tab, so Herdr does not close it a second time.
+export const openName = (tab) => (tab.tabNamed ? tab.title.replace(/^☰\s*/, "") : undefined);
+
 export function closedItems(history, home) {
   return history.map((tab) => {
     const path = tab.folder.startsWith(`${home}/`) ? `~${tab.folder.slice(home.length)}` : tab.folder;

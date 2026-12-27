@@ -30,7 +30,7 @@ import { DESIGN_TEXT, pickFont, textScale } from "./lib/look.js";
 import { metricsFor } from "./lib/textwidth.js";
 import { isCurrentTracker, trackerWindow } from "./lib/tracker.js";
 import { navigator } from "./ui.js";
-import { CLOSED, loadClosed, rememberClosed, tabSnapshot } from "./lib/closed.js";
+import { CLOSED, loadClosed, openName, rememberClosed, tabSnapshot } from "./lib/closed.js";
 
 const MOD = "recall";
 const HISTORY = "recall.history";
@@ -350,7 +350,7 @@ export default class Recall extends View {
         }
       }
       const space = spaces().find((s) => s.id === tab.space && s.machine === tab.machine);
-      const name = tab.tabNamed ? tab.title : undefined;
+      const name = openName(tab);
       const args = space ? { space: space.id, name, folder, argv } : { machine: tab.machine ?? "", name: tab.named ? tab.spaceName : undefined, tab: name, folder, argv };
       const result = await exec("herdr-app", ["do", space ? "tab.new" : "space.new", JSON.stringify(args)]);
       if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || "Herdr refused to reopen the tab.");

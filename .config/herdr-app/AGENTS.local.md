@@ -370,8 +370,8 @@ led to agents that were still at work.
   mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
   count as "needs you". The mark goes when the agent works again.
 - Finished sessions close by themselves (decided by the person 2026-12-27).
-  The rule is in `lib/finished-sessions.mjs`: the step or PRD in the tab name
-  is done, the last report says `Required: none`, 10 minutes quiet, no
+  The rule is in `lib/finished-sessions.mjs`: the tab name starts with `☰`, the
+  step or PRD in it is done, the last report says `Required: none`, 10 minutes quiet, no
   background command, subagent or wake-up, and the session itself answers
   `HERDR-CLOSE: yes` to Herdr's question. The person takes no part in it. A
   space never closes. Every session gets the question once for each state
@@ -380,8 +380,13 @@ led to agents that were still at work.
   shared `reaper.finished` (the agents' sandbox refuses `ps`, so a run from an
   agent finds nothing ready). A
   session that still asks stays, with `?` on its row (terminal label
-  `buvis.asks=<question>`). Agent's notes: name the tab of a session after its
-  step or PRD, else it never closes; every doubt keeps a session open; close
+  `buvis.asks=<question>`). `☰` marks a session that works on a step of a plan
+  (`☰ step-7`, `☰ 00183-review`). The person never uses it (2026-12-27): a tab
+  without it is their own and never closes. The plan runner and the play icon of
+  a step set it, Recall drops it when the person reopens a tab. Agent's notes:
+  set it on each tab that you open for a step or PRD of a plan, never on a
+  session of the person; from the sandbox give `hc run` the label
+  `buvis.step=step-7` and the reaper names the tab; every doubt keeps a session open; close
   the tab, not the agent (`/exit` removes the record that Recall needs to
   bring it back).
 - A folder has the same focus button as a space, on hover at the right of its

@@ -29,7 +29,7 @@ The header says "Plan" in a project, else "Notes".
 ## Run a step
 
 - Click the **play icon** of an open step. The agent picker opens, the same one as in Runway, Issues and Pull requests.
-- Choose an agent: click it or press its digit. It starts in a new tab, in the space of the checkout. With no space there, a new space opens.
+- Choose an agent: click it or press its digit. It starts in a new tab with ☰ in its name, in the space of the checkout. Herdr closes a tab with ☰ by itself when its work is finished (see Finished sessions). With no space there, a new space opens.
 - The agent gets the step and its details as its task. The first line names the plan file and the step.
 - **No sandbox** is a switch in the picker (`s`). It is off each time you open it.
 - A finished step has no play icon. A tab note has none.
@@ -40,7 +40,7 @@ The plan runner works through the open steps: one agent session for each step, o
 
 The icons in the header steer it. Hover over an icon to read what it does.
 
-- The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `step-N`.
+- The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `☰ step-N`.
 - While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the session waits for you, the button is red and says **Answer in its tab**.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner and closes its tab. When that is the last tab of the space, a shell takes its place, so the space stays open. In all three cases the session that runs now works on.
 - The **clock with an arrow** shows what the runner decided, with the reason.

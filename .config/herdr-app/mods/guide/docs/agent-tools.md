@@ -116,20 +116,22 @@ Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi)
 
 Every 5 minutes, while the window shows, Herdr closes the agent sessions that are left over from finished work. It closes a tab only when all of this is true:
 
-- The tab name has the number of a step or a PRD (`step-7`, `00183-review`).
+- The tab name starts with ☰ and has the number of a step or a PRD (`☰ step-7`, `☰ 00183-review`). Herdr puts ☰ on a session that works on a step of a plan.
 - The step is ticked in the plan of that checkout, or the PRD is in `prds/done`.
 - The last report of the session says that nothing is required from you.
 - The session was quiet for 10 minutes, and you do not look at it.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
 - Herdr then asks the session if it is done, and the session answers yes. You do nothing for this.
 
+A tab without ☰ is yours. Herdr never closes it, also when its name has the number of a step.
+
 A space never closes. When the last tab of a space closes, a shell takes its place.
 
-A notice names each tab that it closed. To get one back, open Recall (Ctrl-Q e) and choose **Closed**.
+A notice names each tab that it closed. To get one back, open Recall (Ctrl-Q e) and choose **Closed**. It comes back without ☰, so it stays open.
 
 A finished session that still asks you something stays open. Its row in the sidebar shows **?**. Point at the mark to read the question.
 
-- To keep a session open, pin it or mark it as waiting.
+- To keep a session open, pin it, mark it as waiting, or remove ☰ from the tab name.
 - To see what keeps each finished session open, run `node ~/.config/herdr-app/bin/close-finished.mjs`. This command asks and closes nothing.
 
 ## From the phone (wicket)

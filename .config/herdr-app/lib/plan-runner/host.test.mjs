@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { STEP, finishedWork } from "../finished-sessions.mjs";
 import { openHost } from "./host.mjs";
 import { openStore } from "./store.mjs";
 
@@ -110,6 +111,17 @@ test("a session starts so that it lives on when the runner stops", async (t) => 
   assert.equal(await hosted().host.launch({ name: "plan-1", cwd: bin, title: "step-1", argv: ["claude", "do it"] }), "t7");
   const sent = readFileSync(words, "utf8").split("\n"), own = sent.slice(0, sent.indexOf("--"));
   assert.ok(own.includes("--outlive-parent"), own.join(" "));
+});
+
+test("the tab of a session has the mark of a plan step, and a label has the step for when the tab cannot be named", async (t) => {
+  const bin = temp("plan-bin-"), words = (name) => join(bin, `${name}.words`), path = process.env.PATH;
+  for (const name of ["hc", "herdr-app"]) writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$@" > '${words(name)}'\necho '{"address":"t7"}'\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = `${bin}:${path}`;
+  await openHost({ plan: { root: bin, file: "/x/p" }, config: CONFIG, route: {}, space: "sp1", store: null }).launch({ name: "plan-1", cwd: bin, title: "step-1", argv: ["claude", "do it"] });
+  assert.ok(readFileSync(words("hc"), "utf8").split("\n").includes(`${STEP}=step-1`));
+  const name = readFileSync(words("herdr-app"), "utf8").trim().split("\n").at(-1);
+  assert.equal(finishedWork(name, { steps: [{ label: "1", done: true }], prds: {} }), "step 1", name);
 });
 
 test("an error of hc shows its message, not its JSON", async (t) => {

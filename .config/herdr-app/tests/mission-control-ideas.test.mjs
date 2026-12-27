@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { paneTitle } from "../mods/my-pane/task-title.js";
 import { contextRemaining } from "../mods/my-agents/context.js";
-import { closedItems, loadClosed, rememberClosed, tabSnapshot } from "../mods/recall/lib/closed.js";
+import { MARK } from "../lib/finished-sessions.mjs";
+import { closedItems, loadClosed, openName, rememberClosed, tabSnapshot } from "../mods/recall/lib/closed.js";
 import { listView } from "../mods/recall/lib/listview.js";
 import { queueTargets, readQueue, repositoryOf } from "../mods/ship-it-prs/pr-queue.js";
 
@@ -71,6 +72,12 @@ test("recently closed preserves an exact session and excludes an offline machine
   assert.deepEqual(history[0].reviveLabels, { "revive.agent": "claude", "revive.session": "my-session" });
   assert.equal(closedItems(history, "/repos")[0].path, "~/checkout");
   assert.equal(listView("closed", { closed: history, home: "/repos" }, "task").rows[0].item.tab.id, "tab");
+});
+
+test("a plan step that the person reopens is their own tab: Herdr does not close it again", () => {
+  assert.equal(openName({ tabNamed: true, title: `${MARK} step-7` }), "step-7");
+  assert.equal(openName({ tabNamed: true, title: "My task" }), "My task");
+  assert.equal(openName({ tabNamed: false, title: "Claude Code" }), undefined, "a title that Herdr made is no name");
 });
 
 test("reopen uses Revive's exact session and drops unattended permission flags", () => {

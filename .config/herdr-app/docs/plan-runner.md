@@ -16,9 +16,9 @@ tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 The runner has a terminal of its own, tab `plan-runner`, so it works on when
 the Herdr window closes. It runs in the sandbox of the agents (`run-agent`)
 and refuses to work outside it: it has the rights of an agent and no more.
-Each session starts through herdr-core, in a sandbox of its own, tab `step-N`. The relay makes the
+Each session starts through herdr-core, in a sandbox of its own, tab `☰ step-N`. The relay makes the
 runner its parent; `--outlive-parent` lets it live on after a stop. A runner outside
-`~/.config/herdr-app` cannot name the tab: it shows the title of the session.
+`~/.config/herdr-app` cannot name the tab: the label `buvis.step` has the name, and the reaper sets it.
 
 Its terminal (`terminal.mjs`) shows the decisions in a block for each step: the
 time, the action, what happened, then why in a dim color. Below a line it says what
