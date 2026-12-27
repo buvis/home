@@ -635,11 +635,12 @@ export default class Runway extends View {
     // worktree cyan (like branch chips). The accent (blue) is left to the repo's Implement.
     // An icon says what kind of thing happens (play: an agent starts, branch+: a worktree is made,
     // branch→: work moves, undo: the file goes back); the hover note says exactly what.
-    const button = (id, label, act, disabled, c = t.foreground, icon = null, note = null) =>
+    // `main`: the one filled button of a form, as in the dialogs, so it does not look like Cancel.
+    const button = (id, label, act, disabled, c = t.foreground, icon = null, note = null, main = false) =>
       h_flex().id(idOf(`${id}-${snap.root}-${card.id}`)).gap(4).items_center().px(6).py(2).rounded(4).border_1()
-        .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c)
+        .border_color(main ? t.solid : tint(c, "80")).bg(main ? t.solid : tint(c, "1a")).text_color(c)
         .when(disabled, (e) => e.opacity(0.5))
-        .when(!disabled, (e) => e.cursor_pointer().hover((st) => st.bg(tint(c, "40"))))
+        .when(!disabled, (e) => e.cursor_pointer().hover((st) => (main ? st.opacity(0.88) : st.bg(tint(c, "40")))))
         .when(Boolean(note), (e) => e.tooltip(note))
         .on_click((_e, cx) => {
           cx.stop_propagation();
@@ -705,9 +706,12 @@ export default class Runway extends View {
         })
         .child(div().text_color(t.muted).child("Branch name"))
         .child(Input.new(draft.input).w_full().h(30).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
-        .child(h_flex().gap(4)
+        .child(h_flex().gap(6).justify_end()
           .child(button("cancel-lane", "Cancel", (cx) => { this.laneDraft = null; cx.notify(); }, this.laning))
-          .child(button("confirm-lane", draft.seen ? "Move" : "Create", (cx) => this.openLaneFor(card, snap, draft, cx), this.laning)))))
+          .child(button("confirm-lane", draft.seen ? "Move" : "Create", (cx) => this.openLaneFor(card, snap, draft, cx), this.laning,
+            t.solid_foreground, draft.seen ? "move" : "branch-plus",
+            draft.seen ? "Move the work to a new worktree on this branch and open it in a new space"
+              : "Create the branch and its worktree, and open it in a new space", true)))))
       .when(Boolean(tip), (e) => e.child(div().text_color(t.dim).child(tip))) };
   }
 

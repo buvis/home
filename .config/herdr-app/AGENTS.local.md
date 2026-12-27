@@ -636,7 +636,9 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   buttons of `dialogButton` (`mods/my-space-folders/model.js`: 32 high, 8 radius, a
   border; the main action filled and last). Never a bare word as a button. A mod
   cannot import from another folder, so the parts are copied, and
-  `tests/mod-ports.test.mjs` compares the copies.
+  `tests/mod-ports.test.mjs` compares the copies. A small form inside a panel obeys
+  the same order: Cancel quiet, the main action filled (`t.solid`) and last, at the
+  right (the person, 2026-12-27, on two equal buttons in Runway's branch form).
 - **Text to read gets room.** A dialog with paragraphs is 900 px wide or more and
   0.8 of the window high, 14 px text with 1.6 line height, drawn as Markdown.
   Look at it with a real long text before you report it done.

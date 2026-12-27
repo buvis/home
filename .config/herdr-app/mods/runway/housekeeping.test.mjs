@@ -354,6 +354,25 @@ test("Move to worktree shows what moves, and moves it only after Move", async ()
   clean();
 });
 
+test("the branch form fills only its main action, so Cancel does not look like Create or Move", async () => {
+  world({...SPECS, agents: WITH_CLAUDE, intercept: moveGit});
+  globalThis.__herdr.theme = () => new Proxy({}, {get: (_t, name) => String(name)});
+  const panel = await openPanel();
+  const title = "cross host validation";
+  for (const [open, main, icon] of [[LANE, "Create", "branch-plus"], ["Move to worktree", "Move", "move"]]) {
+    await press(panel, title, open);
+    const card = cardOf(panel.render(), title);
+    const look = (label, method) => labelled(card, label).calls.filter(([m]) => m === method).at(-1)?.[1][0];
+    assert.deepEqual([look(main, "bg"), look(main, "text_color")], ["solid", "solid_foreground"], main);
+    assert.notEqual(look("Cancel", "bg"), "solid", `Cancel beside ${main}`);
+    assert.ok(walk(card).indexOf(labelled(card, "Cancel")) < walk(card).indexOf(labelled(card, main)), `${main} is last`);
+    assert.equal(walk(labelled(card, main)).find((n) => n.kind === "svg")?.path, `mods/runway/icons/${icon}.svg`);
+    assert.ok(look(main, "tooltip"), `${main} says what it does`);
+    await press(panel, title, "Cancel");
+  }
+  clean();
+});
+
 test("a shell-only lane uses the edited branch and configured directory after confirmation", async () => {
   const {calls} = world({...SPECS, agents: WITH_CLAUDE, worktreeDirectory: "~/checkouts"});
   const panel = await openPanel();
