@@ -560,9 +560,9 @@ const WAITING = `1. Build DONE 2026-12-24.
 
 test("a step waits when its line ends with (waiting for ...), and the Wait check line of its details holds its command", () => {
   assert.deepEqual(waits(WAITING), [
-    { line: 1, label: "2.", who: "the user", check: "curl -sf http://127.0.0.1:8002/health", at: 2, hand: false, unfit: null, title: "Start the server" },
-    { line: 4, label: "3.", who: "the server of step 2", check: "test -f run/server-start.txt", at: 6, hand: false, unfit: null, title: "Rerun the eval" },
-    { line: 7, label: "4.", who: "the user", check: "false", at: 8, hand: true, unfit: null, title: "Decide the name" },
+    { line: 1, label: "2.", who: "the user", check: "curl -sf http://127.0.0.1:8002/health", at: 2, hand: false, ask: null, unfit: null, title: "Start the server" },
+    { line: 4, label: "3.", who: "the server of step 2", check: "test -f run/server-start.txt", at: 6, hand: false, ask: null, unfit: null, title: "Rerun the eval" },
+    { line: 7, label: "4.", who: "the user", check: "false", at: 8, hand: true, ask: null, unfit: null, title: "Decide the name" },
   ], "a step without the words does not wait");
   // A finished step waits for nothing: its wait ended with it.
   assert.deepEqual(waits("- [x] a (waiting for b)\n  Wait check: `x`"), []);
@@ -571,7 +571,7 @@ test("a step waits when its line ends with (waiting for ...), and the Wait check
   assert.equal(current(WAITING), "2. Start the server (waiting for the user)", "the pager and the phone show the wait with the step");
   // The words of the wait are at the end of the line only, and the check is a line of the details.
   assert.deepEqual(waits("1. Wait (waiting for A) then go\n2. Go (waiting for B (the second one))\n   Wait check: `test -f b`"),
-    [{ line: 1, label: "2.", who: "B (the second one)", check: "test -f b", at: 2, hand: false, unfit: null, title: "Go" }]);
+    [{ line: 1, label: "2.", who: "B (the second one)", check: "test -f b", at: 2, hand: false, ask: null, unfit: null, title: "Go" }]);
   // The check of a sub-step is its own, and a check in a code fence is text.
   const nested = "1. Outer (waiting for X)\n   - [ ] inner (waiting for Y)\n     Wait check: `test -f y`\n   ```\n   Wait check: no\n   ```\n   Wait check: `test -f x`";
   assert.deepEqual(waits(nested).map((w) => [w.who, w.check]), [["X", "test -f x"], ["Y", "test -f y"]]);
@@ -699,6 +699,20 @@ test("the command of a wait check is read out of its code span, and a command wi
   // Review 2026-12-25: marks that do not pair are a command as written. The reader before took a
   // shorter pair out of them.
   for (const odd of ["`````", "```x`", "`x```"]) assert.equal(check(odd), odd, odd);
+});
+
+// The person, 2026-12-27: a manual check is a check too. In place of a command it holds instructions.
+test("a check that a person makes holds instructions: any letters and any length, written as text, and never judged as a command", () => {
+  const one = (written) => waits(`1. a (waiting for the user)\n   Wait check: ${written}`).map((w) => [w.hand, w.ask, w.unfit])[0];
+  const long = `Zavolej Jiřímu; ${"x".repeat(CHECK_MAX)}`;
+  assert.deepEqual(one("ask: Attach a file; the token must not show."), [true, "Attach a file; the token must not show.", null]);
+  assert.deepEqual(["`ask: Look.`", "Ask:Look.", `ask: ${long}`].map(one), [[true, "Look.", null], [true, "Look.", null], [true, long, null]]);
+  assert.deepEqual(["false", "ask me", "test -f ask:"].map(one), [[true, null, null], [false, null, null], [false, null, null]], "the older form has no instructions, and a command stays a command");
+  assert.deepEqual(lint(`1. a (waiting for the user)\n   Wait check: ask: ${long}`), []);
+  assert.match(lint("1. a (waiting for the user)\n   Wait check: ask:").join(), /^line 2: "Wait check: ask:" needs instructions/);
+  const made = setWait("1. a\n   Why: y", 0, "the user", "ask: Run `x`,\n  then look.");
+  assert.equal(made, "1. a (waiting for the user)\n   Wait check: ask: Run `x`, then look.\n   Why: y");
+  assert.equal(endWait(made, 0), "1. a\n   Why: y");
 });
 
 test("a wait without a check, a check without a wait and a wait that is not at the end of the line are each reported with what to write", () => {

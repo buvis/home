@@ -37,7 +37,9 @@ plan add "text" --before N
                        insert before N; later numbers move up, so labels stay in order
 plan wait N "who or what" --check "command"
                        make step N wait; the command exits 0 when the wait is over
-                       ("false": no command can see it, only a person ends the wait)
+plan wait N "who or what" --ask "instructions"
+                       the same when no command can see it: a person makes the check.
+                       Say what to do or look at, and what shows that the wait is over
 plan wait N --end      end the wait of step N
 plan waits             run the check of each step that waits, and print what it says
                        (in the agent sandbox; from a shell outside it, through run-agent)
@@ -96,25 +98,27 @@ else if (cmd === "waits") {
   if (!list.length) console.log("no step waits");
   else if (how.through) console.error(`plan: this shell is outside the agent sandbox: each check runs through ${how.through}`);
   for (const w of list) {
-    const result = w.hand ? "ends by hand (no command can see it: look for the result yourself; if you find none, the wait stays and your report names it)"
+    const result = w.hand ? `ends by hand (no command can see it: look for the result yourself; if you find none, the wait stays and your report names it${w.ask ? "" : `. The plan has no instructions for the person, so write them: plan wait L${w.line + 1} "<who or what>" --ask "<instructions>"`})`
       : !w.check ? `no check (write one: plan wait L${w.line + 1} "<who or what>" --check "<command>")`
       : w.unfit ? `not run (the check ${w.unfit})`
       : how.why ? `not run (${how.why}: read the command, and run it yourself only if you would run it as your own command)`
       : (await P.probe(where, w.check, how)).text;
     // The words of the plan go to a terminal: a hidden character in them shows as its code.
-    console.log(`${w.label} ${P.unhidden(w.title)}\n  waits for: ${P.unhidden(w.who)}\n  check: ${w.check ? P.visible(w.check) : "none"}\n  result: ${result}`);
+    console.log(`${w.label} ${P.unhidden(w.title)}\n  waits for: ${P.unhidden(w.who)}\n  check: ${w.ask ? `ask: ${P.unhidden(w.ask)}` : w.check ? P.visible(w.check) : "none"}\n  result: ${result}`);
   }
 } else if (cmd === "wait") {
   const i = find(arg ?? fail(USAGE));
   if (options.length === 1 && options[0] === "--end") save(P.endWait(text, i));
   else {
-    const [who, flag, command] = options;
-    if (options.length !== 3 || flag !== "--check" || !who.trim() || !command.trim()) fail(USAGE);
+    const [who, flag, given] = options;
+    if (options.length !== 3 || !["--check", "--ask"].includes(flag) || !who.trim() || !given.trim()) fail(USAGE);
     if (rows[i].done) fail("plan: a finished step cannot wait");
-    const next = P.setWait(text, i, who, command);
+    const next = P.setWait(text, i, who, flag === "--ask" ? `ask: ${given}` : given);
     if (P.parse(next)[i].done) fail("plan: these words would finish the step. Write who or what it waits for without DONE.");
     if (next === text) fail('plan: nothing changed. The step has this wait already, or the words would not be read as a wait: close each "(" with a ")".');
     const made = P.waits(next).find((w) => w.line === i);
+    // `false` shows the person a check with nothing to do: the plan must say what to look at.
+    if (made?.hand && !made.ask) fail('plan: this check gives the person no instructions. Say what to do or look at, and what shows that the wait is over: plan wait N "who or what" --ask "instructions"');
     if (made?.unfit) fail(`plan: the check ${made.unfit}, so it would never run. Write one short command in printable ASCII characters; longer work goes in a script that the check calls.`);
     save(next);
   }

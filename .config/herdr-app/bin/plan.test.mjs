@@ -98,8 +98,9 @@ test("wait writes who a step waits for with its check, and wait --end removes bo
   assert.equal(r.status, 0, r.stderr);
   assert.equal(c.read(), "1. [x] One\n>>> 2. [ ] Two\n   detail of two\n3. [ ] Three (waiting for the review of Two)\n   Wait check: `test -f review.md`\n");
   assert.equal(c.run("check").status, 0, "a wait with its check is a sound plan");
-  assert.equal(c.run("wait", "3", "the user", "--check", "false").status, 0);
-  assert.match(c.read(), /3\. \[ \] Three \(waiting for the user\)\n   Wait check: `false`\n$/, "a second wait replaces the first");
+  assert.equal(c.run("wait", "3", "the user", "--ask", "Open the page; the token must not show.").status, 0);
+  assert.match(c.read(), /3\. \[ \] Three \(waiting for the user\)\n   Wait check: ask: Open the page; the token must not show\.\n$/, "a second wait replaces the first");
+  assert.equal(c.run("check").status, 0, "a check that a person makes is a sound plan");
   assert.equal(c.run("wait", "3", "--end").status, 0);
   assert.equal(c.read(), PLAN);
   // A wait needs its two parts, and a finished step cannot wait.
@@ -124,6 +125,21 @@ test("wait writes who a step waits for with its check, and wait --end removes bo
   assert.match(c.read(), /3\. \[ \] Three \(waiting for B \(the second one\)\)\n   Wait check: `true`\n$/);
 });
 
+// The person, 2026-12-27: a manual check gives instructions to the person, as a command goes to the shell.
+test("a check that a person makes needs instructions, and waits prints them and runs nothing", () => {
+  const user = home(true), c = checkout(PLAN, { HOME: user.dir });
+  for (const args of [["--check", "false"], ["--check", "ask:"]]) {
+    const bad = c.run("wait", "3", "the user", ...args);
+    assert.deepEqual([bad.status, c.read()], [1, PLAN], args.join(" "));
+    assert.match(bad.stderr, /gives the person no instructions\. .* --ask "instructions"/);
+  }
+  assert.equal(c.run("wait", "3", "the user", "--ask", "Zavolej Jiřímu; touch ran.txt").status, 0);
+  assert.match(c.run("waits").stdout, /^3\. Three\n  waits for: the user\n  check: ask: Zavolej Jiřímu; touch ran\.txt\n  result: ends by hand \(no command can see it: look for the result yourself; if you find none, the wait stays and your report names it\)\n$/);
+  assert.equal(user.starts().length, 0, "no shell reads the instructions");
+  // A plan from before has a check with no instructions: the agent that revises the plan writes them.
+  assert.match(checkout("1. [ ] One (waiting for the user)\n   Wait check: false\n", { HOME: user.dir }).run("waits").stdout, /The plan has no instructions for the person, so write them: plan wait L1 "<who or what>" --ask "<instructions>"\)\n$/);
+});
+
 test("check fails for a step that waits without a check, with the line to write", () => {
   const r = checkout("1. [ ] One (waiting for the user)\n2. [ ] Two\n").run("check");
   assert.equal(r.status, 1);
@@ -142,7 +158,7 @@ test("waits from a shell outside the agent sandbox runs each check through the s
   assert.match(before.stdout, /^1\. One\n  waits for: the build\n  check: test -f built\.txt\n  result: still waiting \(exit 1\)\n/);
   assert.match(before.stdout, /\n2\. Two\n  waits for: the user\n  check: false\n  result: ends by hand \(no command can see it: look for the result yourself[^\n]*\)\n/);
   // 2026-12-25: no agent asks the person to report that something finished, so `waits` does not say it.
-  assert.doesNotMatch(before.stdout.split("\n").find((l) => l.startsWith("  result: ends by hand")), /\bask\b/);
+  assert.doesNotMatch(before.stdout.split("\n").find((l) => l.startsWith("  result: ends by hand")), /\bask (?:the|if|them)\b/);
   assert.match(before.stdout, /\n3\. Three\n  waits for: a tool\n  check: no-such-program-of-the-plan\n  result: still waiting \(exit 127: /);
   assert.match(before.stdout, /\n4\. Four\n  waits for: nobody yet\n  check: none\n  result: no check \(write one: plan wait L7 /);
   // One start of the launcher for each check that runs, where no repo is.

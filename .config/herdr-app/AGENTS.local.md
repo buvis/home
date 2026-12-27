@@ -470,12 +470,19 @@ not in a tab note, so that every tab, every agent and the phone see it.
   hold a command that verifies it, clearly in the panel). The line of the step
   ends with `(waiting for <who or what>)`, and its details hold one line
   `Wait check: <command>`. Exit 0: the wait is over. Anything else: the step
-  still waits. `false`: only a person ends it. `lint` reports a wait without a
+  still waits. `ask: <instructions>`: a person makes the check (`false` is the
+  older form, with no instructions). `lint` reports a wait without a
   check, so a plan from before that day shows format problems until its
   session adds the checks. The panel draws a clock line below the step (who or
   what, the command, a check icon) and the chip "N steps wait". A check that
-  passes ends the wait; `End wait` shows only where no check can run (the
-  person, 2026-12-27). The icon runs the command on a click only, through `~/bin/run-agent` from
+  passes ends the wait (the person, 2026-12-27). A manual check is a check too
+  (the person, 2026-12-27: "instead of running a command, you will run
+  instructions to human operator and they confirm whether succeeded or not. It
+  is that simple"): `Wait check: ask: <instructions>` has the same icon, the
+  same result line and the same end; its answers are "Succeeded" and "Not yet".
+  Give it no look or words of its own ("Ends by hand" was refused). `End wait`
+  stays only for a plan fault: no check line, or a command that never runs.
+  The icon runs the command on a click only, through `~/bin/run-agent` from
   `/var/empty` with `GIT_DIR=/dev/null` (`probe` in `plan.js`). Agents write
   plans and a mod runs outside the sandbox: never run a check without the
   launcher, and never on a timer. `probe` gives the check a clean environment

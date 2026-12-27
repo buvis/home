@@ -134,14 +134,16 @@ test("a step that waits has a line with its wait, one button to check it or to e
     ids.clear();
     drawn.length = 0;
     view.render(quiet);
-    return ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-cmd", "notes-row-2-check", "notes-row-2-end",
+    return ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-cmd", "notes-row-2-ask", "notes-row-2-check", "notes-row-2-yes", "notes-row-2-no", "notes-row-2-end",
       "notes-row-4-wait", "notes-row-4-check", "notes-row-4-end", "notes-row-5-wait"].filter((id) => ids.has(id));
   };
-  assert.deepEqual(show(null), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-2-wait", "notes-row-2-end", "notes-row-4-wait", "notes-row-4-end"],
-    "a wait has one button: its check, or End wait when it has no check to run");
+  assert.deepEqual(show(null), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-2-wait", "notes-row-2-ask", "notes-row-2-check", "notes-row-4-wait", "notes-row-4-end"],
+    "a wait has one button: its check, made by a command or by the person, or End wait when the plan has no check");
   assert.deepEqual(drawn, ["Go", "Sign", "Stuck", "Plain"], "the words of the wait are in its own line");
   // A plan on another machine: the wait is shown, and nothing can be run or changed from here.
-  assert.deepEqual(show("vps"), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-2-wait", "notes-row-4-wait"]);
+  assert.deepEqual(show("vps"), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-2-wait", "notes-row-2-ask", "notes-row-4-wait"]);
+  const asked = ["\n/repo/plan.md\nSign (waiting for a decision)\nfalse", { asks: true }];
+  assert.deepEqual(show(null, [asked]).filter((id) => id.startsWith("notes-row-2")), ["notes-row-2-wait", "notes-row-2-ask", "notes-row-2-yes", "notes-row-2-no"], "the answers take the place of the icon");
   // A check that runs has no second button, and its result stays drawable. Every builder is in the type file.
   const key = "\n/repo/plan.md\nGo (waiting for the user)\ntest -f x";
   assert.equal(show(null, [[key, { busy: true }]]).includes("notes-row-0-check"), false);

@@ -7,7 +7,7 @@
 // for the UI kit that record what the panel draws (click handlers by id, Markdown views).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
@@ -531,14 +531,54 @@ test("Check runs the wait check through the sandbox launcher and shows what it s
   assert.deepEqual(alerts, []);
 });
 
-test("End wait takes the wait off the step and commits the plan, and the other details stay", async () => {
-  const { view, cx, settle, git, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n   Why: a decision.\n2. Next\n");
-  assert.ok(draw(view, cx).words.includes("Ends by hand: no command can check it."));
-  assert.equal(drawn.clicks.has("notes-row-0-check"), false, "a wait by hand has no command to run");
+// The person, 2026-12-27: "This is a check and if it is manual, then so be it, instead of running a
+// command, you will run instructions to human operator and they confirm whether succeeded or not."
+const shownIds = (view, cx) => [...draw(view, cx).clicks.keys()].filter((id) => /^notes-row-0-(?:check|yes|no|end)$/.test(id));
+// The person makes the check of a step: its icon, then the answer that it succeeded.
+const pass = (view, cx, row) => { click(view, cx, `${row}-check`); click(view, cx, `${row}-yes`); };
+
+test("a check that a person makes goes the way of a command: its icon starts it, the answer is its result, and a pass ends the wait", async () => {
+  const before = "1. Go (waiting for the user)\n   Wait check: ask: Attach a file; the token must not show.\n   Why: a decision.\n2. Next\n";
+  const { view, cx, settle, root, git, plan } = await showing(before);
+  const runs = launcher(), said = () => draw(view, cx).words.filter((w) => /Checked at \d\d:\d\d\.$/.test(w));
+  // Before the click the row is that of a command: who, what the check is, one icon.
+  assert.deepEqual([shownIds(view, cx), drawn.words.includes("Waiting for the user"), drawn.words.includes("Attach a file; the token must not show.")], [["notes-row-0-check"], true, true]);
+  click(view, cx, "notes-row-0-check");
+  assert.deepEqual([shownIds(view, cx), drawn.words.includes("Attach a file; the token must not show.")], [["notes-row-0-yes", "notes-row-0-no"], true], "the instructions stay in sight of the two answers");
+  // A check that did not succeed says so as a command does, changes nothing, and can be made again.
+  click(view, cx, "notes-row-0-no");
+  await settle();
+  assert.deepEqual([read(plan.file), said().map((w) => w.replace(/ at .*$/, "")), shownIds(view, cx)], [before, ["Still waiting (you said: not yet). Checked"], ["notes-row-0-check"]]);
+  click(view, cx, "notes-row-0-check");
+  assert.deepEqual(said(), [], "the older result goes when the check starts again");
+  const yes = draw(view, cx).clicks.get("notes-row-0-yes");
+  yes(null, cx);
+  yes(null, cx);
+  await settle();
+  assert.deepEqual([read(plan.file), git("status", "--porcelain").trim(), view.checked.size, alerts], ["1. Go\n   Why: a decision.\n2. Next\n", "", 0, []]);
+  assert.equal(draw(view, cx).words.some((w) => w.startsWith("Waiting for")), false);
+  assert.deepEqual([runs(), readdirSync(root).sort()], [0, [".git", "code.txt", "docs"]], "no shell reads the instructions");
+});
+
+test("a manual check with no instructions has the same icon and answers, and says that the plan has none", async () => {
+  const { view, cx, settle, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n2. Next\n");
+  assert.deepEqual([shownIds(view, cx), drawn.words.includes("No instructions in the plan. Look yourself: is the wait over?")], [["notes-row-0-check"], true]);
+  pass(view, cx, "notes-row-0");
+  await settle();
+  assert.deepEqual([read(plan.file), alerts], ["1. Go\n2. Next\n", []]);
+});
+
+test("instructions show each hidden character as its code, and letters of each script as they are", async () => {
+  const { view, cx } = await showing("1. Go (waiting for the user)\n   Wait check: ask: Zavolej Jiřímu\u200b.\n");
+  assert.ok(draw(view, cx).words.includes("Zavolej Jiřímu<U+200B>."), drawn.words.join(" | "));
+});
+
+test("End wait stays where the plan has no check to make, and takes the wait off the step", async () => {
+  const { view, cx, settle, plan } = await showing("1. Go (waiting for the user)\n2. Next\n");
+  assert.deepEqual(shownIds(view, cx), ["notes-row-0-end"]);
   click(view, cx, "notes-row-0-end");
   await settle();
-  assert.deepEqual([read(plan.file), git("status", "--porcelain").trim(), alerts], ["1. Go\n   Why: a decision.\n2. Next\n", "", []]);
-  assert.equal(draw(view, cx).words.some((w) => w.startsWith("Waiting for")), false);
+  assert.deepEqual([read(plan.file), alerts], ["1. Go\n2. Next\n", []]);
 });
 
 // A stand-in for run-agent in a home of its own: each start adds a line to `runs`.
@@ -552,11 +592,11 @@ function launcher() {
 
 // Review 2026-12-25: End wait takes the check line out of the plan, and the open edit of a step
 // below kept its old line number. Its text went onto the line after it, over another step.
-test("End wait on one step keeps the open edit of another step on its step", async () => {
+test("the end of a wait on one step keeps the open edit of another step on its step", async () => {
   const { view, cx, settle, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n2. Sign\n3. Ship\n");
   click(view, cx, "notes-row-2-pen");
   view.draft.input.type("Sign the contract", cx);
-  click(view, cx, "notes-row-0-end");
+  pass(view, cx, "notes-row-0");
   await settle();
   assert.equal(view.draft?.line, 1, "the edit follows its step");
   view.settle(cx);
@@ -567,11 +607,11 @@ test("End wait on one step keeps the open edit of another step on its step", asy
 // Review 2026-12-25, second pass: the edit of another row was looked for by its text. A row with
 // an equal row after the change, and a note with the step that waits below it, were not found:
 // the edit closed. The lines that End wait takes away are known, so the edit moves up by them.
-test("End wait keeps the open edit of a row that gets a twin, and of a note above the step that waits", async () => {
+test("the end of a wait keeps the open edit of a row that gets a twin, and of a note above the step that waits", async () => {
   const twin = await showing("- [ ] Review (waiting for the user)\n  Wait check: false\n- [ ] Review\n- [ ] Ship\n");
   click(twin.view, twin.cx, "notes-row-2-pen");
   twin.view.draft.input.type("Review the contract", twin.cx);
-  click(twin.view, twin.cx, "notes-row-0-end");
+  pass(twin.view, twin.cx, "notes-row-0");
   await twin.settle();
   assert.equal(twin.view.draft?.line, 1, "the edit follows its step, also when the step above reads the same now");
   twin.view.settle(twin.cx);
@@ -581,7 +621,7 @@ test("End wait keeps the open edit of a row that gets a twin, and of a note abov
   const note = await showing("Phase 2\n  1. Go (waiting for the user)\n     Wait check: false\n  2. Next\n");
   click(note.view, note.cx, "notes-row-0-pen");
   note.view.draft.input.type("Phase two", note.cx);
-  click(note.view, note.cx, "notes-row-1-end");
+  pass(note.view, note.cx, "notes-row-1");
   await note.settle();
   assert.equal(note.view.draft?.line, 0, "the note is above the lines that went");
   note.view.settle(note.cx);
@@ -629,17 +669,17 @@ test("a check that passes keeps the details of its step open, and what the check
   assert.equal(draw(view, cx).markdown.get("notes-row-0-d"), "Why: a decision.", "the details stay open under the new text of the step");
 });
 
-test("End wait also ends the wait in a plan that an agent wrote meanwhile, and leaves a step that the agent changed", async () => {
+test("a manual check that succeeds also ends the wait in a plan that an agent wrote meanwhile, and leaves a step that the agent changed", async () => {
   const before = "1. Go (waiting for the user)\n   Wait check: false\n2. Next\n";
   const { view, cx, settle, plan } = await showing(before);
   writeFileSync(plan.file, `0. First\n${before}`);
-  click(view, cx, "notes-row-0-end");
+  pass(view, cx, "notes-row-0");
   await settle();
   assert.deepEqual([read(plan.file), alerts], ["0. First\n1. Go\n2. Next\n", []]);
   // The agent ended the wait itself and wrote another one: the click of the person changes nothing there.
   const other = await showing(before), newer = "1. Go (waiting for the build)\n   Wait check: `test -f b`\n2. Next\n";
   writeFileSync(other.plan.file, newer);
-  click(other.view, other.cx, "notes-row-0-end");
+  pass(other.view, other.cx, "notes-row-0");
   await other.settle();
   assert.deepEqual([read(other.plan.file), other.view.text, alerts.map((a) => a.title)], [newer, newer, ["Ending the wait: failed"]]);
 });

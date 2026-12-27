@@ -264,7 +264,9 @@ test("a step that waits says so, its check runs on its own key alone, and End th
   // The first row of each shape starts an agent: wicket drops a key that came too early for it, and it changes nothing.
   const two = ask(row(plan, "2. Two").go), three = ask(row(plan, "3. Three").go);
   for (const screen of [one, two, three]) assert.deepEqual([screen.rows[0].text, Object.keys(screen.rows[0]).sort()], ["Run it with an agent", ["start", "text"]]);
-  assert.deepEqual([two.notes, row(two, "Check the wait")], [["open", "waits for the user", "the wait ends by hand"], undefined]);
+  // A check that a person makes has the same row as a command, and it opens the question.
+  assert.deepEqual([two.notes, row(two, "Check the wait").text, row(two, "Check the wait").go.view], [["open", "waits for the user"], "Check the wait: no instructions in the plan, look yourself", "step.ask"]);
+  assert.deepEqual([row(two, "End the wait"), row(one, "End the wait")?.act.view], [undefined, "plan.unwait"], "the answer to the check ends it");
   assert.deepEqual([three.notes, row(three, "Check the wait")], [["open", "waits for nobody", "no wait check"], undefined]);
   assert.equal(row(ask(row(plan, "4. Four").go), "End the wait"), undefined, "a step that does not wait has no wait to end");
   // The screen of the step runs nothing, also when it is asked for as the older row asked.
@@ -286,6 +288,21 @@ test("a step that waits says so, its check runs on its own key alone, and End th
   assert.equal(ended.said, "The wait is ended");
   assert.equal(c.read(PLAN_FILE), WAITS.replace(" (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`", ""));
   assert.deepEqual(shown(ended).notes, ["the current step"]);
+});
+
+// The person, 2026-12-27: a manual check is a check too. It gives instructions, and the person says if it succeeded.
+test("a check that a person makes shows its instructions and takes the answer: not yet changes nothing, succeeded ends the wait", () => {
+  const text = "# Plan\n\n1. [ ] One (waiting for the user)\n   Wait check: ask: Attach a file; the token must not show.\n   Why: a decision.\n2. [ ] Two (waiting for b)\n   Wait check: `true`\n";
+  const c = checkout({ [PLAN_FILE]: text }), list = c.ask({ view: "plan" }), one = c.ask(row(list, "1. One").go);
+  const asked = c.ask(row(one, "Check the wait: Attach a file; the token must not show.").go);
+  // The first row does nothing: an Enter that was meant for the screen before answers no question.
+  assert.deepEqual([asked.at, asked.rows.map((r) => [r.text, r.act?.view])], [0, [["Attach a file; the token must not show.", undefined], ["Succeeded", "plan.unwait"], ["Not yet", "plan.still"]]]);
+  assert.deepEqual([c.ask(row(asked, "Not yet").act), c.read(PLAN_FILE)], [{ said: "Still waiting", back: 1 }, text]);
+  assert.equal(c.ask(row(asked, "Succeeded").act).said, "The wait is ended");
+  assert.equal(c.read(PLAN_FILE), text.replace(" (waiting for the user)\n   Wait check: ask: Attach a file; the token must not show.", ""));
+  // A command has no question for the person, and instructions are never run as a command.
+  assert.equal(checkout({ [PLAN_FILE]: text }).ask({ view: "step.ask", line: 5, sum: row(list, "1. One").go.sum }).error, "This step has no check for a person.");
+  assert.equal(checkout({ [PLAN_FILE]: text }).ask({ view: "plan.check", line: 2, sum: row(list, "1. One").go.sum }).error, "This step has no check to run.");
 });
 
 test("a check that a person cannot read has no key on the phone, and no token of the caller reaches a check", () => {

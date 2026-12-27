@@ -201,13 +201,15 @@ async function step({ line, sum, cursor }) {
   const wait = P.waits(text).find((w) => w.line === line), runs = Boolean(wait?.check) && !wait.hand && !wait.unfit;
   if (wait) {
     notes.push(`waits for ${wait.who}`);
-    if (!runs) notes.push(wait.hand ? "the wait ends by hand" : wait.unfit ? `the wait check does not run: it ${wait.unfit}` : "no wait check");
+    if (!runs && !wait.hand) notes.push(wait.unfit ? `the wait check does not run: it ${wait.unfit}` : "no wait check");
   }
   if (!r.done) out.push({ text: "Run it with an agent", start: runOf(P, at, text, line) });
   // Not the first row, and an action, which wicket takes from no key that came too early: an
   // Enter that was meant for the screen before must not run a check or change the plan.
   if (runs) out.push({ text: `Check the wait: ${P.visible(wait.check)}`, act: act("plan.check") });
-  if (wait) out.push({ text: "End the wait", act: act("plan.unwait") });
+  // A check that a person makes: the next screen gives its instructions and takes the answer.
+  if (wait?.hand) out.push({ text: `Check the wait: ${told(P, wait)}`, go: act("step.ask") });
+  else if (wait) out.push({ text: "End the wait", act: act("plan.unwait") });
   if (canTick(P, text, r, line)) out.push({ text: r.own ? "Open it again" : "Mark it done", act: act("plan.toggle") });
   out.push({ text: "Edit the text", ask: act("plan.text", { given: r.text.trim() }) });
   if (!r.done && !r.here) out.push({ text: "Make it the current step", act: act("plan.point") });
@@ -231,6 +233,15 @@ async function step({ line, sum, cursor }) {
   return { title: `Step ${numberOf(r)}`, notes, rows: out,
     ...(cursor === undefined ? {} : { at: start ?? out.length - 1 }) };
 }
+
+const told = (P, wait) => (wait.ask ? P.unhidden(wait.ask) : "no instructions in the plan, look yourself");
+async function stepAsk({ line, sum }) {
+  const { P, text } = await samePlan(sum), wait = P.waits(text).find((w) => w.line === line);
+  if (!wait?.hand) throw new Error("This step has no check for a person.");
+  return sure("Is the wait over?", [`waits for ${wait.who}`], [plain(told(P, wait)),
+    { text: "Succeeded", look: "good", act: { view: "plan.unwait", line, sum } }, { text: "Not yet", act: { view: "plan.still" } }]);
+}
+const planStill = () => ({ said: "Still waiting", back: 1 });
 
 async function stepDelete({ line, sum }) {
   const { P, text } = await samePlan(sum), r = P.parse(text)[line], more = P.details(text, line).split("\n").filter((l) => !isEmpty(l)).length;
@@ -560,7 +571,7 @@ async function cleanup({ number, sha, branch, terminals }) {
 
 // ----
 
-const VIEWS = { plan, step, "step.delete": stepDelete, "plan.toggle": planToggle, "plan.text": planText, "plan.line": planLine,
+const VIEWS = { plan, step, "step.ask": stepAsk, "plan.still": planStill, "step.delete": stepDelete, "plan.toggle": planToggle, "plan.text": planText, "plan.line": planLine,
   "plan.move": planMove, "plan.delete": planDelete, "plan.point": planPoint, "plan.fix": planFix, "plan.add": planAdd, "plan.unwait": planUnwait, "plan.check": planCheck,
   runway, card, unpark, ship, pr, checks, threads, "ship.ask": shipAsk, "ship.merge": shipMerge, "cleanup.ask": cleanupAsk, cleanup };
 

@@ -58,7 +58,11 @@ function spanless(text) {
   }
   return out + text.slice(from);
 }
-// A check of `false` never succeeds: only a person ends such a wait.
+// A check that a person makes, `ask: <instructions>`: no command can see the end of the wait, so
+// the person follows the instructions and says if it succeeded. It is no command and never runs.
+const ASK = /^ask:\s*([^]*)$/i;
+const told = (check) => ASK.exec(check ?? "")?.[1] ?? null;
+// A check of `false` is the older form of it, with no instructions.
 const HAND = /^(?:\/usr\/bin\/|\/bin\/)?false$/;
 // The command of a check line. A code span of Markdown is taken out of its backticks: the same
 // run of backticks at both ends, and no run of that length between them. Backticks alone, in
@@ -286,10 +290,11 @@ export function lint(text) {
     }
     if (r.waits === undefined) {
       if (at.length) out.push(`line ${at[0]}: "Wait check:" belongs to a step whose line ends with "(waiting for <who or what>)"`);
-    } else if (!at.length) out.push(`line ${i + 1}: a step that waits needs the line "Wait check: <command>" in its details (exit 0: the wait is over; "false": only a person ends it)`);
+    } else if (!at.length) out.push(`line ${i + 1}: a step that waits needs the line "Wait check: <command>" in its details (exit 0: the wait is over), or "Wait check: ask: <instructions>" when only a person can check it`);
     else if (at.length > 1) out.push(`lines ${at.join(", ")}: a step has one "Wait check:" line (join commands with "&&")`);
-    else if (!rows[r.checks[0]].check) out.push(`line ${at[0]}: "Wait check:" needs a command ("false": only a person ends the wait)`);
-    else if (unfit(rows[r.checks[0]].check)) out.push(`line ${at[0]}: the wait check ${unfit(rows[r.checks[0]].check)}: write one short command in printable ASCII characters (longer work goes in a script that the check calls)`);
+    else if (!rows[r.checks[0]].check) out.push(`line ${at[0]}: "Wait check:" needs a command, or "ask: <instructions>" when only a person can check it`);
+    else if (told(rows[r.checks[0]].check) === "") out.push(`line ${at[0]}: "Wait check: ask:" needs instructions: what the person looks at, and what shows that the wait is over`);
+    else if (told(rows[r.checks[0]].check) === null && unfit(rows[r.checks[0]].check)) out.push(`line ${at[0]}: the wait check ${unfit(rows[r.checks[0]].check)}: write one short command in printable ASCII characters (longer work goes in a script that the check calls)`);
   });
   return out;
 }
@@ -456,13 +461,13 @@ export function content(text, i) {
 
 // The wait of an open step, or null when it does not wait: `who` or what it waits for, its `check`
 // command (null: none is written) on line `at`, and `title`, the text of the step without the
-// words of the wait. `hand`: the check is `false`, so no command sees the end and a person ends it.
-// `unfit`: why the check never runs (see unfit above), else null.
+// words of the wait. `hand`: a person makes the check, and `ask` holds the instructions (null: the
+// plan has none). `unfit`: why a command never runs (see unfit above), else null.
 function waitOf(rows, i) {
   const row = rows[i];
   if (!row?.step || row.done || row.waits === undefined) return null;
-  const at = row.checks[0] ?? -1, check = (at >= 0 && rows[at].check) || null;
-  return { who: row.waits, check, at, hand: HAND.test(check ?? ""), unfit: check ? unfit(check) : null, title: waitAt(row.text).title };
+  const at = row.checks[0] ?? -1, check = (at >= 0 && rows[at].check) || null, ask = told(check);
+  return { who: row.waits, check, at, hand: ask !== null || HAND.test(check ?? ""), ask: ask || null, unfit: check && ask === null ? unfit(check) : null, title: waitAt(row.text).title };
 }
 
 // Each open step that waits, in the order of the plan: its line, its label and its wait.
@@ -473,8 +478,9 @@ export function waits(text) {
 
 // Makes an open step wait: its line ends with `(waiting for <who>)`, and the check is the first
 // line of its details. A wait that the step has is replaced. The command exits 0 when the wait
-// is over; `false` when no command can see that, so only a person ends the wait. Nothing is
-// written for a name that would not be read back as the wait (a parenthesis with no partner).
+// is over; `ask: <instructions>` when only a person can see that, written as text and not as a
+// code span. Nothing is written for a name that would not be read back as the wait (a
+// parenthesis with no partner).
 export function setWait(text, i, who, command) {
   const lines = text.split("\n"), rows = parse(text), me = rows[i];
   const name = oneLine(who ?? "").replace(/^waiting for\s+/i, ""), check = flat(command ?? "");
@@ -484,7 +490,7 @@ export function setWait(text, i, who, command) {
   const { pad } = below(lines, rows, i);
   for (const j of [...me.checks].reverse()) lines.splice(j, 1);
   lines[i] = me.prefix + said;
-  lines.splice(i + 1, 0, `${pad || " ".repeat(me.indent + me.marker.length + 1)}Wait check: ${span(check)}`);
+  lines.splice(i + 1, 0, `${pad || " ".repeat(me.indent + me.marker.length + 1)}Wait check: ${told(check) === null ? span(check) : check}`);
   return lines.join("\n");
 }
 

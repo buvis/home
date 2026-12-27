@@ -122,14 +122,16 @@ Herdr reads each of these steps as open, whatever the author meant:
 A step waits when it cannot go on until a person, another session, a job or a
 date gives something. Write the wait into the plan, in two parts. Decided by
 the person 2026-12-25: each wait says what it waits for, and holds a command
-that tells if the wait still holds.
+that tells if the wait still holds. Decided by the person 2026-12-27: a check
+that no command can make is a check too. It holds instructions. The person
+follows them and says if it succeeded.
 
 ```wait
 3. Open the pull request (waiting for the review of 00257)
    Wait check: `test -f docs/dev/project-management/reviews/00257-example-v1-review-1.md`
    Why: the review can still change the diff.
-4. Set the release date (waiting for the user)
-   Wait check: false
+4. Release the upload (waiting for the user)
+   Wait check: ask: Attach a file in the app on your phone. The page must not show the token.
 ```
 
 1. The line of the step ends with `(waiting for <who or what>)`. Name one
@@ -157,10 +159,18 @@ that tells if the wait still holds.
    login of the agents. The sandbox decides which files the command can
    read: the check reads what an agent can read. Herdr does not run a check
    in a process that has a controlling terminal.
-5. `Wait check: false` says that no command can see the end of the wait, for
-   example a decision that the person gives in the chat. Herdr shows "ends by
-   hand". Prefer a command: ask for a result that a command can see, such as
-   a file, a commit, a label or a line in the plan.
+5. `Wait check: ask: <instructions>` is a check that a person makes. Use it
+   when no command can see the end of the wait: a look at a screen, a device,
+   a decision that the person gives in the chat. Say what to do or look at,
+   and what shows that the wait is over. The person reads only this line: name
+   the page, the file or the button. It is one line in any language, it never
+   runs, and rule 2 does not limit its length or its letters. `plan.mjs wait N
+   "<who or what>" --ask "<instructions>"` writes it. The panel treats it as
+   it treats a command: the same icon starts the check, the person answers
+   "Succeeded" or "Not yet", and "Succeeded" ends the wait. Prefer a command:
+   ask for a result that a command can see, such as a file, a commit, a label
+   or a line in the plan. `Wait check: false` is the older form, with no
+   instructions. Do not write it. Replace it when you revise the waits.
 6. A step has one wait and one check. Join two commands with `&&`.
 7. When the wait is over, remove both parts with `plan.mjs wait N --end`.
    Then do the step, or leave it as a step to do. Herdr does not judge the
@@ -177,7 +187,7 @@ Test the fact that ends the wait, not a sign that is near it:
 | a clean tree | `test -z "$(git status --porcelain)"` |
 | a tool on this computer | `command -v <tool>` |
 | a date | `test "$(date +%Y%m%d)" -ge 20270115` |
-| an answer or an action that leaves no trace | `false` |
+| an answer or an action that leaves no trace | `ask: Open the app on your phone. The list must show today's note.` |
 
 ## Lines for the plan runner
 
@@ -241,10 +251,11 @@ check: npm test              exit code 0 shows that the step is finished
    `plan.mjs waits`. End each wait that is over (`wait N --end`) and do its
    step, or tell the person that it can go on. For each wait that still
    holds, read it again: correct who or what it waits for, and correct a
-   command that no longer tests the right fact. A wait with
-   `Wait check: false` has no command: look for the result yourself. The
-   words of the person in this session also end it. Do not ask the person
-   if it is over: the wait stays, and your report names it. If `waits`
+   command that no longer tests the right fact. A check that a person makes
+   (`ask:`) has no command: look for the result yourself. The words of the
+   person in this session also end it. Do not ask the person if it is over:
+   the wait stays, and your report gives its instructions. Write
+   instructions in place of an older `Wait check: false`. If `waits`
    prints `not run`, it gives the reason and the command. Read the command.
    Run it yourself only if you would run it as your own command.
 
@@ -271,8 +282,9 @@ checkout. It never creates a plan.
   mark the new step as finished.
 - `wait N "<who or what>" --check "<command>"`: makes step N wait. It writes
   the words at the end of the line and the check as the first line of the
-  details. It replaces a wait that the step has. Use `--check false` for a
-  wait that only a person ends.
+  details. It replaces a wait that the step has.
+- `wait N "<who or what>" --ask "<instructions>"`: the same for a check that
+  only a person can make. The command refuses `--check false`.
 - `wait N --end`: ends the wait of step N. Both parts go.
 - `waits`: runs the check of each open step that waits, in the root of the
   checkout. For each step it prints the step, who or what it waits for, the
@@ -309,8 +321,10 @@ such open step gets the pointer unless the plan already has one. The panel
 removes the other misplaced pointers.
 
 The panel shows each step that waits with a clock, who or what it waits for,
-and its command. A click runs the command in the agent sandbox and shows the
-result. A check that passes ends the wait. The panel never runs a check without a click, and never a check that
+and its check: a command, or the instructions for the person. A click on the
+check icon starts the check. A command runs in the agent sandbox. For
+instructions, the person answers "Succeeded" or "Not yet". The panel shows the
+result, and a check that passes ends the wait. The panel never runs a check without a click, and never a check that
 a person cannot read (rule 2 of "A step that waits"). A step that waits
 without a `Wait check:` line is a format problem. So are a check below a
 step that does not wait, and a check that cannot run.

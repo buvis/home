@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible } from "./plan.js";
+import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
 
 const dir = () => `${appHome()}/tab-notes`;
@@ -508,12 +508,17 @@ export default class Notes extends View {
     cx.spawn(async (cx) => {
       let seen;
       try { seen = await probe(plan, command, { through: `${home()}/bin/run-agent` }); } catch (e) { seen = verdict(e, true); }
-      if (this.checked.get(id) !== mine) return;
-      this.checked.set(id, { ...seen, at: Date.now() });
-      // Not under an open edit of this step: the edit would be lost. The row shows the result then.
-      if (seen.over && this.draft?.line !== r.line) this.unwait(at, r, id, cx);
-      cx.notify();
+      if (this.checked.get(id) === mine) this.finish(at, r, id, seen, cx);
     });
+  }
+
+  // The result of a check, from its command or from the answer of the person: the row shows it, and
+  // the wait ends when it is over.
+  finish(at, r, id, seen, cx) {
+    this.checked.set(id, { ...seen, at: Date.now() });
+    // Not under an open edit of this step: the edit would be lost. The row shows the result then.
+    if (seen.over && this.draft?.line !== r.line) this.unwait(at, r, id, cx);
+    cx.notify();
   }
 
   // The end of a wait, by its check or by End wait: the words of the wait leave the line of the step, and the check leaves its
@@ -622,17 +627,21 @@ export default class Notes extends View {
           (cx) => this.settle(cx, "Deleting", (text, line) => remove(text, line)))));
   }
 
-  // The wait of a step, below its text: a clock, who or what the step waits for, the command that
-  // tells if the wait is over, and what that command said at the last click. `can`: the plan is
-  // on this machine and the person can change it, so the wait can be checked and ended here.
-  // A check that a person cannot read before the click (`unfit`) gets no button: it never runs.
-  // A check that passes ends the wait, so End wait shows only where no check can run.
+  // The wait of a step, below its text: a clock, who or what the step waits for, the check that
+  // tells if the wait is over, and what it said at the last click. `can`: the plan is on this
+  // machine and the person can change it, so the wait can be checked and ended here.
+  // Each check goes one way (the person, 2026-12-27): its icon starts it, it passes or not, and a
+  // pass ends the wait. The sandbox runs a command. The person follows instructions (`hand`) and
+  // answers with a button (`asks`: the row waits for that answer).
+  // A check that a person cannot read before the click (`unfit`) gets no icon: it never runs. End
+  // wait shows only there, and where the plan has no check: these are faults of the plan.
   waiting(r, key, t, can) {
-    const at = this.at, { who, check, hand, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
-    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), said = seen && !busy, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
+    const at = this.at, { who, check, hand, ask, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
+    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), asks = Boolean(seen?.asks), said = seen && !busy && !asks, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
     const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
-      : hand ? "Ends by hand: no command can check it." : unfit ? `This check does not run: it ${unfit}.`
-      : check ? null : 'No "Wait check:" line: no command checks this wait.';
+      : check ? unfit && `This check does not run: it ${unfit}.` : 'No "Wait check:" line: no command checks this wait.';
+    // A second press of an answer that was drawn once does nothing: the first one took the question away.
+    const answer = (result) => (cx) => { if (this.checked.get(id)?.asks) this.finish(at, r, id, result, cx); };
     return v_flex().ml(16).mt(3).gap(2).text_size(11)
       .child(h_flex().gap(6).items_center()
         .child(svg(CLOCK).size(12).flex_none().text_color(c))
@@ -640,9 +649,15 @@ export default class Notes extends View {
         .when(busy, (e) => e.child(ring(t)))
         .when(can && runs && !busy, (e) => e.child(glyph(`${key}-check`, REFRESH, t.accent, "Check now, in the agent sandbox. If the wait is over, it ends",
           (cx) => this.check(at, r, id, check, cx))))
-        .when(can && !runs, (e) => e.child(button(`${key}-end`, "End wait", t.muted, "The wait is over: take it off the step",
+        .when(can && hand && !asks, (e) => e.child(glyph(`${key}-check`, REFRESH, t.accent, "Check now: follow the instructions, then say if it succeeded. If the wait is over, it ends",
+          (cx) => { this.checked.set(id, { asks: true }); cx.notify(); })))
+        .when(can && !runs && !hand, (e) => e.child(button(`${key}-end`, "End wait", t.muted, "The wait is over: take it off the step",
           (cx) => this.unwait(at, r, id, cx)))))
       .when(Boolean(check) && !hand, (e) => e.child(div().id(`${key}-cmd`).text_color(t.dim).when(typeof mono === "string" && Boolean(mono), (e) => e.font_family(mono)).child(visible(check))))
+      .when(hand, (e) => e.child(div().id(`${key}-ask`).text_color(asks ? t.foreground : t.dim).child(ask ? unhidden(ask) : "No instructions in the plan. Look yourself: is the wait over?")))
+      .when(can && asks, (e) => e.child(h_flex().gap(6).mt(2)
+        .child(button(`${key}-yes`, "Succeeded", t.done, "The wait is over: it ends", answer({ over: true, text: "the wait is over" })))
+        .child(button(`${key}-no`, "Not yet", t.muted, "The step still waits", answer({ over: false, text: "still waiting (you said: not yet)" })))))
       .when(Boolean(says), (e) => e.child(div().text_color(said ? c : t.dim).child(says)));
   }
 
