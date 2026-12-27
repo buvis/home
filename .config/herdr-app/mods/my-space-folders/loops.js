@@ -101,7 +101,9 @@ async function readOutcome(loop) {
   return loopOutcome({ paused: stamp.code === 0, rows, started: Date.parse(loop.started_at) || 0 });
 }
 
-const ORDER = { blocked: 0, done: 1, working: 2 };
+const ORDER = { blocked: 0, done: 1, working: 2, idle: 3, waiting: 4 };
+// The registry can say only "loop" even when the tab still bears the launcher's name.
+const LAUNCHER = /^(?:loop|auto(?:claude|codex|kiro|pilot|copilot|pi))$/i;
 const SHOWN = 8; // lines of the block; the rest is a count, and a click on the count shows them
 
 export const loopViews = {
@@ -257,7 +259,9 @@ export const loopViews = {
   // goes after all of them, so the count of "+N more" takes it first.
   loopLines() {
     const rows = [...this.ag.list, ...(this.ag.tucked ?? [])].filter((a) => a.loop).map((a) => ({
-      key: a.address, name: a.space_name ?? "", more: agentLabel(a), status: a.status, a,
+      key: a.address, name: a.space_name ?? "", status: a.waiting ? "waiting" : a.status, a,
+      more: a.named && a.tab_name !== a.loop && !LAUNCHER.test(a.tab_name) ? a.tab_name : "",
+      tip: agentLabel(a),
       since: (a.status === "working" ? a.since : a.at) || null,
     }));
     const bare = this.ag.unlisted.map((l, i) => ({
@@ -267,9 +271,7 @@ export const loopViews = {
         : l.state ? "No tab shows its terminal. Click to take this line away." : "No tab shows its terminal: its pane was closed, or the loop began outside Herdr."}`,
     }));
 
-    const rank = (x) => (x.a?.waiting ? 4 : ORDER[x.status] ?? 3);
-
-    return [...rows, ...bare].sort((x, y) => rank(x) - rank(y) || (x.since ?? 0) - (y.since ?? 0));
+    return [...rows, ...bare].sort((x, y) => ORDER[x.status] - ORDER[y.status] || (x.since ?? 0) - (y.since ?? 0));
   },
 
   // A click on a line: to its pane, or, for a stopped loop that no tab shows, the line goes.
@@ -284,10 +286,8 @@ export const loopViews = {
   // Automations is the model: a head with a tile and a bold name (tree.js
   // folderHead), a row for each loop in the measures of a run's row
   // (agent-rows.js runRows), and a thin line under it, as between two
-  // folders. The head folds it and says what the rows would: "N new" for the
-  // loops that stopped and wait for a look, in red when one of them is
-  // blocked; folded, also the ring while a loop works, and how many there are.
-  // A loop that you put to wait is not new, as in "Needs you": its line has the
+  // folders. The first line sets the badge, even when folded. The tooltip
+  // lists all states. A loop that you put to wait comes last and has the
   // hourglass as its state, after its age. No filter of the list hides a
   // line. Past eight lines the block counts the rest: a click on the count
   // shows them all, and "Show fewer" puts them away again.
@@ -296,10 +296,10 @@ export const loopViews = {
 
     if (!lines.length) return null;
     const all = localStorage.getItem(ALL) === "1", rest = lines.length - SHOWN;
-    const count = (status) => lines.filter((x) => x.status === status && !x.a?.waiting).length;
-    const news = count("blocked") + count("done"), inset = indent(true, false); // a step in from the head, as the rows in a folder
-    const sum = [["blocked", "blocked"], ["done", "done"], ["working", "at work"], ["idle", "idle"]].map(([status, word]) => [count(status), word])
-      .concat([[lines.filter((x) => x.a?.waiting).length, "waiting"]]).filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(", ");
+    const status = lines[0].status, inset = indent(true, false);
+    const counts = new Map();
+    for (const x of lines) counts.set(x.status, (counts.get(x.status) ?? 0) + 1);
+    const sum = [...counts].map(([state, n]) => `${n} ${state === "working" ? "at work" : state}`).join(", ");
     // 8 px at each side, as the list under it has: heads, names and states line up with the tree's.
     const head = h_flex().id("loops-fold").h(31).flex_none().mx(8).px(8).gap(9).items_center().rounded(8).text_color(t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.hover))
@@ -307,9 +307,10 @@ export const loopViews = {
       .on_click((_e, cx) => { localStorage.setItem(FOLDED, folded ? "0" : "1"); cx.notify(); })
       .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim).child(div().text_size(12).text_color("#ffffff").child("↻")))
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Loops"))
-      .when(folded && count("working") > 0, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
-      .when(news > 0, (el) => el.child(div().id("loops-new").flex_none().text_size(11.5).text_color(count("blocked") ? t.blocked : t.done).child(`${news} new`)))
-      .when(folded, (el) => el.child(div().id("loops-count").flex_none().text_size(11.5).text_color(t.dim).child(String(lines.length))))
+      .child(h_flex().id("loops-status").flex_none().items_center().gap(4).px(6).h(20).rounded(6).bg(t.hover)
+        .text_size(11.5).text_color(t[status] ?? t.muted)
+        .child(status === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12) : this.mark({ status }, t))
+        .child(String(counts.get(status))))
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
     const line = (x) => h_flex().id(`loops-${x.key}`).h(28 + size().row).flex_none().mx(8).pl(inset).pr(8).gap(9).items_center().rounded(8)
       // The loop you are on: a lit line under its bright name, as its row in the tree.
@@ -320,7 +321,7 @@ export const loopViews = {
       // The name says the state, as an agent's does in the tree. In a narrow sidebar the label gives way first.
       // The name's least width leaves room for the age and the state in the narrowest open sidebar (model.js narrow).
       .child(div().id(`loops-name-${x.key}`).flex_1().min_w(48).truncate().text_color(nameInk(x.a ?? { status: x.status, at: x.since }, t)).child(x.name))
-      .child(div().flex_shrink(1).min_w(0).max_w(96).truncate().text_size(11).text_color(t.dim).child(x.more))
+      .when(Boolean(x.more), (el) => el.child(div().flex_shrink(1).min_w(0).max_w(96).truncate().text_size(11).text_color(t.dim).child(x.more)))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(x.since ? duration(Date.now() - x.since) : ""))
       // The state at the end of the line, as the tree's rows have it: it fades with age. A loop that waits has the hourglass; its row in the tree ends the wait.
       .child(this.stateSlot(x.a ?? { status: x.status, at: x.since }, t, true));

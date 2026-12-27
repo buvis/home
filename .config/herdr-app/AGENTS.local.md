@@ -250,9 +250,10 @@ led to agents that were still at work.
   a thin line ends the block as between two folders. A line follows a run's
   row: the name has the color of `nameInk`, the line of the loop you are on is
   lit, and the state at the end is the tree's `stateSlot`, so it fades with
-  age. The head says "N new" for the loops that stopped, in red when one is
-  blocked; folded, also the ring while a loop works and the count. A loop that
-  you put to wait (the hourglass) is not new, as in "Needs you": it goes after
+  age. The head shows one badge, even folded. It counts only loops in the
+  first row's state (blocked, done, working, idle, waiting, in that order).
+  Keep launcher names in the tooltip and distinct tab names on the line.
+  A loop that you put to wait (the hourglass) goes after
   all others, the idle too, with the hourglass as its state after its age
   (`stateSlot`, as in the tree). The hourglass says what the loop waits for;
   the row in the tree ends the wait. In a narrow sidebar the

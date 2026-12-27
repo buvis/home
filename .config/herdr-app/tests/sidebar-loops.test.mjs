@@ -569,7 +569,7 @@ test("the loops block lists every loop, with or without a tab: what needs you fi
   tab();
   sidebar.ag = sidebar.agentState([], []);
   assert.deepEqual(sidebar.loopLines().map((x) => [x.name, x.more, x.status]),
-    [[label(shut), "no tab", "blocked"], ["repo", "↻ step", "working"], [label(out), "no tab", "working"]]);
+    [[label(shut), "no tab", "blocked"], ["repo", "step", "working"], [label(out), "no tab", "working"]]);
 });
 
 test("the loops block puts blocked first, then done, then at work, and in each the one that waits longest", () => {
@@ -611,7 +611,7 @@ test("a loop in a helper's pane shows under its parent, and in the loops block",
   host.agents = [{ address: "t2", status: "idle", space: "s1", tab: "tb", since: 1, focused: false }];
   // An agent on t2 started the loop's terminal, and you gave it a pane.
   sidebar.ag = sidebar.agentState([], [{ address: "t2", state: "live" }, { address: "t1", state: "live", parent: "t2" }]);
-  assert.deepEqual([sidebar.ag.list.map((a) => a.address), sidebar.loopLines().map((x) => [x.key, x.more, x.status])], [["t2"], [["t1", "↻ step", "working"]]]);
+  assert.deepEqual([sidebar.ag.list.map((a) => a.address), sidebar.loopLines().map((x) => [x.key, x.more, x.status])], [["t2"], [["t1", "step", "working"]]]);
 });
 
 test("the loops block draws one line for each loop: a click goes to its pane, or takes a stopped line away; its header folds it", async () => {
@@ -633,26 +633,26 @@ test("the loops block draws one line for each loop: a click goes to its pane, or
     return expand(sidebar.loopBlock({}));
   };
   let block = draw();
-  assert.match(norm(block), /^↻ Loops 1 new /);
+  assert.match(norm(block), /^↻ Loops ! 1 /);
   assert.match(norm(part(block, "loops-bare-0")), new RegExp(`^${label(shut)} no tab <1m !$`));
-  assert.match(norm(part(block, "loops-t1")), /^repo ↻ step \d+d$/);
+  assert.match(norm(part(block, "loops-t1")), /^repo step \d+d$/);
   part(block, "loops-t1").on.on_click({}, makeCx());
   assert.deepEqual(host.ran, [["pane.focus", { pane: "p1" }]]);
   // Folded: the head alone, with what the rows would say.
   part(block, "loops-fold").on.on_click({}, makeCx());
   block = draw();
-  assert.deepEqual([norm(block), part(block, "loops-t1")], ["↻ Loops 1 new 2", undefined]);
+  assert.deepEqual([norm(block), part(block, "loops-t1")], ["↻ Loops ! 1", undefined]);
   part(block, "loops-fold").on.on_click({}, makeCx());
   // A click on the stopped loop's line: you have seen it.
   part(draw(), "loops-bare-0").on.on_click({}, makeCx());
   block = draw();
   assert.deepEqual([sidebar.loopMarks(), part(block, "loops-bare-0")], [[], undefined]);
-  assert.match(norm(block), /^↻ Loops repo /);
+  assert.match(norm(block), /^↻ Loops 1 repo /);
 });
 
 // What an element was built with: the argument of its last call of `name`.
 const built = (node, name) => node?.calls.findLast(([call]) => call === name)?.[1][0];
-const INK = { foreground: "bright", muted: "muted", dim: "dim", blocked: "red", done: "blue", working: "yellow", hover: "hover", border: "line" };
+const INK = { foreground: "bright", muted: "muted", dim: "dim", blocked: "red", done: "blue", working: "yellow", idle: "grey", hover: "hover", border: "line" };
 
 // Its measures are those of a folder's head and of a run's row, at every sidebar size: tests/mod-ports.test.mjs compares them.
 test("the loops block has the parts of a folder of the tree: a head with a tile and a bold name, a row for each loop with its state last, a line under it, no frame", () => {
@@ -675,23 +675,54 @@ test("the loops block has the parts of a folder of the tree: a head with a tile 
   assert.ok(!block.calls.some(([call]) => call === "border_1" || call === "bg"));
 });
 
-test("the head of the loops block says what its rows would: stopped loops are new, in red when one is blocked; folded, the ring for work and the count", () => {
+test("the heading shows only the most urgent state and counts every loop in it, even folded", () => {
   saved.clear();
   const sidebar = new Spaces();
-  const loop = (name, more) => ({ root: `/r/${name}`, name, terminal: null, pane: null, ...more });
-  const [work, ended, stuck] = [loop("work", { started_at: START }), loop("ended", { state: "done", at: 1 }), loop("stuck", { state: "blocked", at: 2 })];
-  const head = (unlisted) => {
-    sidebar.ag = { list: [], unlisted, scoped: [], out: new Set(), missed: new Set() };
-    const part0 = part(expand(sidebar.loopBlock(INK)), "loops-fold"), news = part(part0, "loops-new");
+  const loop = (address, status, waiting = null) => ({ address, status, waiting, loop: "autocodex", space_name: address });
+  const work = loop("work", "working"), ended = loop("ended", "done"), stuck = loop("stuck", "blocked");
+  const idle = loop("idle", "idle"), waits = loop("waits", "blocked", "a release");
+  const head = (list, unlisted = []) => {
+    sidebar.ag = { list, unlisted };
+    const heading = part(expand(sidebar.loopBlock(INK)), "loops-fold"), badge = part(heading, "loops-status");
 
-    return [norm(part0), built(news, "text_color") ?? null, hasSpinner(part0), part0.kids.at(-1).path.split("/").pop()];
+    return [norm(heading), built(badge, "text_color"), hasSpinner(heading), heading.kids.at(-1).path.split("/").pop()];
   };
-  assert.deepEqual([head([work]), head([work, ended]), head([work, ended, stuck])],
-    [["↻ Loops", null, false, "chevron-down.svg"], ["↻ Loops 1 new", "blue", false, "chevron-down.svg"], ["↻ Loops 2 new", "red", false, "chevron-down.svg"]]);
+  assert.deepEqual(head([work, idle, waits]), ["↻ Loops 1", "yellow", true, "chevron-down.svg"]);
+  assert.deepEqual(head([work, ended, waits]), ["↻ Loops 1", "blue", false, "chevron-down.svg"]);
+  const second = { ...ended, address: "another", loop: "autoclaude" };
+  assert.deepEqual(head([work, ended, second]), ["↻ Loops 2", "blue", false, "chevron-down.svg"]);
+  assert.equal(built(part(expand(sidebar.loopBlock(INK)), "loops-status").kids[0], "bg"), "blue");
+  const bare = [{ root: "/r/b", name: "b", state: "blocked" }];
+  assert.deepEqual(head([work, ended, stuck, waits], bare), ["↻ Loops ! 2", "red", false, "chevron-down.svg"]);
   saved.set("loops.folded", "1");
-  assert.deepEqual([head([work]), head([ended]), head([work, ended, stuck])],
-    [["↻ Loops 1", null, true, "chevron-right.svg"], ["↻ Loops 1 new 1", "blue", false, "chevron-right.svg"], ["↻ Loops 2 new 3", "red", true, "chevron-right.svg"]]);
+  assert.deepEqual(head([work, ended, stuck, waits], bare), ["↻ Loops ! 2", "red", false, "chevron-right.svg"]);
+  assert.deepEqual(head([work, ended]), ["↻ Loops 1", "blue", false, "chevron-right.svg"]);
+  assert.deepEqual(head([work]), ["↻ Loops 1", "yellow", true, "chevron-right.svg"]);
+  assert.deepEqual(head([idle, waits]), ["↻ Loops 1", "grey", false, "chevron-right.svg"]);
+  sidebar.ag = { list: [waits], unlisted: [] };
+  const badge = part(expand(sidebar.loopBlock(INK)), "loops-status");
+  assert.equal(norm(badge), "1");
+  assert.ok(walk(badge).some((n) => n.path === "mods/my-space-folders/hourglass.svg"));
   saved.delete("loops.folded");
+});
+
+test("loop rows give the space the launcher's room and keep distinct tab names", () => {
+  saved.clear();
+  const sidebar = new Spaces();
+  const draw = (loop, tab_name, named = true) => {
+    sidebar.ag = { list: [{ address: "t1", loop, named, tab_name, space_name: "checkup", status: "done" }], unlisted: [] };
+    return part(expand(sidebar.loopBlock(INK)), "loops-t1");
+  };
+  for (const name of ["autoclaude", "autocodex", "autokiro", "autopilot"]) {
+    for (const loop of [name, "loop"]) {
+      const row = draw(loop, name);
+      assert.equal(norm(row), "checkup");
+      assert.equal(built(row, "tooltip"), `↻ ${name}`);
+      assert.equal(row.kids.length, 3); // space, age, status. No empty column.
+    }
+  }
+  assert.equal(norm(draw("autoclaude", "1", false)), "checkup");
+  assert.equal(norm(draw("autoclaude", "step-3")), "checkup step-3");
 });
 
 test("a loop's name in the block says its state as an agent's does in the tree: yellow at work, red when blocked, bright when it just finished", async () => {
@@ -721,15 +752,15 @@ function heldLoop(labels = {}, more = {}) {
   return sidebar;
 }
 
-test("a loop that you put to wait is not new: the head leaves it out, its line has the hourglass as its state, and it goes last", () => {
+test("a loop that you put to wait yields the badge to work, its line has the hourglass as its state, and it goes last", () => {
   const draw = (labels) => {
     const sidebar = heldLoop(labels), block = expand(sidebar.loopBlock(INK)), head = part(block, "loops-fold"), line = part(block, "loops-t1");
 
-    return [sidebar.loopLines().map((x) => x.key), norm(head), built(part(head, "loops-new"), "text_color") ?? null,
+    return [sidebar.loopLines().map((x) => x.key), norm(head), built(part(head, "loops-status"), "text_color") ?? null,
       walk(line).some((n) => n.path === "mods/my-space-folders/hourglass.svg"), / !$/.test(norm(line)), built(head, "tooltip")];
   };
-  assert.deepEqual(draw(), [["t1", "bare-0"], "↻ Loops 1 new", "red", false, true, "Loops: 1 blocked, 1 at work. Click to fold them."]);
-  assert.deepEqual(draw({ "buvis.waiting": "the limit" }), [["bare-0", "t1"], "↻ Loops", null, true, false, "Loops: 1 at work, 1 waiting. Click to fold them."]);
+  assert.deepEqual(draw(), [["t1", "bare-0"], "↻ Loops ! 1", "red", false, true, "Loops: 1 blocked, 1 at work. Click to fold them."]);
+  assert.deepEqual(draw({ "buvis.waiting": "the limit" }), [["bare-0", "t1"], "↻ Loops 1", "yellow", true, false, "Loops: 1 at work, 1 waiting. Click to fold them."]);
 });
 
 test("the hourglass of a loop that waits is its state, last on the line after its age, as in the tree, and says what the loop waits for", () => {
@@ -815,7 +846,7 @@ test("the loops block shows eight lines and counts the rest; a loop that runs wi
   sidebar.ag = paneless(10);
   const block = expand(sidebar.loopBlock({})), lines = bareLines(block);
   assert.equal(lines.length, 8);
-  assert.match(norm(block), /^↻ Loops r\/l0 .* \+2 more$/);
+  assert.match(norm(block), /^↻ Loops 10 r\/l0 .* \+2 more$/);
   assert.ok(lines.every((n) => !n.on.on_click));
   // The count sits in the box of a line: its words start where the names do.
   const rest = part(block, "loops-rest");
@@ -877,7 +908,7 @@ test("with no loop there is no block, and the filters of the list take no line o
   await sidebar.pollLoops();
   tab();
   // The state filter takes the loop's row out of the list (`out`). The block keeps its line, and adds no words about a filter.
-  assert.match(norm(draw(["t1"])), /^↻ Loops repo ↻ step \d+d$/);
+  assert.match(norm(draw(["t1"])), /^↻ Loops 1 repo step \d+d$/);
 });
 
 // ---- when the registry is read ----

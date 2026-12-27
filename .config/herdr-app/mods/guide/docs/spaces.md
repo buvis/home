@@ -136,16 +136,16 @@ The list keys need a visible sidebar.
 
 The **Loops** block below **Needs you** shows all autopilot loops together, one line for each loop. It looks like a folder of the list: a heading with the ↻ sign, then the lines. The filters and the focus do not hide its lines. The rail does not show the block.
 
-- A line shows the space, the loop, its age and its state. The color of the name shows the state, as for an agent: yellow at work, red when blocked. Blocked loops are first, then done loops, then loops at work.
+- The badge counts only loops in the most urgent state. Blocked comes first, then done, working, idle and waiting. One finished loop and four working loops give a blue dot and **1**. Point at the heading for all counts.
+- A line shows the space, age and state. A custom tab name also appears. Point at the line to see the launcher name when available.
 - The line of the loop that you are on is highlighted.
-- A loop that you put to wait shows the hourglass. It is last in the block, and the heading does not count it as new. Point at the hourglass to read what the loop waits for. To end the wait, click the hourglass on the row of the loop in the list.
+- A loop that you put to wait shows the hourglass. It comes last. Point at the hourglass to read what the loop waits for. To end the wait, click the hourglass on the row of the loop in the list.
 - Click a line to go to the pane of the loop.
 - A loop without a pane shows its repo and **no tab**. This occurs when you close its pane while the loop runs, or when the loop starts outside Herdr.
 - A loop shows its repo and **shares a tab** when another program has the row of its pane. Click the line to go to that pane.
 - When a loop without a pane stops, its line stays and shows how it ended. Click the line to remove it.
-- The heading shows **N new** when loops stopped and you did not look at them. The text is red when one of them is blocked.
 - The block shows 8 loops. With more loops, a line shows the number of the others, for example **+2 more**. Click that line to show all loops. Click **Show fewer** to show 8 loops again.
-- Click the heading to fold the block. The folded heading also shows a ring while a loop works, and the number of loops.
+- Click the heading to fold the block. The badge stays visible.
 
 ## Space switcher
 
