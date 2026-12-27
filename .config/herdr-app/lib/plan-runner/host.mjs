@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { P, exec } from "./plan.mjs";
+import { openTerminal } from "./terminal.mjs";
 
 const HOME = homedir(), APP = join(HOME, ".config/herdr-app"), LAUNCHER = join(HOME, "bin/run-agent"), PM = P.PM;
 const CHECK_MS = 600000, JUDGE_MS = 300000;
@@ -12,9 +13,11 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const files = (dir, end) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(end)) : []);
 const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw new Error(`${path}: ${e.message}`); } };
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+// hc gives its errors as JSON: the person reads the message only.
+const fault = (said) => { try { return String(JSON.parse(said).error.message); } catch { return said; } };
 async function run(cmd, args, options) {
   const r = await exec(cmd, args, options);
-  if (r.code !== 0) throw new Error(`${cmd} ${args[0]}: ${(r.stderr || r.stdout).trim().slice(0, 400) || `exit ${r.code}`}`);
+  if (r.code !== 0) throw new Error(`${cmd} ${args[0]}: ${fault((r.stderr || r.stdout).trim()).slice(0, 400) || `exit ${r.code}`}`);
   return r.stdout;
 }
 const git = (cwd, ...args) => run("git", args, { cwd, env: { GIT_OPTIONAL_LOCKS: "0" } });
@@ -171,6 +174,7 @@ export function openHost({ plan, config, route, space, store }) {
     answer: (id) => inbox("read", id),
     // The status of the runner itself, for the agents list and the alerts of Herdr.
     report(state, title) { if (process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${state}:app=plan-runner\x07\x1b]0;${title.replace(/[\x00-\x1f\x7f]/g, " ")}\x07`); },
-    print: (text) => console.log(P.unhidden(text)),
+    // The terminal of the runner: open, entry, status, close.
+    ...openTerminal(process.stdout, plan.root.replace(HOME, "~")),
   };
 }

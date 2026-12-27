@@ -112,6 +112,14 @@ test("a session starts so that it lives on when the runner stops", async (t) => 
   assert.ok(own.includes("--outlive-parent"), own.join(" "));
 });
 
+test("an error of hc shows its message, not its JSON", async (t) => {
+  const bin = temp("plan-bin-"), path = process.env.PATH;
+  writeFileSync(join(bin, "hc"), `#!/bin/sh\necho '{"error":{"hint":"See x.md","kind":"forbidden","message":"hc-relay: t1 is a kept terminal"}}' >&2\nexit 1\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = `${bin}:${path}`;
+  await assert.rejects(hosted().host.reply("t1", "go on", false), { message: "hc send: hc-relay: t1 is a kept terminal" });
+});
+
 test("no check runs without a sandbox", async () => {
   const { plan } = hosted(), mark = join(temp("plan-mark-"), "ran");
   const host = openHost({ plan, config: CONFIG, route: { why: "no launcher" }, space: null, store: null });

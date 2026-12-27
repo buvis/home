@@ -1,7 +1,7 @@
 // A session runs: the runner waits for it, answers it, or judges its work. `r`: the Runner.
 import { P, byTitle, hash, tickedSteps } from "./plan.mjs";
 import { reviewFacts } from "./facts.mjs";
-import { MIN, POLL, clamp, short } from "./engine.mjs";
+import { MIN, POLL, answerTo, clamp, short } from "./engine.mjs";
 
 export async function supervise(r) {
   const a = r.state.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
@@ -28,22 +28,22 @@ export async function supervise(r) {
 
 // A question of a session is with the person.
 async function answered(r, a, step, rec, seen) {
-  const { state, reply } = await r.host.answer(a.question.id);
+  const question = a.question, { state, reply } = await r.host.answer(question.id);
   if (state === "pending") {
     // In its tab, not in Decisions: the relay of the sandbox (hc-relay) refuses text from the runner for a
     // terminal that shows as a tab, so an answer in Decisions does not reach an open session.
     if (seen.alive && seen.state !== "working") return r.rest("person", `Step ${a.label} needs your answer in the tab of its session (${a.terminal}): ${a.question.why}`, 10000, seen.state ?? "idle");
     if (!seen.alive) return r.rest("person", `Step ${a.label} needs your answer. Its session ended: click Decisions in the sidebar. ${a.question.why}`, 10000);
-    a.question = null;
-    return r.note(step, "answered", "The session goes on: you answered in its tab. You can dismiss the question in Decisions.");
+    Object.assign(a, { question: null, quiet: 0, replies: 0 });
+    return r.note(step, "you answered", "In the tab of the session, so it goes on. You can dismiss the question in Decisions.");
   }
   a.question = null;
   if (state === "dismissed") { a.on_hold = true; return r.halt("You dismissed the question of a session. Answer it in its tab, then resume."); }
-  r.note(step, "answered", reply);
-  rec.answers = [...rec.answers, reply];
+  r.note(step, "you answered", reply);
+  rec.answers = [...rec.answers, answerTo(question, reply)];
   Object.assign(a, { quiet: 0, replies: 0 });
   // The message comes from the terminal of the runner, so it says whose words these are.
-  if (seen.alive) return r.host.reply(a.terminal, `The person answered your question in the decision inbox: ${reply}`, seen.state === "blocked");
+  if (seen.alive) return say(r, a, step, seen, `The person answered your question in the decision inbox: ${reply}`);
   await reopen(r, a);
   rec.asked = true;
   r.state.active = null;
@@ -105,16 +105,24 @@ async function review(r, a, step, rec, seen, text, fault = null) {
 
 // Puts a question of a session to the person. The session stays open for the answer.
 async function put(r, a, step, question, why, judge = null) {
-  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why) };
+  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why), text: question };
   r.note(step, "asked you", question, judge);
+}
+
+// Types words into an open session. The relay of the sandbox refuses that for a terminal that shows as
+// a tab. That is no failed try: the session stays, and the person gets the words to paste.
+async function say(r, a, step, seen, words, judge = null) {
+  try { await r.host.reply(a.terminal, words, seen.state === "blocked"); return true; }
+  catch (e) { if (!/hc-relay: .*kept terminal/.test(e.message)) throw e; }
+  await put(r, a, step, `**Paste the words below in the tab of the session: the sandbox refuses text from the runner.**\n\n${words}`, `Paste there what Decisions in the sidebar shows: ${words}`, judge);
+  return false;
 }
 
 async function tell(r, a, step, rec, seen, words, judge = null) {
   if (!seen.alive || a.replies >= r.config.limits.replies) return drop(r, a, step, rec, words, true);
   a.replies++;
   a.quiet = 0;
-  await r.host.reply(a.terminal, words, seen.state === "blocked");
-  r.note(step, "replied", words, judge);
+  if (await say(r, a, step, seen, words, judge)) r.note(step, "replied", words, judge);
 }
 
 // Ends a session that did not finish. Its commits stay, and a new session goes on from them.

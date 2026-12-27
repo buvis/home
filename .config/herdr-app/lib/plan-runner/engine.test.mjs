@@ -13,7 +13,7 @@ const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, que
 const NONE = { steps: [], why: "all depend on it" };
 
 function world(text, { answers = [], limits = {}, ...more } = {}) {
-  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], printed: [], report: null,
+  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], report: null,
     session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
   const host = {
     now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
@@ -31,9 +31,9 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     look: async (t) => ({ address: t, ...w.session }), screen: async () => "screen",
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
     others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
-    report: (state) => { w.report = state; }, print: (text) => { w.printed.push(text); },
+    report: (state) => { w.report = state; }, entry: (e) => { w.entries.push(e); }, status: (status, line) => { w.shown.push([status, line]); },
   };
-  const store = { read: () => w.saved, save: (s) => { w.saved = structuredClone(s); }, take: () => w.orders.shift() ?? null, log() {} };
+  const store = { read: () => w.saved, save: (s) => { w.saved = structuredClone(s); }, take: () => w.orders.shift() ?? null, log: (e) => { w.logged.push(e); } };
   const r = new Runner({ plan: { root: "/repo/bim", branch: "feature/x", file: "/repo/bim/plan.md", git: true }, config: { ...CONFIG, limits: { ...CONFIG.limits, ...limits } }, host, store });
   r.begin({ pid: 1, terminal: "t0" });
   // Turns until `stop` is true, or until the run ends.
@@ -213,6 +213,15 @@ test("an irreversible step asks the person, and the judge reads the answer befor
   assert.equal(w.launched.length, 0);
 });
 
+// 2026-12-27, seen live: the session got "option A" and could not know what that was.
+test("the judge and the session read an answer together with its question", async () => {
+  const w = world("1. [ ] A\n", { answers: [{ ...RUN, action: "person", question: "Which tests?\n\n1. A: the three safe ones" }, RUN, DONE] });
+  await w.go((w) => w.asked.length);
+  Object.assign(w.asked[0], { state: "answered", reply: "option A" });
+  await w.go();
+  for (const words of [w.judged[1].prompt, w.launched[0].argv[5]]) assert.match(words, /- option A \(the answer to this question of the runner: Which tests\? 1\. A: the three safe ones\)/);
+});
+
 test("a permission prompt is never answered, and a question of a session goes to the judge or to the person", async () => {
   const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "reply", reply: "Take B" }, { ...DONE, outcome: "person", question: "Which one?" }, DONE] });
   w.on.launch = (w) => { w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" }; };
@@ -254,17 +263,46 @@ test("a prompt on the screen of a session marks that session alone, so that Need
   assert.match(s.line, /click Decisions/);
 });
 
-test("the terminal of the runner ends with what the person must do, once, and says when it goes on", async () => {
+test("the terminal of the runner says what the person must do, and that a pause lets the session of this step end its work", async () => {
   const w = world("1. [ ] A\n", { answers: [{ ...RUN, action: "person", question: "Which one?", why: "two ways" }, RUN, DONE] });
   await w.go((w, s) => s.status === "person");
-  await w.go(undefined, 5);
   assert.equal(w.report, "blocked");
-  const need = "NEEDS YOU: Step 1: Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: two ways";
-  assert.deepEqual(w.printed.slice(-2), [need, "(Text that you type here goes nowhere.)"]);
-  assert.equal(w.printed.filter((t) => t === need).length, 1);
+  assert.deepEqual(w.shown.at(-1), ["person", "Step 1: Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: two ways"]);
   Object.assign(w.asked[0], { state: "answered", reply: "The first" });
-  await w.go();
-  assert.ok(w.printed.some((t) => t.startsWith("Goes on: ")));
+  await w.go((w, s) => s.active?.terminal);
+  w.session.state = "working";
+  w.orders.push("pause");
+  await w.go(undefined, 2);
+  assert.equal(w.shown.at(-1)[0], "pausing");
+});
+
+test("a decision shows as whole sentences, and the log file keeps all its words", async () => {
+  const question = `**Merge now?** ${"The branch is ready and all checks pass. ".repeat(12)}\n\n1. Merge (recommended)\n2. Wait`;
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [{ ...RUN, action: "person", question }, { steps: [1], why: "B is free" }, RUN, DONE, NONE] });
+  await w.go((w) => w.judged.length === 5);
+  const [entry] = w.entries.filter((e) => e.action === "asked you");
+  assert.match(entry.why, /^Merge now\? The branch .* pass\. \.\.\.$/);
+  assert.ok(entry.why.length <= 404);
+  assert.equal(w.logged.find((e) => e.action === "asked you").why, question);
+  assert.equal(w.entries.find((e) => e.action === "set aside").why, "Can go first: step 2 (B). B is free");
+});
+
+// 2026-12-27, seen live: three refused replies, and the runner ended a session that the person worked with.
+test("a reply that the sandbox refuses goes to the person, and never ends the session", async () => {
+  const tell = { ...DONE, outcome: "reply", reply: "Take B" };
+  const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, tell, DONE] });
+  w.r.host.reply = async () => { throw new Error("hc send: hc-relay: t1 is a kept terminal, and those get no text from the sandbox"); };
+  for (let i = 1; i <= 4; i++) {
+    const s = await w.go((w, s) => w.asked.length === i && s.status === "person");
+    assert.match(w.asked[i - 1].question, /Paste the words below[^]*Take B/);
+    assert.deepEqual([s.in_session, w.ended], [true, []]);
+    // The person pastes the words, and the session works for a time.
+    w.session.state = "working";
+    await w.go(undefined, 2);
+    w.session.state = "idle";
+  }
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.launched.length, 1);
 });
 
 test("a PRD step runs one session for each phase, with the model of the phase, and is done when its PRD is in done/", async () => {

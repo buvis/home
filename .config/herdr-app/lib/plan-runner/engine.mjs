@@ -6,6 +6,7 @@ import { basename } from "node:path";
 import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf } from "./plan.mjs";
 import { ask } from "./judge.mjs";
 import { decideFacts, freeFacts, task } from "./facts.mjs";
+import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 
 export const MIN = 60000, POLL = 5000;
@@ -13,12 +14,14 @@ const RECHECK = 5 * MIN, LOGGED = 40, LEVELS = ["light", "standard", "deep"];
 const REPORT = { running: "working", waiting: "working", person: "blocked", paused: "blocked", finished: "done", stopped: "done" };
 export const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 export const short = (text, max = 160) => { const line = String(text).replace(/\s+/g, " ").trim(); return line.length > max ? `${line.slice(0, max - 3)}...` : line; };
+// An answer with its question: "option A" alone says nothing to the judge and to the next session.
+export const answerTo = (question, reply) => (question.text ? `${reply} (the answer to this question of the runner: ${short(question.text, 2000)})` : reply);
 const same = (a, b) => Boolean(a && b) && a.replace(/\.md$/, "") === b.replace(/\.md$/, "");
 // A limit of the run is reached: the run pauses, and the person decides if it goes on.
 class Halt extends Error {}
 
 export class Runner {
-  constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0, need: null }); }
+  constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0 }); }
 
   // Takes over what an earlier runner left: its session, the answers of the person, and the steps
   // that the person did not accept yet. The start itself accepts the rest of the plan as it is.
@@ -31,12 +34,12 @@ export class Runner {
   }
 
   save() { this.state.beat = this.host.now(); this.store.save(this.state); }
-  // One line of the decisions that the panel shows, and of the log file.
+  // One decision, for the panel and the terminal of the runner. The log file keeps all its words.
   note(step, action, why, judge = null) {
-    const entry = { at: this.host.now(), step: step?.label ?? null, title: step ? short(step.title, 100) : null, action, why: short(why, 400), judge };
+    const entry = { at: this.host.now(), step: step?.label ?? null, title: step ? short(step.title, 100) : null, action, why: brief(why, 400), judge };
     this.state.log = [...this.state.log, entry].slice(-LOGGED);
-    this.store.log(entry);
-    this.host.print(`${step ? `step ${step.label}: ` : ""}${action}: ${entry.why}${judge ? ` (${judge})` : ""}`);
+    this.store.log({ ...entry, why });
+    this.host.entry(entry);
   }
   // `session`: the state of the session when the person must act in its tab, else null. A blocked one
   // has the mark of Herdr itself. The runner is not blocked then, so that a click on "Needs you" goes
@@ -45,11 +48,8 @@ export class Runner {
     Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null });
     this.save();
     this.host.report(session === "blocked" ? "working" : REPORT[status], `Plan runner: ${short(line, 80)}`);
-    // The last line in the terminal of the runner says what the person must do now, or that it is over.
-    const need = REPORT[status] === "blocked" ? this.state.line : null;
-    if (need && need !== this.need) { this.host.print(""); this.host.print(`NEEDS YOU: ${need}`); this.host.print("(Text that you type here goes nowhere.)"); }
-    else if (!need && this.need && !this.over) this.host.print(`Goes on: ${this.state.line}`);
-    this.need = need;
+    // The last lines in the terminal of the runner: what happens now, or what the person must do.
+    this.host.status(status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);
   }
   rest(status, line, ms, session) { this.show(status, line, session); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
   finish(status, line) { this.over = true; this.note(null, status, line); this.show(status, line); }
@@ -57,7 +57,7 @@ export class Runner {
   rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null }); }
 
   async loop() {
-    this.note(null, "run", "The run started.");
+    this.note(null, "run", "Started.");
     while (!this.over) await this.turn();
   }
 
@@ -155,7 +155,8 @@ export class Runner {
       const answer = await this.judge("independent", freeFacts(text, first), first.step), all = stepsOf(text);
       const titles = [...new Set(answer.steps)].map((i) => all[i]?.title).filter((t) => rest.some((x) => x.title === t));
       s.free = { key, titles };
-      this.note(first.step, "look past", `${answer.why}${titles.length ? ` Free: ${titles.map((t) => short(t, 60)).join("; ")}` : ""}`, answer.judge);
+      const free = titles.map((t) => rest.find((x) => x.title === t)).map((x) => `step ${x.label} (${short(x.title, 100)})`).join(", ");
+      this.note(first.step, "set aside", `${free ? `Can go first: ${free}.` : "No later step can go first."} ${answer.why}`, answer.judge);
     }
     return s.free.titles.map((t) => rest.find((x) => x.title === t));
   }
@@ -168,11 +169,11 @@ export class Runner {
     const now = this.host.now(), rec = this.rec(step);
     if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then click Accept in the Plan panel.", { person: true, until: now + 15000 });
     if (rec.question) {
-      const { state, reply } = await this.host.answer(rec.question.id);
-      if (state === "pending") return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${rec.question.why}`, { person: true, until: now + 10000 });
+      const question = rec.question, { state, reply } = await this.host.answer(question.id);
+      if (state === "pending") return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${question.why}`, { person: true, until: now + 10000 });
       rec.question = null;
       // `asked`: the judge reads the answer before the step starts, because the answer can be a no.
-      if (state === "answered") { Object.assign(rec, { asked: true, tries: 0, sessions: 0, retry_at: 0, answers: [...rec.answers, reply] }); this.note(step, "answered", reply); }
+      if (state === "answered") { Object.assign(rec, { asked: true, tries: 0, sessions: 0, retry_at: 0, answers: [...rec.answers, answerTo(question, reply)] }); this.note(step, "you answered", reply); }
       else rec.dismissed = true;
     }
     if (rec.dismissed) return this.stuck(step, "You dismissed its question. To look at it again, click Pause and then Resume in the Plan panel.", { person: true });
@@ -226,7 +227,7 @@ export class Runner {
   }
 
   async askPerson(step, rec, question, why, judge = null) {
-    rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why) };
+    rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why), text: question };
     this.note(step, "asked you", question, judge);
     return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${short(why)}`, { person: true, until: this.host.now() + 10000 });
   }
@@ -273,7 +274,7 @@ export class Runner {
       return this.failed(step, rec, `The session did not start: ${e.message}`);
     }
     rec.asked = false;
-    this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}. ${how.why}`, how.judge);
+    this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}, terminal ${s.active.terminal}. ${how.why}`, how.judge);
     this.save();
     return null;
   }

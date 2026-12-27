@@ -10,10 +10,13 @@ kept terminal (`check_typing` in `~/bin/hc-relay`, PRD 00187, changed
 2026-12-27). Herdr keeps each terminal that shows as a tab, and the runner
 starts each session as a tab. So no text of the runner arrives.
 
-Read in the code and in the state of a live session (`t2s1`: `"keep": true`,
-parent: the runner). Not seen live: the run of 2026-12-27 sent no text yet.
+Seen live 2026-12-27 in the run of `~/.claude`: from 16:09 on, 3 replies to step
+11 were refused, and at 16:12 the runner ended that session.
 
-What stops working:
+Since then option 3 is built: the person pastes the words, and a refused reply
+never ends a session. What is left: at night such a session waits for the person.
+
+What stopped working:
 
 - A reply of the judge, and the message that a `check:` failed. Each refused try
   counts as a reply. After 3 the runner ends the session and starts a new one,
@@ -40,7 +43,8 @@ around it.
    - Good: the relay lets the runner type.
    - Bad: a session is no tab any more, and "Needs you" must learn to peek.
    - Ugly: a helper is not brought back after a restart of the core.
-3. No replies: the person pastes the words of the judge into the tab.
+3. No replies: the person pastes the words of the judge into the tab. (Built
+   2026-12-27.)
    - Good: no new code path.
    - Bad: each unfinished session waits for the person.
    - Ugly: the runner is of little use at night.

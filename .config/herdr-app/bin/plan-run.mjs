@@ -85,6 +85,10 @@ async function run() {
   if (store.read()?.pid !== process.pid) fail("plan-run: another runner started at the same moment");
   // A long look (a judge, a check) must not read as a dead runner in the panel.
   const beat = setInterval(() => r.save(), 15000);
+  // The runner reads no text, so a key must not show in its terminal. Ctrl-C still ends it.
+  if (process.stdin.isTTY) process.stdin.setRawMode(true).on("data", (keys) => { if (keys.includes(3)) process.exit(130); });
+  process.on("exit", () => r.host.close());
+  r.host.open();
   await r.loop();
   clearInterval(beat);
   // Herdr reads the last status before the terminal ends.

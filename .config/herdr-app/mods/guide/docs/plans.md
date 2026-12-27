@@ -44,8 +44,10 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the session waits for you, the button is red and says **Answer in its tab**.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner. In all three cases the session that runs now works on.
 - The **clock with an arrow** shows what the runner decided, with the reason.
+- The tab `plan-runner` shows the same decisions in blocks, one for each step, each with its time. The lines at the bottom say what happens now.
 - **Needs you** means one of these: a question, a permission prompt in the tab of the session, or a step to accept. The red text names the button or the tab, and the last lines of the tab `plan-runner` say the same. When the session shows the prompt, a click on **Needs you** in the sidebar goes to the session.
 - **Answer** opens the question of the runner. Type your answer and click **Reply**. The runner goes on by itself. The same question is in **Decisions** in the sidebar. Do not type in the tab `plan-runner`: it reads no text.
+- Sometimes the runner has words for an open session, and it cannot type them there. Then it asks you: copy the words from **Decisions** and paste them in the tab of the session.
 - **Accept N new steps**: an agent added or changed steps after the start. Read them, then click. Until then they do not run.
 - The runner asks you before anything that cannot be undone, and before a change of direction. It never answers a permission prompt.
 - To choose the agent of a step yourself, add a line `agent: claude opus high` to its details. A line `check: <command>` says how to see that the step is finished.

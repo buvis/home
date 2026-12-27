@@ -20,6 +20,11 @@ Each session starts through herdr-core, in a sandbox of its own, tab `step-N`. T
 runner its parent; `--outlive-parent` lets it live on after a stop. A runner outside
 `~/.config/herdr-app` cannot name the tab: it shows the title of the session.
 
+Its terminal (`terminal.mjs`) shows the decisions in a block for each step: the
+time, the action, what happened, then why in a dim color. Below a line it says what
+happens now, in red when the person must act. Only that last part is drawn again,
+so the person can scroll. A long text is cut after a sentence.
+
 ## The lines of a step
 
 All are optional, in lower case, one for each line, in the details of the step:
@@ -82,6 +87,8 @@ starts the next session. It never starts an autopilot loop.
   that "Needs you" in the sidebar goes to the prompt. `in_session` in the state says so to the panel.
 - A question of a session that is open: in its tab too, because the relay (hc-relay) refuses text from
   the runner for a terminal that shows as a tab (intake 00021).
+- Words that the relay refused: Decisions shows them, and the person pastes them in the tab of the
+  session. A refused reply is no failed try, so it never ends the session.
 - A limit of the run.
 
 The runner starts nothing while another agent works in the same checkout.
@@ -110,7 +117,7 @@ the step works on, and the next run takes it over), `stop-session`.
 
 `~/.local/state/herdr-plan-runner/<checkout>/`: `state.json` (what the panel shows,
 and what the next run goes on from), `control.json` (an order that the runner did not
-read yet), `log.jsonl` (every decision with its reason).
+read yet), `log.jsonl` (every decision with all its words).
 
 ## Limits that are known
 
@@ -121,6 +128,6 @@ read yet), `log.jsonl` (every decision with its reason).
 
 ## Tests
 
-`node --test lib/plan-runner/engine.test.mjs lib/plan-runner/host.test.mjs
+`node --test lib/plan-runner/engine.test.mjs lib/plan-runner/terminal.test.mjs lib/plan-runner/host.test.mjs
 bin/plan-run.test.mjs mods/tab-notes/runner.test.mjs`. The first has a stand-in for the
 machine with its own clock; add a rule there.
