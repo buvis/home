@@ -397,8 +397,13 @@ led to agents that were still at work.
   focus bar (or the button again) shows all. State: `focusFolder`
   (`{machine, id}`), exclusive with `focusSpace`. Spaces that another
   machine's folder takes in do not show in a focused folder.
-- The Automations folder is one line (asked 2026-12-23, twice: no run rows).
-  It says `N new`; a click opens a popup of the runs (click goes there, x closes
+- The Needs you heading folds the list and keeps its count (`needs.folded`).
+  Its bell, label, badge and fold arrow line up with Loops and Automations.
+  The badge shows ! for blocked agents or ? for Decisions alone.
+- The Automations heading stays above the scrolling list (2026-12-27).
+  Its badge counts runs in the most urgent state. Folded folders count spaces
+  and folded helper groups count helpers by the same rule. Hover for all counts.
+  A click on Automations opens a popup of the runs (click goes there, x closes
   the session, Herdr asks). In the tree a run shows only while blocked, pinned,
   in front or found by a search.
 - On the macOS rail (76 px) the header has the `+` and a button that unfolds

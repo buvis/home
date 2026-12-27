@@ -120,6 +120,7 @@ export default class Spaces extends View {
       this.folded = new Set(Array.isArray(folded) ? folded : []);
     } catch { this.folded = new Set(); }
     this.seen = [];
+    this.focusBlock = null;
     this.focusSpace = null;
     this.focusFolder = null; // { machine, id }: only that folder shows
     this.hoveredFolder = null;
@@ -329,10 +330,28 @@ export default class Spaces extends View {
     this.heads = new Map();
     this.highlighted = null;
     const tree = this.grouped(t, collapsed, seen);
+    const sidebar = v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text);
+    const pending = shared("decisions.pending") ?? 0;
+    const divider = () => div().h(9).flex_none().flex().items_center().px(12).child(div().w_full().h(1).bg(t.border));
+    const showBlocks = !collapsed && this.focusFolder?.id !== AUTOMATIONS.id;
+    if (this.focusBlock) {
+      const block = !collapsed && (this.focusBlock === "Loops" ? this.loopBlock(t) : this.needs(t, pending));
+      if (block) {
+        this.order = this.ag.scoped.map(a => a.ask ?? a.address);
+        setAgentOrder(this.order);
+        this.seen = [...new Set(this.ag.scoped.map(a => a.space))].map(id => ({ id, shown: true }));
+        return sidebar.pt(6)
+          .child(this.focusBar(t, false))
+          .child(v_flex().id("focused-block").flex_1().min_h(0).overflow_y_scrollbar().child(block));
+      }
+      this.focusBlock = null;
+    }
     const flat = this.flat && !collapsed; // the rail keeps the tree
 
     if (flat) this.order = [];
-    const rows = flat ? this.flatList(t, seen) : tree;
+    // Pin the runs popup above the scroll area. Only its heading moves, before we measure the rows.
+    const automations = !collapsed && tree.find((row) => this.heads.get(row)?.f.id === AUTOMATIONS.id);
+    const rows = flat ? this.flatList(t, seen) : automations ? tree.filter((row) => row !== automations) : tree;
     const items = collapsed || flat ? null : rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) }));
     this.revealJump(rows, items);
     const sticky = items && topHead(items, this.scroll.offset().y);
@@ -341,7 +360,6 @@ export default class Spaces extends View {
 
     if (this.hoveredSpace && (collapsed || !seen.some((s) => s.id === this.hoveredSpace && s.shown))) this.hoveredSpace = null;
     if (this.hovered && !this.order.includes(this.hovered)) this.hovered = null;
-    const pending = shared("decisions.pending") ?? 0;
     // Escape empties the search and gives the keyboard back; Enter goes to the first row (go).
     const search = h_flex().id("agents-search").flex_1().min_w(0).h(22).px(6).gap(5).items_center().rounded(6).bg(t.canvas ?? t.background)
       .border_1().border_color(this.query ? t.accent : t.input ?? t.border).cursor_text()
@@ -365,7 +383,7 @@ export default class Spaces extends View {
     const age = toggle("agents-age", this.oldest ? "sort-oldest" : "sort-youngest",
       this.oldest ? "Oldest first. Click for youngest first." : "Youngest first. Click for oldest first.", () => this.toggleAge());
 
-    return v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text)
+    return sidebar
       .child(h_flex().h(31).pl(collapsed ? 6 : 10).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(chips)).child(search))
         .child(h_flex().gap(2)
@@ -379,9 +397,10 @@ export default class Spaces extends View {
       .when(collapsed && pending > 0, el => el.child(h_flex().flex_none().pb(2).justify_center()
         .child(div().id("agent-decisions").px(7).py(3).rounded(5).text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground)
           .tooltip(`Decisions (${pending})`).cursor_pointer().hover(s => s.opacity(0.88)).on_click(openDecisions).child(`! ${pending}`))))
-      .when(!collapsed, el => { const block = this.needs(t, pending); return block ? el.child(block) : el; })
+      .when(showBlocks, el => { const block = this.needs(t, pending); return block ? el.child(block).child(divider()) : el; })
       // Every loop, together (loops.js).
-      .when(!collapsed, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
+      .when(showBlocks, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
+      .when(Boolean(automations), el => el.child(automations.mx(8)).child(divider()))
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         .on_size_change((s, cx) => { const width = s.width / (settings()?.zoom ?? 1) - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })
@@ -404,7 +423,7 @@ export default class Spaces extends View {
         .when(Boolean(sticky), el => el.child(h_flex().id("sticky-head").absolute().top(0).left(0).right(12).h(STICKY_HEIGHT).px(16).gap(9).items_center()
           .bg(t.chrome).border_b(1).border_color(t.border).font_bold().text_size(12 + size().text).cursor_pointer()
           .text_color(sticky.f.color ? (MARK[sticky.f.color] ?? sticky.f.color) : t.foreground)
-          .on_click(() => { if (sticky.f.id === AUTOMATIONS.id) this.openRuns(); else if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })
+          .on_click(() => { if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })
           .child(div().flex_1().min_w(0).truncate().child(sticky.f.name)))));
   }
 }

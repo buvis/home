@@ -30,7 +30,8 @@ export function automationNames(terminals) {
 export const outsideAutomations = (agents, names) => agents.filter((a) => !names.has(a.space));
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-export const urgent = (statuses) => statuses.reduce((top, s) => ((RANK[s] ?? 0) > (RANK[top] ?? 0) ? s : top), null);
+export const PRIORITY = [...Object.keys(RANK), "waiting"];
+export const urgent = (statuses) => PRIORITY.find((state) => statuses.includes(state)) ?? null;
 
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the

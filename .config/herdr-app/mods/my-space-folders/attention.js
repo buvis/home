@@ -1,6 +1,6 @@
 // Agent state, filtering, focus and waiting. Methods of the sidebar (main.js).
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
@@ -205,6 +205,7 @@ export const attention = {
   // The search box takes the keyboard. The rail has no box: the sidebar unfolds
   // first, to the width that its button (workspace-chrome) unfolds it to.
   focusSearch(cx) {
+    this.focusBlock = null;
     if (narrow()) run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
     this.search.focus();
     // Again, twice. Soon: a sidebar that unfolds draws its box a frame later, and
@@ -219,10 +220,31 @@ export const attention = {
     run("terminal.pin", { terminal: a.address, pinned: !a.pinned });
   },
 
-  // While one folder or space is in focus: says which, and a click anywhere on it shows all.
+  focusSection(name, cx) {
+    this.toggleFocus(null);
+    this.hoveredBlock = null;
+    this.focusBlock = name;
+    cx.notify();
+  },
+
+  // The press on the focus button must not fold the heading.
+  blockHeading(t, id, name, head) {
+    // Reserve the button's width and gap so the fold chevron stays under the pointer.
+    return head.when(this.hoveredBlock !== name, el => el.pr(33)).on_hover((over, cx) => {
+      if (over) this.hoveredBlock = name;
+      else if (this.hoveredBlock === name) this.hoveredBlock = null;
+      cx.notify();
+    }).when(this.hoveredBlock === name, el => el.child(div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4)
+      .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(`Focus ${name}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.focusSection(name, cx); })
+      .child(svg("mods/my-space-folders/focus.svg").size(14))));
+  },
+
+  // A click anywhere on the bar shows all.
   focusBar(t, collapsed) {
     const folder = this.focusFolder;
-    const name = folder ? folders(folder.machine).list.find((f) => f.id === folder.id)?.name : spaces().find((s) => s.id === this.focusSpace)?.name;
+    const name = this.focusBlock ?? (folder ? folders(folder.machine).list.find((f) => f.id === folder.id)?.name : spaces().find((s) => s.id === this.focusSpace)?.name);
 
     return h_flex().id("focus-exit").flex_none().mx(collapsed ? 4 : 10).mb(4).h(24).px(collapsed ? 0 : 8).gap(6).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(t.accent + "26").text_size(12).text_color(t.foreground).hover((s) => s.bg(t.accent + "40")).tooltip("Show all spaces")
@@ -233,12 +255,14 @@ export const attention = {
 
   // Only one folder of spaces shows, open; again to show all.
   toggleFolderFocus(machine, id) {
+    this.focusBlock = null;
     const same = this.focusFolder?.id === id && (this.focusFolder.machine ?? null) === (machine ?? null);
     this.focusFolder = same ? null : { machine: machine ?? null, id };
     this.focusSpace = null;
   },
 
   toggleFocus(id) {
+    this.focusBlock = null;
     this.focusFolder = null;
     this.focusSpace = this.focusSpace === id ? null : id ?? null;
     if (this.focusSpace && !spaces().some((s) => s.id === id && s.active)) run("space.select", { id });

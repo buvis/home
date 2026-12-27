@@ -49,7 +49,7 @@ Each agent has its own row below its space.
 - Point at a row and click **i** to see its folder, branch, state and last message.
 - Point at a row of an agent that is not working and click the hourglass to mark it as waiting.
 - Click the hourglass on a waiting agent to end the wait. New work also ends it.
-- Click the chevron to fold or show helpers.
+- Click the chevron to fold or show helpers. When folded, the badge counts helpers in the most urgent state. A helper that needs you opens the group.
 - Click a helper to go to its pane. A helper without a pane opens in a peek window.
 
 Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting), **?** (its step or PRD is done, but it still asks you something). Idle marks are faint. A done mark fades as it gets older.
@@ -65,7 +65,7 @@ An autopilot loop (`autoclaude`, `autocodex`) has **↻** before its name. Its r
 ## Folders
 
 - Click the folder-plus button in the header to make a folder.
-- Click a folder header to fold or open it.
+- Click a folder header to fold or open it. A folded folder counts spaces in the most urgent state. Each space counts once, even with several agents.
 - Drag a folder header onto another folder to change the order.
 - Click **+** on a folder to make a space in it.
 - Point at a folder and click the focus button to show only that folder.
@@ -78,7 +78,9 @@ In **Edit folder**:
 - **Collect spaces from**: comma separated names or paths, for example `my-project, ~/code/client-*`.
 - Press Enter or click **Save**. Press Esc or click **Cancel** to stop.
 
-The **Automations** folder is one line. Click it to see the runs. Click a run to go to it, or **×** to close it.
+**Automations** stays above the list as you scroll. Its badge counts runs in the most urgent state. Click the heading to see the runs. Click a run to go to it, or **×** to close it.
+
+Point at a badge for the counts by state. Blocked comes first, then done, working, idle and waiting.
 
 ## Machines
 
@@ -116,6 +118,8 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 ## Focus and move through the list
 
 - Click the focus button on a space to show only that space and its worktrees.
+- Point at **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
+- **Needs you** and **Loops** show all their rows in focus. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
 - Click the **Focusing** bar or its **×** to show all again.
 - Press Alt-Up or Alt-Down to go to the previous or next space in the list.
 - Ctrl-Shift-PageUp and Ctrl-Shift-PageDown do the same.
@@ -127,6 +131,7 @@ The list keys need a visible sidebar.
 
 ## Needs you
 
+- Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
 - **Needs you** at the top lists blocked agents. Click one to go to it. When an agent needs you only through a helper with a tab, the row has the name of the helper, and the click goes there.
 - Read each row from left to right. The **colored name** is the space. The `monospace name` is the session that opens when you click. The time on the right is the wait. Point at the row to see both full names.
 - Look for the **?** beside **Decisions (n)** in the first row. The number in parentheses counts pending questions. Click the row to open the inbox. The header counts the inbox as one item. On the rail, click **! n**.

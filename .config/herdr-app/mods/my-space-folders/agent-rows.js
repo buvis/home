@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
-import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, urgent } from "./agents.js";
+import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
 
@@ -87,27 +87,40 @@ export const agentRowViews = {
   },
 
   // Agents stuck on a question, over the list, so none hides below the fold.
-  // A small shortcut list, framed and headed as the focused pane is (my-pane),
-  // in red for blue, so it does not read as a part of the tree. A row: space,
-  // session, time waiting. The longest wait first, or as the age button says once it is clicked.
   needs(t, pending) {
+    const full = this.focusBlock === "Needs you";
     const blocked = this.ag.scoped.filter((a) => kind(a) === "blocked");
     // The plain list starts with blocked agents unless a filter hides one.
-    const listed = this.flat && blocked.every((a) => this.order.includes(a.address));
+    const listed = !full && this.flat && blocked.every((a) => this.order.includes(a.address));
     const list = listed ? [] : byAge(blocked, this.needsOldest);
 
     const count = list.length + (pending > 0 ? 1 : 0);
     if (!count) return null;
-    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
+    if (full) this.ag.scoped = list;
+    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().mx(8).px(8).gap(6).items_center().rounded(5)
       .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
     const inbox = `Decisions (${pending})`;
 
-    return v_flex().id("needs-you").flex_none().mx(10).mb(6).pb(3).rounded(8).border_1().border_color(t.blocked).bg(t.background)
-      .child(h_flex().h(22).mb(2).px(8).items_center().rounded_tl(7).rounded_tr(7).bg(t.blocked + "33").border_b(1).border_color(t.blocked).text_size(11.5).font_medium().text_color(t.foreground).child(`Needs you · ${count}`))
+    const folded = !full && localStorage.getItem("needs.folded") === "1";
+    const block = v_flex().id("needs-you").flex_none()
+      .when(!full, el => el.child(this.blockHeading(t, "needs-focus", "Needs you",
+        h_flex().id("needs-fold").h(31).flex_none().mx(8).px(8).gap(9).items_center().rounded(8).text_color(t.foreground)
+          .cursor_pointer().hover(s => s.bg(t.hover))
+          .tooltip(folded ? "Show Needs you" : "Fold Needs you")
+          .on_click((_e, cx) => { localStorage.setItem("needs.folded", folded ? "0" : "1"); cx.notify(); })
+          .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
+            .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
+          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you"))
+          .child(this.countBadge("needs-status", count, list.length ? this.mark({ status: "blocked" }, t) : questionMark(t),
+            list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`))
+          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)))));
+
+    if (folded) return block;
+    return block
       .when(pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
-      .children(list.slice(0, 5).map((a) => {
+      .children((full ? list : list.slice(0, 5)).map((a) => {
         const { space, session } = agentNames(a, t);
         const label = agentLabel(a.asker ?? a);
         const names = `Space: ${a.space_name}\nSession: ${label}`;
@@ -117,7 +130,8 @@ export const agentRowViews = {
           .child(session.flex_1().text_ellipsis_middle().child(label))
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
       }))
-      .when(list.length > 5, (el) => el.child(div().px(8).text_size(11).text_color(t.dim).child(`+${list.length - 5} more`)));
+      .when(!full && list.length > 5, el => el.child(row("needs-more").text_color(t.dim).tooltip("Focus Needs you")
+        .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
   },
 
   // An agent's helpers fold by its own saved choice, else the layout's; never
@@ -130,13 +144,28 @@ export const agentRowViews = {
     return typeof saved === "boolean" ? saved : layoutOptions().helpers === "folded";
   },
 
-  // The fold chevron; folded, the count too, colored by the most urgent helper.
+  // Only the most urgent state gets a count. The tooltip keeps the breakdown.
+  statusBadge(id, states, label, t, small = false) {
+    const counts = PRIORITY.map((state) => [state, states.filter((s) => s === state).length]).filter(([, n]) => n);
+    if (!counts.length) return null;
+    const [status, count] = counts[0];
+    const summary = counts.map(([s, n]) => `${n} ${s === "working" ? "at work" : s}`).join(", ");
+
+    const mark = status === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12) : this.mark({ status }, t);
+    return this.countBadge(id, count, mark, t[status] ?? t.muted, t, small).tooltip(`${label}: ${summary}`);
+  },
+
+  countBadge(id, count, mark, color, t, small = false) {
+    return h_flex().id(id).flex_none().items_center().gap(4).px(small ? 3 : 6).h(small ? 18 : 20).rounded(6).bg(t.hover)
+      .text_size(11.5).text_color(color).child(mark).child(String(count));
+  },
+
   helperFold(a, t) {
     const open = !this.tucked(a);
-    const top = urgent(a.helpers.map((h) => helperStatus(h.t, this.ag.listed)));
+    const badge = !open && this.statusBadge(`helper-status-${a.address}`, a.helpers.map((h) => helperStatus(h.t, this.ag.listed)), "Helpers", t, true);
 
     return div().id(`fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4).text_size(11)
-      .text_color(open ? t.dim : (t[top] ?? t.dim)).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -146,7 +175,7 @@ export const agentRowViews = {
         cx.notify();
       })
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none())
-      .when(!open, (el) => el.child(String(a.helpers.length)));
+      .when(Boolean(badge), (el) => el.child(badge));
   },
 
   // An agent's state: the one busy ring at work, "!" when blocked, a dot when

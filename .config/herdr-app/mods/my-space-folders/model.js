@@ -22,7 +22,6 @@ export function folders(machine) {
   return { ...saved, list: [automatic, ...saved.list] };
 }
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);
-export const URGENT = ["blocked", "done", "working"];
 // Left padding of a row: 8 at the top, a step of 10 under a folder; a machine
 // in a folder has its header at 18 and what's under it a step further, at 28.
 export const indent = (folder, nested) => 8 + (nested ? 2 * STEP : 0) + (folder ? STEP : 0);

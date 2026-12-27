@@ -823,12 +823,104 @@ test("the list shows an automation's run only in a search or with Automations fo
   press(view.render());
 });
 
-test("the sticky Automations header opens the runs", () => {
+test("Automations stays above the scroll area and opens the runs at any scroll position", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
-  view.scroll = { ...view.scroll, offset: () => ({ y: 40 }) };
-  find(view.render(), "sticky-head").on.on_click({}, { notify() {} });
+  for (const y of [0, 40, 1000]) {
+    view.scroll = { ...view.scroll, offset: () => ({ y }) };
+    const root = view.render();
+    assert.equal(find(find(root, "space-list"), "folder-automations"), undefined);
+    assert.equal(walk(root).filter(n => style(n).id?.[0] === "folder-automations").length, 1);
+    assert.ok(!text(find(root, "sticky-head")).includes("Automations"));
+    find(root, "folder-automations").on.on_click({}, cx);
+  }
   const [, options] = calls.findLast(([name]) => name === "openOverlay");
   assert.deepEqual(options.props, { runs: true });
+  view.toggleView();
+  assert.ok(find(view.render(), "folder-automations"));
+});
+
+test("Automations counts runs at the highest priority and shows all states on hover", () => {
+  const runs = ["t1", "t2", "t3"].map((address, i) => ({ address, state: "live", labels: { "herdr.space": "s" + (i + 1), automation: address } }));
+  const list = [agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "blocked", 2), agent("t3", "s3", "tb4", "done", 3)];
+  const { view, root } = sidebar(list, { terminals: runs });
+  const badge = find(root, "folder-status-automations");
+  assert.equal(text(badge).trim(), "! 1");
+  assert.deepEqual(style(badge).text_color, ["red"]);
+  assert.match(style(badge).tooltip[0], /1 blocked, 2 done/);
+  data.terminals[1].labels["buvis.waiting"] = "reset";
+  const done = find(view.render(), "folder-status-automations");
+  assert.equal(text(done).trim(), "2");
+  assert.deepEqual(style(done).text_color, ["green"]);
+  assert.match(style(done).tooltip[0], /2 done, 1 waiting/);
+});
+
+test("a folded folder counts each space once, even with multiple agents, and hides the badge on open", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Work", folded: true }], of: { s1: "f1", s2: "f1", s3: "f1" } } };
+  const { view, root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "done", 3)]);
+  const badge = find(root, "folder-status-f1");
+  assert.equal(text(badge).trim(), "1");
+  assert.deepEqual(style(badge).text_color, ["green"]);
+  assert.match(style(badge).tooltip[0], /1 done, 1 at work/);
+  find(root, "folder-f1").on.on_click();
+  assert.equal(find(view.render(), "folder-status-f1"), undefined);
+});
+
+test("a folded helper badge counts only busy helpers when others are idle and yields to a blocked helper", () => {
+  data.layoutOptions.helpers = "folded";
+  const terminals = ["working", "idle", "working"].map((status, i) => ({ address: "h" + i, parent: "t2", state: "live", status }));
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 1)], { terminals });
+  const badge = find(root, "helper-status-t2");
+  assert.equal(text(badge).trim(), "2");
+  assert.ok(walk(badge).some(n => asset(n) === "mods/workspace-chrome/spinner.svg"));
+  assert.match(style(badge).tooltip[0], /2 at work, 1 idle/);
+  terminals[0].status = "blocked";
+  const open = view.render();
+  assert.equal(find(open, "helper-status-t2"), undefined);
+  assert.ok(find(open, "sub-h0"));
+});
+
+test("pinned headings align their tiles, labels, badges and actions before and during hover", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
+  view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
+  const root = view.render();
+  assert.equal(style(find(root, "needs-you")).border_1, undefined);
+  const dividers = node => walk(node).filter(n => style(n).h?.[0] === 9);
+  assert.equal(dividers(root).length, 3);
+  assert.equal(dividers(find(root, "space-list")).length, 0);
+  for (const id of ["needs-fold", "loops-fold", "folder-automations"]) {
+    const head = find(root, id);
+    assert.deepEqual(style(head).h, [31], id);
+    assert.deepEqual(style(head).pr, [33], id);
+    head.on.on_hover(true, cx);
+    const hovered = find(view.render(), id);
+    assert.deepEqual(style(hovered.kids[4]).size, [16], id);
+    for (const row of [head, hovered]) {
+      const [tile, title, badge, action] = row.kids;
+      assert.deepEqual(style(row).gap, [9], id);
+      assert.deepEqual(style(tile).size, [20], id);
+      assert.ok(style(title).font_bold, id);
+      assert.deepEqual(style(badge).h, [20], id);
+      const { size, w, mx } = style(action);
+      assert.equal((size ?? w)[0] + 2 * (mx?.[0] ?? 0), 11, id);
+    }
+    head.on.on_hover(false, cx);
+  }
+});
+
+test("Needs you keeps the count while folded and restores the fold after a reload", () => {
+  data.shared["decisions.pending"] = 2;
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
+  find(root, "needs-fold").on.on_click({}, cx);
+  for (const folded of [view.render(), start(Folders).render()]) {
+    assert.equal(text(find(folded, "needs-status")).trim(), "! 2");
+    assert.equal(find(folded, "needs-t2"), undefined);
+    assert.equal(find(folded, "agent-decisions"), undefined);
+  }
+  data.shared["decisions.pending"] = 0;
+  const folded = view.render();
+  assert.equal(text(find(folded, "needs-status")).trim(), "! 1");
+  find(folded, "needs-fold").on.on_click({}, cx);
+  assert.ok(find(view.render(), "needs-t2"));
 });
 
 test("the age button turns both views oldest first", () => {
@@ -994,6 +1086,84 @@ test("the filter row has no loops button, and the loops-only choice that the old
   assert.equal(text(find(root, "show-idle")).trim(), "2");
   assert.equal(find(root, "states-reset"), undefined);
 });
+function focusSection(view, id) {
+  const head = find(view.render(), id + "-fold");
+  assert.equal(find(head, id + "-focus"), undefined);
+  head.on.on_hover(true, cx);
+  let stopped = false;
+  find(view.render(), id + "-focus").on.on_click({}, { ...cx, stop_propagation() { stopped = true; } });
+  assert.ok(stopped, "focusing must not fold the heading");
+  return view.render();
+}
+
+test("Needs you focus shows all blocked agents and Decisions, then restores the saved fold", () => {
+  stored["needs.folded"] = "1";
+  data.shared["decisions.pending"] = 2;
+  const blocked = Array.from({ length: 7 }, (_, i) => agent("b" + i, "s1", "tb1", "blocked", i + 1));
+  const { view } = sidebar([...blocked, agent("t2", "s2", "tb2", "working", 9)], scheduled());
+  const root = focusSection(view, "needs");
+  assert.match(text(find(root, "focus-exit")), /Focusing Needs you/);
+  assert.ok(find(root, "agent-decisions"));
+  assert.ok(find(root, "needs-b6"));
+  assert.doesNotMatch(text(root), /more/);
+  assert.equal(find(root, "space-list"), undefined);
+  assert.equal(find(root, "folder-automations"), undefined);
+  assert.deepEqual(calls.findLast(([name]) => name === "setAgentOrder")[1], blocked.map(a => a.address));
+  find(root, "focus-exit").on.on_click({}, cx);
+  assert.ok(find(view.render(), "space-list"));
+  assert.equal(find(view.render(), "needs-b6"), undefined);
+  assert.equal(stored["needs.folded"], "1");
+});
+
+test("the remaining count in Needs you opens the full list and respects the selected agent", () => {
+  const { root, view } = sidebar(Array.from({ length: 6 }, (_, i) => agent("b" + i, "s1", "tb1", "blocked", i + 1)));
+  assert.equal(find(root, "needs-b5"), undefined);
+  find(root, "needs-more").on.on_click({}, cx);
+  find(view.render(), "needs-b5").on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-b5" }]);
+});
+
+test("Automations focus hides the other two sections until Show all", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
+  view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
+  view.toggleFolderFocus(null, "automations");
+  const root = view.render();
+  assert.equal(find(root, "needs-you"), undefined);
+  assert.equal(find(root, "loops-all"), undefined);
+  find(root, "focus-exit").on.on_click({}, cx);
+  assert.ok(find(view.render(), "needs-you"));
+  assert.ok(find(view.render(), "loops-all"));
+});
+
+test("Loops focus shows every loop across filters and restores the list when the last loop goes", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
+  view.running = Array.from({ length: 10 }, (_, i) => ({ pid: i + 1, root: "/r/" + i, terminal: "x" + i }));
+  type(view, "no match");
+  const root = focusSection(view, "loops");
+  assert.match(text(find(root, "focus-exit")), /Focusing Loops/);
+  assert.ok(find(root, "loops-bare-9"));
+  assert.equal(find(root, "loops-rest"), undefined);
+  assert.equal(find(root, "needs-you"), undefined);
+  assert.equal(find(root, "space-list"), undefined);
+  view.running = [];
+  const back = view.render();
+  assert.equal(find(back, "focus-exit"), undefined);
+  assert.ok(find(back, "space-list"));
+  assert.equal(view.typed, "no match");
+});
+
+test("Needs you focus includes agents normally shown in the flat list and ends when resolved", () => {
+  data.shared["decisions.pending"] = 1;
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
+  view.toggleView();
+  assert.ok(find(focusSection(view, "needs"), "needs-t2"));
+  data.shared["decisions.pending"] = 0;
+  assert.ok(find(view.render(), "needs-t2"));
+  data.agents = [];
+  assert.equal(find(view.render(), "focus-exit"), undefined);
+  assert.ok(view.flat);
+});
+
 test("in a focused folder the toggles count only its agents, and a bar names it and shows all", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Helpers" }], of: { s2: "f1" } } };
   const { view } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t4", "s3", "tb4", "idle", 4)]);
@@ -1499,7 +1669,7 @@ test("Needs you keeps the question count in the Decisions label and leaves the a
   data.shared["decisions.pending"] = 3;
   const { root, view } = sidebar([agent("t2", "s2", "tb2", "blocked", 2)]);
   const [header, inbox, blocked] = find(root, "needs-you").kids;
-  assert.equal(text(header), "Needs you · 2");
+  assert.equal(text(header).trim().replace(/ +/g, " "), "Needs you ! 2");
   assert.equal(inbox, find(root, "agent-decisions"));
   assert.deepEqual(inbox.kids.map(text), ["?", "Decisions (3)"]);
   assert.deepEqual(style(inbox.kids[0]).text_color, [data.theme.accent]);
@@ -1532,7 +1702,7 @@ test("the Decisions row keeps its name in a narrow list and uses the short label
 test("Needs you opens the inbox even when no agent is blocked", () => {
   data.shared["decisions.pending"] = 2;
   const block = find(sidebar([]).root, "needs-you");
-  assert.equal(text(block), "Needs you · 1 ? Decisions (2)");
+  assert.equal(text(block).trim().replace(/ +/g, " "), "Needs you ? 1 ? Decisions (2)");
   find(block, "agent-decisions").on.on_click();
   const opened = calls.find(([name]) => name === "openOverlay")?.[1];
   assert.equal(opened.mod, "my-agents");

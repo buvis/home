@@ -292,8 +292,10 @@ export const loopViews = {
   // line. Past eight lines the block counts the rest: a click on the count
   // shows them all, and "Show fewer" puts them away again.
   loopBlock(t) {
-    const lines = this.loopLines(), folded = localStorage.getItem(FOLDED) === "1";
+    const full = this.focusBlock === "Loops";
+    const lines = this.loopLines(), folded = !full && localStorage.getItem(FOLDED) === "1";
 
+    if (full && lines.length) this.ag.scoped = lines.filter(x => x.a).map(x => x.a);
     if (!lines.length) return null;
     const all = localStorage.getItem(ALL) === "1", rest = lines.length - SHOWN;
     const status = lines[0].status, inset = indent(true, false);
@@ -327,10 +329,10 @@ export const loopViews = {
       .child(this.stateSlot(x.a ?? { status: x.status, at: x.since }, t, true));
 
     return v_flex().id("loops-all").flex_none()
-      .child(head)
-      .when(!folded, (el) => el.children((all ? lines : lines.slice(0, SHOWN)).map(line)))
+      .when(!full, el => el.child(this.blockHeading(t, "loops-focus", "Loops", head)))
+      .when(!folded, (el) => el.children((full || all ? lines : lines.slice(0, SHOWN)).map(line)))
       // In the box of a line, so its words start where the names do.
-      .when(!folded && rest > 0, (el) => el.child(div().id("loops-rest").flex_none().mx(8).pl(inset).pr(8).py(2).rounded(8).text_size(11).text_color(t.dim).cursor_pointer()
+      .when(!full && !folded && rest > 0, (el) => el.child(div().id("loops-rest").flex_none().mx(8).pl(inset).pr(8).py(2).rounded(8).text_size(11).text_color(t.dim).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .tooltip(all ? `Click to show the first ${SHOWN} loops only.` : "Click to show all loops.")
         .on_click((_e, cx) => { localStorage.setItem(ALL, all ? "0" : "1"); cx.notify(); })

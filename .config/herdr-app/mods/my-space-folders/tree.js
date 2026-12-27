@@ -3,11 +3,11 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, closeOverlay, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
-import { automationNames, duration, needsYou } from "./agents.js";
+import { automationNames, duration, kind, needsYou, urgent } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
-import { AUTOMATIONS, folders, URGENT, indent, newSpaceIn, folderOf, machineFolder, saveFolders, rowHeight, where, glyph, tone, isPicture } from "./model.js";
+import { AUTOMATIONS, folders, indent, newSpaceIn, folderOf, machineFolder, saveFolders, rowHeight, where, glyph, tone, isPicture } from "./model.js";
 
 // The Notes panel (mods/tab-notes) keeps a tab's own note in a file with the tab's id as its
 // name, and removes the note of a tab that is gone. A merge gives a tab a new id.
@@ -97,8 +97,9 @@ export const treeViews = {
         const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || (open.folded && f.id !== AUTOMATIONS.id);
 
         const headless = hidden || (f.id === AUTOMATIONS.id ? this.bare(counted) && Boolean(this.query) : this.bare(counted));
-        const line = drawn && !collapsed;
-        if (!headless) drawn = true;
+        // The pinned Automations heading carries its own divider outside the list.
+        const line = drawn && !collapsed && f.id !== AUTOMATIONS.id;
+        if (!headless && f.id !== AUTOMATIONS.id) drawn = true;
 
         return [
           ...(headless ? [] : [
@@ -118,7 +119,6 @@ export const treeViews = {
   },
 
   folderHead(f, n, machine, inside, t, collapsed, nested = false) {
-    const status = URGENT.find((s) => inside.some((r) => r.w.status === s));
     const target = this.pressed !== null && this.overFolder === f.id;
     const inFocus = this.focusFolder?.id === f.id && (this.focusFolder.machine ?? null) === (machine ?? null);
     // A folder dragged over this one: a line where it would go, as for spaces.
@@ -168,27 +168,34 @@ export const treeViews = {
         : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
 
     if (collapsed) return head.justify_center().child(tile);
-    // The inbox counts its runs that wait to be read, folded or not.
+    // Each run or space contributes once. A waiting agent can still be blocked in Herdr.
     const inbox = f.id === AUTOMATIONS.id;
-    const news = inbox ? inside.filter((r) => (this.ag.bySpace.get(r.w.id) ?? []).some(needsYou)).length : 0;
+    const badge = (inbox || f.folded) && this.statusBadge(`folder-status-${f.id}`, inside.map(({ w }) => {
+      const mine = this.ag.bySpace.get(w.id);
+      const state = mine?.length ? urgent(mine.map(kind)) : w.status;
+      return state === "working" && this.off.includes("working") ? null : state;
+    }), inbox ? "Runs" : "Spaces", t);
+
+    const showFocus = inFocus || this.hoveredFolder === f.id;
+    const add = div().id(`folder-add-${f.id}`).flex_none().rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      // Keep the 11 px chevron column with a wider click target.
+      .when(inbox, el => el.w(21).mx(-5).h(24).flex().items_center().justify_center())
+      .when(!inbox, el => el.px(4))
+      .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+");
 
     return head
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
-      // Folded, it still says when something in it is running (not with the filter on) or needs you.
-      .when((f.folded || inbox) && status === "working" && !this.off.includes("working"), (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
-      .when(!inbox && f.folded && Boolean(status) && status !== "working", (el) => el.child(div().flex_none().text_color(tone(t, status)).child(glyph(status))))
-      .when(news > 0, (el) => el.child(div().id("automations-new").flex_none().text_size(11.5).text_color(tone(t, status === "blocked" ? "blocked" : "done")).child(`${news} new`)))
-      .when(inFocus || this.hoveredFolder === f.id, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .when(Boolean(badge), el => el.child(badge))
+      .when(inbox, el => el.child(add).when(!showFocus, row => row.pr(33)))
+      .when(showFocus, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
         .text_color(inFocus ? t.accent : t.dim)
         .hover((s) => s.bg(t.raised).text_color(t.foreground))
         .tooltip(inFocus ? "Show all folders" : `Focus ${f.name}`)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFolderFocus(machine, f.id); cx.notify(); })
         .child(svg("mods/my-space-folders/focus.svg").size(14))))
-      .child(div().id(`folder-add-${f.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+"))
-      .when(!inbox, (el) => el.child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)));
+      .when(!inbox, (el) => el.child(add).child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)));
   },
 
   // The automations' runs: each space the scheduler made, with its agent.

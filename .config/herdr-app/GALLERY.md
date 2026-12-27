@@ -52,6 +52,8 @@ Unnamed scheduler spaces show the automation's name.
 The sidebar scrolls to the highlighted row when you jump to a space or session.
 Hover over a space to show its focus button. Click it to show only that space
 and its open Git worktrees. The × in the sidebar header restores the full list.
+Focus **Needs you**, **Loops** or **Automations** from the heading to see that section alone.
+**Needs you** and **Loops** expand in focus and return to the list when empty.
 
 Installed by another session the same evening, not through this ledger:
 ship-it, ship-it-changes, ship-it-file, ship-it-prs, ship-it-review
@@ -202,6 +204,10 @@ remain unchanged because these are partial ports. Regression command:
 `node --test tests/mod-ports.test.mjs`. See
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
+
+2026-12-27: `my-space-folders` pins Automations above the scroll area and lets you fold Needs you. Badges count runs, spaces in folded folders and folded helpers in the most urgent state.
+
+2026-12-27: `my-space-folders` aligns the headings, badges and controls for Needs you, Loops and Automations. The Needs you badge replaces the red frame.
 
 2026-12-13: `my-space-folders` adds an emoji icon field to the folder editor.
 It replaces the folder glyph in both sidebar views. Clear it to restore the
