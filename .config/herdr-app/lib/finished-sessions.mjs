@@ -54,10 +54,12 @@ export function runningTasks(jsonl, { since, now }) {
 
 // The programs below an agent that started later than the agent itself: work, not its own helpers
 // (MCP servers start with it; its `caffeinate -t` runs no work and outlives a turn by minutes). `all`: { pid, ppid, start, command }.
+// A language server starts with the first file that needs it and stays until the agent ends: it and what it starts are no work.
+const SERVER = /(^|\/)rust-analyzer$|(langserver|language-server)\S* --stdio$/;
 export function laterPrograms(all, pid) {
   const agent = all.find((p) => p.pid === pid);
   if (!agent) return ["its process is not found"];
-  const below = (parent) => all.filter((p) => p.ppid === parent).flatMap((p) => [p, ...below(p.pid)]);
+  const below = (parent) => all.filter((p) => p.ppid === parent && !SERVER.test(p.command.trim())).flatMap((p) => [p, ...below(p.pid)]);
   return below(pid).filter((p) => !/^(\S*\/)?caffeinate -i -t \d+$/.test(p.command.trim()) && !(p.start - agent.start <= LATER_MS)).map((p) => cut(p.command, 60));
 }
 
@@ -112,10 +114,22 @@ export function mustStay({ t, tab, claude, screen, running, answered, now }) {
   if (labels["buvis.loop"]) return "it belongs to a loop";
   if (labels["revive.agent"] === "claude" && claude !== "idle") return claude === "shell" ? "a command of it still runs" : "Claude does not say that it is idle";
   if (running.length) return "still at work: " + cut([...new Set(running)].join(", "));
-  if (labels["revive.agent"] === "claude" && /^❯[ \u00a0]+\S/m.test(screen.split("\n").slice(-8).join("\n"))) return "its prompt holds text";
+  if (labels["revive.agent"] === "claude" && holdsText(screen)) return "its prompt holds text";
   if (answered) return null;
   const quiet = now - t.status_ms;
   return quiet >= QUIET_MS ? null : "quiet for " + Math.max(0, Math.floor(quiet / 60000)) + " of " + QUIET_MS / 60000 + " minutes";
+}
+function holdsText(screen) { return /^❯[ \u00a0]+\S/m.test(screen.split("\n").slice(-8).join("\n")); }
+
+// Claude shows its suggestion for the next prompt in grey, and `hc read` gives no colors, so it looks
+// like a draft of the person. A space hides a suggestion, but only joins a draft. The backspace
+// brings back both.
+async function onlySuggested(host, terminal) {
+  await host.key(terminal, "space");
+  try {
+    for (let i = 0; i < 5; i++) { await host.pause(200); if (!holdsText(await host.screen(terminal))) return true; }
+    return false;
+  } finally { await host.key(terminal, "backspace"); }
 }
 
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
@@ -132,8 +146,14 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
   const look = async (answered) => {
     const now = await host.get(terminal), seen = (await host.spaces()).find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
     if (!own || now?.labels?.["revive.session"] !== id) return { why: "it changed" };
-    const why = mustStay({ t: now, tab: { ...own, shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
-      running: await host.running(now, agent, id), screen: await host.screen(terminal), answered, now: host.now() });
+    const state = { t: now, tab: { ...own, shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
+      running: await host.running(now, agent, id), answered, now: host.now() };
+    // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
+    let why = mustStay({ ...state, screen: "" });
+    if (!why) {
+      why = mustStay({ ...state, screen: await host.screen(terminal) });
+      if (why && act && await onlySuggested(host, terminal)) why = null;
+    }
     return { why, last: seen.tabs.length === 1 };
   };
   let reply = replyOf(all.at(-1)), seen = await look(Boolean(reply));

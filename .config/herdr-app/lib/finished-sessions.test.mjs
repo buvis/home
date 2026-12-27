@@ -111,6 +111,14 @@ test("a program below the agent counts when it started later than the agent", ()
   assert.equal(laterPrograms(all, 77).length, 1, "an agent that is not found is a doubt");
 });
 
+test("a language server of the agent is no work, and neither is what it starts", () => {
+  const later = (...commands) => laterPrograms([{ pid: 1, ppid: 0, start: 0, command: "claude" }, ...commands.map((command, i) => ({ pid: i + 2, ppid: i + 1, start: 900000, command }))], 1);
+  const pyright = "node /m/npm-pyright/latest/node_modules/.bin/../.mise/pyright@1.1.414/node_modules/pyright/langserver.index.js --stdio", rust = "/r/toolchains/stable-aarch64-apple-darwin/bin/rust-analyzer";
+  for (const server of [pyright, rust, "node /m/bin/typescript-language-server --stdio"]) assert.deepEqual(later(server), [], server);
+  assert.deepEqual(later(rust, "cargo check --workspace"), [], "its own check");
+  for (const job of ["node build-language-server.js", rust + " analysis-stats .", "cargo check --workspace"]) assert.equal(later(job).length, 1, job);
+});
+
 // A window with one space. `reports` and `replies` by session id: the last report, and what the
 // session answers to Herdr (nothing when it is not given).
 function windowOf(tabs, sessions, reports, replies = {}) {
@@ -177,6 +185,34 @@ test("a session with something at work is not even asked", async () => {
   w.running = async () => ["a background command"];
   assert.deepEqual(await whats(w), ["stays"]);
   assert.deepEqual(w.did, []);
+});
+
+// The prompt of Claude: `typed` hides the suggestion. A key shows on the screen only after a while.
+function prompt(w, { typed = "", suggestion = "" }) {
+  const draw = () => `────\n❯ ${typed || suggestion}\n────`, pause = w.pause, keys = [];
+  let shown = draw();
+  w.pause = async (ms) => { await pause(ms); shown = draw(); };
+  w.screen = async () => shown;
+  w.key = async (_t, key) => { keys.push(key); typed = key === "space" ? typed + " " : typed.slice(0, -1); };
+  return { keys, typed: () => typed };
+}
+test("the suggestion of Claude in the prompt is no draft of the person", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: YES }), p = prompt(w, { suggestion: "check the test run" });
+  assert.deepEqual(await whats(w), ["closed"]);
+  assert.equal(p.typed(), "", "nothing stays in the prompt");
+});
+
+test("a draft of the person keeps the session, gets no question and stays as it was", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: YES }), p = prompt(w, { typed: "and then", suggestion: "check the test run" });
+  assert.match((await sweep(w, { act: true }))[0].why, /prompt holds text/);
+  assert.deepEqual([w.did, p.typed()], [[], "and then"]);
+});
+
+test("Herdr types nothing without the order to act, or when something else keeps the session", async () => {
+  for (const [act, labels] of [[false, {}], [true, { "herdr.pinned": "1" }]]) {
+    const w = windowOf([tabOf(1, "step-7")], { t1: of("a", labels) }, { a: NONE }, { a: YES }), p = prompt(w, { suggestion: "check the test run" });
+    assert.deepEqual([await whats(w, act), p.keys], [["stays"], []]);
+  }
 });
 
 test("a session that asks the person something gets a mark, and no question from Herdr", async () => {

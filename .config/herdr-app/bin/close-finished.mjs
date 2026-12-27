@@ -65,6 +65,7 @@ const host = {
   pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   // hc waits for a draft of the person and refuses a session that shows a question.
   ask: (terminal, text) => run("hc", "send", terminal, text),
+  key: (terminal, key) => run("hc", "keys", terminal, key),
   mark: (terminal, key, text) => run("hc", "label", terminal, key + "=" + (text ?? "")),
   async close(tab, keep) {
     if (keep) await run("herdr-app", "do", "tab.new", "--space", keep.space, "--folder", keep.folder, "--focus", "false");
