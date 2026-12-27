@@ -82,7 +82,7 @@ The user comes back after hours of agent work and does not remember the details.
   - Start with sufficient background to decide without reading the session again. Write for a reader who did not see the code. Use plain words and explain special terms.
   - Finish the preparation first, so that the user judges a concrete result. Name the irreversible consequence and the exact action.
   - Give three or more real options when they exist, each a different approach. Do not invent one to get to three, and do not hide one. "Do nothing", "skip" and "you specify" do not count.
-  - Write every option in this exact shape, Recommended first. Print it in the message, then repeat the three lines in the option description of the input tool. `Good`, `Bad` and `Ugly` are bold, and each starts a new line.
+  - Write every option in this exact shape, Recommended first, each line on its own line. Print it in the message. Repeat it without `**` in the question text of the input tool. An option description breaks on a newline: keep it to one short line.
 
     ```markdown
     1. <name> (Recommended: <reason>)
