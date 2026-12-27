@@ -495,8 +495,8 @@ not in a tab note, so that every tab, every agent and the phone see it.
   `run:` and `check:` lines the same as there, and add no capability here that
   belongs there. One exception that the person asked for (2026-12-27): at a
   usage limit a step starts again on the other agent, at the same level
-  (`docs/plan-runner.md`, "A usage limit"). OVCAQ only waits for the reset:
-  carry that rule over before this runner is retired. How it works:
+  (`docs/plan-runner.md`, "A usage limit"). OVCAQ PRD 00072 carries that rule:
+  retire this runner only when its PRDs 00071 and 00072 are done. How it works:
   `docs/plan-runner.md`; settings:
   `plan-runner.json`. It changes the rule "never on a timer" above for itself
   only: while it runs, it runs wait checks and `check:` lines without a click.

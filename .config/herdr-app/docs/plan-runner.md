@@ -116,9 +116,10 @@ before its reset. A new runner keeps the locks that are not over
 (`locked` in `state.json`: route, `until` in milliseconds, `why`).
 
 The person asked for this rule 2026-12-27, to keep a run from a lock-out. OVCAQ
-only waits for the reset today (`runtime/decision.py`, `RATE_LIMIT`), and its PRD
-00071 names no second agent. Carry this rule over to OVCAQ before this runner is
-retired, or the lock-out comes back.
+only waits for the reset today (`runtime/decision.py`, `RATE_LIMIT`). Its PRD
+00072 (`itinerary-usage-limit-failover`, written 2026-12-27) carries this rule for
+session steps. Retire this runner only when PRDs 00071 and 00072 of OVCAQ are
+done, or the lock-out comes back.
 
 ## What always goes to the person
 
@@ -174,7 +175,7 @@ and what the next run goes on from), `control.json` (an order that the runner di
 read yet), `log.jsonl` (every decision with all its words).
 
 Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
-00291 there). So `version` stays 1 while fields are only added: a reader ignores a
+00294 there). So `version` stays 1 while fields are only added: a reader ignores a
 field that it does not know. Added 2026-12-27: `locked`, and the log actions
 `limit` and `moved`.
 
