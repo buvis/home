@@ -24,6 +24,7 @@ The header says "Plan" in a project, else "Notes".
 - An arrow and the accent color show the current step.
 - The **page icon** shows or hides the details.
 - The **copy icon** copies the step with its details.
+- The color of an icon says what a click does: green starts work, yellow changes the plan, blue shows, copies or saves, and red deletes.
 - The **pencil** opens the editor.
 
 ## Run a step
@@ -60,7 +61,7 @@ The icons in the header steer it. Hover over an icon to read what it does.
 
 A step can wait for a person, another session, a job or a date. The plan file holds two parts: `(waiting for <who or what>)` at the end of the step line, and a line `Wait check: <command>` in the details.
 
-- A waiting step shows a **clock line**: who or what it waits for, and the command below it. The line is gray, because a wait is no error. It is green when the wait is over. A result in red means that the check could not run.
+- A waiting step shows a **clock line**: who or what it waits for, and the command below it. The line is gray, because a wait is no error. It takes the color of a finished agent when the wait is over. A result in red means that the check could not run.
 - Click the **refresh icon** to run the command. If the wait is over, it ends: the step loses both parts and stays open. Else the line shows "Still waiting", the reason and the time.
 - The command runs only on your click, or while the plan runner works. It runs in the agent sandbox, not with your own rights, and no login token is in its environment. An agent wrote the command: read it before you click.
 - A command gets no **refresh icon** if it is longer than 300 characters, or if it holds a character that is not printable ASCII (a tab, a hidden character, a letter with an accent). The line says why, and shows such a character as its code, for example `<U+200B>`. Such a command never runs.

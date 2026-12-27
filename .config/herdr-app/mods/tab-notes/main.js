@@ -95,11 +95,12 @@ const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).
   .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
 // An icon to click: `tool` has a frame (an edit, the header), `glyph` has none (the end of a row).
-const tool = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
-  .border_color(tint(c, "80")).bg(tint(c, "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
+// Its color says what the click does (the table in docs/ui-design.md). `on`: what it shows is open.
+const tool = (id, icon, c, tip, run, on = false) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
+  .border_color(tint(c, "80")).bg(tint(c, on ? "40" : "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(13).flex_none().text_color(c));
-const glyph = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
-  .hover((s) => s.bg(tint(c, "33"))).tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(12).flex_none().text_color(c));
+const glyph = (id, icon, c, tip, run, on = false) => h_flex().id(id).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
+  .bg(on ? tint(c, "33") : "#00000000").hover((s) => s.bg(tint(c, "33"))).tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(12).flex_none().text_color(c));
 // What the panel shows: a file on a machine.
 const place = (at) => (at ? `${at.plan?.on ?? ""}\n${at.file}` : null);
 // The key of the fold of each step, by its line: where it is drawn (`id`), its text, and its
@@ -580,13 +581,13 @@ export default class Notes extends View {
     const parts = [];
     // Lines that break the format (docs/worktree-plan.md). The tooltip names them, and the agent repairs them.
     const problems = this.text ? lint(this.text) : [];
-    if (stale) parts.push(chip(`${behind} ${behind === 1 ? "commit" : "commits"} since the plan changed`, t.blocked));
+    if (stale) parts.push(chip(`${behind} ${behind === 1 ? "commit" : "commits"} since the plan changed`, t.ansi3));
     if (problems.length) parts.push(div().id("notes-format").flex_none().px(5).py(1).rounded(4).bg(tint(t.blocked, "1a")).text_color(t.blocked)
       .tooltip(problems.join("\n")).child(`${problems.length} format ${problems.length === 1 ? "problem" : "problems"}`));
-    if (problems.length && local && free && repair(this.text) !== this.text) parts.push(button("notes-fix", "Fix", t.accent, 'Put each ">>>" that stands behind a marker where it belongs', (cx) => this.fix(cx)));
-    if ((stale || problems.length) && idle && free) parts.push(button("notes-ask", "Ask agent", t.accent, "Tell this tab's idle agent to put the plan right", (cx) => this.ask(idle, cx)));
+    if (problems.length && local && free && repair(this.text) !== this.text) parts.push(button("notes-fix", "Fix", t.ansi3, 'Put each ">>>" that stands behind a marker where it belongs', (cx) => this.fix(cx)));
+    if ((stale || problems.length) && idle && free) parts.push(button("notes-ask", "Ask agent", t.ansi2, "Tell this tab's idle agent to put the plan right", (cx) => this.ask(idle, cx)));
     if (dirty && local) {
-      parts.push(chip("not committed", t.blocked));
+      parts.push(chip("not committed", t.ansi3));
       if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.accent, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
     }
     // The steps that wait, also those that are out of view or inside the details of a step. Not red: a wait is no error.
@@ -595,7 +596,7 @@ export default class Notes extends View {
       .tooltip(held.map((w) => `${w.label} ${w.title}: waiting for ${w.who}`).join("\n")).child(`${held.length} ${held.length === 1 ? "step waits" : "steps wait"}`));
     if (this.old && local) {
       parts.push(chip("this tab has an old note", t.muted));
-      if (free) parts.push(button("notes-move", "Move into plan", t.accent, "Add the tab's note to the end of the plan, then delete the note", (cx) => this.move(cx)));
+      if (free) parts.push(button("notes-move", "Move into plan", t.ansi3, "Add the tab's note to the end of the plan, then delete the note", (cx) => this.move(cx)));
     }
     return parts.length ? h_flex().flex_none().flex_wrap().gap(6).px(14).py(6).items_center().text_size(11).border_b(1).border_color(t.border).children(parts) : null;
   }
@@ -615,8 +616,8 @@ export default class Notes extends View {
         .child(tool("notes-keep", CHECK, t.accent, body ? "Save (Enter in the first field, Cmd+Enter in the details)" : "Save (Enter)", (cx) => this.settle(cx)))
         .child(tool("notes-drop", CROSS, t.muted, "Cancel (Escape)", (cx) => this.quit(cx)))
         .when(r.step, (e) => e
-          .child(tool("notes-up", UP, t.muted, "Save, then move this step up", (cx) => this.settle(cx, "Moving the step", null, -1)))
-          .child(tool("notes-down", DOWN, t.muted, "Save, then move this step down", (cx) => this.settle(cx, "Moving the step", null, 1))))
+          .child(tool("notes-up", UP, t.ansi3, "Save, then move this step up", (cx) => this.settle(cx, "Moving the step", null, -1)))
+          .child(tool("notes-down", DOWN, t.ansi3, "Save, then move this step down", (cx) => this.settle(cx, "Moving the step", null, 1))))
         .child(div().flex_1())
         .child(tool("notes-remove", TRASH, t.blocked, r.step ? "Delete this step and its details" : "Delete this line",
           (cx) => this.settle(cx, "Deleting", (text, line) => remove(text, line)))));
@@ -655,12 +656,12 @@ export default class Notes extends View {
           (cx) => this.check(at, r, id, check, cx))))
         .when(can && hand && !asks, (e) => e.child(glyph(`${key}-check`, REFRESH, t.accent, "Check now: follow the instructions, then say if it succeeded. If the wait is over, it ends",
           (cx) => { this.checked.set(id, { asks: true }); cx.notify(); })))
-        .when(can && !runs && !hand, (e) => e.child(button(`${key}-end`, "End wait", t.muted, "The wait is over: take it off the step",
+        .when(can && !runs && !hand, (e) => e.child(button(`${key}-end`, "End wait", t.ansi3, "The wait is over: take it off the step",
           (cx) => this.unwait(at, r, id, cx)))))
       .when(Boolean(check) && !hand, (e) => e.child(div().id(`${key}-cmd`).text_color(t.dim).when(typeof mono === "string" && Boolean(mono), (e) => e.font_family(mono)).child(visible(check))))
       .when(hand, (e) => e.child(div().id(`${key}-ask`).text_color(asks ? t.foreground : t.dim).child(ask ? unhidden(ask) : "No instructions in the plan. Look yourself: is the wait over?")))
       .when(can && asks, (e) => e.child(h_flex().gap(6).mt(2)
-        .child(button(`${key}-yes`, "Succeeded", t.done, "The wait is over: it ends", answer({ over: true, text: "the wait is over" })))
+        .child(button(`${key}-yes`, "Succeeded", t.accent, "The wait is over: it ends", answer({ over: true, text: "the wait is over" })))
         .child(button(`${key}-no`, "Not yet", t.muted, "The step still waits", answer({ over: false, text: "still waiting (you said: not yet)" })))))
       .when(Boolean(says), (e) => e.child(div().text_color(broken ? t.blocked : said ? c : t.dim).child(says)));
   }
@@ -696,14 +697,14 @@ export default class Notes extends View {
             : TextView.markdown(key, literal(wait ? wait.title : r.text) || " ").raw_html(false).selectable(true).scrollable(false).flex_1().min_w(0).text_color(t.foreground))
           // The order is the person's (2026-12-24): "let play be the last icon and edit the first one".
           .when(!edited, (e) => e
-            .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.dim, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
+            .when(can, (e) => e.child(glyph(`${key}-pen`, PEN, t.ansi3, r.step ? "Edit this step and its details, move it or delete it" : "Edit or delete this line",
               (cx) => this.start(i, cx))))
-            .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, open ? t.accent : t.dim, open ? "Hide the details of this step" : "Show the details of this step",
-              (cx) => { if (!this.open.delete(fold)) this.open.add(fold); cx.notify(); })))
-            .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.dim, "Copy this step with its details, for a new session",
+            .when(Boolean(r.details), (e) => e.child(glyph(`${key}-more`, MORE, t.accent, open ? "Hide the details of this step" : "Show the details of this step",
+              (cx) => { if (!this.open.delete(fold)) this.open.add(fold); cx.notify(); }, open)))
+            .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.accent, "Copy this step with its details, for a new session",
               (cx) => this.copy(key, content(text, i), cx))))
             // A row of a plan that cannot run keeps the place of the play icon empty: its icons stay under those of an open step.
-            .when(runs, (e) => e.child(r.step && !r.done ? glyph(`${key}-run`, PLAY, t.dim, "Run this step in a new agent session",
+            .when(runs, (e) => e.child(r.step && !r.done ? glyph(`${key}-run`, PLAY, t.ansi2, "Run this step in a new agent session",
               (cx) => this.launch(r, content(text, i), cx)) : div().flex_none().w(18).h(18)))))
         .when(Boolean(wait), (e) => e.child(this.waiting(r, key, t, can)))
         // A pointer on a sub-step is shown by the arrow of its step.
@@ -747,7 +748,7 @@ export default class Notes extends View {
           .child(tool("notes-save", CHECK, t.accent, at?.plan?.git ? "Save: write the plan and commit it" : "Save: write the note", (cx) => this.save(cx))))
         .children(run ? this.runner.controls(t, run) : [])
         .when(Boolean(shown && local), (e) => e
-          .child(tool("notes-edit", PEN, t.muted, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }))))
+          .child(tool("notes-edit", PEN, t.ansi3, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }))))
       .when(Boolean(facts), (e) => e.child(facts))
       .when(Boolean(runner), (e) => e.child(runner))
       .child(this.editor ? Editor.new(this.editor).flex_1().min_h(0).p(6)

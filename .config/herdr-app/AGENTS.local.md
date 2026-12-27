@@ -6,6 +6,8 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
 
 ## Where things are
 
+- **Before you draw or change anything that the person sees, read
+  `docs/ui-design.md`.** The person corrected the looks of new parts many times.
 - **After any change here, update the in-app help** (`mods/guide/docs/`). The
   rule is in "Guide".
 - The shown layout is `layouts/buvis.json`, not `main`.
@@ -649,51 +651,9 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
 
 ## Rules and decisions of the person
 
-- **One busy indicator.** Each slow action or loading state shows the shared
-  ring beside its label:
-  `svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)`.
-  No text-only "Working…", no braille frames, no other speeds.
-- **Red is for a click that deletes.** A button, a link or an icon is red
-  (`t.blocked`, `t.ansi1`, a red hex) only when its click deletes, removes or
-  discards something (the person, 2026-12-27, on a red "Answer" button in the
-  Plan panel: "red being used for button with no destructive action"). The
-  filled look (`t.solid` with `t.solid_foreground`) is for the main action of a
-  dialog or a form. In a bar or a row of a panel a button looks as its
-  neighbours: tinted `t.accent` (`button` in `mods/tab-notes/main.js`), also when
-  it asks for the person (the person, 2026-12-27, on a filled "Answer in its
-  tab": "The button isn't appropriately styled"). Each other control takes
-  `t.muted` or a hue of its own that is not red. Agent's notes: red stays right for a state
-  that is no control (a blocked agent, an error, a failed check, a conflict),
-  also in a row that takes a click. The red `No sandbox` switch of the agent
-  popup stays, because it takes a safeguard away.
-  `node --test tests/red-controls.test.mjs` fails for a red control whose label
-  and tooltip name no loss. It reads the mods that Herdr does not ship.
-- **Waiting is no error, so it is not red** (the person, 2026-12-27: red "is
-  color for error, but waiting isn't an error"). Draw a wait in `t.muted`, as the
-  hourglass of the sidebar, its end in `t.done`, and what asks for the person in
-  `t.accent`. In a terminal: yellow. Red stays for a failure.
-- **Say who waits** (the person, 2026-12-27: "it isn't the plan runner that is
-  waiting, but the session it started"). A program that supervises a session
-  names that session as the one that waits, not itself.
-- **Icons on buttons.** When you design a button for a mod, use an icon where it
-  is not confusing (the person, 2026-12-27). Agent's note: give each icon a tooltip
-  that names the action, use the icon that Herdr's mods use for that action
-  already, and keep words where an icon alone does not say what the click does.
-  A lone button gets no row of its own: put it in the header.
-- **Dialogs look alike** (the person, 2026-12-27: "maintain visual consistency in
-  our herdr mods dialogs"). Before you make or change a dialog, copy the parts of
-  one that is right: `mods/my-agents/decisions.js` (much text and a reply),
-  `mods/ship-confirm/main.js` (a question). The measures: `t.popover` ground, 18
-  padding, a 15 px semibold title with `Esc` at its right, a footer with the
-  buttons of `dialogButton` (`mods/my-space-folders/model.js`: 32 high, 8 radius, a
-  border; the main action filled and last). Never a bare word as a button. A mod
-  cannot import from another folder, so the parts are copied, and
-  `tests/mod-ports.test.mjs` compares the copies. A small form inside a panel obeys
-  the same order: Cancel quiet, the main action filled (`t.solid`) and last, at the
-  right (the person, 2026-12-27, on two equal buttons in Runway's branch form).
-- **Text to read gets room.** A dialog with paragraphs is 900 px wide or more and
-  0.8 of the window high, 14 px text with 1.6 line height, drawn as Markdown.
-  Look at it with a real long text before you report it done.
+- **Looks are in `docs/ui-design.md`** (the person, 2026-12-27: "maybe we should
+  document UI/UX design choices"): colors by meaning, buttons and icons, headings,
+  dialogs, waits, the busy ring. Write a new choice about looks there, not here.
 - **Errors go to the log.** Call `notify({level: "error"})`; do not draw a
   banner in the mod. `my-toast` records errors and warnings in shared
   `alerts.log`; the status bar count opens it. When you report after an

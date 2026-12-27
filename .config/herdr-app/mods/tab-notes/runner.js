@@ -78,13 +78,13 @@ export class PlanRunner {
     const { s, live } = this.shown(plan), out = [];
     if (!plan || plan.on || (!open && !live)) return out;
     const press = (id, icon, c, tip, command, busy) => out.push(ui.tool(id, icon, c, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))));
-    if (free && !live) press("notes-runner-start", PLAY, t.accent, "Run plan: work through the open steps: one agent session for each step, in tabs of this space. The start accepts the plan as it is now.", "start", "Starting the runner");
+    if (free && !live) press("notes-runner-start", PLAY, t.ansi2, "Run plan: work through the open steps: one agent session for each step, in tabs of this space. The start accepts the plan as it is now.", "start", "Starting the runner");
     if (free && live) {
-      if (s.paused) press("notes-runner-resume", PLAY, t.accent, "Resume: go on, with new limits", "resume", "Resuming");
-      else press("notes-runner-pause", PAUSE, t.muted, "Pause: start no new session. The session of this step works on.", "pause", "Pausing");
-      press("notes-runner-stop", STOP, t.muted, "Stop: end the runner. The session of this step works on.", "stop", "Stopping the runner");
+      if (s.paused) press("notes-runner-resume", PLAY, t.ansi2, "Resume: go on, with new limits", "resume", "Resuming");
+      else press("notes-runner-pause", PAUSE, t.ansi3, "Pause: start no new session. The session of this step works on.", "pause", "Pausing");
+      press("notes-runner-stop", STOP, t.ansi3, "Stop: end the runner. The session of this step works on.", "stop", "Stopping the runner");
     }
-    if (s?.log?.length) out.push(ui.tool("notes-runner-log", LOG, this.open ? t.accent : t.muted, this.open ? "Hide the decisions" : `Decisions: what the runner decided, and why${live ? "" : `\nLast run: ${s.line}`}`, (cx) => { this.open = !this.open; cx.notify(); }));
+    if (s?.log?.length) out.push(ui.tool("notes-runner-log", LOG, t.accent, this.open ? "Hide the decisions" : `Decisions: what the runner decided, and why${live ? "" : `\nLast run: ${s.line}`}`, (cx) => { this.open = !this.open; cx.notify(); }, this.open));
     return out;
   }
 

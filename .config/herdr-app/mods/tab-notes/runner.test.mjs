@@ -45,6 +45,7 @@ const ACTIVE = { terminal: "t5", label: "2", agent: "claude", model: "sonnet", e
 beforeEach(() => { waiting = null; meanwhile = null; files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
 
 // The bar for a state file. `look` draws it; `click` clicks in what was drawn last.
+const hues = new Map();
 async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   if (saved) files[stateFile("/repo")] = JSON.stringify(saved);
   const r = new PlanRunner(), drawn = { count: 0 }, jobs = [], failed = [];
@@ -54,8 +55,9 @@ async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   const clicked = () => { let over = false; queueMicrotask(() => { over = true; }); const live = (f) => (...a) => { if (over) throw new Error("cx is no longer valid"); return f(...a); }; return { notify: live(cx.notify), spawn: live(cx.spawn) }; };
   // `looks`: the color of each button, of the chip that says the state, and of the line.
   const ui = { chip: (label, c) => { said.push(label); looks.set("chip", c); return el(); }, ring: el, button: (id, label, c, _tip, run) => { said.push(label); looks.set(id.replace("notes-runner-", ""), c); return el().id(id).on_click((_e, cx) => run(cx)); } };
-  ui.tool = (id, icon, _c, tip, run) => { assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
-  const look = () => { clicks = new Map(); said = []; looks = new Map(); const o = { plan, open, free, ui, act }; r.controls(T, o); drawn.bar = r.bar(T, o) !== null; return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
+  // `hues`: the color of each icon of the header, and if its ground is lit.
+  ui.tool = (id, icon, c, tip, run, on = false) => { hues.set(id.replace("notes-runner-", ""), on ? `${c}, lit` : c); assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
+  const look = () => { clicks = new Map(); said = []; looks = new Map(); hues.clear(); const o = { plan, open, free, ui, act }; r.controls(T, o); drawn.bar = r.bar(T, o) !== null; return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
   await r.read(plan, cx);
   return { r, cx, look, drawn, failed, settle, click: async (id) => { clicks.get(`notes-runner-${id}`)(null, clicked()); await settle(); } };
@@ -175,6 +177,20 @@ test("each button of the bar looks as the other buttons of the panel, and a run 
   }
   (await bar(state({ status: "person", fault: true, line: "The plan file is gone." }))).look();
   assert.deepEqual(Object.fromEntries(looks), { chip: "blocked" }, "a fault of the run is red");
+});
+
+// docs/ui-design.md, the table of actions.
+test("the icons of a run say by their color what they do: green starts or goes on, yellow stops, blue shows", async () => {
+  const log = [{ at: Date.now(), action: "start", why: "w" }], look = async (saved) => { const b = await bar(saved); b.look(); return b; };
+  await look(null);
+  assert.deepEqual(Object.fromEntries(hues), { start: "ansi2" });
+  const live = await look(state({ status: "running", active: ACTIVE, log }));
+  assert.deepEqual(Object.fromEntries(hues), { pause: "ansi3", stop: "ansi3", log: "accent" });
+  await live.click("log");
+  live.look();
+  assert.equal(hues.get("log"), "accent, lit", "the log icon is lit while the log shows");
+  await look(state({ status: "paused", paused: true, log }));
+  assert.deepEqual(Object.fromEntries(hues), { resume: "ansi2", stop: "ansi3", log: "accent" });
 });
 
 test("the chip says Needs you when the run itself asks, also in the tab of a session or after a click on Pause", async () => {

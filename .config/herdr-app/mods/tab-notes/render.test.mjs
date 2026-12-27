@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
-const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {}, said = [], tips = [], colors = [];
+const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {}, said = [], tips = [], colors = [], grounds = [];
 const el = () => new Proxy(() => {}, {
   get: (_target, name) => (typeof name === "symbol" || name === "then" ? undefined : (...args) => {
     used.add(name);
@@ -15,6 +15,7 @@ const el = () => new Proxy(() => {}, {
     if (name === "child" && typeof args[0] === "string") said.push(args[0]);
     if (name === "tooltip") tips.push(args[0]);
     if (name === "text_color") colors.push([[...ids].at(-1), args[0]]);
+    if (name === "bg") grounds.push([[...ids].at(-1), args[0]]);
     if (name === "when" && args[0]) args[1](el());
     if (name === "hover") args[0](el());
     return el();
@@ -182,6 +183,43 @@ test("a step that waits is drawn in the quiet color, not in the color of an erro
       assert.deepEqual(look({ over: false, text }), ["<muted>", "<muted>", "<accent>"]);
       assert.equal(colors.filter(([, c]) => c === "<blocked>").length, 1, `a check that could not run is a failure: ${text}`);
     }
+  } finally { globalThis.__herdr.theme = theme; }
+});
+
+// The person, 2026-12-27: "we have so many uncolored action buttons ... style them appropriately". The table of hues: docs/ui-design.md.
+test("the hue of an action says what its click does: green starts work, yellow changes the plan, blue shows or copies, gray steps back, red deletes", () => {
+  const { theme } = globalThis.__herdr, quiet = { spawn() {}, notify() {} };
+  const look = (change) => {
+    const view = new Notes();
+    view.init();
+    view.render(quiet);
+    Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
+      loaded: true, text: "1. Go\n   - a detail\n2. Sit (waiting for the user)\n", info: { prds: {}, behind: 0, stale: false, dirty: false }, ...change });
+    ids.clear();
+    colors.length = 0;
+    view.render(quiet);
+    return (...names) => names.map((id) => colors.find(([at]) => at === id)?.[1]);
+  };
+  globalThis.__herdr.theme = () => new Proxy({}, { get: (_target, name) => `<${String(name)}>` });
+  try {
+    const row = ["notes-row-0-pen", "notes-row-0-more", "notes-row-0-copy", "notes-row-0-run"];
+    assert.deepEqual(look({})(...row), ["<ansi3>", "<accent>", "<accent>", "<ansi2>"]);
+    assert.deepEqual(look({})("notes-runner-start", "notes-edit", "notes-row-2-end", "notes-add"), ["<ansi2>", "<ansi3>", "<ansi3>", "<accent>"]);
+    assert.deepEqual(look({ draft: { line: 0, input: {}, body: {} } })("notes-keep", "notes-drop", "notes-up", "notes-down", "notes-remove"),
+      ["<accent>", "<muted>", "<ansi3>", "<ansi3>", "<blocked>"]);
+    // The page icon is lit while the details show.
+    const lit = (open) => { grounds.length = 0; look({ open: new Set(open) }); return grounds.find(([at]) => at === "notes-row-0-more")[1]; };
+    assert.deepEqual([lit([]), lit(["notes-row 0 Go"])], ["#00000000", "<accent>"]);
+    // A wait that you check yourself: Succeeded answers, Not yet steps back.
+    const asked = new Map([["\n/repo/plan.md\nSit (waiting for the user)\nfalse", { asks: true }]]);
+    assert.deepEqual(look({ text: "1. Sit (waiting for the user)\n   Wait check: `false`\n", checked: asked })("notes-row-0-yes", "notes-row-0-no"), ["<accent>", "<muted>"]);
+    // What repairs the plan or takes the old note in changes the plan.
+    assert.deepEqual(look({ text: "1. >>> Go\n", old: "- old" })("notes-fix", "notes-ask", "notes-move"), ["<ansi3>", "<ansi2>", "<ansi3>"]);
+    // A plan that is behind or not committed needs care, but nothing failed: only a broken format is red.
+    look({ text: "1. Go\n", info: { prds: {}, behind: 2, stale: true, dirty: true } });
+    assert.equal(colors.some(([, c]) => c === "<blocked>"), false, "a plan that is behind is no failure");
+    look({ text: "1. >>> Go\n" });
+    assert.ok(colors.some(([, c]) => c === "<blocked>"), "a plan that breaks the format is one");
   } finally { globalThis.__herdr.theme = theme; }
 });
 

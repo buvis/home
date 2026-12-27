@@ -1,7 +1,6 @@
 // Rule: a control is red only when its click deletes, removes or discards something (the person,
 // 2026-12-27, on a red "Answer" button in the Plan panel). A state that is no control may be red:
-// a blocked agent, an error, a failed check. The rule and the looks to use: AGENTS.local.md,
-// "Rules and decisions of the person".
+// a blocked agent, an error, a failed check. The rule and the looks to use: docs/ui-design.md.
 // Run: node --test tests/red-controls.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -66,5 +65,5 @@ test("no mod draws a red control whose click deletes, removes or discards nothin
     }
   }
   assert.deepEqual(found, [], "Red is for a click that deletes. The main action of a dialog is filled (t.solid). "
-    + "Other controls: t.accent or t.muted. If the click does lose something, say so in its label or tooltip.");
+    + "Other controls: see the table of colors in docs/ui-design.md. If the click does lose something, say so in its label or tooltip.");
 });
