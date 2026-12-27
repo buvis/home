@@ -23,7 +23,8 @@ const RULES = `Rules of the plan runner that started you:
 
 // The first message of a session. `how`: what the runner starts (engine.mjs, start).
 export function task(plan, step, rec, how) {
-  const extra = joined([how.note, rec.note && `An earlier session did not finish this step: ${rec.note}`, rec.answers.length && `The person said about this step:\n${said(rec)}`]);
+  // `rec.limited`: a usage limit stopped a session of this step (watch.mjs), so work is there already.
+  const extra = joined([how.note, rec.note && `An earlier session did not finish this step: ${rec.note}`, rec.limited, rec.answers.length && `The person said about this step:\n${said(rec)}`]);
   // The command comes first: a slash command counts at the start of a message only.
   if (how.kind === "prd") {
     return joined([`/autopilot:run-autopilot ${how.prd}`, "A plan runner started this session for this PRD only. At a hand-off, write the state and end the turn: the runner starts the next session. When this PRD is done, stop. Do not start another PRD.", extra]);

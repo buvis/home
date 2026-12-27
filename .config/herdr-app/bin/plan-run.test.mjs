@@ -46,6 +46,10 @@ test("status says what the runner does, what it holds and what it decided", () =
   assert.match(r, /^running: Step 1 works\nsessions: 1, judge calls: 2/);
   assert.match(r, /held: A new step\n- step 1 started: small/);
   assert.equal(JSON.parse(checkout({ saved: {} }).run("status", "--json").stdout).live, true);
+  // A usage limit: the route that is locked, with its reset. A lock that is over is not shown.
+  const at = new Date(Date.now() + 86400000), locked = { claude: { until: at.getTime(), why: "You've hit your weekly limit" }, "codex gpt-6.3-astra": { until: Date.now() - 1000, why: "over" } };
+  const two = (n) => String(n).padStart(2, "0"), day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+  assert.deepEqual(checkout({ saved: { locked } }).run("status").stdout.split("\n").filter((l) => l.startsWith("locked")), [`locked: claude until ${day} (You've hit your weekly limit)`]);
 });
 
 test("an order reaches a live runner once, and is refused when none works", () => {

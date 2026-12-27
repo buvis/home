@@ -1,6 +1,7 @@
 // A session runs: the runner waits for it, answers it, or judges its work. `r`: the Runner.
 import { P, byTitle, hash, tickedSteps } from "./plan.mjs";
 import { reviewFacts } from "./facts.mjs";
+import { levelOf, limitOf, lockKey } from "./limits.mjs";
 import { MIN, POLL, answerTo, clamp, short } from "./engine.mjs";
 
 export async function supervise(r) {
@@ -13,6 +14,9 @@ export async function supervise(r) {
   const step = { label: a.label, title: a.title, id: hash(a.title) }, rec = r.rec(step), here = `Step ${a.label}, ${a.agent} ${a.model}`, asks = seen.alive && seen.state === "blocked";
   if (a.question) return answered(r, a, step, rec, seen);
   if (seen.alive && seen.state === "working") {
+    // Herdr can go on showing a Claude session as working after a usage limit stopped it: its turn ended.
+    const limit = a.agent === "claude" && r.host.record(a.cwd, a.session);
+    if (limit) return ended(r, a, rec, seen, limit);
     Object.assign(a, { quiet: 0, sleep_until: 0 });
     const long = now - a.started_at > limits.session_hours * 60 * MIN;
     return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
@@ -49,7 +53,8 @@ async function answered(r, a, step, rec, seen) {
   r.state.active = null;
 }
 
-async function ended(r, a, rec, seen) {
+// `limit`: the usage limit that the record of a working session shows. Else it is looked for here.
+async function ended(r, a, rec, seen, limit = null) {
   const text = r.host.readPlan(), step = text !== null && byTitle(text, a.title);
   if (!step) {
     r.state.active = null;
@@ -62,6 +67,10 @@ async function ended(r, a, rec, seen) {
     r.halt(`These steps were ticked while the session of step ${a.label} worked: ${ticked.map((t) => short(t, 60)).join("; ")}. Open them again if they are not done, then resume.`);
   }
   if (a.on_hold) return r.rest("paused", r.state.paused ?? "Paused", POLL);
+  // Claude keeps the turn that a usage limit refused in the record of the session. Codex prints a
+  // notice and ends its turn: the last lines of its screen have it.
+  limit ??= a.agent === "claude" ? r.host.record(a.cwd, a.session) : limitOf((await r.host.screen(a.terminal, 15)).split("\n").slice(-15).join("\n"), r.host.now(), a.started_at);
+  if (limit) return limited(r, a, step, rec, limit);
   const asks = seen.state === "blocked";
   if (a.kind === "prd") {
     const state = r.host.autopilot(), prd = r.host.prd(a.prd);
@@ -132,6 +141,19 @@ async function drop(r, a, step, rec, why, stronger) {
   r.state.active = null;
   rec.stronger ||= Boolean(stronger);
   await r.failed(step, rec, why);
+}
+
+// A usage limit stopped the session. That is no failed try, and no model judges it: the agent, or its
+// model, is locked until the reset, and the step starts again on the open route of the same level
+// (engine.mjs, start). The commits and the work tree of the session stay for the next one.
+async function limited(r, a, step, rec, limit) {
+  if (limit.until > r.host.now()) r.state.locked[lockKey(limit, a)] = { until: limit.until, why: limit.line };
+  // `limited` goes to the next session (facts.mjs, task). `note` stays: it is the reason of a failed try.
+  Object.assign(rec, { level: levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
+  r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);
+  await reopen(r, a);
+  await close(r, a, true);
+  r.state.active = null;
 }
 
 // A step that its session ticked without evidence is open again.

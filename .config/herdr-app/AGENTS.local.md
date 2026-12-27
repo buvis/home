@@ -493,7 +493,11 @@ not in a tab note, so that every tab, every agent and the phone see it.
   now and will migrate to ovcaq once it is ready") works through the open steps,
   one agent session for each. It is interim until OVCAQ PRD 00071: keep its
   `run:` and `check:` lines the same as there, and add no capability here that
-  belongs there. How it works: `docs/plan-runner.md`; settings:
+  belongs there. One exception that the person asked for (2026-12-27): at a
+  usage limit a step starts again on the other agent, at the same level
+  (`docs/plan-runner.md`, "A usage limit"). OVCAQ only waits for the reset:
+  carry that rule over before this runner is retired. How it works:
+  `docs/plan-runner.md`; settings:
   `plan-runner.json`. It changes the rule "never on a timer" above for itself
   only: while it runs, it runs wait checks and `check:` lines without a click.
   So it must stay in the agent sandbox (`route().direct`, else it refuses). The

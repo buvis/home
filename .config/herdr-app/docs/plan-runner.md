@@ -73,6 +73,53 @@ open steps with the same text, because the runner knows a step by its text.
 A PRD takes several sessions: autopilot hands off at each phase, and the runner
 starts the next session. It never starts an autopilot loop.
 
+## A usage limit
+
+An agent can stop a session because the account, or one model, has no usage left
+until a reset. Code finds that (`limits.mjs`), and no model is asked:
+
+- Claude: the runner starts each session with an id of its own (`--session-id`)
+  and reads the end of the record of that session
+  (`~/.claude/projects/<folder>/<id>.jsonl`). A refused turn is the last entry
+  there, with the time of the reset and the kind of the limit (the account, or
+  one model). Herdr can go on showing such a session as working, so the runner
+  reads the record at each look.
+- Codex: its notice ("You've hit your usage limit ... try again at 3:05 PM") in
+  the last 15 lines of the screen, when its turn ended.
+
+Then the runner does this:
+
+1. It locks the agent, or that one model of it, until the reset. A notice with no
+   time that code can read locks for one hour.
+2. It ends the session and opens the step again. This is no failed try. The
+   commits and the work tree stay, and the next session is told to go on from
+   them.
+3. It starts the step again on the open route of the same level. The level of the
+   stopped session is the lowest profile of the settings that has its model with
+   at least its effort. A model that the settings do not name counts as `deep`.
+   The next session never gets a lower level, also when the judge picks again.
+   - A limit of one model: the model that the settings give the same agent at
+     that level, when that is another model. Else the other agent.
+   - A limit of the account: the other agent, with its `[model, effort]` of that
+     level. This also moves a step with an `agent:` line.
+4. Only Claude can do a PRD step and a step that names a slash command
+   (`/autopilot:...`). Such a step waits for the reset of Claude. The wait itself
+   uses no judge call and no try. As for each step that is stuck, the judge says
+   once which later steps can go first.
+5. When each agent of the level is at a limit, the step waits for the first reset.
+
+A judge of a locked agent is not asked. When each judge is locked, the run calls
+no judge and waits for the first reset: that counts no judge call. `status`
+shows each locked route with its reset, and the log has the actions `limit` and
+`moved`. **Resume** takes all locks away: that is the way to try a locked agent
+before its reset. A new runner keeps the locks that are not over
+(`locked` in `state.json`: route, `until` in milliseconds, `why`).
+
+The person asked for this rule 2026-12-27, to keep a run from a lock-out. OVCAQ
+only waits for the reset today (`runtime/decision.py`, `RATE_LIMIT`), and its PRD
+00071 names no second agent. Carry this rule over to OVCAQ before this runner is
+retired, or the lock-out comes back.
+
 ## What always goes to the person
 
 - An irreversible action, and a change of direction (gate 1 of `AGENTS.md`).
@@ -110,7 +157,8 @@ from the sandbox of a project it has no way to Herdr.
 `plan-runner.json`. A wrong value stops the start, with the reason.
 
 - `judge`: the models of the judge, in order. When one fails, the next one answers.
-- `profiles`: for each level, the `[model, effort]` of each agent.
+- `profiles`: for each level, the `[model, effort]` of each agent. The pairs of one
+  level must be equal in strength: at a usage limit a step moves between them.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and judge calls; for one step, tries, replies
@@ -125,15 +173,28 @@ from the sandbox of a project it has no way to Herdr.
 and what the next run goes on from), `control.json` (an order that the runner did not
 read yet), `log.jsonl` (every decision with all its words).
 
+Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
+00291 there). So `version` stays 1 while fields are only added: a reader ignores a
+field that it does not know. Added 2026-12-27: `locked`, and the log actions
+`limit` and `moved`.
+
 ## Limits that are known
 
 - The plan must be on this computer. The phone shows the plan, not the runner.
 - A folder that Claude does not know asks for trust first. That is a permission: the
   person answers it once in the tab.
 - Work in another repository stays on its branch. Nobody merges it.
+- A usage limit: the rules run in the tests, and the reader of the Claude record
+  was run on the 13 records of this machine that end at a limit (2026-12-27). No
+  run met a real limit yet. No Codex limit was seen here: its notice comes from
+  the text in its program. A notice that is not found goes to the judge as before.
+  A Codex report that quotes the notice in its last 15 lines counts as a limit:
+  the session ends, and the step starts again on Claude.
+- A step that names a path such as `/login` or `/health` counts as a step with a
+  slash command: at a limit of Claude it waits and does not move.
 
 ## Tests
 
-`node --test lib/plan-runner/engine.test.mjs lib/plan-runner/terminal.test.mjs lib/plan-runner/host.test.mjs
+`node --test lib/plan-runner/engine.test.mjs lib/plan-runner/limits.test.mjs lib/plan-runner/terminal.test.mjs lib/plan-runner/host.test.mjs
 bin/plan-run.test.mjs mods/tab-notes/runner.test.mjs`. The first has a stand-in for the
 machine with its own clock; add a rule there.

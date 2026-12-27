@@ -13,7 +13,7 @@ const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, que
 const NONE = { steps: [], why: "all depend on it" };
 
 function world(text, { answers = [], limits = {}, ...more } = {}) {
-  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], report: null,
+  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], report: null, screen: "screen", limit: null,
     session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
   const host = {
     now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
@@ -28,7 +28,7 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     },
     ask: async (title, question) => { w.asked.push({ title, question, state: "pending", reply: null }); return String(w.asked.length - 1); }, answer: async (id) => w.asked[id],
     launch: async (spec) => { w.launched.push(spec); w.session = { alive: true, state: "idle", kind: null, msg: "" }; w.on.launch?.(w); return `t${w.launched.length}`; },
-    look: async (t) => ({ address: t, ...w.session }), screen: async () => "screen",
+    look: async (t) => ({ address: t, ...w.session }), screen: async () => w.screen, record: (cwd, session) => { w.read = [cwd, session]; return w.limit; },
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
     others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
     report: (state) => { w.report = state; }, entry: (e) => { w.entries.push(e); }, status: (status, line) => { w.shown.push([status, line]); },
@@ -385,4 +385,114 @@ test("a plan with a format fault or a wrong declaration starts nothing", async (
   const w = world("1. [ ] A\n   run: loop\n");
   assert.equal((await w.go(undefined, 5)).status, "person");
   assert.equal(w.judged.length, 0);
+});
+
+// ---- A usage limit. `w.limit`: what the record of the Claude session says. `w.screen`: its screen.
+const HOUR = 3600000, WEEKLY = (w, hours = 5) => ({ line: "You've hit your weekly limit · resets 10am (Europe/Prague)", model: false, until: w.clock + hours * HOUR });
+// The first session stops at the limit, and the sessions after it do not.
+const first = (limit) => (w) => { w.limit = w.launched.length === 1 ? limit(w) : null; };
+const PRDS = { "00231": { bucket: "backlog", file: "00231-x-v1.md", hard: false } };
+
+test("a usage limit is no failed try: the step starts again on the other agent, never below its level", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...RUN, profile: "light" }, DONE] });
+  w.on.launch = first(WEEKLY);
+  const s = await w.go();
+  assert.equal(s.status, "finished");
+  assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex"]);
+  assert.deepEqual([w.launched[1].argv[7], w.launched[1].argv[9]], ["gpt-6.3-astra", 'model_reasoning_effort="medium"'], "the level of the stopped session, though the judge said light then");
+  assert.match(w.launched[1].argv.at(-1), /A usage limit stopped an earlier session of this step \(claude opus\)\. Its commits and its changes in the work tree are still there/, "the next session knows of the work that is there");
+  assert.equal(w.ended[0], "t1", "the stopped session is closed");
+  assert.match(w.launched[0].argv.at(-1), /^[0-9a-f-]{36}$/);
+  assert.deepEqual([w.launched[0].argv.at(-2), w.read], ["--session-id", ["/repo/bim", w.launched[0].argv.at(-1)]], "the record that is read is the record of this session");
+  assert.equal(Object.values(s.steps)[0].tries, 0);
+  assert.deepEqual(actions(w).filter((a) => ["limit", "moved", "failed"].includes(a)), ["limit", "moved"]);
+  assert.equal(w.judged[1].model.agent, "codex", "a locked agent is no judge");
+});
+
+test("a Claude session that Herdr still shows as working is stopped by the limit in its record", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, RUN] });
+  w.on.launch = (w) => { w.session.state = "working"; first(WEEKLY)(w); };
+  await w.go((w) => w.launched.length === 2, 20);
+  assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex"]);
+});
+
+test("a session that ticked another step and then stopped at a limit still stops the run for the person", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [RUN] });
+  w.on.launch = (w) => { w.session.state = "working"; w.text = w.text.replace("[ ] B", "[x] B"); first(WEEKLY)(w); };
+  const s = await w.go((w, s) => s.status === "paused", 20);
+  assert.match(s.paused, /These steps were ticked while the session of step 1 worked: B/);
+  assert.deepEqual([w.launched.length, w.ended.length, actions(w).includes("limit")], [1, 0, false], "nothing moves before the person looked");
+  w.orders.push("resume");
+  await w.go((w) => w.ended.length === 1, 20);
+  assert.equal(actions(w).includes("limit"), true);
+});
+
+test("the notice of Codex counts at the end of its turn, and the step goes to Claude at the same level", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: codex gpt-6.3-astra high\n   check: make test\n", { checks: { "make test": true } });
+  w.on.launch = (w) => { w.screen = w.launched.length === 1 ? "work\n■ You’ve hit your usage limit. Upgrade to Pro\n  or try again at 3:05 PM.\n\n› " : "screen"; };
+  await w.go();
+  assert.deepEqual([w.launched[0].argv[0], claude(w, 1)], ["codex", "claude --model opus --effort xhigh"]);
+  assert.match(w.text, /\[x\] A/);
+  assert.equal(w.judged.length, 0, "code decides all of it");
+});
+
+test("a limit of one model moves the step to the model of its level on the same agent", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude fable high\n   check: make test\n", { checks: { "make test": true } });
+  w.on.launch = first((w) => ({ ...WEEKLY(w), line: "You've hit your Fable limit · resets 10am (Europe/Prague)", model: true }));
+  const s = await w.go();
+  assert.deepEqual([claude(w), claude(w, 1)], ["claude --model fable --effort high", "claude --model opus --effort xhigh"]);
+  assert.deepEqual(Object.keys(s.locked), ["claude fable"]);
+});
+
+test("a PRD stays with Claude: at a limit of the account it waits for the reset, asks no judge, and starts again then", async () => {
+  const w = world("1. [ ] A\n   run: prd 00231\n", { prds: PRDS });
+  w.on.launch = first(WEEKLY);
+  const s = await w.go((w, s) => s.status === "waiting" && !s.active);
+  assert.match(s.line, /^Step 1: You've hit your weekly limit .* it waits until /);
+  await w.go((w) => w.launched.length === 2);
+  assert.deepEqual([claude(w, 1), w.judged.length], ["claude --model sonnet --effort medium", 0]);
+  assert.ok(w.clock - 1e12 >= 5 * HOUR, "not before the reset");
+  assert.equal(actions(w).filter((a) => a === "wait").length, 1, "one line for the wait, not one for each look");
+});
+
+test("while each agent is at a limit no judge is called: the run waits for the first reset and goes on then", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, RUN, RUN, DONE] });
+  // The first session (Claude) stops at a limit of 5 hours. The second (Codex) stops at a limit that ends later.
+  w.on.launch = (w) => { first(WEEKLY)(w); w.screen = w.launched.length === 2 ? "■ You’ve hit your usage limit. Try again at Sep 10th, 2001 11:00 PM.\n\n› " : "screen"; };
+  await w.go((w, s) => Object.keys(s.locked).length === 2 && !s.active);
+  const s = await w.go((w, s) => s.status === "waiting", 5);
+  assert.match(s.line, /^Each judge is at a usage limit, so the run waits until /);
+  assert.deepEqual([w.judged.length, s.judge_calls], [2, 2], "a judge that cannot answer is not called and not counted");
+  assert.equal((await w.go()).status, "finished");
+  assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex", "claude"]);
+  assert.ok(w.clock - 1e12 >= 5 * HOUR, "not before the first reset");
+  assert.deepEqual([w.judged.length, actions(w).includes("error"), actions(w).filter((a) => a === "wait").length], [4, false, 1], "one line for the wait");
+});
+
+test("a reason of an earlier failed try stays for the next session when a limit stops the try after it", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "retry", reply: "the importer still loses rows", why: "no commit" }, RUN, RUN, DONE], limits: { tries: 3 } });
+  w.on.launch = (w) => { w.limit = w.launched.length === 2 ? WEEKLY(w) : null; };
+  await w.go();
+  const words = w.launched[2].argv.at(-1);
+  assert.match(words, /An earlier session did not finish this step: the importer still loses rows/);
+  assert.match(words, /A usage limit stopped an earlier session of this step \(claude opus\)/);
+});
+
+test("a stronger try that a limit stopped starts again at its own level, not one level higher", async () => {
+  const w = world("1. [ ] A\n", { answers: [{ ...RUN, profile: "light" }, { ...DONE, outcome: "retry", stronger: true, why: "too weak" }, { ...RUN, profile: "light" }, { ...RUN, profile: "light" }, DONE], limits: { tries: 3 } });
+  w.on.launch = (w) => { w.limit = w.launched.length === 2 ? WEEKLY(w) : null; };
+  await w.go();
+  assert.deepEqual([claude(w, 0), claude(w, 1)], ["claude --model sonnet --effort medium", "claude --model opus --effort medium"]);
+  assert.deepEqual([w.launched[2].argv[0], w.launched[2].argv[9]], ["codex", 'model_reasoning_effort="medium"'], "standard again");
+});
+
+test("resume tries a locked agent again, and a new runner keeps only the locks that are not over", async () => {
+  const w = world("1. [ ] A\n   run: prd 00231\n", { prds: PRDS });
+  w.on.launch = first(WEEKLY);
+  await w.go((w, s) => s.status === "waiting" && !s.active);
+  assert.deepEqual(Object.keys(world(w.text, { prds: PRDS, saved: w.saved }).r.state.locked), ["claude"]);
+  assert.deepEqual(world(w.text, { prds: PRDS, saved: w.saved, clock: w.clock + 6 * HOUR }).r.state.locked, {});
+  w.orders.push("resume");
+  await w.go((w) => w.launched.length === 2);
+  assert.ok(w.clock - 1e12 < HOUR, "long before the reset");
 });

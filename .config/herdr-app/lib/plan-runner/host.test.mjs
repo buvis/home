@@ -127,6 +127,24 @@ test("no check runs without a sandbox", async () => {
   assert.equal(existsSync(mark), false);
 });
 
+test("the usage limit of a Claude session is read from the end of its own record", () => {
+  const { host } = hosted(), root = temp("plan-records-"), dir = join(root, "-repo-my-app");
+  const row = (more) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "x".repeat(2000) }] }, ...more });
+  const stop = row({ message: { content: [{ type: "text", text: "You've hit your weekly limit · resets 10am (Europe/Prague)" }] }, error: "rate_limit", isApiErrorMessage: true, apiErrorParams: { rate_limit_info: { resetsAt: 1798362000 } } });
+  const put = (name, lines) => writeFileSync(join(dir, name), `${lines.join("\n")}\n`);
+  mkdirSync(dir);
+  assert.equal(host.record("/repo/my.app", "mine", root), null, "no record yet");
+  put("other.jsonl", [stop]);
+  assert.equal(host.record("/repo/my.app", "mine", root), null, "the limit of another session in this folder is not its limit");
+  assert.equal(host.record("/repo/my.app", null, root), null, "a session of an earlier runner has no id");
+  put("mine.jsonl", [row({}), row({})]);
+  assert.equal(host.record("/repo/my.app", "mine", root), null, "the session works");
+  // A long record: 400 KB before the refused turn.
+  put("mine.jsonl", [...Array.from({ length: 200 }, () => row({})), stop, '{"type":"turn_duration"}']);
+  assert.deepEqual(host.record("/repo/my.app", "mine", root), { line: "You've hit your weekly limit · resets 10am (Europe/Prague)", model: false, until: 1798362000000 });
+  assert.equal(host.record("/repo/other", "mine", root), null, "another folder has other records");
+});
+
 test("a sleep ends early for an order and for a change of the plan", async () => {
   const { host, plan } = hosted(), from = Date.now();
   setTimeout(() => writeFileSync(plan.file, "1. [ ] Other\n"), 50);

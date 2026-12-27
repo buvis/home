@@ -2,10 +2,12 @@
 // ticks a step when evidence shows that it is finished. It never works on two steps at a time.
 // Code decides what code can decide, the judge (judge.mjs) decides the rest, and the person decides
 // what is irreversible or changes the direction. This file picks and starts; watch.mjs supervises.
+import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf } from "./plan.mjs";
 import { ask } from "./judge.mjs";
 import { decideFacts, freeFacts, task } from "./facts.mjs";
+import { bound, clock, lockedUntil, routeFor } from "./limits.mjs";
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 
@@ -19,6 +21,8 @@ export const answerTo = (question, reply) => (question.text ? `${reply} (the ans
 const same = (a, b) => Boolean(a && b) && a.replace(/\.md$/, "") === b.replace(/\.md$/, "");
 // A limit of the run is reached: the run pauses, and the person decides if it goes on.
 class Halt extends Error {}
+// Each judge is at a usage limit until `until`: the run waits, and calls no judge that cannot answer.
+class Locked extends Error { constructor(until) { super("each judge is at a usage limit"); this.until = until; } }
 
 export class Runner {
   constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0 }); }
@@ -30,7 +34,9 @@ export class Runner {
     if (text === null) throw new Error(`no plan at ${this.plan.file}`);
     const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false }]));
     this.state = { version: 1, root: this.plan.root, branch: this.plan.branch, plan: this.plan.file, terminal: null, pid: null, ...me, status: "running", line: "Reading the plan", paused: null,
-      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [] };
+      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [],
+      // The agents and models that a usage limit locked, each until its reset (watch.mjs, limited).
+      locked: Object.fromEntries(Object.entries(old?.locked ?? {}).filter(([, lock]) => lock.until > now)) };
   }
 
   save() { this.state.beat = this.host.now(); this.store.save(this.state); }
@@ -69,6 +75,13 @@ export class Runner {
       this.misses = 0;
     } catch (e) {
       if (e instanceof Halt) { this.halt(e.message); return this.rest("paused", e.message, POLL); }
+      if (e instanceof Locked) {
+        const now = this.host.now(), line = `Each judge is at a usage limit, so the run waits until ${clock(e.until, now)}.`;
+        // One line in the log for one wait.
+        if (this.waits !== e.until) this.note(null, "wait", line);
+        this.waits = e.until;
+        return this.rest("waiting", line, e.until - now);
+      }
       // A program that did not answer (git, hc, a model): look again later, and call the person when it stays.
       if (++this.misses === 1) this.note(null, "error", e.message);
       await this.rest(this.misses > 4 ? "person" : "waiting", `Trying again: ${e.message}`, 15000 * 2 ** Math.min(this.misses, 5));
@@ -86,7 +99,8 @@ export class Runner {
       s.held = s.held.filter((t) => !shown.includes(t));
     }
     if (order === "resume") {
-      Object.assign(s, { paused: null, sessions: 0, judge_calls: 0, started_at: this.host.now(), free: null });
+      // Also the locks of a usage limit: a resume is the way to try a locked agent before its reset.
+      Object.assign(s, { paused: null, sessions: 0, judge_calls: 0, started_at: this.host.now(), free: null, locked: {} });
       for (const rec of Object.values(s.steps)) Object.assign(rec, { dismissed: false, retry_at: 0 });
       if (s.active) Object.assign(s.active, { sleep_until: 0, on_hold: false });
       this.note(null, "resumed", "You resumed the run.");
@@ -98,10 +112,14 @@ export class Runner {
   }
 
   async judge(kind, facts, step, avoid) {
+    // A judge whose agent a usage limit locked cannot answer: the others are asked. None is open: no
+    // call and no count, and the run waits for the first reset (turn).
+    const now = this.host.now(), until = (j) => lockedUntil(this.state.locked, j), open = this.config.judge.filter((j) => until(j) <= now);
+    if (!open.length) throw new Locked(Math.min(...this.config.judge.map(until)));
     if (this.state.judge_calls >= this.config.limits.judge_calls) throw new Halt(`The run used its ${this.config.limits.judge_calls} judge calls. Resume gives it as many again.`);
     this.state.judge_calls++;
     this.show("running", `Step ${step.label}: the judge looks at it`);
-    return ask(kind, facts, { chain: this.config.judge, call: this.host.judge, avoid });
+    return ask(kind, facts, { chain: open, call: this.host.judge, avoid });
   }
 
   // Changes the plan with `edit(text, step)`, on the newest text. The steps that a session changed
@@ -222,7 +240,9 @@ export class Runner {
       }
       if (answer.kind === "prd") return this.startPrd(step, rec, answer.prd ?? step.decl.prd, why, judge);
     }
-    const level = rec.stronger ? LEVELS[Math.min(2, LEVELS.indexOf(answer.profile) + 1)] : answer.profile, [model, effort] = this.config.profiles[level][answer.agent];
+    // `rec.level`: a usage limit stopped a session of that level, and the next one is never below it.
+    const asked = rec.stronger ? LEVELS[Math.min(2, LEVELS.indexOf(answer.profile) + 1)] : answer.profile;
+    const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], [model, effort] = this.config.profiles[level][answer.agent];
     return this.start(step, rec, { kind: "session", agent: answer.agent, model, effort, ...step.decl.agent, repo: foreign, note: answer.note, why, judge });
   }
 
@@ -254,15 +274,28 @@ export class Runner {
     const s = this.state, { limits } = this.config, now = this.host.now();
     if (s.sessions >= limits.sessions) throw new Halt(`The run started ${s.sessions} sessions, which is its limit. Resume gives it as many again.`);
     if (now - s.started_at > limits.hours * 60 * MIN) throw new Halt(`The run is older than ${limits.hours} hours, which is its limit. Resume starts the time again.`);
+    // A usage limit locks an agent, or one of its models. The step goes to the open route of the same
+    // level, or it waits for the reset: that asks no judge and counts no try.
+    const own = bound(how, `${step.title}\n${step.details}`), way = routeFor(this.config.profiles, s.locked, how, now, own);
+    if (way.until) {
+      const at = clock(way.until, now);
+      Object.assign(rec, { why: `${way.limit}. ${own ? `Only ${how.agent} can do this step, so it waits until ${at}` : `Each agent of its level is at a limit, so it waits until the first reset, at ${at}`}.`, retry_at: way.until });
+      this.note(step, "wait", rec.why);
+      return this.stuck(step, rec.why, { until: way.until });
+    }
+    if (way.from) this.note(step, "moved", `From ${way.from} to ${way.agent} ${way.model} ${way.effort}, the level "${way.level}" of the settings. ${way.limit}`);
+    how = way;
     let place = { cwd: this.plan.root, branch: null };
     if (how.repo) {
       try { place = await this.host.worktree(how.repo, step.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "") || step.id); }
       catch (e) { return this.askPerson(step, rec, `The runner cannot make a worktree in ${how.repo}: ${e.message}. What should it do?`, e.message); }
     } else if ((await this.host.others(this.plan.root, [s.terminal])).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
-    const argv = agent === "claude" ? ["claude", "--model", model, "--effort", effort, words]
+    // Claude writes the record of the session under this id: a usage limit is read from it (watch.mjs).
+    const session = agent === "claude" ? randomUUID() : null;
+    const argv = agent === "claude" ? ["claude", "--model", model, "--effort", effort, words, "--session-id", session]
       : ["codex", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "on-request", "-m", model, "-c", `model_reasoning_effort="${effort}"`, words];
-    s.active = { name, terminal: null, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, why: how.why, started_at: now,
+    s.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;

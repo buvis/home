@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { P, exec, hash } from "../lib/plan-runner/plan.mjs";
 import { Runner } from "../lib/plan-runner/engine.mjs";
 import { openHost } from "../lib/plan-runner/host.mjs";
+import { clock } from "../lib/plan-runner/limits.mjs";
 import { live, openStore } from "../lib/plan-runner/store.mjs";
 import { route } from "./sandbox.mjs";
 
@@ -103,6 +104,8 @@ function status() {
   if (!state) return console.log("no run yet");
   const lines = [`${live(state) ? state.status : `not running (last: ${state.status})`}: ${state.line}`, `sessions: ${state.sessions}, judge calls: ${state.judge_calls}, last look: ${ago(state.beat)}`,
     state.paused && `paused: ${state.paused}`, state.active && `session: ${state.active.terminal}, step ${state.active.label}, ${state.active.agent} ${state.active.model} ${state.active.effort}`,
+    // A usage limit: no session starts on that agent, or on that model of it, before its reset.
+    ...Object.entries(state.locked ?? {}).filter(([, lock]) => lock.until > Date.now()).map(([way, lock]) => `locked: ${way} until ${clock(lock.until, Date.now())} (${lock.why})`),
     ...state.held.map((t) => `held: ${t}`), ...state.log.slice(-12).map((e) => `- ${e.step ? `step ${e.step} ` : ""}${e.action}: ${e.why}`), `log: ${store.dir}/log.jsonl`];
   console.log(lines.filter(Boolean).map(P.unhidden).join("\n"));
 }
