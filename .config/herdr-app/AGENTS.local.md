@@ -87,8 +87,8 @@ led to agents that were still at work.
   asked 2026-12-25, two rows `mkdocs-zettelkasten`). It happens when the first
   terminal of a second space goes into a repo that has a space: neither has a
   name, so both show the repo's name. The later twin in Herdr's order has a
-  merge button, always in view and last on its row (not the drawn order: a
-  filter or a fold must not move the button). A click moves its terminals to
+  merge button, always in view just before the focus column. Hover, filters
+  and folds must not move the button. A click moves its terminals to
   the first twin, tab by tab (`mergeSpaces`: `terminal.park`, then `hc label`
   with `herdr.space` and a new `herdr.tab`). Herdr closes the empty space, and
   the moved tabs show (`closed` in `folder-actions.js` does not go to the

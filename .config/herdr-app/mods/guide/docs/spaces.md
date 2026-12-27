@@ -33,7 +33,7 @@ When you jump to a space or session, the sidebar scrolls just enough to show the
 - The space that moves is the one without a given name. Else it is the one that has shown the name for the shorter time, then the one with fewer terminals, then the lower one.
 - Its tabs move into the other space. Your view does not change. A notification tells you, and a click on it shows the moved tabs. Programs keep running, and the empty space closes. The panes of a split tab arrive side by side. The note of a tab moves with it.
 - If you go to one of the two spaces during the merge, the merge stops before the next tab. The notification says so.
-- Until the merge, the lower of the two spaces has a merge button at the end of its row, always in view. Click it to merge immediately. Herdr then shows the moved tabs.
+- Until the merge, the lower of the two spaces has a merge button just left of the focus button. It stays visible. Click it to merge immediately. Herdr then shows the moved tabs.
 - Two spaces in different repos or folders (for example two worktrees with the same name) only have the button.
 - A merge that fails or stops is not tried again without a click. The reason of a failure is in the error log. If tabs moved before the failure, a notification shows where they are.
 - A tab that holds a panel stays in its space. Runs of an automation do not merge.
@@ -117,7 +117,7 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 
 ## Focus and move through the list
 
-- Click the focus button on a space to show only that space and its worktrees.
+- Point at a heading or space to show the focus button at the far right. On a space, click it to show only that space and its worktrees.
 - Point at **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
 - **Needs you** and **Loops** show all their rows in focus. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
 - Click the **Focusing** bar or its **×** to show all again.

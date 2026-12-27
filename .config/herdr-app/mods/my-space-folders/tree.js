@@ -187,15 +187,16 @@ export const treeViews = {
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
       .when(Boolean(badge), el => el.child(badge))
-      .when(inbox, el => el.child(add).when(!showFocus, row => row.pr(33)))
+      .child(add)
+      .when(!inbox, el => el.child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)))
+      .when(!showFocus, el => el.pr(33))
       .when(showFocus, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
         .text_color(inFocus ? t.accent : t.dim)
         .hover((s) => s.bg(t.raised).text_color(t.foreground))
         .tooltip(inFocus ? "Show all folders" : `Focus ${f.name}`)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFolderFocus(machine, f.id); cx.notify(); })
-        .child(svg("mods/my-space-folders/focus.svg").size(14))))
-      .when(!inbox, (el) => el.child(add).child(svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)));
+        .child(svg("mods/my-space-folders/focus.svg").size(14))));
   },
 
   // The automations' runs: each space the scheduler made, with its agent.
@@ -574,6 +575,8 @@ export const treeViews = {
     // A lit agent row carries the highlight. A shell tab with no agent lights its space.
     const on = w.active && !this.showing(mine).some((a) => this.lit(a));
     const inFocus = this.focusSpace === w.id;
+    const showFocus = inFocus || this.hoveredSpace === w.id;
+    const showMerge = Boolean(twin || this.merging?.has(w.id));
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
@@ -586,7 +589,8 @@ export const treeViews = {
       .relative()
       .id(`space-${w.id}`)
       .pl(indent(this.focusSpace ? null : folder, nested))
-      .pr(8)
+      // Keep Merge still when Focus appears (8 padding + 9 gap + 16 button).
+      .pr(showMerge && !showFocus ? 33 : 8)
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
@@ -626,16 +630,14 @@ export const treeViews = {
           .when(this.hoveredSpace === w.id, (el) => el
             .child(this.rowButton(`tab-${w.id}`, "plus", "New tab", t, () => run("tab.new", { space: w.id })))
             .when(Boolean(g && !g.linked), (el) => el.child(this.rowButton(`worktree-${w.id}`, "branch", "Open or create a worktree", t, () => this.worktrees(w)))))
-          .when(inFocus || this.hoveredSpace === w.id, (el) => el.child(div().id(`focus-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+          .when(showMerge, el => el.child(this.mergeButton(w, twin, t)))
+          .when(showFocus, (el) => el.child(div().id(`focus-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(inFocus ? t.accent : t.dim)
             .hover((s) => s.bg(t.raised).text_color(t.foreground))
             .tooltip(inFocus ? "Show all spaces" : `Focus ${w.name} and its worktrees`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFocus(w.id); cx.notify(); })
-            .child(svg("mods/my-space-folders/focus.svg").size(14))))
-          // Last, so it stays in its place when the buttons under the pointer come in. It stays
-          // while its merge runs: a space without a name can get another one when its first tab goes.
-          .when(Boolean(twin || this.merging?.has(w.id)), (el) => el.child(this.mergeButton(w, twin, t))),
+            .child(svg("mods/my-space-folders/focus.svg").size(14)))),
       );
   },
 

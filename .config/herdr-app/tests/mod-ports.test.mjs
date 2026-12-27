@@ -1648,6 +1648,35 @@ test("with only the agent in front in need, the walk says that no other agent ne
   view.attend();
   assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
 });
+test("folder focus stays in the space focus column without shifting the fold or add controls", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder" }], of: { s1: "f1" } } };
+  const { view, root } = sidebar([], scheduled());
+  for (const id of ["f1", "automations"]) {
+    const head = find(root, "folder-" + id);
+    head.on.on_hover(true, cx);
+    const row = find(view.render(), "folder-" + id);
+    const focus = find(row, "folder-focus-" + id);
+    assert.ok(focus);
+    assert.equal(row.kids.at(-1), focus);
+    const right = style(row).pr ?? style(row).px;
+    assert.deepEqual(right, [8]);
+    assert.deepEqual(style(head).pr, [right[0] + style(row).gap[0] + style(focus).size[0]]);
+    head.on.on_hover(false, cx);
+  }
+});
+
+test("space focus stays at the right edge while the merge button keeps its position", () => {
+  const { view } = sidebar([]);
+  const draw = () => plain(view.row({ w: data.spaces[1], i: 1, twin: "s1" }, data.theme));
+  const idle = draw();
+  idle.on.on_hover(true, cx);
+  const hovered = draw(), row = hovered.kids[0];
+  assert.equal(row.kids.at(-1), find(row, "focus-s2"));
+  assert.equal(row.kids.at(-2), find(row, "merge-s2"));
+  assert.deepEqual(style(hovered).pr, [8]);
+  assert.deepEqual(style(idle).pr, [8 + style(row).gap[0] + style(find(row, "focus-s2")).size[0]]);
+});
+
 test("the focus button stays at the end of a hovered space row", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "idle", 2)], {
     terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
