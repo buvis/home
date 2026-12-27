@@ -157,23 +157,32 @@ test("a step that waits has a line with its wait, one button to check it or to e
   assert.deepEqual([...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types)), []);
 });
 
-// The person, 2026-12-27: the words of the wait can stay red, but a red button reads as a destructive action.
-test("the wait is drawn in red, and its check button is not", () => {
+// The person, 2026-12-27: red "is color for error, but waiting isn't an error".
+test("a step that waits is drawn in the quiet color, not in the color of an error, and its end in the color of done", () => {
   const { theme } = globalThis.__herdr, quiet = { spawn() {}, notify() {} };
-  globalThis.__herdr.theme = () => new Proxy({}, { get: (_target, name) => `<${String(name)}>` });
-  try {
+  const look = (seen) => {
     const view = new Notes();
     view.init();
     view.render(quiet);
     Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
       loaded: true, text: "1. Go (waiting for the user)\n   Wait check: `test -f x`\n", info: { prds: {}, behind: 0, stale: false, dirty: false } });
+    if (seen) view.checked.set("\n/repo/plan.md\nGo (waiting for the user)\ntest -f x", { ...seen, at: Date.now() });
     ids.clear();
     colors.length = 0;
     view.render(quiet);
+    return ["notes-waits", "notes-row-0-wait", "notes-row-0-check"].map((id) => colors.find(([at]) => at === id)?.[1]);
+  };
+  globalThis.__herdr.theme = () => new Proxy({}, { get: (_target, name) => `<${String(name)}>` });
+  try {
+    assert.deepEqual(look(), ["<muted>", "<muted>", "<accent>"]);
+    assert.deepEqual(look({ over: false, text: "still waiting (exit 1)" }), ["<muted>", "<muted>", "<accent>"]);
+    assert.equal(colors.some(([, c]) => c === "<blocked>"), false, "nothing of a wait is red");
+    assert.deepEqual(look({ over: true, text: "the wait is over" }), ["<muted>", "<done>", "<accent>"]);
+    for (const text of ["still waiting (exit 127: ghh: not found)", "still waiting (exit 126: not run: no terminal)", "still waiting (no result: timed out)", "still waiting (not run: no launcher)"]) {
+      assert.deepEqual(look({ over: false, text }), ["<muted>", "<muted>", "<accent>"]);
+      assert.equal(colors.filter(([, c]) => c === "<blocked>").length, 1, `a check that could not run is a failure: ${text}`);
+    }
   } finally { globalThis.__herdr.theme = theme; }
-  const of = (id) => colors.find(([at]) => at === id)?.[1];
-  assert.equal(of("notes-row-0-wait"), "<blocked>");
-  assert.equal(of("notes-row-0-check"), "<accent>");
 });
 
 test("the header counts the steps that wait, also a sub-step, and its tooltip names each of them", () => {

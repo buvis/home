@@ -9,10 +9,12 @@ import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
 // watch.mjs names the answer tab in the runner's title even when the step reports done or idle.
+// The second form: a question of the run itself, and each question of a run that started before 2026-12-28.
 // Check the address and the step label together. Other waits (Accept, Resume) belong to the runner.
 function answerSession(a, all, raw, ps) {
   if (a.app !== "plan-runner" || a.status !== "blocked") return null;
-  const match = /^Plan runner: Step (\S+) needs your answer in the tab of its session \(([^)]+)\):/.exec(a.title);
+  const match = /^Plan runner: The session of step (\S+) \(([^)]+)\) waits for your answer/.exec(a.title)
+    ?? /^Plan runner: Step (\S+) needs your answer in the tab of its session \(([^)]+)\):/.exec(a.title);
   if (!match) return null;
   const [, step, address] = match;
   const session = all.find(k => k.address === address && k.state === "live" && k.labels?.["buvis.step"] === `step-${step}`);

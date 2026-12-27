@@ -94,11 +94,6 @@ const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
-// What the person is asked to do: the one filled button, as the main action of a dialog. Never red:
-// red is for a click that deletes (tests/red-controls.test.mjs).
-const main = (id, label, t, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).font_medium().border_1()
-  .border_color(t.solid).bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
-  .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
 // An icon to click: `tool` has a frame (an edit, the header), `glyph` has none (the end of a row).
 const tool = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
@@ -594,9 +589,9 @@ export default class Notes extends View {
       parts.push(chip("not committed", t.blocked));
       if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.accent, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
     }
-    // The steps that wait, also those that are out of view or inside the details of a step.
+    // The steps that wait, also those that are out of view or inside the details of a step. Not red: a wait is no error.
     const held = this.text ? waits(this.text) : [];
-    if (held.length) parts.push(div().id("notes-waits").flex_none().px(5).py(1).rounded(4).bg(tint(t.blocked, "1a")).text_color(t.blocked)
+    if (held.length) parts.push(div().id("notes-waits").flex_none().px(5).py(1).rounded(4).bg(tint(t.muted, "1a")).text_color(t.muted)
       .tooltip(held.map((w) => `${w.label} ${w.title}: waiting for ${w.who}`).join("\n")).child(`${held.length} ${held.length === 1 ? "step waits" : "steps wait"}`));
     if (this.old && local) {
       parts.push(chip("this tab has an old note", t.muted));
@@ -637,9 +632,11 @@ export default class Notes extends View {
   // wait shows only there, and where the plan has no check: these are faults of the plan.
   waiting(r, key, t, can) {
     const at = this.at, { who, check, hand, ask, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
-    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), asks = Boolean(seen?.asks), said = seen && !busy && !asks, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
+    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), asks = Boolean(seen?.asks), said = seen && !busy && !asks, c = seen?.over ? t.done : t.muted, mono = settings().font_family;
     const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
       : check ? unfit && `This check does not run: it ${unfit}.` : 'No "Wait check:" line: no command checks this wait.';
+    // A check that could not run is a failure, so its words are red. The wait itself never is (verdict and probe in plan.js give these words).
+    const broken = said ? /^still waiting \((?:exit 12[67]\b|no result|not run)/.test(seen.text) : Boolean(unfit);
     // A second press of an answer that was drawn once does nothing: the first one took the question away.
     const answer = (result) => (cx) => {
       if (!this.checked.get(id)?.asks) return;
@@ -665,7 +662,7 @@ export default class Notes extends View {
       .when(can && asks, (e) => e.child(h_flex().gap(6).mt(2)
         .child(button(`${key}-yes`, "Succeeded", t.done, "The wait is over: it ends", answer({ over: true, text: "the wait is over" })))
         .child(button(`${key}-no`, "Not yet", t.muted, "The step still waits", answer({ over: false, text: "still waiting (you said: not yet)" })))))
-      .when(Boolean(says), (e) => e.child(div().text_color(said ? c : t.dim).child(says)));
+      .when(Boolean(says), (e) => e.child(div().text_color(broken ? t.blocked : said ? c : t.dim).child(says)));
   }
 
   // The plan as rows. A step has a box to tick and its number in the list; the arrow and the
@@ -739,7 +736,7 @@ export default class Notes extends View {
     // Ticks and edits stay possible while a write runs: each builds on the text that is shown.
     const at = this.at, shown = at && this.loaded && !this.editor, idle = shown && !this.busy, local = !at?.plan?.on;
     const facts = shown && at.plan ? this.facts(t, idle) : null;
-    const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, main, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
+    const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
     return v_flex().id("notes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().font_semibold().child(at?.plan ? "Plan" : "Notes"))

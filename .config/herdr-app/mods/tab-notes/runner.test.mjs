@@ -52,9 +52,8 @@ async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   // As in the app: the context of a click is dead once the click is over, and the task has its own.
   const act = (_label, _cx, work) => { jobs.push(work(cx).catch((e) => { failed.push(e.message); })); };
   const clicked = () => { let over = false; queueMicrotask(() => { over = true; }); const live = (f) => (...a) => { if (over) throw new Error("cx is no longer valid"); return f(...a); }; return { notify: live(cx.notify), spawn: live(cx.spawn) }; };
-  // `looks`: the color of each button, "main" for the filled one.
-  const ui = { chip: (label) => { said.push(label); return el(); }, ring: el, button: (id, label, c, _tip, run) => { said.push(label); looks.set(id.replace("notes-runner-", ""), c); return el().id(id).on_click((_e, cx) => run(cx)); } };
-  ui.main = (id, label, _t, tip, run) => ui.button(id, label, "main", tip, run);
+  // `looks`: the color of each button, of the chip that says the state, and of the line.
+  const ui = { chip: (label, c) => { said.push(label); looks.set("chip", c); return el(); }, ring: el, button: (id, label, c, _tip, run) => { said.push(label); looks.set(id.replace("notes-runner-", ""), c); return el().id(id).on_click((_e, cx) => run(cx)); } };
   ui.tool = (id, icon, _c, tip, run) => { assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
   const look = () => { clicks = new Map(); said = []; looks = new Map(); const o = { plan, open, free, ui, act }; r.controls(T, o); drawn.bar = r.bar(T, o) !== null; return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
@@ -155,20 +154,36 @@ test("the open question of a live run about a manual check is found by its step 
   assert.equal(dead.r.asked(PLAN, wait), null, "no runner would read the answer");
 });
 
-test("a prompt on the screen of the session has a button that says so and goes there", async () => {
-  const b = await bar(state({ status: "person", in_session: true, active: ACTIVE, line: "Step 2 asks for a permission" }));
+// The person, 2026-12-27: "it isn't the plan runner that is waiting, but the session it started".
+test("when a session waits for the person, the bar names the session and not the run, and its button goes there", async () => {
+  const b = await bar(state({ status: "person", in_session: true, active: ACTIVE, line: "The session of step 2 (t5) asks you for a permission" }));
   assert.ok(b.look().includes("session"));
+  assert.ok(said.includes("Its session waits for you") && !said.includes("Needs you"));
   assert.ok(said.includes("Answer in its tab") && !said.includes("Step 2: claude sonnet low"));
   await b.click("session");
   assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
 });
 
-test("what the person is asked to do is the filled button, and no button of the bar is red", async () => {
+// The person, 2026-12-27, on a red and then on a filled button here: the controls of a panel have one look.
+test("each button of the bar looks as the other buttons of the panel, and a run that waits is not red", async () => {
   const steps = { a: { title: "Ship it", question: { id: "q1", why: "w" } } };
   (await bar(state({ status: "person", in_session: true, active: ACTIVE, held: ["A new step"], steps }))).look();
-  assert.deepEqual(Object.fromEntries(looks), { session: "main", answer: "main", accept: "main" });
-  (await bar(state({ active: ACTIVE }))).look();
-  assert.deepEqual(Object.fromEntries(looks), { session: "accent" }, "the way to a session that works asks nothing of the person");
+  assert.deepEqual(Object.fromEntries(looks), { chip: "accent", session: "accent", answer: "accent", accept: "accent" });
+  for (const [status, chip] of [["running", "working"], ["waiting", "muted"], ["paused", "muted"], ["person", "accent"]]) {
+    (await bar(state({ status, active: ACTIVE }))).look();
+    assert.deepEqual(Object.fromEntries(looks), { chip, session: "accent" }, status);
+  }
+  (await bar(state({ status: "person", fault: true, line: "The plan file is gone." }))).look();
+  assert.deepEqual(Object.fromEntries(looks), { chip: "blocked" }, "a fault of the run is red");
+});
+
+test("the chip says Needs you when the run itself asks, also in the tab of a session or after a click on Pause", async () => {
+  (await bar(state({ status: "person", in_session: true, own: true, active: ACTIVE }))).look();
+  assert.ok(said.includes("Needs you") && said.includes("Answer in its tab") && !said.includes("Its session waits for you"));
+  (await bar(state({ status: "person", paused: "You paused it.", active: ACTIVE }))).look();
+  assert.ok(said.includes("Needs you") && !said.includes("Paused after this step"));
+  (await bar(state({ status: "paused", paused: "You dismissed the question.", active: ACTIVE }))).look();
+  assert.ok(said.includes("Paused") && !said.includes("Paused after this step"), "the run stands still already");
 });
 
 test("a paused run goes on with Resume, and says that its session still works", async () => {
@@ -232,7 +247,7 @@ test("the poll draws again only for a change, and reads nothing while the window
 test("after a switch to another checkout, the live run of the first one is not drawn", async () => {
   const b = await bar(state({ active: ACTIVE }));
   clicks = new Map();
-  const o = { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}), main: (id) => el().id(id).on_click(() => {}), tool: (id) => el().id(id).on_click(() => {}) }, act() {} };
+  const o = { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}), tool: (id) => el().id(id).on_click(() => {}) }, act() {} };
   b.r.controls(T, o);
   assert.equal(b.r.bar(T, o), null);
   assert.deepEqual([...clicks.keys()], ["notes-runner-start"]);

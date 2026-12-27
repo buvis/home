@@ -65,6 +65,6 @@ test("no mod draws a red control whose click deletes, removes or discards nothin
       lines.forEach((line, i) => { if (wrong(lines, i)) found.push(`${path}:${i + 1}: ${line.trim().slice(0, 160)}`); });
     }
   }
-  assert.deepEqual(found, [], "Red is for a click that deletes. What the person is asked to do is the main action: filled (t.solid). "
+  assert.deepEqual(found, [], "Red is for a click that deletes. The main action of a dialog is filled (t.solid). "
     + "Other controls: t.accent or t.muted. If the click does lose something, say so in its label or tooltip.");
 });

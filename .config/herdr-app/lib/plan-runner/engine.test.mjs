@@ -462,7 +462,7 @@ test("a permission prompt is never answered, and a question of a session goes to
   await w.go((w, s) => s.status === "person");
   const s = await w.go(undefined, 20);
   assert.deepEqual([w.replies.length, w.judged.length], [0, 1]);
-  assert.match(s.line, /asks for a permission/);
+  assert.match(s.line, /asks you for a permission/);
   w.session = { alive: true, state: "blocked", kind: "question", msg: "A or B?" };
   await w.go((w) => w.replies.length === 1);
   assert.deepEqual(w.replies[0], { words: "Take B", question: true });
@@ -481,12 +481,12 @@ test("a prompt on the screen of a session marks that session alone, so that Need
   w.on.launch = (w) => { w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" }; };
   let s = await w.go((w, s) => s.status === "person");
   assert.deepEqual([w.report, s.in_session], ["working", true]);
-  assert.equal(s.line, "Step 1 asks for a permission in the tab of its session (t1). Answer it there: approve Bash: rm");
+  assert.equal(s.line, "The session of step 1 (t1) asks you for a permission. Answer in its tab: approve Bash: rm");
   w.session = { alive: true, state: "blocked", kind: "question", msg: "A or B?" };
   await w.go((w) => w.asked.length === 1);
   s = await w.go(undefined, 2);
   assert.deepEqual([w.report, s.status, s.in_session], ["working", "person", true]);
-  assert.match(s.line, /needs your answer in the tab of its session \(t1\)/);
+  assert.match(s.line, /^The session of step 1 \(t1\) waits for your answer in its tab: /);
   // It only ended its turn: nothing marks the session once the person saw it, so the runner stays marked.
   w.session = { alive: true, state: "idle", kind: null, msg: "" };
   s = await w.go(undefined, 1);
@@ -609,8 +609,44 @@ test("a program that fails does not end the run, and the person is called when i
   const w = world("1. [ ] A\n");
   const s = await w.go((w, s) => s.status === "person", 20);
   assert.match(s.line, /Trying again: Dredd did not answer/);
+  assert.deepEqual([s.fault, w.shown.at(-1)[0]], [true, "fault"], "this is a failure, not a question");
   w.answers = [RUN, DONE];
   assert.equal((await w.go()).status, "finished");
+});
+
+// The person, 2026-12-27: red is for an error. So the state says which of the lines that call the person is one.
+test("a plan that is gone or broken is a failure, and a question or a prompt of a session is none", async () => {
+  for (const text of [null, "1. [ ] A\n   run: loop\n"]) {
+    const w = world("1. [ ] A\n");
+    w.text = text;
+    const s = await w.go((w, s) => s.status === "person", 5);
+    assert.deepEqual([s.fault, w.shown.at(-1)[0]], [true, "fault"], s.line);
+    w.text = "1. [ ] A\n";
+    w.answers = [{ ...RUN, action: "person", question: "Which one?" }];
+    await w.go((w) => w.asked.length === 1);
+    await w.go(undefined, 1);
+    assert.deepEqual([s.status, s.fault, w.shown.at(-1)[0]], ["person", false, "person"]);
+  }
+  const w = world("1. [ ] A\n", { answers: [RUN] });
+  w.on.launch = (w) => { w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" }; };
+  const s = await w.go((w, s) => s.status === "person");
+  assert.deepEqual([s.fault, s.own, w.shown.at(-1)[0]], [false, false, "session"]);
+});
+
+test("when the run itself asks about a session, the run is the one that waits, and the way to the tab stays", async () => {
+  const w = world("1. [ ] A\n   check: make test\n", { answers: [RUN, { ...DONE, why: "all is there" }] });
+  await w.go((w) => w.asked.length === 1);
+  const s = await w.go(undefined, 1);
+  assert.match(w.asked[0].question, /Is the check wrong\?/);
+  assert.deepEqual([s.status, s.in_session, s.own, w.shown.at(-1)[0]], ["person", true, true, "person"]);
+  assert.match(s.line, /^Step 1 needs your answer in the tab of its session \(t1\): The step looks finished, but its check fails/, "the sidebar finds the tab by these words");
+  // The person answered in the tab, and the session went on to a prompt: now it is the session that waits.
+  w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" };
+  const prompt = await w.go(undefined, 1);
+  assert.deepEqual([prompt.own, w.shown.at(-1)[0]], [false, "session"]);
+  w.session = { alive: true, state: "idle", kind: null, msg: "" };
+  w.asked[0].state = "dismissed";
+  assert.match((await w.go((w, s) => s.status === "paused", 5)).line, /^You dismissed the question about the check of step 1\. Resume runs the check again\.$/);
 });
 
 test("a plan with a format fault or a wrong declaration starts nothing", async () => {

@@ -22,7 +22,7 @@ runner its parent; `--outlive-parent` lets it live on after a stop. A runner out
 
 Its terminal (`terminal.mjs`) shows the decisions in a block for each step: the
 time, the action, what happened, then why in a dim color. Below a line it says what
-happens now, in red when the person must act. Only that last part is drawn again,
+happens now, in yellow when the person must act. Red is for a failure. Only that last part is drawn again,
 so the person can scroll. A long text is cut after a sentence.
 
 ## The lines of a step
@@ -162,7 +162,10 @@ done, or the lock-out comes back.
   gate that keeps an agent from giving itself work. The start of a run accepts
   the plan as it is then.
 - A permission prompt, in the tab of the session. The session is marked then and the runner is not, so
-  that "Needs you" in the sidebar goes to the prompt. `in_session` in the state says so to the panel.
+  that "Needs you" in the sidebar goes to the prompt. `in_session` in the state says so to the panel:
+  the bar says "Its session waits for you" and the tab `plan-runner` "session waits", because the run
+  itself needs nothing. The sidebar finds the session of a question by the first words of the title.
+  Only a question of the run about a check that fails keeps "Needs you" (`own`), with the same button.
 - A question of a session that is open: in its tab too, because the relay (hc-relay) refuses text from
   the runner for a terminal that shows as a tab (intake 00021).
 - Words that the relay refused: Decisions shows them, and the person pastes them in the tab of the
@@ -207,7 +210,8 @@ read yet), `log.jsonl` (every decision with all its words).
 Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
 00294 there). So `version` stays 1 while fields are only added: a reader ignores a
 field that it does not know. Added 2026-12-27: `locked`, `probe` in a step (its last
-wait check), `told` and `unanswered` in a step, `wait` and `manual` in a question, and
+wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a question, `own` and
+`fault` (a failure, not a question: the bar and the tab show it in red), and
 the log actions `limit`, `moved` and `question closed`.
 
 ## Limits that are known

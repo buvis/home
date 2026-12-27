@@ -49,7 +49,22 @@ test("what happens now stays the last thing on the screen, and an older line of 
   view.status("running", "Step 11, claude opus: works");
   const lines = s.text().split("\n");
   assert.deepEqual(lines.slice(3), ["16:03  paused        You paused the run.", "─".repeat(69), "now    works         Step 11, claude opus: works"]);
-  assert.ok(s.raw.includes("\x1b[1;31mNEEDS YOU"), "what the person must do stands out");
+  assert.ok(s.raw.includes("\x1b[1;33mNEEDS YOU"), "what the person must do stands out");
+});
+
+// The person, 2026-12-27: red is for an error, and a session that waits is not the runner that waits.
+test("only a failure is red, and a session that waits for the person is named as the one that waits", () => {
+  const s = screen(100), view = openTerminal(s, "~/x");
+  view.open();
+  for (const action of ["asked you", "held", "wait", "paused"]) view.entry(entry(action, "Words."));
+  view.status("person", "Your answer is needed.");
+  view.status("session", "The session of step 11 (t5) asks you for a permission.");
+  assert.ok(!s.raw.includes("\x1b[1;31m"), "a wait is no failure");
+  assert.equal(s.text().split("\n").at(-1), "now    session waits The session of step 11 (t5) asks you for a permission.");
+  view.entry(entry("failed", "Its check failed."));
+  assert.ok(s.raw.includes("\x1b[1;31mfailed"));
+  view.status("fault", "The plan file is gone.");
+  assert.ok(s.raw.includes("\x1b[1;31mNEEDS YOU"));
 });
 
 test("a new width draws everything again, and a narrow pane gives the text lines of its own", () => {

@@ -41,13 +41,13 @@ The plan runner works through the open steps: one agent session for each step, o
 The icons in the header steer it. Hover over an icon to read what it does.
 
 - The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `☰ step-N`.
-- While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the session waits for you, the button is filled and says **Answer in its tab**.
+- While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the bar says **Its session waits for you**, the button says **Answer in its tab**. The run itself needs nothing then.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner and closes its tab. When that is the last tab of the space, a shell takes its place, so the space stays open. In all three cases the session that runs now works on.
 - The **clock with an arrow** shows what the runner decided, with the reason.
 - The tab `plan-runner` shows the same decisions in blocks, one for each step, each with its time. The lines at the bottom say what happens now.
 - You do not have to check a step that waits: the runner runs its check every 5 minutes, except while a session works. When the check passes, the wait ends, and a question about it closes by itself.
 - When only you can make a check, the runner says **Needs you**. Click **Answer**, follow the instructions, and reply `Succeeded` or `Not yet`. You can also click the **refresh icon** of the step and give the answer there. After `Not yet` the runner asks again in an hour.
-- **Needs you** means one of these: a question, a check that only you can make, a permission prompt in the tab of the session, or a step to accept. The red text names the button or the tab, and the last lines of the tab `plan-runner` say the same. A filled button is what you are asked to do. No button here is red: in Herdr's panels a red button deletes something. When the session shows the prompt, a click on **Needs you** in the sidebar goes to the session.
+- **Needs you** means one of these: a question, a check that only you can make, or a step to accept. **Its session waits for you** means a permission prompt or a question in the tab of the session. The text below names the button or the tab, and the last lines of the tab `plan-runner` say the same. Red text means that something is broken, for example a plan file that is gone. When the session waits, a click on **Needs you** in the sidebar goes to the session.
 - **Answer** opens the question of the runner. Type your answer and click **Reply**. The runner goes on by itself. The same question is in **Decisions** in the sidebar. Do not type in the tab `plan-runner`: it reads no text.
 - Sometimes the runner has words for an open session, and it cannot type them there. Then it asks you: copy the words from **Decisions** and paste them in the tab of the session.
 - **Accept N new steps**: an agent added or changed steps after the start. Read them, then click. Until then they do not run.
@@ -60,7 +60,7 @@ The icons in the header steer it. Hover over an icon to read what it does.
 
 A step can wait for a person, another session, a job or a date. The plan file holds two parts: `(waiting for <who or what>)` at the end of the step line, and a line `Wait check: <command>` in the details.
 
-- A waiting step shows a **clock line**: who or what it waits for, and the command below it.
+- A waiting step shows a **clock line**: who or what it waits for, and the command below it. The line is gray, because a wait is no error. It is green when the wait is over. A result in red means that the check could not run.
 - Click the **refresh icon** to run the command. If the wait is over, it ends: the step loses both parts and stays open. Else the line shows "Still waiting", the reason and the time.
 - The command runs only on your click, or while the plan runner works. It runs in the agent sandbox, not with your own rights, and no login token is in its environment. An agent wrote the command: read it before you click.
 - A command gets no **refresh icon** if it is longer than 300 characters, or if it holds a character that is not printable ASCII (a tab, a hidden character, a letter with an accent). The line says why, and shows such a character as its code, for example `<U+200B>`. Such a command never runs.

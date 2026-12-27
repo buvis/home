@@ -1038,9 +1038,11 @@ test("a row under Needs you is named after the pane that its click goes to: the 
   row.on.on_click({}, cx);
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
 });
-test("Needs you and Alt-Shift-Down go straight to the step that needs an answer after its turn ends", () => {
-  const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner", tab_name: "plan-runner",
-    title: "Plan runner: Step 4 needs your answer in the tab of its session (t3): Paste there what Decisions shows" };
+// The second title is that of a run that started before the words changed (2026-12-27).
+for (const title of ["Plan runner: The session of step 4 (t3) waits for your answer in its tab: Paste there what Decisions sh...",
+  "Plan runner: Step 4 needs your answer in the tab of its session (t3): Paste there what Decisions shows"])
+test(`Needs you and Alt-Shift-Down go straight to the step that needs an answer after its turn ends (${title.slice(13, 32)})`, () => {
+  const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner", tab_name: "plan-runner", title };
   const step = { ...agent("t3", "s2", "tb3", "done", 1), tab_name: "step-4" };
   const { root, view } = sidebar([runner, step], { terminals: [{ address: "t2", state: "live" },
     { address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }] });
@@ -1066,7 +1068,9 @@ test("a runner keeps its own target for a closed step or a request to accept pla
   const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner" };
   const step = agent("t3", "s2", "tb3", "done", 1);
   const terminals = [{ address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }];
-  for (const title of ["Plan runner: Step 4 needs your answer in the tab of its session (t9): Reply",
+  for (const title of ["Plan runner: The session of step 4 (t9) waits for your answer in its tab: Reply",
+    "Plan runner: The session of step 5 (t3) waits for your answer in its tab: Reply",
+    "Plan runner: Step 4 needs your answer in the tab of its session (t9): Reply",
     "Plan runner: Step 5 needs your answer in the tab of its session (t3): Reply",
     "Plan runner: Accept the new steps in the Plan panel"]) {
     const { root } = sidebar([{ ...runner, title }, step], { terminals });

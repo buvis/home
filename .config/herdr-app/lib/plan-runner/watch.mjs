@@ -22,7 +22,7 @@ export async function supervise(r) {
     return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
   }
   // A permission is the person's to give: nobody else answers such a prompt.
-  if (asks && seen.kind !== "question") return r.rest("person", `Step ${a.label} asks for a permission in the tab of its session (${a.terminal}). Answer it there: ${seen.msg}`, POLL, seen.state);
+  if (asks && seen.kind !== "question") return r.rest("person", `The session of step ${a.label} (${a.terminal}) asks you for a permission. Answer in its tab: ${seen.msg}`, POLL, { session: seen.state });
   if (seen.alive && seen.state === null && now - a.started_at < 3 * MIN) return r.rest("running", `${here}: starts`, POLL);
   if (seen.alive && now < a.sleep_until) return r.rest("waiting", `${here}: ${a.sleep_why}`, a.sleep_until - now);
   // A session can end its turn for a moment only: the third quiet look counts.
@@ -36,13 +36,15 @@ async function answered(r, a, step, rec, seen) {
   if (state === "pending") {
     // In its tab, not in Decisions: the relay of the sandbox (hc-relay) refuses text from the runner for a
     // terminal that shows as a tab, so an answer in Decisions does not reach an open session.
-    if (seen.alive && seen.state !== "working") return r.rest("person", `Step ${a.label} needs your answer in the tab of its session (${a.terminal}): ${a.question.why}`, 10000, seen.state ?? "idle");
+    // The sidebar reads the start of these words in the title (mods/my-space-folders/attention.js, answerSession).
+    const own = Boolean(question.own) && seen.state !== "blocked", who = own ? `Step ${a.label} needs your answer in the tab of its session (${a.terminal})` : `The session of step ${a.label} (${a.terminal}) waits for your answer in its tab`;
+    if (seen.alive && seen.state !== "working") return r.rest("person", `${who}: ${question.why}`, 10000, { session: seen.state ?? "idle", own });
     if (!seen.alive) return r.rest("person", `Step ${a.label} needs your answer. Its session ended: click Decisions in the sidebar. ${a.question.why}`, 10000);
     Object.assign(a, { question: null, quiet: 0, replies: 0 });
     return r.note(step, "you answered", "In the tab of the session, so it goes on. You can dismiss the question in Decisions.");
   }
   a.question = null;
-  if (state === "dismissed") { a.on_hold = true; return r.halt("You dismissed the question of a session. Answer it in its tab, then resume."); }
+  if (state === "dismissed") { a.on_hold = true; return r.halt(question.own ? `You dismissed the question about the check of step ${a.label}. Resume runs the check again.` : "You dismissed the question of a session. Answer it in its tab, then resume."); }
   r.note(step, "you answered", reply);
   rec.answers = [...rec.answers, answerTo(question, reply)];
   Object.assign(a, { quiet: 0, replies: 0 });
@@ -105,16 +107,17 @@ async function review(r, a, step, rec, seen, text, fault = null) {
     Object.assign(a, { quiet: 0, sleep_why: why, sleep_until: r.host.now() + clamp(answer.minutes ?? 10, 1, 120) * MIN });
     return r.note(step, "wait", why, judge);
   }
-  if (outcome === "done" && fault) return put(r, a, step, `Dredd finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge);
+  if (outcome === "done" && fault) return put(r, a, step, `Dredd finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge, true);
   // The evidence of a PRD is its folder, so the word of the judge does not finish it.
   if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
   if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);
   return drop(r, a, step, rec, answer.reply ?? why, answer.stronger);
 }
 
-// Puts a question of a session to the person. The session stays open for the answer.
-async function put(r, a, step, question, why, judge = null) {
-  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why), text: question };
+// Puts a question to the person. The session stays open for the answer. `own`: the run asks it, and the
+// session waits for nothing.
+async function put(r, a, step, question, why, judge = null, own = false) {
+  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why), text: question, own };
   r.note(step, "asked you", question, judge);
 }
 

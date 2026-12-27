@@ -3,9 +3,10 @@
 // decisions. The full words of a decision are in log.jsonl.
 import { P } from "./plan.mjs";
 
-const BOLD = "\x1b[1m", DIM = "\x1b[2m", RED = "\x1b[1;31m", GREEN = "\x1b[32m", YELLOW = "\x1b[33m", CYAN = "\x1b[36m";
-const TONES = { "asked you": RED, held: RED, failed: RED, error: RED, "you answered": GREEN, "wait over": GREEN, "question closed": GREEN,"part done": GREEN, done: GREEN, finished: GREEN, started: CYAN, moved: CYAN, wait: YELLOW, limit: YELLOW, "set aside": YELLOW, paused: YELLOW, stopped: YELLOW };
-const NOW = { running: ["works", CYAN], pausing: ["pausing", YELLOW], waiting: ["waits", YELLOW], person: ["NEEDS YOU", RED], paused: ["paused", YELLOW], finished: ["finished", GREEN], stopped: ["stopped", YELLOW] };
+const BOLD = "\x1b[1m", DIM = "\x1b[2m", RED = "\x1b[1;31m", GREEN = "\x1b[32m", YELLOW = "\x1b[33m", ASKS = "\x1b[1;33m", CYAN = "\x1b[36m";
+// Red is for a failure only. What waits for the person is no failure: ASKS.
+const TONES = { "asked you": ASKS, held: ASKS, failed: RED, error: RED, "you answered": GREEN, "wait over": GREEN, "question closed": GREEN, "part done": GREEN, done: GREEN, finished: GREEN, started: CYAN, moved: CYAN, wait: YELLOW, limit: YELLOW, "set aside": YELLOW, paused: YELLOW, stopped: YELLOW };
+const NOW = { running: ["works", CYAN], pausing: ["pausing", YELLOW], waiting: ["waits", YELLOW], person: ["NEEDS YOU", ASKS], fault: ["NEEDS YOU", RED], session: ["session waits", ASKS], paused: ["paused", YELLOW], finished: ["finished", GREEN], stopped: ["stopped", YELLOW] };
 // The columns of the time and of the action. Below NARROW columns the text gets lines of its own.
 const TIME = 7, ACTION = 14, NARROW = 64, WIDEST = 110, KEPT = 200, LONGEST = 240;
 const WIDE = /\p{Emoji_Presentation}|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;

@@ -51,15 +51,17 @@ export class Runner {
   }
   // `session`: the state of the session when the person must act in its tab, else null. A blocked one
   // has the mark of Herdr itself. The runner is not blocked then, so that a click on "Needs you" goes
-  // to the prompt and not to the terminal of the runner.
-  show(status, line, session = null) {
-    Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null });
+  // to the prompt and not to the terminal of the runner. `own`: the run asks there, not its session.
+  // `fault`: something is broken, so this line is red. A wait or a question is not.
+  show(status, line, { session = null, own = false, fault = false } = {}) {
+    Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null, own, fault });
     this.save();
     this.host.report(session === "blocked" ? "working" : REPORT[status], `Plan runner: ${short(line, 80)}`);
-    // The last lines in the terminal of the runner: what happens now, or what the person must do.
-    this.host.status(status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);
+    // The last lines in the terminal of the runner: what happens now, or what the person must do. They
+    // say which of the two waits for the person: the runner, or the session.
+    this.host.status(fault ? "fault" : session !== null && !own ? "session" : status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);
   }
-  rest(status, line, ms, session) { this.show(status, line, session); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
+  rest(status, line, ms, as) { this.show(status, line, as); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
   finish(status, line) { this.over = true; this.note(null, status, line); this.show(status, line); }
   halt(why) { if (this.state.paused === why) return; this.state.paused = why; this.note(null, "paused", why); }
   rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null, probe: null, told: null, unanswered: false }); }
@@ -86,7 +88,7 @@ export class Runner {
       }
       // A program that did not answer (git, hc, a model): look again later, and call the person when it stays.
       if (++this.misses === 1) this.note(null, "error", e.message);
-      await this.rest(this.misses > 4 ? "person" : "waiting", `Trying again: ${e.message}`, 15000 * 2 ** Math.min(this.misses, 5));
+      await this.rest(this.misses > 4 ? "person" : "waiting", `Trying again: ${e.message}`, 15000 * 2 ** Math.min(this.misses, 5), { fault: this.misses > 4 });
     }
   }
 
@@ -150,9 +152,9 @@ export class Runner {
   // ---- No session runs: find the step that can start now.
   async pick() {
     const s = this.state, text = this.host.readPlan();
-    if (text === null) return this.rest("person", "The plan file is gone. Put it back, or stop the run.", 30000);
+    if (text === null) return this.rest("person", "The plan file is gone. Put it back, or stop the run.", 30000, { fault: true });
     const faults = faultsOf(text);
-    if (faults.length) return this.rest("person", `The plan breaks its format. Correct it in the Plan panel: ${faults.slice(0, 3).join("; ")}`, 15000);
+    if (faults.length) return this.rest("person", `The plan breaks its format. Correct it in the Plan panel: ${faults.slice(0, 3).join("; ")}`, 15000, { fault: true });
     this.hold(text);
     const all = stepsOf(text), at = Math.max(0, all.findIndex((x) => x.here)), open = [...all.slice(at), ...all.slice(0, at)].filter((x) => !x.done);
     if (!open.length) return this.finish("finished", "Every step of the plan is done.");
