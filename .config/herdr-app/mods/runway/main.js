@@ -631,8 +631,9 @@ export default class Runway extends View {
     const local = snap.on === null;
     const action = actionFor(card, card.fm, { specflow: card.config });
     const asks = action?.kind === "agent";
-    // A color per intent, so a card's buttons read apart: start green, intake amber, un-park orange,
-    // worktree cyan (like branch chips). The accent (blue) is left to the repo's Implement.
+    // A color per intent, so a card's buttons read apart: start green, intake and un-park amber (a card
+    // has one of the two), worktree cyan (like branch chips). The accent (blue) is left to the repo's
+    // Implement. No button here is red: red is for a click that deletes (tests/red-controls.test.mjs).
     // An icon says what kind of thing happens (play: an agent starts, branch+: a worktree is made,
     // branch→: work moves, undo: the file goes back); the hover note says exactly what.
     // `main`: the one filled button of a form, as in the dialogs, so it does not look like Cancel.
@@ -681,7 +682,7 @@ export default class Runway extends View {
         ? this.pickAgent(card, snap, `${action.label} · ${card.number}`,
           action.task.startsWith("/specflow:") ? "specflow" : "", (a, env) => actionStartFor(action, card, a, env), cx)
         : this.unpark(card, snap, key, cx)),
-      Boolean(action.disabled), asks ? t.ansi3 : t.blocked, asks ? "play" : "undo",
+      Boolean(action.disabled), t.ansi3, asks ? "play" : "undo",
       asks ? agentNote(action.label.toLowerCase()) : "Move the file from hold back to backlog"),
       label && !stopped && button("start", label, (cx) => (wait?.kind === "check" ? this.checkThenStart(card, snap, key, start, cx) : start(cx)),
         false, t.ansi2, "play", agentNote(startLabel(card).toLowerCase())),

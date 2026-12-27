@@ -637,6 +637,19 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   ring beside its label:
   `svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)`.
   No text-only "Working…", no braille frames, no other speeds.
+- **Red is for a click that deletes.** A button, a link or an icon is red
+  (`t.blocked`, `t.ansi1`, a red hex) only when its click deletes, removes or
+  discards something (the person, 2026-12-27, on a red "Answer" button in the
+  Plan panel: "red being used for button with no destructive action"). A
+  control that asks for the person (Answer, Accept, Decisions) is the main
+  action: draw it filled, `t.solid` with `t.solid_foreground` (`main` in
+  `mods/tab-notes/main.js`). Each other control takes `t.accent`, `t.muted` or
+  a hue of its own that is not red. Agent's notes: red stays right for a state
+  that is no control (a blocked agent, an error, a failed check, a conflict),
+  also in a row that takes a click. The red `No sandbox` switch of the agent
+  popup stays, because it takes a safeguard away.
+  `node --test tests/red-controls.test.mjs` fails for a red control whose label
+  and tooltip name no loss. It reads the mods that Herdr does not ship.
 - **Icons on buttons.** When you design a button for a mod, use an icon where it
   is not confusing (the person, 2026-12-27). Agent's note: give each icon a tooltip
   that names the action, use the icon that Herdr's mods use for that action

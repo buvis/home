@@ -63,11 +63,13 @@ export function openDecisions() {
   openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true } });
 }
 
+// What the person is asked to do: the filled button. Not red: red is for a click that deletes
+// (tests/red-controls.test.mjs). The sidebar draws the same button (my-space-folders/main.js).
 export function decisionsButton(t, count, compact) {
   const label = `Decisions (${count})`;
   return div().id("agent-decisions").px(7).py(3).flex_none().rounded(5)
-    .text_size(11).text_color(t.blocked).cursor_pointer().tooltip(label)
-    .hover((el) => el.bg(t.hover))
+    .text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground).cursor_pointer().tooltip(label)
+    .hover((el) => el.opacity(0.88))
     .accessibility_label(label).on_click(openDecisions)
     .child(compact ? `! ${count}` : label);
 }

@@ -73,25 +73,28 @@ export class PlanRunner {
     const { s, live } = this.shown(plan), died = Boolean(s) && !live && LIVE.includes(s.status);
     if (!plan || plan.on || !s || (!open && !live) || !(live || died || this.open)) return null;
     // An element takes no child after it got a parent, so the parts are collected first.
-    const parts = live ? this.running(s, t, free, ui, (id, label, c, tip, command, busy) => ui.button(id, label, c, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))))
+    const parts = live ? this.running(s, t, free, ui, (id, label, tip, command, busy) => ui.main(id, label, t, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))))
       : [div().text_color(died ? t.blocked : t.dim).child(died ? "The last run ended without a word" : `Last run: ${s.line}`)];
     if (this.open && s.log.length) parts.push(this.history(s, t));
     return v_flex().flex_none().gap(4).px(14).py(6).text_size(11).border_b(1).border_color(t.border).children(parts);
   }
 
   // The parts of a live run: its state, its session, the steps to accept, and what it does now.
+  // What the person is asked to do is the filled button (`ui.main`, also behind `click`). No button
+  // here is red: red is for a click that deletes (tests/red-controls.test.mjs). The chip says the state.
   running(s, t, free, ui, click) {
     const calm = s.status === "running" || s.status === "waiting", row = [ui.chip(s.paused && s.active ? "Paused after this step" : WORDS[s.status], calm ? t.working : t.blocked)];
     if (s.status === "running") row.push(ui.ring(t));
     // `in_session`: what the run waits for is on the screen of the session, so the button to its tab says that.
-    const who = s.active && `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`;
-    if (s.active?.terminal) row.push(ui.button("notes-runner-session", s.in_session ? "Answer in its tab" : who, s.in_session ? t.blocked : t.accent, `${s.in_session ? `Go to the session that waits for you. ${who}` : "Go to its tab"}. ${s.active.why}`, () => run("pane.focus", { terminal: s.active.terminal })));
+    const who = s.active && `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, tab = () => run("pane.focus", { terminal: s.active.terminal });
+    if (s.active?.terminal) row.push(s.in_session ? ui.main("notes-runner-session", "Answer in its tab", t, `Go to the session that waits for you. ${who}. ${s.active.why}`, tab)
+      : ui.button("notes-runner-session", who, t.accent, `Go to its tab. ${s.active.why}`, tab));
     // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
     // The runner drops an answered question only when it comes to that step again: the inbox knows sooner.
     const waiting = shared("decisions.waiting"), asked = Object.values(s.steps ?? {}).filter((r) => r.question && (!waiting || waiting.includes(r.question.id)));
-    if (asked.length) row.push(ui.button("notes-runner-answer", asked.length === 1 ? "Answer" : `Answer ${asked.length} questions`, t.blocked, `Read and answer:\n${asked.map((r) => r.title).join("\n")}`,
+    if (asked.length) row.push(ui.main("notes-runner-answer", asked.length === 1 ? "Answer" : `Answer ${asked.length} questions`, t, `Read and answer:\n${asked.map((r) => r.title).join("\n")}`,
       () => openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true, request: asked[0].question.id } })));
-    if (free && s.held.length) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, t.blocked, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
+    if (free && s.held.length) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
     return [h_flex().flex_wrap().gap(6).items_center().children(row), div().id("notes-runner-line").text_color(calm ? t.muted : t.blocked).child(s.line)];
   }
 

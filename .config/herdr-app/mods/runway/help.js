@@ -84,7 +84,7 @@ export function renderHelp(t, colors, close) {
         row(button("branch-plus", "Worktree", t.ansi6), "Creates a branch and a worktree for this item. You name the branch first.", t),
         row(button("move", "Move to worktree", t.ansi6), "Moves work already started in the main checkout to a new worktree. You see what moves first.", t),
         row(button("go", "Go to worktree", t.ansi6), "Shown in place of the two above when the item already has its own worktree. Switches to its space, or opens one there.", t),
-        row(button("undo", "Un-park", t.blocked), "Moves the file from hold back to backlog.", t),
+        row(button("undo", "Un-park", t.ansi3), "Moves the file from hold back to backlog.", t),
         row(button("play", "Build", t.ansi2), "Opens a list of agents. The one you pick starts in a new tab on this step.", t),
       ], t))
       .child(section("The repo header", [

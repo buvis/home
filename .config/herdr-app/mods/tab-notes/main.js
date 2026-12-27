@@ -94,6 +94,11 @@ const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
   .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
+// What the person is asked to do: the one filled button, as the main action of a dialog. Never red:
+// red is for a click that deletes (tests/red-controls.test.mjs).
+const main = (id, label, t, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).font_medium().border_1()
+  .border_color(t.solid).bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+  .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
 // An icon to click: `tool` has a frame (an edit, the header), `glyph` has none (the end of a row).
 const tool = (id, icon, c, tip, run) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
@@ -579,10 +584,10 @@ export default class Notes extends View {
     if (problems.length) parts.push(div().id("notes-format").flex_none().px(5).py(1).rounded(4).bg(tint(t.blocked, "1a")).text_color(t.blocked)
       .tooltip(problems.join("\n")).child(`${problems.length} format ${problems.length === 1 ? "problem" : "problems"}`));
     if (problems.length && local && free && repair(this.text) !== this.text) parts.push(button("notes-fix", "Fix", t.accent, 'Put each ">>>" that stands behind a marker where it belongs', (cx) => this.fix(cx)));
-    if ((stale || problems.length) && idle && free) parts.push(button("notes-ask", "Ask agent", t.blocked, "Tell this tab's idle agent to put the plan right", (cx) => this.ask(idle, cx)));
+    if ((stale || problems.length) && idle && free) parts.push(button("notes-ask", "Ask agent", t.accent, "Tell this tab's idle agent to put the plan right", (cx) => this.ask(idle, cx)));
     if (dirty && local) {
       parts.push(chip("not committed", t.blocked));
-      if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.blocked, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
+      if (free && commits(at.plan)) parts.push(button("notes-commit", "Commit", t.accent, "Commit the plan file alone", (cx) => this.act("Committing", cx, () => commit(at.plan))));
     }
     // The steps that wait, also those that are out of view or inside the details of a step.
     const held = this.text ? waits(this.text) : [];
@@ -712,7 +717,7 @@ export default class Notes extends View {
     // Ticks and edits stay possible while a write runs: each builds on the text that is shown.
     const at = this.at, shown = at && this.loaded && !this.editor, idle = shown && !this.busy, local = !at?.plan?.on;
     const facts = shown && at.plan ? this.facts(t, idle) : null;
-    const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
+    const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, main, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
     return v_flex().id("notes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().font_semibold().child(at?.plan ? "Plan" : "Notes"))
