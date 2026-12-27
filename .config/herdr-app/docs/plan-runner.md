@@ -11,7 +11,7 @@ tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 |---|---|---|
 | Runner | `bin/plan-run.mjs`, `lib/plan-runner/` | reads the plan, starts sessions, checks evidence, ticks |
 | Judge | `lib/plan-runner/judge.mjs` | one short model call for each decision that code cannot make |
-| Panel | `mods/tab-notes/runner.js` | run, dry run, pause, resume, accept, stop, the last decisions |
+| Panel | `mods/tab-notes/runner.js` | run, pause, resume, accept, stop, the last decisions |
 
 The runner has a terminal of its own, tab `plan-runner`, so it works on when
 the Herdr window closes. It runs in the sandbox of the agents (`run-agent`)
@@ -83,11 +83,8 @@ The runner starts nothing while another agent works in the same checkout.
 ## Commands
 
 `node ~/.config/herdr-app/bin/plan-run.mjs <command>`, in the checkout: `start`,
-`dry-run`, `status [--json]`, `pause`, `resume`, `accept`, `stop` (the session of
+`status [--json]`, `pause`, `resume`, `accept`, `stop` (the session of
 the step works on, and the next run takes it over), `stop-session`.
-
-A dry run says what a run would do with each open step. It starts no session and
-writes nothing, but it runs the wait checks and uses judge calls.
 
 ## Settings
 

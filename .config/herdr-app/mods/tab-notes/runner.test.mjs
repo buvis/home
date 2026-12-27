@@ -1,5 +1,5 @@
 // Run: node --test mods/tab-notes/runner.test.mjs
-// The bar of the plan runner in the Notes panel: what it shows for each state of a run, and which
+// The icons and the bar of the plan runner in the Notes panel: what it shows for each state of a run, and which
 // order each click sends. The builders are looked up in the type file, as in render.test.mjs.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -50,19 +50,30 @@ async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   const act = (_label, cx, work) => { jobs.push(work().catch((e) => { failed.push(e.message); })); };
   const ui = { chip: (label) => { said.push(label); return el(); }, ring: el, button: (id, label, _c, _tip, run) => { said.push(label); return el().id(id).on_click((_e, cx) => run(cx)); } };
   ui.tool = (id, icon, _c, tip, run) => { assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
-  const look = () => { clicks = new Map(); said = []; r.bar(T, { plan, open, free, ui, act }); return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
+  const look = () => { clicks = new Map(); said = []; const o = { plan, open, free, ui, act }; r.controls(T, o); drawn.bar = r.bar(T, o) !== null; return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
   await r.read(plan, cx);
   return { r, cx, look, drawn, failed, settle, click: async (id) => { clicks.get(`notes-runner-${id}`)(null, cx); await settle(); } };
 }
 const orders = () => ran.map(([cmd, args, options]) => [cmd, ...args, options.cwd]);
 
-test("a plan with open steps and no run offers a run and a dry run, in the shown space", async () => {
+test("a plan with open steps and no run offers a run, in the shown space", async () => {
   const b = await bar(null);
-  assert.deepEqual(b.look(), ["start", "dry"]);
+  assert.deepEqual(b.look(), ["start"]);
   await b.click("start");
-  await b.click("dry");
-  assert.deepEqual(orders(), [["node", "/app/bin/plan-run.mjs", "start", "--space", "s2", "/repo"], ["node", "/app/bin/plan-run.mjs", "dry-run", "--space", "s2", "/repo"]]);
+  assert.deepEqual(orders(), [["node", "/app/bin/plan-run.mjs", "start", "--space", "s2", "/repo"]]);
+});
+
+test("no row below the header while there is nothing to say: only its icons are in the header", async () => {
+  for (const saved of [null, state({ status: "finished", line: "Every step of the plan is done." })]) {
+    const b = await bar(saved);
+    b.look();
+    assert.equal(b.drawn.bar, false);
+    if (!saved) continue;
+    await b.click("log");
+    b.look();
+    assert.ok(b.drawn.bar && said.includes("Last run: Every step of the plan is done."));
+  }
 });
 
 test("no bar for a finished plan or a plan on another machine", async () => {
@@ -72,7 +83,7 @@ test("no bar for a finished plan or a plan on another machine", async () => {
 
 test("a live run shows its session, its line and its orders", async () => {
   const b = await bar(state({ active: ACTIVE }));
-  assert.deepEqual(b.look(), ["session", "pause", "stop", "log"]);
+  assert.deepEqual(b.look(), ["pause", "stop", "log", "session"]);
   assert.ok(said.includes("Running") && said.includes("Step 2: claude sonnet low") && said.includes("Step 2, claude: works"));
   await b.click("session");
   assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
@@ -91,19 +102,19 @@ test("steps on hold wait for a click that accepts them", async () => {
 
 test("a paused run goes on with Resume, and says that its session still works", async () => {
   const b = await bar(state({ paused: "You paused it.", active: ACTIVE }));
-  assert.deepEqual(b.look(), ["session", "resume", "stop", "log"]);
+  assert.deepEqual(b.look(), ["resume", "stop", "log", "session"]);
   assert.ok(said.includes("Paused after this step"));
 });
 
 test("no order while another action of the panel runs", async () => {
-  assert.deepEqual((await bar(state({ active: ACTIVE, held: ["x"] }), { free: false })).look(), ["session", "log"]);
+  assert.deepEqual((await bar(state({ active: ACTIVE, held: ["x"] }), { free: false })).look(), ["log", "session"]);
   files = {};
   assert.deepEqual((await bar(null, { free: false })).look(), []);
 });
 
 test("a runner that writes no more is not shown as live, and a new run can start", async () => {
   const b = await bar(state({ beat: Date.now() - 120000 }));
-  assert.deepEqual(b.look(), ["start", "dry", "log"]);
+  assert.deepEqual(b.look(), ["start", "log"]);
   assert.ok(said.includes("The last run ended without a word"));
 });
 
@@ -126,9 +137,9 @@ test("a refused order says why", async () => {
 });
 
 test("the state of another checkout, and a file that is no state, count as no run", async () => {
-  assert.deepEqual((await bar(state({ root: "/re/po" }))).look(), ["start", "dry"]);
+  assert.deepEqual((await bar(state({ root: "/re/po" }))).look(), ["start"]);
   files[stateFile("/repo")] = "half a fi";
-  assert.deepEqual((await bar(null)).look(), ["start", "dry"]);
+  assert.deepEqual((await bar(null)).look(), ["start"]);
 });
 
 test("the poll draws again only for a change, and reads nothing while the window is hidden", async () => {
@@ -150,8 +161,10 @@ test("the poll draws again only for a change, and reads nothing while the window
 test("after a switch to another checkout, the live run of the first one is not drawn", async () => {
   const b = await bar(state({ active: ACTIVE }));
   clicks = new Map();
-  b.r.bar(T, { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}), tool: (id) => el().id(id).on_click(() => {}) }, act() {} });
-  assert.deepEqual([...clicks.keys()], ["notes-runner-start", "notes-runner-dry"]);
+  const o = { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}), tool: (id) => el().id(id).on_click(() => {}) }, act() {} };
+  b.r.controls(T, o);
+  assert.equal(b.r.bar(T, o), null);
+  assert.deepEqual([...clicks.keys()], ["notes-runner-start"]);
 });
 
 test("every builder of the bar is in the type file", async () => {

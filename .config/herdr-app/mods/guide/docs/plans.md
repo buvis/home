@@ -38,13 +38,12 @@ The header says "Plan" in a project, else "Notes".
 
 The plan runner works through the open steps: one agent session for each step, one after the other. It checks the result, ticks the step and goes on. It works on when you close the window.
 
-The bar below the header steers it. Hover over an icon to read what it does.
+The icons in the header steer it. Hover over an icon to read what it does.
 
-- **Dry run** opens a tab that says what a run would do with each open step. It starts no session. It uses some model calls.
-- The **play icon** in the bar starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `step-N`.
-- The bar shows what the runner does. Click the blue **Step** button to go to its session.
+- The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `step-N`.
+- While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner. In all three cases the session that runs now works on.
-- The **page icon** in the bar shows what the runner decided, with the reason.
+- The **clock with an arrow** shows what the runner decided, with the reason.
 - **Needs you** means one of these: a question in **Decisions** in the sidebar, a permission prompt in the tab of the session, or a step to accept.
 - **Accept N new steps**: an agent added or changed steps after the start. Read them, then click. Until then they do not run.
 - The runner asks you before anything that cannot be undone, and before a change of direction. It never answers a permission prompt.
@@ -78,7 +77,7 @@ A step can wait for a person, another session, a job or a date. The plan file ho
 ## Add and edit all
 
 - Type in **Add a step** at the bottom and press `Enter`.
-- The **Text** button (local repositories) edits the whole file. Save with the check icon.
+- The **pencil** in the header (local repositories) edits the whole file. Save with the check icon.
 
 ## Warnings in the panel
 
@@ -110,7 +109,7 @@ A completion notification includes the current step. Settings, Look, Plan remind
 
 - Notes icon: open the plan.
 - Box: done. Number: current. Pencil: edit.
-- Play icon: run the step in a new agent session. The play icon in the bar: run all open steps, one after the other.
+- Play icon: run the step in a new agent session. The play icon in the header: run all open steps, one after the other.
 - Clock line: the step waits. The refresh icon runs its command and ends the wait if it is over.
 - Add a step: type, then `Enter`.
 - One step per line, at most 100 characters.

@@ -415,7 +415,7 @@ not in a tab note, so that every tab, every agent and the phone see it.
   and one row for each step. The person asked for this on 2026-12-11: a box
   to tick, an arrow at the current step, numbers for the order, and an edit
   of one step at a time (pencil: text, Up, Down, Delete), so the structure
-  cannot break. The field below adds a step. `Text` opens the whole file for
+  cannot break. The field below adds a step. The pencil in the header opens the whole file for
   headings and notes. The lines indented below a step are its details, for
   example the prompt for its session (asked 2026-12-11): the overview hides
   them, the page icon of the step shows them, the pencil edits them as one
@@ -612,6 +612,7 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   is not confusing (the person, 2026-12-27). Agent's note: give each icon a tooltip
   that names the action, use the icon that Herdr's mods use for that action
   already, and keep words where an icon alone does not say what the click does.
+  A lone button gets no row of its own: put it in the header.
 - **Errors go to the log.** Call `notify({level: "error"})`; do not draw a
   banner in the mod. `my-toast` records errors and warnings in shared
   `alerts.log`; the status bar count opens it. When you report after an
