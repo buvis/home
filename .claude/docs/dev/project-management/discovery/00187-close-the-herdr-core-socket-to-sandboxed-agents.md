@@ -2,7 +2,7 @@
 
 ## Classification
 
-Depth: seed | Date: 2026-12-23 | Status: open, needs a decision by the user.
+Depth: seed | Date: 2026-12-23 | Status: specced as PRD 00187 (option 1).
 Found in a sandboxed Claude session that built `~/bin/wicket` (the phone menu
 for Herdr). No escape was attempted.
 
@@ -42,4 +42,4 @@ of it.
 
 ## Next step
 
-The user picks a direction. Then `/create-prd 00187`.
+Build PRD 00188, then PRD 00187.

@@ -7,11 +7,20 @@ set -euo pipefail
 
 SANDBOX_PROFILE="$HOME/.config/seatbelt/ai-agents.sb"
 SANDBOX=1
+EXPECTED_PROJECT=""
 
 if [[ "${1:-}" == "--no-sandbox" ]]; then
   SANDBOX=0
   shift
   echo "WARNING: running without Seatbelt sandbox" >&2
+elif [[ "${1:-}" == "--project" ]]; then
+  # A check, not a setting: the caller says which project it expects below.
+  EXPECTED_PROJECT="${2:-}"
+  if [[ -z "$EXPECTED_PROJECT" ]]; then
+    echo "ERROR: --project needs a folder" >&2
+    exit 2
+  fi
+  shift 2
 fi
 
 if [[ $SANDBOX -eq 1 && ! -f "$SANDBOX_PROFILE" ]]; then
@@ -20,7 +29,7 @@ if [[ $SANDBOX -eq 1 && ! -f "$SANDBOX_PROFILE" ]]; then
 fi
 
 if [[ $# -eq 0 ]]; then
-  echo "Usage: $(basename "$0") [--no-sandbox] <agent> [arguments...]" >&2
+  echo "Usage: $(basename "$0") [--no-sandbox | --project <folder>] <agent> [arguments...]" >&2
   exit 2
 fi
 
@@ -49,6 +58,13 @@ fi
 # Also reject filesystem root.
 if [[ $SANDBOX -eq 1 && "$PROJECT_DIR" == "/" ]]; then
   echo "ERROR: Refusing to sandbox filesystem root" >&2
+  exit 1
+fi
+
+# ~/bin/hc-relay checked a project before this start (PRD 00187). Since then,
+# an agent could put a symlink in the place of the folder.
+if [[ -n "$EXPECTED_PROJECT" && "$PROJECT_DIR" != "$EXPECTED_PROJECT" ]]; then
+  echo "ERROR: The project is $PROJECT_DIR, not $EXPECTED_PROJECT" >&2
   exit 1
 fi
 
@@ -129,6 +145,14 @@ fi
 # panes); status hooks report through ~/bin/herdr-relay instead (PRD 00160).
 if [[ -n "${HERDR_SOCKET_PATH:-}" ]]; then
   export HERDR_SOCKET_PATH="$HOME/.config/herdr-relay/relay.sock"
+fi
+
+# hc: the profile denies the socket of herdr-core, which starts programs outside
+# the sandbox. ~/bin/hc-relay lets an agent use its own helpers (PRD 00187).
+# Revive's hook dials the second variable, which the core gives each terminal.
+export HC_SOCKET="$HOME/.config/herdr-relay/hc.sock"
+if [[ -n "${HC_TERMINAL_SOCKET:-}" ]]; then
+  export HC_TERMINAL_SOCKET="$HC_SOCKET"
 fi
 
 # mise: the profile keeps ~/.local/share/mise read-only, so once any `latest`

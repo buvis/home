@@ -1,4 +1,5 @@
 """~/bin/run-agent: the sandbox's writable project is the folder you are in, never one a repo names.
+What runs in the sandbox reaches herdr-core only through ~/bin/hc-relay.
 
 Works on a throwaway home. The launcher is traced (`bash -x`), so the project it hands to
 sandbox-exec can be read also where the sandbox itself cannot start (inside another one).
@@ -21,7 +22,7 @@ LAUNCHER = Path(__file__).resolve().parent.parent / "run-agent"
 CONFIG = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
 
 
-class ProjectFolderTests(unittest.TestCase):
+class LauncherCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -46,15 +47,18 @@ class ProjectFolderTests(unittest.TestCase):
         (top / ".git").write_text(f"gitdir: {gitdir}\n")
         return top
 
-    def launch(self, folder: Path) -> tuple[str | None, str, int]:
+    def launch(self, folder: Path, *options: str, **env: str) -> tuple[str | None, str, int]:
         """The project given to sandbox-exec (None: refused before that), what was said, and the exit status."""
         done = subprocess.run(
-            ["bash", "-x", str(LAUNCHER), "/usr/bin/true"], cwd=folder, capture_output=True, text=True,
-            env={"PATH": os.environ["PATH"], "HOME": str(self.home), "PWD": str(folder)}, timeout=20, check=False,
+            ["bash", "-x", str(LAUNCHER), *options, "/usr/bin/env"], cwd=folder, capture_output=True, text=True,
+            env={"PATH": os.environ["PATH"], "HOME": str(self.home), "PWD": str(folder)} | env, timeout=20, check=False,
         )
+        self.printed = done.stdout.splitlines()
         found = re.search(r"^\+ exec /usr/bin/sandbox-exec .* -D '?_PROJECT_DIR=(.*?)'? -D ", done.stderr, re.M)
         return found and found.group(1), done.stderr, done.returncode
 
+
+class ProjectFolderTests(LauncherCase):
     def test_the_project_is_the_checkout_you_are_in(self) -> None:
         tree = self.checkout(self.home / "git/src/tree", f"{self.repo}/.git/worktrees/tree")
         plain = self.home / "plain/deep"
@@ -92,6 +96,77 @@ class ProjectFolderTests(unittest.TestCase):
                 self.assertIsNone(project)
                 self.assertNotEqual(status, 0)
                 self.assertIn(f"\n{message}\n", said)
+
+    def test_a_project_that_the_caller_expects_starts(self) -> None:
+        for folder in (self.repo, self.repo / "deep"):
+            with self.subTest(folder=folder):
+                self.assertEqual(self.launch(folder, "--project", str(self.repo))[0], str(self.repo))
+
+    def test_another_project_than_the_expected_one_is_refused(self) -> None:
+        other = self.home / "other"
+        other.mkdir()
+        link = self.home / "link"
+        link.symlink_to(self.repo)
+        for folder, expected in (
+            (self.repo, other),
+            (other, self.repo),
+            (self.repo / "deep", self.repo / "deep"),
+            (link, link),  # what was a folder at the check is a symlink at the start
+            (self.repo, self.home / "*/*/repo"),
+        ):
+            with self.subTest(folder=folder, expected=expected):
+                project, said, status = self.launch(folder, "--project", str(expected))
+                self.assertIsNone(project)
+                self.assertEqual(status, 1)
+                self.assertRegex(said, rf"\nERROR: The project is .+, not {re.escape(str(expected))}\n")
+
+    def test_the_expected_project_cannot_open_home(self) -> None:
+        project, _, status = self.launch(self.home, "--project", str(self.home))
+        self.assertIsNone(project)
+        self.assertNotEqual(status, 0)
+
+    def test_an_expected_project_without_a_folder_is_a_usage_error(self) -> None:
+        project, said, status = self.launch(self.repo, "--project", "")
+        self.assertIsNone(project)
+        self.assertEqual(status, 2)
+        self.assertIn("\nERROR: --project needs a folder\n", said)
+
+    def test_the_expected_project_does_not_open_the_sandbox(self) -> None:
+        _, said, status = self.launch(self.repo, "--project", str(self.repo), "--no-sandbox")
+        self.assertNotIn("running without Seatbelt sandbox", said)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(self.printed, [])
+
+
+class CoreSocketTests(LauncherCase):
+    """Which socket `hc` and Revive's hook dial. In the sandbox, read from the trace: it may not start here."""
+
+    RELAY = ".config/herdr-relay/hc.sock"
+
+    def exported(self, said: str) -> dict[str, str]:
+        before, start, _ = said.partition("\n+ exec /usr/bin/sandbox-exec ")
+        self.assertTrue(start, said)
+        return dict(re.findall(r"^\+ export '?(HC_\w+)=(.*?)'?$", before, re.M))
+
+    def test_a_sandboxed_program_gets_the_relay(self) -> None:
+        relay = str(self.home / self.RELAY)
+        for given, wanted in (
+            ({}, {"HC_SOCKET": relay}),
+            ({"HC_SOCKET": "/core.sock"}, {"HC_SOCKET": relay}),
+            ({"HC_TERMINAL_SOCKET": "/core.sock"}, {"HC_SOCKET": relay, "HC_TERMINAL_SOCKET": relay}),
+        ):
+            with self.subTest(given=given):
+                _, said, _ = self.launch(self.repo, **given)
+                self.assertEqual(self.exported(said), wanted)
+
+    def test_a_program_outside_the_sandbox_keeps_its_own_sockets(self) -> None:
+        for given in ({}, {"HC_TERMINAL_SOCKET": "/core.sock"}):
+            with self.subTest(given=given):
+                self.launch(self.repo, "--no-sandbox", **given)
+                self.assertEqual(
+                    [line for line in self.printed if line.startswith("HC_")],
+                    [f"{name}={value}" for name, value in given.items()],
+                )
 
 
 if __name__ == "__main__":

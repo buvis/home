@@ -37,6 +37,16 @@
 ;; points HERDR_SOCKET_PATH there (PRD 00160 Q2).
 (deny network-outbound
   (remote unix-socket (path-regex (string-append "^" (regex-quote (param "_HOME")) "/\\.config/herdr/"))))
+;; The sockets of herdr-core start programs and type into terminals outside this
+;; sandbox. ~/bin/hc-relay lets an agent use its own helpers; run-agent points
+;; HC_SOCKET there (PRD 00187).
+(deny network-outbound
+  (remote unix-socket (path-regex (string-append "^" (regex-quote (param "_HOME")) "/\\.local/state/herdr-core/"))))
+;; The Herdr app starts terminals too. Only the project in which its mods are
+;; made reaches it.
+(if (not (string=? (param "_PROJECT_DIR") (string-append (param "_HOME") "/.config/herdr-app")))
+    (deny network-outbound
+      (remote unix-socket (path-regex (string-append "^" (regex-quote (param "_HOME")) "/\\.config/herdr-app/herdr-app\\.sock$")))))
 
 ;; ---------------------------------------------------------------------------
 ;; Read access — global allow, then deny secrets
@@ -263,6 +273,9 @@
 ;; read denies above hide: a rename needs only the write right, so without this
 ;; deny a session whose project holds them could move a secret to another name
 ;; and read it.
+;; ~/.local/state/herdr-core and ~/.config/herdr-relay hold the sockets, the
+;; state and the log of herdr-core and of the relays to it: a socket that got
+;; another name would be outside the socket denies above (PRD 00187).
 ;; Last match wins: keep this after every allow.
 ;; ---------------------------------------------------------------------------
 (deny file-write*
@@ -309,7 +322,9 @@
     (subpath (string-append (param "_HOME") "/.rustup"))
     (subpath (string-append (param "_HOME") "/.local/secrets"))
     (subpath (string-append (param "_HOME") "/.config/gh"))
-    (subpath (string-append (param "_HOME") "/.config/op")))
+    (subpath (string-append (param "_HOME") "/.config/op"))
+    (subpath (string-append (param "_HOME") "/.local/state/herdr-core"))
+    (subpath (string-append (param "_HOME") "/.config/herdr-relay")))
 ;; The folders above them, by name only: moving one away would take the denied
 ;; path with it, and another tree could be moved into its place.
 (deny file-write*
@@ -320,4 +335,10 @@
     (literal (string-append (param "_HOME") "/.cargo"))
     (literal (string-append (param "_HOME") "/go"))
     (literal (string-append (param "_HOME") "/Library"))
-    (literal (string-append (param "_HOME") "/Library/pnpm")))
+    (literal (string-append (param "_HOME") "/Library/pnpm"))
+    (literal (string-append (param "_HOME") "/.local/state")))
+;; The Herdr app and the login shell run code from this folder outside the
+;; sandbox. Only its own project writes it, not one that holds it (~/.config).
+(if (not (string=? (param "_PROJECT_DIR") (string-append (param "_HOME") "/.config/herdr-app")))
+    (deny file-write*
+      (subpath (string-append (param "_HOME") "/.config/herdr-app"))))

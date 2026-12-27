@@ -1,4 +1,5 @@
-"""The agent sandbox hides ~/.local/secrets, except the ntfy credential, and keeps tools read-only.
+"""The agent sandbox hides ~/.local/secrets, except the ntfy credential, keeps tools read-only,
+and has no way to the sockets of herdr-core and the Herdr app.
 
 Runs the live profile over a throwaway home, so no real secret is touched.
 Run: python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p test_seatbelt_profile.py
@@ -6,8 +7,10 @@ Run: python3 -m unittest discover -s ~/bin/tests -t ~/bin/tests -p test_seatbelt
 
 from __future__ import annotations
 
+import errno
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -19,6 +22,11 @@ SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
 # the failure of such a tool says nothing about the write deny.
 RENAME = ("/usr/bin/perl", "-e", "exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)")
 LINK = ("/usr/bin/perl", "-e", "exit(link($ARGV[0], $ARGV[1]) ? 0 : 1)")
+# Exits with the error number: a deny is EPERM, and a socket that is not there is another number.
+CONNECT = (
+    "/usr/bin/perl", "-MSocket", "-e",
+    "socket(S, AF_UNIX, SOCK_STREAM, 0) or exit 99; exit(connect(S, sockaddr_un($ARGV[0])) ? 0 : $!+0)",
+)
 
 
 @unittest.skipUnless(
@@ -154,8 +162,13 @@ HELD = (
     ".local/secrets",
     ".config/gh",
     ".config/op",
+    ".local/state/herdr-core",
+    ".config/herdr-relay",
 )
-ABOVE = (".config", ".local", ".local/.config", ".local/share", ".cargo", "go", "Library", "Library/pnpm")
+ABOVE = (
+    ".config", ".local", ".local/.config", ".local/share", ".cargo", "go", "Library", "Library/pnpm", ".local/state",
+)
+HERDR_APP = ".config/herdr-app"  # held too, except when it is the project itself
 HOME_FILTER = re.compile(r'\((subpath|literal) \(string-append \(param "_HOME"\) "/([^"]+)"\)\)')
 
 
@@ -222,13 +235,13 @@ class ToolFolderTests(unittest.TestCase):
 
     def test_the_rest_of_such_a_project_stays_writable(self) -> None:
         # Library/pnpm/store is in an allow form of the profile: the deny of Library/pnpm/bin must leave it.
-        # A deny ends at the end of a name: .config/gh does not hold .config/gh-agent, nor .config/herdr its two neighbours.
-        for name in ("Library/pnpm/store", ".config/gh-agent", ".config/herdr-app", ".config/herdr-relay"):
+        # A deny ends at the end of a name: .config/gh does not hold .config/gh-agent, nor .config/herdr its neighbour.
+        for name in ("Library/pnpm/store", ".config/gh-agent", ".config/herdr-other"):
             (self.home / name).mkdir()
         for name in (
             "free", ".local/free", ".local/share/free", ".config/free", "Library/free",
             ".local/.config/free", ".cargo/free", "go/free", "Library/pnpm/free", "Library/pnpm/store/free",
-            ".config/gh-agent/free", ".config/herdr-app/free", ".config/herdr-relay/free",
+            ".config/gh-agent/free", ".config/herdr-other/free", ".local/state/free",
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.run_in(self.home / ".local", "/usr/bin/touch", str(self.home / name)), 0)
@@ -259,6 +272,93 @@ class ToolFolderTests(unittest.TestCase):
                 self.assertNotEqual(self.run_in(self.home / ".local", "/bin/mv", str(self.home / name), str(moved)), 0)
                 self.assertTrue((self.home / name).is_dir())
                 self.assertFalse(moved.exists())
+
+
+@unittest.skipUnless(
+    SANDBOX_EXEC.is_file() and PROFILE.is_file(),
+    "needs macOS sandbox-exec and the profile",
+)
+class HerdrTests(unittest.TestCase):
+    """Real sockets in a throwaway home: herdr-core and the Herdr app are closed, the relays are open."""
+
+    CORE = ".local/state/herdr-core/default/default.sock"
+    HOLDER = ".local/state/herdr-core/default/default.holder.ee29c3a3.sock"
+    APP = f"{HERDR_APP}/herdr-app.sock"
+    RELAYS = (".config/herdr-relay/hc.sock", ".config/herdr-relay/relay.sock")
+
+    def setUp(self) -> None:
+        # A socket path has at most 104 bytes on macOS, so keep the folder short.
+        tmp = tempfile.TemporaryDirectory(prefix="sb-", dir="/tmp")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve() / "home"
+        self.repo = self.home / "git/src/repo"
+        self.repo.mkdir(parents=True)
+        for name in (self.CORE, self.HOLDER, self.APP, *self.RELAYS):
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.addCleanup(server.close)
+            server.bind(str(path))
+            server.listen(32)
+
+    def run_in(self, project: str, *argv: str) -> int:
+        params = {"_HOME": self.home, "_PROJECT_DIR": self.home / project, "_TMPDIR": self.home.parent}
+        flags = [part for name, value in params.items() for part in ("-D", f"{name}={value}")]
+        return subprocess.run(
+            [str(SANDBOX_EXEC), "-f", str(PROFILE), *flags, *argv],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        ).returncode
+
+    def assert_closed(self, project: str, path: Path) -> None:
+        self.assertIn(self.run_in(project, *CONNECT, str(path)), (errno.EPERM, errno.EACCES))
+
+    def test_no_project_reaches_the_core_and_every_project_reaches_the_relays(self) -> None:
+        for project in ("git/src/repo", ".local", ".local/state", ".config", HERDR_APP):
+            with self.subTest(project=project):
+                for name in self.RELAYS:
+                    self.assertEqual(self.run_in(project, *CONNECT, str(self.home / name)), 0)
+                for name in (self.CORE, self.HOLDER):
+                    self.assert_closed(project, self.home / name)
+
+    def test_only_its_own_project_reaches_the_herdr_app(self) -> None:
+        self.assertEqual(self.run_in(HERDR_APP, *CONNECT, str(self.home / self.APP)), 0)
+        for project in ("git/src/repo", ".config", f"{HERDR_APP}/mods", ".config/herdr-app-two"):
+            with self.subTest(project=project):
+                self.assert_closed(project, self.home / self.APP)
+
+    def test_another_name_for_a_closed_socket_is_closed_too(self) -> None:
+        for name in (self.CORE, self.APP):
+            link = self.repo / Path(name).name
+            link.symlink_to(self.home / name)
+            folder = self.repo / f"folder-of-{link.name}"
+            folder.symlink_to((self.home / name).parent)
+            for path in (link, folder / link.name, self.home / name.upper()):
+                with self.subTest(path=path):
+                    if path.exists():  # the last one is not there on a disk that knows upper from lower case
+                        self.assert_closed("git/src/repo", path)
+
+    def test_only_its_own_project_changes_the_herdr_app(self) -> None:
+        app, free = self.home / HERDR_APP, self.home / ".config/free"
+        mod = app / "mod.mjs"
+        mod.write_text("kept\n", encoding="utf-8")
+        # The control: this sandbox starts and writes beside the folder.
+        self.assertEqual(self.run_in(".config", "/usr/bin/touch", str(free)), 0)
+        self.assertTrue(free.is_file())
+        for argv in (
+            ("/usr/bin/touch", str(app / "new")),
+            ("/bin/sh", "-c", 'echo changed > "$0"', str(mod)),
+            (*RENAME, str(free), str(mod)),
+            (*RENAME, str(app), str(self.home / ".config/moved")),
+            (*LINK, str(mod), str(self.home / ".config/alias")),
+        ):
+            with self.subTest(argv=argv):
+                self.assertNotEqual(self.run_in(".config", *argv), 0)
+        self.assertEqual(mod.read_text(encoding="utf-8"), "kept\n")
+        self.assertEqual(self.run_in(HERDR_APP, "/usr/bin/touch", str(app / "new")), 0)
+        self.assertTrue((app / "new").is_file())
 
 
 def top_level_forms(text: str) -> list[str]:
@@ -293,6 +393,12 @@ class DenyFormTests(unittest.TestCase):
         last_allow = max(at for at, form in enumerate(self.forms) if form.startswith("(allow"))
         self.assertGreater(self.deny_form("subpath", HELD[0]), last_allow)
         self.assertGreater(self.deny_form("literal", ABOVE[0]), last_allow)
+
+    def test_the_herdr_app_is_held_after_the_last_allow_unless_it_is_the_project(self) -> None:
+        last_allow = max(at for at, form in enumerate(self.forms) if form.startswith("(allow"))
+        folder = f'(string-append (param "_HOME") "/{HERDR_APP}")'
+        held = f'(if (not (string=? (param "_PROJECT_DIR") {folder})) (deny file-write* (subpath {folder})))'
+        self.assertEqual([at for at, form in enumerate(self.forms) if form == held and at > last_allow], [len(self.forms) - 1])
 
     def test_each_folder_that_the_forms_deny_is_one_that_the_tests_try(self) -> None:
         for kind, names in (("subpath", HELD), ("literal", ABOVE)):

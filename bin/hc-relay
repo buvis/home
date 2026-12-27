@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""hc-relay: sandboxed agents use herdr-core (`hc`) without a way out of the sandbox (PRD 00187).
+
+The core starts programs and types into terminals outside the agent sandbox, so
+ai-agents.sb denies agents its socket. run-agent points HC_SOCKET at this relay
+instead. It finds out itself who asks (from the process, never from the request),
+allows a short list of methods on the caller's own helpers, and starts a helper
+only through run-agent, in a folder that the caller can write. It builds each
+request again from the parameters it knows. What it cannot judge, it refuses.
+Runs as the launchd agent com.buvis.hc-relay.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import resource
+import select
+import socket
+import socketserver
+import struct
+import sys
+import threading
+from contextlib import closing
+from pathlib import Path
+from typing import NamedTuple
+
+CORE = Path.home() / ".local/state/herdr-core/default/default.sock"
+LISTEN = Path.home() / ".config/herdr-relay/hc.sock"
+LAUNCHER = str(Path.home() / "bin/run-agent")
+SHELL = "/opt/homebrew/bin/bash"
+GUIDE = "~/.claude/agent-docs/hc-in-the-sandbox.md"
+MAX_LINE = 1024 * 1024
+MAX_CONNECTIONS = 200  # each holds up to three files: the client, the core, a kqueue
+MAX_LOG = 5 * 1024 * 1024
+CONNECT_SEC = 2.0
+REPLY_SEC = 10.0  # for the listing, and for the rest of a reply that has started (client_left waits for the start)
+
+# From the macOS headers: <sys/un.h>, <libproc.h>. sandbox_check is private.
+SOL_LOCAL = 0
+LOCAL_PEERPID = 2
+PROC_PIDTBSDINFO = 3
+BSDINFO_SIZE = 136
+NO_REPORT = 0x40000000  # SANDBOX_CHECK_NO_REPORT
+FILTER_PATH = 1  # SANDBOX_FILTER_PATH
+_system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+
+
+class Refused(Exception):
+    """The request does not go to the core. The message and the hint are for the agent."""
+
+    def __init__(self, message: str, hint: str = "", kind: str = "forbidden") -> None:
+        super().__init__(message)
+        self.hint = f"{hint} See {GUIDE}".strip()
+        self.kind = kind
+
+
+# --- who asks ---
+
+
+class Process(NamedTuple):
+    parent: int
+    start: tuple[int, int]
+
+
+class Peer(NamedTuple):
+    pid: int
+    start: tuple[int, int]
+
+
+def process(pid: int) -> Process | None:
+    """The parent and the start time of a process. None: it is gone, or it is not the user's."""
+    info = ctypes.create_string_buffer(BSDINFO_SIZE)
+    size = _system.proc_pidinfo(
+        ctypes.c_int(pid), PROC_PIDTBSDINFO, ctypes.c_uint64(0), info, BSDINFO_SIZE
+    )
+    if size != BSDINFO_SIZE:
+        return None
+    return Process(struct.unpack_from("I", info, 16)[0], struct.unpack_from("QQ", info, 120))
+
+
+def peer_of(conn: socket.socket) -> Peer | None:
+    """The process at the other end. With its start time: a pid alone can come to name another process."""
+    try:
+        pid = conn.getsockopt(SOL_LOCAL, LOCAL_PEERPID)
+    except OSError:
+        return None
+    found = process(pid)
+    return Peer(pid, found.start) if found else None
+
+
+def sandbox_check(pid: int, operation: bytes | None, kind: int, *path: bytes) -> int:
+    """0: allowed (with no operation: not in a sandbox). It answers 1 for a pid that does not exist."""
+    call = _system.sandbox_check
+    # Needed: arm64 passes the arguments after the declared ones in another place.
+    call.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return call(pid, operation, kind | NO_REPORT, *map(ctypes.c_char_p, path))
+
+
+def is_sandboxed(pid: int) -> bool:
+    before = process(pid)
+    if before is None or sandbox_check(pid, None, 0) != 1:
+        return False
+    after = process(pid)
+    return after is not None and after.start == before.start
+
+
+def may_write(pid: int, folder: str) -> bool:
+    return sandbox_check(pid, b"file-write-data", FILTER_PATH, os.fsencode(folder)) == 0
+
+
+def is_local(terminal: dict) -> bool:
+    """The list also holds the terminals of other machines, as `machine/t7`."""
+    return "/" not in terminal["address"]
+
+
+def caller_of(pid: int, terminals: list[dict]) -> dict | None:
+    """The live local terminal whose first process is the nearest one in the parent chain of `pid`."""
+    first = {t["pid"]: t for t in terminals if is_local(t) and t["state"] == "live" and t.get("pid")}
+    while pid > 1:
+        if pid in first:
+            return first[pid]
+        found = process(pid)
+        if found is None:
+            return None
+        pid = found.parent
+    return None
+
+
+# --- what is allowed ---
+
+
+class Rule(NamedTuple):
+    target: str  # none, any, own (and helpers), helper, typing (a helper in the sandbox), run
+    params: tuple[str, ...] = ()  # go to the core as they are
+    says_caller: bool = True
+
+
+RULES = {
+    "server.status": Rule("none", says_caller=False),
+    "templates.list": Rule("none", says_caller=False),
+    "terminal.list": Rule("none", ("all", "labels"), says_caller=False),
+    "terminal.get": Rule("any"),
+    "terminal.label": Rule("own", ("labels",), says_caller=False),
+    "terminal.read": Rule("helper", ("lines",)),
+    "terminal.wait": Rule("helper", ("children", "output", "timeout")),
+    "terminal.kill": Rule("helper"),
+    "terminal.rm": Rule("helper"),
+    "terminal.send": Rule("typing", ("text", "force", "if", "timeout", "wait")),
+    "terminal.keys": Rule("typing", ("keys",)),
+    "terminal.interrupt": Rule("typing", ("timeout",), says_caller=False),
+    "terminal.run": Rule(
+        "run", ("labels", "name", "outlive_parent", "die_with_parent", "rm", "timeout", "wait")
+    ),
+}
+
+
+def judge(request: dict, pid: int, terminals: list[dict]) -> dict:
+    """The request that goes to the core for the process `pid`, built again. Raises Refused."""
+    method, params = request["method"], request["params"]
+    rule = RULES[method]
+    clean = {name: params[name] for name in rule.params if name in params}
+    if rule.target != "none":
+        caller = caller_of(pid, terminals)
+        if rule.target == "run":
+            clean |= helper_params(params, pid, caller)
+        else:
+            clean["terminal"] = target_of(method, params, caller, terminals)["address"]
+        if rule.says_caller:
+            clean["caller"] = caller["address"] if caller else None
+        check_labels(clean.get("labels") or {}, pid)
+    return {"jsonrpc": "2.0", "id": request["id"], "method": method, "params": clean}
+
+
+def check_labels(labels: object, pid: int) -> None:
+    """The Revive mod starts an agent in the folder of this label after a restart of the core."""
+    if not isinstance(labels, dict):
+        raise Refused("labels need names and values", kind="invalid_request")
+    if labels.get("revive.cwd"):
+        folders(labels["revive.cwd"], pid)
+
+
+def resolve(word: object, terminals: list[dict]) -> dict:
+    """One local terminal for an address or a name. A live one has the name before a finished one."""
+    if not isinstance(word, str):
+        raise Refused("the request names no terminal")
+    if "/" in word:
+        raise Refused("terminals of other machines are closed to the sandbox")
+    local = [t for t in terminals if is_local(t)]
+    for terminal in local:
+        if terminal["address"] == word:
+            return terminal
+    named = [t for t in local if t.get("name") == word]
+    if not named:
+        raise Refused("no such terminal", kind="not_found")
+    return max(named, key=lambda t: (t["state"] == "live", t["created_ms"]))
+
+
+def is_helper(terminal: dict, caller: dict, terminals: list[dict]) -> bool:
+    """True when the parents of the terminal lead to the caller's."""
+    parents = {t["address"]: t.get("parent") for t in terminals if is_local(t)}
+    seen: set[str] = set()
+    above = terminal.get("parent")
+    while above is not None and above not in seen:
+        if above == caller["address"]:
+            return True
+        seen.add(above)
+        above = parents.get(above)
+    return False
+
+
+def target_of(method: str, params: dict, caller: dict | None, terminals: list[dict]) -> dict:
+    rule, word = RULES[method], params.get("terminal")
+    children = method == "terminal.wait" and bool(params.get("children"))
+    if children and word is None and caller:
+        word = caller["address"]
+    target = resolve(word, terminals)
+    if rule.target == "any":
+        return target
+    if caller is None:
+        raise Refused("only a program in a terminal of hc has helpers")
+    if target["address"] == caller["address"] and (rule.target == "own" or children):
+        return target
+    if not is_helper(target, caller, terminals):
+        raise Refused(
+            f"{target['address']} is not your helper",
+            "Write your result to a file or leave it on your screen. Your parent reads it with hc wait and hc read."
+            if method == "terminal.send"
+            else "",
+        )
+    if rule.target == "typing":
+        check_typing(target)
+    return target
+
+
+def check_typing(target: dict) -> None:
+    """What is typed must end in a sandbox."""
+    address = target["address"]
+    if target["state"] != "live":
+        raise Refused(f"{address} has ended", kind="finished")
+    # When the program of a kept terminal is lost, the core puts a shell of the user
+    # in its place, also before a text that waits.
+    if target.get("keep"):
+        raise Refused(f"{address} is a kept terminal, and those get no text from the sandbox")
+    if not target.get("pid") or not is_sandboxed(target["pid"]):
+        raise Refused(f"{address} does not run in the sandbox, or not yet")
+
+
+def helper_params(params: dict, pid: int, caller: dict | None) -> dict:
+    """What `terminal.run` gets so that the program starts in the sandbox, as a helper of the caller."""
+    if caller is None:
+        raise Refused("only a program in a terminal of hc can start helpers")
+    for name in ("env", "on", "keep"):
+        if params.get(name):
+            raise Refused(f"a helper cannot have `{name}`")
+    argv = program(params)
+    cwd, project = folders(params.get("cwd"), pid)
+    return {
+        "argv": [LAUNCHER, "--project", project, *argv],
+        "cwd": cwd,
+        "parent": caller["address"],
+        "keep": False,
+        # The core would type its notes into the terminal of the parent: refused here
+        # as `terminal.send` to a parent is.
+        "no_notify": True,
+    }
+
+
+def program(params: dict) -> list[str]:
+    """The words after the launcher. The first one is never an option of run-agent or sandbox-exec."""
+    argv, line = params.get("argv") or [], params.get("line")
+    if line is not None:
+        argv = ["/bin/sh", "-lc", line] if not argv else None
+    if not isinstance(argv, list) or not all(isinstance(word, str) for word in argv):
+        raise Refused("a helper needs a list of words or one line")
+    if argv and argv[0] in ("run-agent", LAUNCHER):
+        argv = argv[1:]  # the relay starts it already, and a second sandbox starts only in the same project
+    argv = argv or [SHELL, "-l"]
+    if not argv[0] or argv[0].startswith("-"):
+        raise Refused("the program of a helper cannot start with `-`")
+    return argv
+
+
+def folders(cwd: object, pid: int) -> tuple[str, str]:
+    """The real folder to start an agent in, and its project as run-agent finds it: the nearest
+    folder up that holds .git. The process `pid` can write both."""
+    if not isinstance(cwd, str) or not cwd.startswith("/"):
+        raise Refused("an agent needs a folder to start in", "Use --cwd.")
+    try:
+        real = os.path.realpath(cwd)
+    except ValueError as exc:
+        raise Refused("the folder to start in is not a path", "Use --cwd.") from exc
+    if not os.path.isdir(real):
+        raise Refused("the folder to start in is not there", "Use --cwd.")
+    top = real
+    while top != "/" and not os.path.exists(f"{top}/.git"):
+        top = os.path.dirname(top)
+    project = real if top == "/" else top
+    for folder in (real, project):
+        if not may_write(pid, folder):
+            raise Refused(f"you cannot write {folder}, so no agent can start there", "Use --cwd.")
+    return real, project
+
+
+# --- the two sockets ---
+
+
+def parse(line: bytes) -> dict:
+    """One JSON object with an id."""
+    try:
+        request = json.loads(line)
+    except (ValueError, RecursionError) as exc:
+        raise Refused("not a JSON line", kind="invalid_request") from exc
+    if not isinstance(request, dict) or not isinstance(request.get("id"), (int, str)):
+        raise Refused("not a request with an id", kind="invalid_request")
+    return request
+
+
+def known(request: dict) -> dict:
+    """The request with a method that is on the list and named parameters, and nothing else."""
+    method, params = request.get("method"), request.get("params") or {}
+    if not isinstance(method, str) or method not in RULES:
+        raise Refused("this command is closed to the sandbox")
+    if not isinstance(params, dict):
+        raise Refused("the parameters have no names", kind="invalid_request")
+    return {"id": request["id"], "method": method, "params": params}
+
+
+def refusal(rid: object, exc: Refused) -> bytes:
+    data = {"kind": exc.kind, "hint": exc.hint}
+    error = {"code": -32000, "message": f"hc-relay: {exc}", "data": data}
+    return json.dumps({"jsonrpc": "2.0", "id": rid, "error": error}).encode() + b"\n"
+
+
+def log(*words: object) -> None:
+    """To the file that launchd opened. Never text from a request: only words of this file and addresses."""
+    try:
+        if os.fstat(2).st_size > MAX_LOG:
+            os.ftruncate(2, 0)
+            os.lseek(2, 0, os.SEEK_SET)
+        print("hc-relay:", *words, file=sys.stderr, flush=True)
+    except OSError:
+        pass  # a full disk loses this line. It must not lose the reply, or end the loop that accepts
+
+
+def client_left(client: socket.socket, core: socket.socket) -> bool:
+    """Waits, without a limit, until the core answers (False) or the client is gone (True)."""
+    with closing(select.kqueue()) as queue:
+        changes = [
+            select.kevent(core, select.KQ_FILTER_READ, select.KQ_EV_ADD),
+            # A client that only stopped writing still reads: its write side has no EOF.
+            select.kevent(client, select.KQ_FILTER_WRITE, select.KQ_EV_ADD | select.KQ_EV_CLEAR),
+        ]
+        while True:
+            for event in queue.control(changes, 2):
+                if event.ident == core.fileno():
+                    return False
+                if event.flags & select.KQ_EV_EOF:
+                    return True
+            changes = []
+
+
+class Handler(socketserver.StreamRequestHandler):
+    timeout = 10  # for the client to send a line or to take a reply, not for the core
+
+    def handle(self) -> None:
+        while line := self.rfile.readline(MAX_LINE):
+            if not self.answer(line):
+                return
+
+    def answer(self, line: bytes) -> bool:
+        """Judges one line and sends one reply. False: this connection is over."""
+        rid, method, verdict = None, "-", "ok"
+        whole = line.endswith(b"\n")
+        try:
+            if not whole:
+                raise Refused("the line is too long or has no end", kind="invalid_request")
+            request = parse(line)
+            rid = request["id"]
+            request = known(request)
+            method = request["method"]
+            reply = self.pass_on(request)
+        except Refused as exc:
+            verdict, reply = exc.kind, refusal(rid, exc)
+        except OSError:
+            verdict = "unavailable"
+            reply = refusal(rid, Refused("herdr-core does not answer", kind=verdict))
+        except Exception as exc:  # an answer that this file does not expect is a refusal too
+            verdict = f"failed ({type(exc).__name__})"
+            reply = refusal(rid, Refused("the relay could not judge this request"))
+        log(method, verdict if reply else "client left")
+        if reply:
+            self.wfile.write(reply)
+        return whole and bool(reply)
+
+    def pass_on(self, request: dict) -> bytes:
+        """The reply of the core, or nothing when the client left before it came."""
+        peer = self.client_address
+        if peer is None:
+            raise Refused("the relay cannot see which process asks")
+        needs_list = RULES[request["method"]].target != "none"
+        clean = judge(request, peer.pid, self.terminals() if needs_list else [])
+        # The same process all the time: its pid did not come to name another one
+        # meanwhile, and no other process took the connection over.
+        if peer_of(self.connection) != peer:
+            raise Refused("the process that asked is gone")
+        with self.core(clean) as core:
+            if client_left(self.connection, core):
+                return b""
+            return self.reply_line(core)
+
+    def terminals(self) -> list[dict]:
+        listing = {"jsonrpc": "2.0", "id": 1, "method": "terminal.list", "params": {"all": True}}
+        with self.core(listing) as core:
+            return json.loads(self.reply_line(core))["result"]["terminals"]
+
+    def core(self, request: dict) -> socket.socket:
+        """A connection to the core on which the request is sent."""
+        core = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            core.settimeout(CONNECT_SEC)
+            core.connect(str(self.server.upstream))
+            core.sendall(json.dumps(request).encode() + b"\n")
+            core.settimeout(REPLY_SEC)
+        except OSError:
+            core.close()
+            raise
+        return core
+
+    @staticmethod
+    def reply_line(core: socket.socket) -> bytes:
+        with core.makefile("rb") as replies:
+            line = replies.readline()
+        if not line.endswith(b"\n"):
+            raise ConnectionError("no reply line")
+        return line
+
+
+class Relay(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+    def __init__(self, listen: Path, upstream: Path, connections: int = MAX_CONNECTIONS) -> None:
+        listen.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        listen.unlink(missing_ok=True)
+        self.upstream = upstream
+        self.slots = threading.BoundedSemaphore(connections)
+        super().__init__(str(listen), Handler)
+
+    def get_request(self) -> tuple[socket.socket, Peer | None]:
+        """Who connected is read here, at once: later, the pid could name another process."""
+        conn, _ = super().get_request()
+        return conn, peer_of(conn)
+
+    def process_request(self, request: socket.socket, client_address: Peer | None) -> None:
+        # With no file left, accept() fails, and a connection would wait here unjudged.
+        if not self.slots.acquire(blocking=False):
+            log("-", "too many connections")
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except RuntimeError:  # no thread
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request: socket.socket, client_address: Peer | None) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def handle_error(self, request: socket.socket, client_address: Peer | None) -> None:
+        """Without the traceback: its message can hold text of a request."""
+        log("-", f"connection ended ({sys.exc_info()[0].__name__})")
+
+
+def main() -> int:
+    os.umask(0o077)
+    _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (1024, hard))
+    with Relay(LISTEN, CORE) as relay:
+        log("started")
+        relay.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
