@@ -11,7 +11,7 @@ tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 |---|---|---|
 | Runner | `bin/plan-run.mjs`, `lib/plan-runner/` | reads the plan, starts sessions, checks evidence, ticks |
 | Judge | `lib/plan-runner/judge.mjs` | one short model call for each decision that code cannot make |
-| Panel | `mods/tab-notes/runner.js` | Run plan, Dry run, Pause, Resume, Accept, Stop, the last decisions |
+| Panel | `mods/tab-notes/runner.js` | run, dry run, pause, resume, accept, stop, the last decisions |
 
 The runner has a terminal of its own, tab `plan-runner`, so it works on when
 the Herdr window closes. It runs in the sandbox of the agents (`run-agent`)
@@ -99,7 +99,7 @@ writes nothing, but it runs the wait checks and uses judge calls.
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and judge calls; for one step, tries, replies
   and PRD sessions; hours of one session before the person is told. At a limit the
-  run pauses. **Resume** starts the counts again.
+  run pauses. A resume starts the counts again.
 - `refuse_repos`: repositories where no session starts. `worktrees`: where a new
   worktree goes. `close_finished`: end the terminal of a finished session.
 

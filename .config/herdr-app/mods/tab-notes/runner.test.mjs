@@ -2,7 +2,7 @@
 // The bar of the plan runner in the Notes panel: what it shows for each state of a run, and which
 // order each click sends. The builders are looked up in the type file, as in render.test.mjs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
@@ -49,6 +49,7 @@ async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
   const cx = { notify() { drawn.count++; }, spawn: (work) => { jobs.push(work(cx)); } };
   const act = (_label, cx, work) => { jobs.push(work().catch((e) => { failed.push(e.message); })); };
   const ui = { chip: (label) => { said.push(label); return el(); }, ring: el, button: (id, label, _c, _tip, run) => { said.push(label); return el().id(id).on_click((_e, cx) => run(cx)); } };
+  ui.tool = (id, icon, _c, tip, run) => { assert.ok(existsSync(new URL(`../../${icon}`, import.meta.url)), icon); assert.ok(tip, "an icon says in its tooltip what it does"); return el().id(id).on_click((_e, cx) => run(cx)); };
   const look = () => { clicks = new Map(); said = []; r.bar(T, { plan, open, free, ui, act }); return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
   await r.read(plan, cx);
@@ -149,7 +150,7 @@ test("the poll draws again only for a change, and reads nothing while the window
 test("after a switch to another checkout, the live run of the first one is not drawn", async () => {
   const b = await bar(state({ active: ACTIVE }));
   clicks = new Map();
-  b.r.bar(T, { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}) }, act() {} });
+  b.r.bar(T, { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}), tool: (id) => el().id(id).on_click(() => {}) }, act() {} });
   assert.deepEqual([...clicks.keys()], ["notes-runner-start", "notes-runner-dry"]);
 });
 

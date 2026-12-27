@@ -608,6 +608,10 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   ring beside its label:
   `svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)`.
   No text-only "Working…", no braille frames, no other speeds.
+- **Icons on buttons.** When you design a button for a mod, use an icon where it
+  is not confusing (the person, 2026-12-27). Agent's note: give each icon a tooltip
+  that names the action, use the icon that Herdr's mods use for that action
+  already, and keep words where an icon alone does not say what the click does.
 - **Errors go to the log.** Call `notify({level: "error"})`; do not draw a
   banner in the mod. `my-toast` records errors and warnings in shared
   `alerts.log`; the status bar count opens it. When you report after an
