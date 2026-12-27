@@ -131,6 +131,7 @@ export default class Spaces extends View {
     this.off = off === null || off === undefined ? QUIET : off.split(",").filter((s) => STATES.includes(s));
     this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
+    this.needsOldest = localStorage.getItem("needs.age") !== "youngest"; // "Needs you": the longest wait first, until a click on the age button
     this.old = ["hide", "only"].find((m) => m === localStorage.getItem("agents.old")) ?? ""; // the clock filter, see outByAge
     // Finished agents you are on stay "done" until you leave (see agentState).
     this.reading = new Set();
@@ -195,10 +196,10 @@ export default class Spaces extends View {
   }
 
   // The tree of spaces and tabs, or the plain list of agents.
-  // Youngest or oldest agents first: within a group of the list, within a space of the tree.
+  // Youngest or oldest agents first: within a group of the list, within a space of the tree, and in "Needs you".
   toggleAge() {
-    this.oldest = !this.oldest;
-    localStorage.setItem("agents.age", this.oldest ? "oldest" : "youngest");
+    this.oldest = this.needsOldest = !this.oldest;
+    for (const key of ["agents.age", "needs.age"]) localStorage.setItem(key, this.oldest ? "oldest" : "youngest");
   }
 
   // Folds every folder but the one of the space in front; again unfolds them all.

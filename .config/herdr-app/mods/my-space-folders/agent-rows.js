@@ -2,7 +2,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { middle, lastMessage, fade, outByAge } from "./comfort.js";
+import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, urgent } from "./agents.js";
 import { STEP, nameInk, size } from "./look.js";
@@ -86,9 +86,9 @@ export const agentRowViews = {
   // Agents stuck on a question, over the list, so none hides below the fold.
   // A small shortcut list, framed and headed as the focused pane is (my-pane),
   // in red for blue, so it does not read as a part of the tree. A row: space,
-  // session, time waiting.
+  // session, time waiting. The longest wait first, or as the age button says once it is clicked.
   needs(t) {
-    const list = this.ag.scoped.filter((a) => kind(a) === "blocked");
+    const list = byAge(this.ag.scoped.filter((a) => kind(a) === "blocked"), this.needsOldest);
 
     if (!list.length) return null;
 

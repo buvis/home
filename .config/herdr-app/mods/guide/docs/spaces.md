@@ -88,7 +88,7 @@ A machine header shows when a remote machine has spaces that are not in a local 
 ## Filters
 
 - The first header button switches between the tree and the flat agent list.
-- The second button switches between youngest first and oldest first.
+- The second button switches between youngest first and oldest first. It also sorts **Needs you**, which shows the longest wait first until you click the button.
 - The funnel hides or shows the filter row. It is lit when a filter is on. Right-click it to show everything.
 
 In the filter row:

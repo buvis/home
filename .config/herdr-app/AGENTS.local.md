@@ -195,7 +195,9 @@ led to agents that were still at work.
   each has 800 lines or fewer (`tests/sidebar-files.test.mjs`).
 - The header has two rows with two jobs (asked 2026-12-23; keep them apart).
   Row 1 changes the view: list or tree (the icon is the view a click goes to),
-  youngest or oldest first (both views), the funnel. Row 2 filters.
+  youngest or oldest first (both views), the funnel. Row 2 filters. "Needs you"
+  is oldest first by default, and follows that button once it is clicked (asked
+  2026-12-27): `needs.age` holds its order, apart from `agents.age`.
 - The funnel hides or shows row 2; hidden filters still apply. It is lit while
   something is filtered. A right-click on it resets all filters.
 - The same looks mean the same on every filter: normal is shown, dim is hidden,

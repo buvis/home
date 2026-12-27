@@ -1008,6 +1008,18 @@ test("a row under Needs you starts with the space name", () => {
   const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta" }]);
   assert.equal(text(find(root, "needs-t2").kids[0]), "beta");
 });
+test("Needs you shows the longest wait first, and follows the age button once it is clicked", () => {
+  // The list was put to youngest first before "Needs you" had an order: that is no choice for it.
+  const blocked = [agent("t2", "s2", "tb2", "blocked", 2), agent("t4", "s3", "tb4", "blocked", 1), agent("t3", "s2", "tb3", "blocked", 3)];
+  const order = (root) => walk(root).map((node) => /^needs-(t\d)$/.exec(style(node).id?.[0] ?? "")?.[1]).filter(Boolean);
+  stored["agents.age"] = "youngest";
+  const { view, root } = sidebar(blocked);
+  assert.deepEqual(order(root), ["t4", "t2", "t3"]);
+  const click = () => { find(view.render(), "agents-age").on.on_click({}, { notify() {} }); return order(view.render()); };
+  assert.deepEqual(click(), ["t4", "t2", "t3"]);
+  assert.deepEqual(click(), ["t3", "t2", "t4"]);
+  assert.deepEqual(order(sidebar(blocked).root), ["t3", "t2", "t4"], "the choice is kept");
+});
 test("a row under Needs you is named after the pane that its click goes to: the helper's, when the agent needs you only through it", () => {
   // The plan runner (t2) works, and the session that it started (t3) asks for a permission.
   const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "blocked", 3)],
