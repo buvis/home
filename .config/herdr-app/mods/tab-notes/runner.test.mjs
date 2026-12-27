@@ -1,0 +1,164 @@
+// Run: node --test mods/tab-notes/runner.test.mjs
+// The bar of the plan runner in the Notes panel: what it shows for each state of a run, and which
+// order each click sends. The builders are looked up in the type file, as in render.test.mjs.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { beforeEach, test } from "node:test";
+import { installHost } from "../../tests/harness.mjs";
+
+let clicks, said, used, files, ran, commands, visible, answer;
+// As in the app: an element takes no builder after it got a parent.
+const owned = new WeakSet();
+const own = (e) => { if (e === null || typeof e !== "function") return; assert.ok(!owned.has(e), "an element was added to a parent twice"); owned.add(e); };
+const el = () => {
+  let id = null;
+  const proxy = new Proxy(() => {}, {
+    get: (_target, name) => (typeof name === "symbol" || name === "then" ? undefined : (...args) => {
+      assert.ok(!owned.has(proxy), `${name}() on an element that has a parent`);
+      used.add(name);
+      if (name === "child") own(args[0]);
+      if (name === "children") args[0].forEach(own);
+      if (name === "id") id = args[0];
+      if (name === "on_click") clicks.set(id, args[0]);
+      if (name === "child" && typeof args[0] === "string") said.push(args[0]);
+      if (name === "when" && args[0]) args[1](proxy);
+      return proxy;
+    }),
+  });
+  return proxy;
+};
+globalThis.__herdr = {
+  home: () => "/home", appHome: () => "/app", window: () => ({ visible }), spaces: () => [{ id: "s1" }, { id: "s2", active: true }],
+  readTextFile: async (path) => { if (path in files) return files[path]; throw new Error("no such file"); },
+  exec: async (...a) => { ran.push(a); return answer; }, run: (...a) => { commands.push(a); },
+};
+const hooks = installHost({ kit: { div: el, v_flex: el, h_flex: el } });
+const { PlanRunner, stateFile } = await import("./runner.js");
+hooks.deregister();
+
+const PLAN = { root: "/repo", file: "/repo/next.md", on: null }, T = new Proxy({}, { get: (_t, name) => name });
+const state = (more = {}) => ({ version: 1, root: "/repo", terminal: "t9", status: "running", line: "Step 2, claude: works", paused: null, beat: Date.now(), held: [], active: null,
+  log: [{ at: Date.now(), step: "1", action: "done", why: "Its check passed", judge: null }, { at: Date.now(), step: "2", action: "started", why: "small work", judge: "claude opus" }], ...more });
+const ACTIVE = { terminal: "t5", label: "2", agent: "claude", model: "sonnet", effort: "low", why: "small work" };
+beforeEach(() => { files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
+
+// The bar for a state file. `look` draws it; `click` clicks in what was drawn last.
+async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
+  if (saved) files[stateFile("/repo")] = JSON.stringify(saved);
+  const r = new PlanRunner(), drawn = { count: 0 }, jobs = [], failed = [];
+  const cx = { notify() { drawn.count++; }, spawn: (work) => { jobs.push(work(cx)); } };
+  const act = (_label, cx, work) => { jobs.push(work().catch((e) => { failed.push(e.message); })); };
+  const ui = { chip: (label) => { said.push(label); return el(); }, ring: el, button: (id, label, _c, _tip, run) => { said.push(label); return el().id(id).on_click((_e, cx) => run(cx)); } };
+  const look = () => { clicks = new Map(); said = []; r.bar(T, { plan, open, free, ui, act }); return [...clicks.keys()].map((id) => id.replace("notes-runner-", "")); };
+  const settle = async () => { while (jobs.length) await jobs.shift(); };
+  await r.read(plan, cx);
+  return { r, cx, look, drawn, failed, settle, click: async (id) => { clicks.get(`notes-runner-${id}`)(null, cx); await settle(); } };
+}
+const orders = () => ran.map(([cmd, args, options]) => [cmd, ...args, options.cwd]);
+
+test("a plan with open steps and no run offers a run and a dry run, in the shown space", async () => {
+  const b = await bar(null);
+  assert.deepEqual(b.look(), ["start", "dry"]);
+  await b.click("start");
+  await b.click("dry");
+  assert.deepEqual(orders(), [["node", "/app/bin/plan-run.mjs", "start", "--space", "s2", "/repo"], ["node", "/app/bin/plan-run.mjs", "dry-run", "--space", "s2", "/repo"]]);
+});
+
+test("no bar for a finished plan or a plan on another machine", async () => {
+  assert.deepEqual((await bar(null, { open: false })).look(), []);
+  assert.deepEqual((await bar(state(), { plan: { ...PLAN, on: "vps" } })).look(), []);
+});
+
+test("a live run shows its session, its line and its orders", async () => {
+  const b = await bar(state({ active: ACTIVE }));
+  assert.deepEqual(b.look(), ["session", "pause", "stop", "log"]);
+  assert.ok(said.includes("Running") && said.includes("Step 2: claude sonnet low") && said.includes("Step 2, claude: works"));
+  await b.click("session");
+  assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
+  await b.click("pause");
+  await b.click("stop");
+  assert.deepEqual(orders().map((o) => o.slice(2)), [["pause", "/repo"], ["stop", "/repo"]]);
+});
+
+test("steps on hold wait for a click that accepts them", async () => {
+  const b = await bar(state({ status: "person", held: ["A new step", "Another"] }));
+  assert.ok(b.look().includes("accept"));
+  assert.ok(said.includes("Accept 2 new steps") && said.includes("Needs you"));
+  await b.click("accept");
+  assert.equal(orders()[0][2], "accept");
+});
+
+test("a paused run goes on with Resume, and says that its session still works", async () => {
+  const b = await bar(state({ paused: "You paused it.", active: ACTIVE }));
+  assert.deepEqual(b.look(), ["session", "resume", "stop", "log"]);
+  assert.ok(said.includes("Paused after this step"));
+});
+
+test("no order while another action of the panel runs", async () => {
+  assert.deepEqual((await bar(state({ active: ACTIVE, held: ["x"] }), { free: false })).look(), ["session", "log"]);
+  files = {};
+  assert.deepEqual((await bar(null, { free: false })).look(), []);
+});
+
+test("a runner that writes no more is not shown as live, and a new run can start", async () => {
+  const b = await bar(state({ beat: Date.now() - 120000 }));
+  assert.deepEqual(b.look(), ["start", "dry", "log"]);
+  assert.ok(said.includes("The last run ended without a word"));
+});
+
+test("Decisions shows each decision with its reason, newest first", async () => {
+  const b = await bar(state());
+  b.look();
+  await b.click("log");
+  b.look();
+  const lines = said.filter((s) => /^\d\d:\d\d /.test(s));
+  assert.match(lines[0], /step 2 started: small work \(claude opus\)$/);
+  assert.match(lines[1], /step 1 done: Its check passed$/);
+});
+
+test("a refused order says why", async () => {
+  answer = { code: 1, stdout: "", stderr: "plan-run: no runner works for this checkout\n" };
+  const b = await bar(state());
+  b.look();
+  await b.click("pause");
+  assert.deepEqual(b.failed, ["plan-run: no runner works for this checkout"]);
+});
+
+test("the state of another checkout, and a file that is no state, count as no run", async () => {
+  assert.deepEqual((await bar(state({ root: "/re/po" }))).look(), ["start", "dry"]);
+  files[stateFile("/repo")] = "half a fi";
+  assert.deepEqual((await bar(null)).look(), ["start", "dry"]);
+});
+
+test("the poll draws again only for a change, and reads nothing while the window is hidden", async () => {
+  const b = await bar(state()), was = b.drawn.count;
+  b.r.poll(PLAN, b.cx);
+  await b.settle();
+  assert.equal(b.drawn.count, was, "nothing changed");
+  files[stateFile("/repo")] = JSON.stringify(state({ line: "Step 3" }));
+  visible = false;
+  b.r.poll(PLAN, b.cx);
+  await b.settle();
+  assert.equal(b.drawn.count, was, "hidden");
+  visible = true;
+  b.r.poll(PLAN, b.cx);
+  await b.settle();
+  assert.equal(b.drawn.count, was + 1);
+});
+
+test("after a switch to another checkout, the live run of the first one is not drawn", async () => {
+  const b = await bar(state({ active: ACTIVE }));
+  clicks = new Map();
+  b.r.bar(T, { plan: { ...PLAN, root: "/other" }, open: true, free: true, ui: { chip: el, ring: el, button: (id) => el().id(id).on_click(() => {}) }, act() {} });
+  assert.deepEqual([...clicks.keys()], ["notes-runner-start", "notes-runner-dry"]);
+});
+
+test("every builder of the bar is in the type file", async () => {
+  const b = await bar(state({ active: ACTIVE, held: ["x"] }));
+  b.look();
+  await b.click("log");
+  b.look();
+  (await bar(state({ beat: 0 }))).look();
+  const types = readFileSync(new URL("../../gpui-kit.d.ts", import.meta.url), "utf8");
+  assert.deepEqual([...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types)), []);
+});

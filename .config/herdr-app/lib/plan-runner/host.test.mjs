@@ -1,0 +1,116 @@
+// node --test lib/plan-runner/host.test.mjs: what the runner does with git and with the files of a
+// project, for real in throwaway repositories. No test starts a terminal or a model.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { openHost } from "./host.mjs";
+import { openStore } from "./store.mjs";
+
+const PM = "docs/dev/project-management", CONFIG = { refuse_repos: [], worktrees: "/none" };
+const temp = (name) => realpathSync(mkdtempSync(join(tmpdir(), name)));
+function repo(branch = "feature/x") {
+  const root = temp("plan-host-");
+  const git = (...args) => { const r = spawnSync("git", args, { cwd: root, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+  git("init", "-q", "-b", branch);
+  for (const [k, v] of [["user.name", "Test"], ["user.email", "test@example.com"], ["commit.gpgsign", "false"]]) git("config", k, v);
+  put("a.txt", "a\n");
+  git("add", ".");
+  git("commit", "-q", "--no-verify", "-m", "first");
+  return { root, git, put };
+}
+function hosted(more = {}) {
+  const r = repo(), file = join(r.root, PM, "plans/next-feature-x.md"), plan = { root: r.root, branch: "feature/x", git: true, on: null, file, ...more };
+  r.put(`${PM}/plans/next-feature-x.md`, "1. [ ] One\n");
+  return { ...r, plan, host: openHost({ plan, config: CONFIG, route: { direct: true }, space: null, store: openStore(r.root, temp("plan-state-")) }) };
+}
+
+test("the plan is committed alone: the staged work of a session stays staged", async () => {
+  const { host, git, put } = hosted();
+  put("work.txt", "half done\n");
+  git("add", "work.txt");
+  assert.deepEqual(await host.writePlan("1. [x] One\n", "1. [ ] One\n"), { saved: true });
+  assert.equal(git("show", "--name-only", "--format=", "HEAD"), `${PM}/plans/next-feature-x.md`);
+  assert.equal(git("diff", "--cached", "--name-only"), "work.txt");
+});
+
+test("a plan that changed after the read is not written over", async () => {
+  const { host, plan } = hosted();
+  writeFileSync(plan.file, "1. [ ] One, edited by the person\n");
+  assert.deepEqual(await host.writePlan("1. [x] One\n", "1. [ ] One\n"), { saved: false });
+  assert.equal(readFileSync(plan.file, "utf8"), "1. [ ] One, edited by the person\n");
+});
+
+test("on another branch the plan is written and not committed, and a refused commit is reported", async () => {
+  const other = hosted({ branch: "feature/y" }), was = other.git("rev-parse", "HEAD");
+  assert.deepEqual(await other.host.writePlan("1. [x] One\n", "1. [ ] One\n"), { saved: true });
+  assert.equal(other.git("rev-parse", "HEAD"), was);
+  const locked = hosted();
+  locked.put(".git/index.lock", "");
+  const r = await locked.host.writePlan("1. [x] One\n", "1. [ ] One\n");
+  assert.equal(r.saved, true);
+  assert.match(r.error, /index\.lock/);
+});
+
+test("a PRD is found by number or file name, with its bucket and its model", async () => {
+  const { host, put } = hosted();
+  assert.equal(host.prd("00009"), null);
+  put(`${PM}/prds/backlog/00009-build.md`, "---\nsession_model: opus\n---\n# Build\n");
+  put(`${PM}/prds/done/00008-old.md`, "# Old\n");
+  assert.deepEqual(host.prd("00009"), { bucket: "backlog", file: "00009-build.md", hard: true });
+  assert.deepEqual(host.prd("00008-old.md"), { bucket: "done", file: "00008-old.md", hard: false });
+  assert.match(host.prds(), /^wip: none\nbacklog: 00009-build\.md\nhold: none$/);
+});
+
+test("the hand-off of autopilot gives the next phase, and why it paused", async () => {
+  const { host, put } = hosted(), file = `${PM}/autopilot/state.json`;
+  assert.equal(host.autopilot(), null);
+  put(file, JSON.stringify({ prd: "00009-build.md", phase: "build", next_phase: "review", cycle: 1 }));
+  assert.deepEqual({ ...host.autopilot(), stamp: null }, { prd: "00009-build.md", phase: "review", pause: null, stamp: null });
+  put(file, JSON.stringify({ prd: "00009-build.md", phase: "paused", pause_reason: "needs a key" }));
+  assert.equal(host.autopilot().pause, "needs a key");
+  put(file, "{ half");
+  assert.throws(() => host.autopilot(), /state\.json/);
+});
+
+test("the evidence of a session holds only what came after its start", async () => {
+  const { host, git, put, root } = hosted(), since = await host.head(root);
+  put("b.txt", "b\n");
+  git("add", "b.txt");
+  git("commit", "-q", "--no-verify", "-m", "add b");
+  const seen = await host.evidence(root, since);
+  assert.match(seen, /add b/);
+  assert.match(seen, /b\.txt/);
+  assert.doesNotMatch(seen, /first/);
+});
+
+test("a step for another repository gets a worktree from its default branch, and gets it again", async () => {
+  const source = repo("master"), clone = join(temp("plan-clone-"), "gems"), trees = temp("plan-trees-");
+  assert.equal(spawnSync("git", ["clone", "-q", source.root, clone]).status, 0);
+  source.git("commit", "-q", "--no-verify", "--allow-empty", "-m", "newer");
+  const host = openHost({ plan: { root: "/x", file: "/x/p" }, config: { ...CONFIG, worktrees: trees }, route: {}, space: null, store: null });
+  host.repos = () => new Map([["gems", clone]]);
+  const made = await host.worktree("gems", "step-3");
+  assert.deepEqual(made, { cwd: join(trees, "gems/feature-step-3"), branch: "feature/step-3" });
+  assert.equal(await host.head(made.cwd), source.git("rev-parse", "HEAD"), "from the newest state of the remote");
+  assert.deepEqual(await host.worktree("gems", "step-3"), made);
+  await assert.rejects(host.worktree("other", "step-3"), /not a registered repository/);
+  assert.ok(existsSync(join(made.cwd, "a.txt")));
+});
+
+test("no check runs without a sandbox", async () => {
+  const { plan } = hosted(), mark = join(temp("plan-mark-"), "ran");
+  const host = openHost({ plan, config: CONFIG, route: { why: "no launcher" }, space: null, store: null });
+  assert.deepEqual(await host.probe(`touch ${mark}`), { over: false, text: "not run: no launcher" });
+  assert.equal(existsSync(mark), false);
+});
+
+test("a sleep ends early for an order and for a change of the plan", async () => {
+  const { host, plan } = hosted(), from = Date.now();
+  setTimeout(() => writeFileSync(plan.file, "1. [ ] Other\n"), 50);
+  await host.sleep(20000);
+  assert.ok(Date.now() - from < 10000);
+});

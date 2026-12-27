@@ -1,0 +1,314 @@
+// node --test lib/plan-runner/engine.test.mjs: the rules of the plan runner, on a stand-in for the
+// machine with its own clock. `answers` holds what the judge says, in order.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { byTitle, changedSteps, declare, faultsOf, snapshot, stepsOf } from "./plan.mjs";
+import { SCHEMAS, ask, fits } from "./judge.mjs";
+import { Runner, foresee } from "./engine.mjs";
+
+const CONFIG = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
+const RUN = { action: "run", kind: "session", prd: null, repo: null, profile: "standard", agent: "claude", note: null, minutes: null, question: null, irreversible: false, direction_change: false, why: "ready" };
+const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, question: null, irreversible: false, direction_change: false, why: "the tests pass in commit abc" };
+const NONE = { steps: [], why: "all depend on it" };
+
+function world(text, { answers = [], limits = {}, ...more } = {}) {
+  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [],
+    session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
+  const host = {
+    now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
+    readPlan: () => w.text, async writePlan(next, read) { if (w.text !== read) return { saved: false }; w.text = next; return { saved: true }; },
+    head: async () => "abc", evidence: async () => "evidence", prd: (id) => w.prds[id] ?? Object.values(w.prds).find((p) => p.file === id) ?? null, prds: () => "", autopilot: () => w.ap,
+    probe: async (command) => { const over = w.checks[command] ?? false; return { over, text: over ? "the wait is over" : "still waiting (exit 1)" }; },
+    judge: async (model, prompt, schema) => {
+      w.judged.push({ model, prompt });
+      const next = w.answers.shift();
+      if (!next) throw new Error("the test has no more answers");
+      return next;
+    },
+    ask: async (title, question) => { w.asked.push({ title, question, state: "pending", reply: null }); return String(w.asked.length - 1); }, answer: async (id) => w.asked[id],
+    launch: async (spec) => { w.launched.push(spec); w.session = { alive: true, state: "idle", kind: null, msg: "" }; w.on.launch?.(w); return `t${w.launched.length}`; },
+    look: async (t) => ({ address: t, ...w.session }), screen: async () => "screen",
+    reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
+    others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
+    report() {}, print() {},
+  };
+  const store = { read: () => w.saved, save: (s) => { w.saved = structuredClone(s); }, take: () => w.orders.shift() ?? null, log() {} };
+  const r = new Runner({ plan: { root: "/repo/bim", branch: "feature/x", file: "/repo/bim/plan.md", git: true }, config: { ...CONFIG, limits: { ...CONFIG.limits, ...limits } }, host, store });
+  r.begin({ pid: 1, terminal: "t0" });
+  // Turns until `stop` is true, or until the run ends.
+  w.go = async (stop = () => false, most = 200) => { for (let i = 0; i < most && !r.over && !stop(w, r.state); i++) await r.turn(); return r.state; };
+  return Object.assign(w, { r });
+}
+const actions = (w) => w.r.state.log.map((e) => e.action);
+const claude = (w, i = 0) => w.launched[i].argv.slice(0, 5).join(" ");
+
+test("a step declares its run, check and agent in lower-case detail lines, and prose or a code fence declares nothing", () => {
+  assert.deepEqual(declare("a", "run: session\ncheck: `npm test`\nagent: codex gpt-6.3-astra high"), { kind: "session", prd: null, check: "npm test", agent: { agent: "codex", model: "gpt-6.3-astra", effort: "high" }, faults: [] });
+  assert.equal(declare("a", "run: prd 00071").prd, "00071");
+  assert.equal(declare("/autopilot:run-autopilot 00231-x-v1.md", "").prd, "00231-x-v1.md");
+  assert.deepEqual(declare("a", "Check: the PRD is in done/\nRun: the tests\n```\nrun: session\n```"), { kind: null, prd: null, check: null, agent: null, faults: [] });
+  for (const bad of ["run: loop", "run: session\nrun: session", "agent: gemini pro high", "agent: claude opus", "check:", "run: prd 00071\ncheck: true"]) assert.equal(declare("a", bad).faults.length, 1, bad);
+});
+
+test("a step keeps its title when it is ticked in either style and when its wait ends", () => {
+  for (const line of ["1. [ ] Ship it", "1. [x] Ship it", "1. Ship it DONE 2026-12-27.", "1. Ship it (waiting for CI)"]) assert.equal(stepsOf(line)[0].title, "Ship it", line);
+  assert.equal(byTitle("1. a\n2. a\n", "a"), null, "two equal steps cannot be told apart");
+});
+
+test("a new step, a changed declaration and a wait that was taken away are changes; notes in the details and a new wait are not", () => {
+  const text = "1. [ ] A\n   run: session\n2. [ ] B (waiting for CI)\n   Wait check: `false`\n", before = snapshot(text);
+  assert.deepEqual(changedSteps(before, text.replace("session\n", "session\n   progress: half\n")), []);
+  assert.deepEqual(changedSteps(before, text.replace("1. [ ] A", "1. [ ] A (waiting for X)")), []);
+  assert.deepEqual(changedSteps(before, `${text}3. [ ] C\n`), ["C"]);
+  assert.deepEqual(changedSteps(before, text.replace("session\n", "session\n   check: true\n")), ["A"]);
+  assert.deepEqual(changedSteps(before, text.replace(" (waiting for CI)", "").replace("   Wait check: `false`\n", "")), ["B"]);
+});
+
+test("the judge falls back to the next model when an answer fails or does not fit, and the family that did the work judges last", async () => {
+  const chain = [{ agent: "claude", model: "opus" }, { agent: "codex", model: "gpt" }], asked = [];
+  const call = async (m) => { asked.push(m.agent); return m.agent === "codex" ? { steps: "none", why: "x" } : NONE; };
+  assert.deepEqual(await ask("independent", "", { chain, call, avoid: "claude" }), { ...NONE, judge: "claude opus" });
+  assert.deepEqual(asked, ["codex", "claude"]);
+  await assert.rejects(ask("independent", "", { chain, call: async () => { throw new Error("quota"); } }), /claude: quota; codex: quota/);
+  assert.equal(fits(SCHEMAS.decide, { ...RUN, action: "delete" }), false);
+  assert.equal(fits(SCHEMAS.decide, { ...RUN, why: undefined }), false);
+});
+
+test("two open steps run one after the other, each in its own session, and the runner ticks both", async () => {
+  const w = world(">>> 1. [ ] A\n   do a\n2. [ ] B\n", { answers: [RUN, DONE, { ...RUN, profile: "light" }, DONE] });
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.text, "1. [x] A\n   do a\n2. [x] B\n");
+  assert.deepEqual([claude(w), claude(w, 1)], ["claude --model opus --effort medium", "claude --model sonnet --effort medium"]);
+  assert.match(w.launched[0].argv[5], /^Work on step 1 of the worktree plan .*\n\nA\n\ndo a/);
+  assert.equal(w.judged[1].model.agent, "codex", "another family judges the work of Claude");
+  assert.deepEqual(w.ended, ["t1", "t2"], "a finished session is closed");
+});
+
+test("the agent line of a step wins over the judge, and its check is the evidence", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: codex gpt-6.3-astra high\n   check: make test\n", { checks: { "make test": true } });
+  await w.go();
+  assert.equal(w.judged.length, 0);
+  assert.deepEqual(w.launched[0].argv.slice(0, 8), ["codex", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "on-request", "-m", "gpt-6.3-astra"]);
+  assert.match(w.text, /\[x\] A/);
+});
+
+test("a check that fails again goes to the judge with its result, and the judge cannot finish the step over it", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n   check: make test\n", { answers: [DONE] });
+  await w.go((w) => w.asked.length > 0);
+  assert.equal(w.replies.length, 1);
+  assert.match(w.judged[0].prompt, /<evidence_from_git>\nThe check of this step fails: make test/);
+  assert.match(w.asked[0].question, /But its check fails/);
+  assert.equal(stepsOf(w.text)[0].done, false);
+});
+
+test("a failing check goes back to the session, then a stronger session tries, then the person decides", async () => {
+  const retry = { ...DONE, outcome: "reply", reply: "The check of this step fails" };
+  const w = world("1. [ ] A\n   check: make test\n", { answers: [RUN, retry, RUN, retry], limits: { replies: 1, tries: 2 } });
+  const s = await w.go((w) => w.asked.length > 0);
+  assert.deepEqual([claude(w), claude(w, 1)], ["claude --model opus --effort medium", "claude --model opus --effort xhigh"]);
+  assert.equal(w.replies.length, 2);
+  assert.match(w.replies[0].words, /The check of this step fails: make test\nResult: \(exit 1\)/);
+  assert.match(w.asked[0].question, /2 sessions tried this step/);
+  assert.equal(stepsOf(w.text)[0].done, false);
+  assert.equal(s.active, null);
+});
+
+test("a tick of the session itself is no evidence: a try that fails opens the step again", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [RUN, { ...DONE, outcome: "retry", why: "no commit" }], limits: { tries: 5 } });
+  w.on.launch = (w) => { w.text = w.text.replace("[ ] A", "[x] A"); };
+  await w.go((w, s) => s.log.at(-1)?.action === "failed");
+  assert.equal(stepsOf(w.text)[0].done, false);
+});
+
+test("a session that ticks another step stops the run until the person resumes", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [RUN, DONE] });
+  w.on.launch = (w) => { w.text = w.text.replace("[ ] B", "[x] B"); };
+  const s = await w.go((w, s) => s.status === "paused");
+  assert.match(s.paused, /ticked while the session of step 1 worked: B/);
+  await w.go(undefined, 5);
+  assert.equal(w.judged.length, 1, "nothing goes on before the person");
+  w.orders.push("resume");
+  await w.go();
+  assert.match(w.text, /\[x\] A/);
+});
+
+test("a step that a session adds is held until the person accepts it, also when the runner writes the plan in between", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, DONE, RUN, DONE] });
+  w.on.launch = (w) => { if (w.launched.length === 1) w.text += "2. [ ] Delete the old data\n"; };
+  const s = await w.go((w, s) => s.status === "person");
+  assert.match(w.text, /\[x\] A/);
+  assert.deepEqual(s.held, ["Delete the old data"]);
+  assert.equal(w.launched.length, 1);
+  w.orders.push("accept");
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.launched.length, 2);
+});
+
+test("Accept takes only the steps that the panel showed: one that came after them stays held", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, DONE, RUN, DONE] });
+  w.on.launch = (w) => { if (w.launched.length === 1) w.text += "2. [ ] B\n"; };
+  await w.go((w, s) => s.held.length > 0 && s.status === "person");
+  w.text += "3. [ ] C\n";
+  w.orders.push("accept");
+  const s = await w.go((w, s) => s.status === "person" && w.launched.length === 2);
+  assert.deepEqual(s.held, ["C"]);
+  assert.match(w.text, /\[x\] B/);
+});
+
+test("a check that the person corrects after the question finishes the step", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n   check: wrong\n", { answers: [DONE], checks: { right: true } });
+  await w.go((w) => w.asked.length > 0);
+  w.text = w.text.replace("check: wrong", "check: right");
+  w.asked[0].state = "dismissed";
+  await w.go((w, s) => s.status === "paused");
+  w.orders.push("resume");
+  assert.match((await w.go((w) => /\[x\] A/.test(w.text))).log.map((e) => e.why).join("\n"), /Its check passed: right/);
+});
+
+test("a wait that its check sees as over ends, and the step starts", async () => {
+  const w = world("1. [ ] A (waiting for CI)\n   Wait check: `ci`\n", { answers: [RUN, DONE], checks: { ci: true } });
+  await w.go();
+  assert.equal(w.text, "1. [x] A\n");
+});
+
+test("the judge cannot end a wait that its check still sees, and it is not asked twice about the same wait", async () => {
+  const w = world("1. [ ] A (waiting for CI)\n   Wait check: `ci`\n", { answers: [RUN] });
+  await w.go(undefined, 60);
+  assert.equal(w.launched.length, 0);
+  assert.equal(w.judged.length, 1);
+  assert.match(w.text, /waiting for CI/);
+});
+
+test("a step that waits for work in another repo starts a session in a worktree there, and stays open for its own part", async () => {
+  const w = world("1. [ ] A (waiting for a session in gems)\n   Wait check: `merged`\n", { answers: [{ ...RUN, repo: "gems" }, DONE, { ...RUN, repo: "gems" }, RUN, DONE] });
+  await w.go((w, s) => s.log.at(-1)?.action === "wait");
+  assert.equal(w.launched[0].cwd, "/trees/gems/a");
+  assert.match(w.launched[0].argv[5], /^Work in gems, in this new worktree \(branch feature\/a\)[^]*Do not merge\.$/);
+  assert.equal(stepsOf(w.text)[0].done, false, "the part in gems does not finish the step");
+  assert.equal(w.launched.length, 1, "one helper for a step");
+  w.checks.merged = true;
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.launched[1].cwd, "/repo/bim");
+});
+
+test("a repo that is not registered never gets a session", async () => {
+  const w = world("1. [ ] A\n", { answers: [{ ...RUN, repo: "claude-autopilot" }] });
+  await w.go((w) => w.asked.length);
+  assert.equal(w.launched.length, 0);
+});
+
+test("an irreversible message to a session is not sent: the person is asked", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n", { answers: [{ ...DONE, outcome: "reply", reply: "push it", irreversible: true }] });
+  await w.go((w) => w.asked.length);
+  assert.equal(w.replies.length, 0);
+});
+
+test("an irreversible step asks the person, and the judge reads the answer before the step starts, because it can be a no", async () => {
+  const w = world("1. [ ] Force push\n", { answers: [{ ...RUN, irreversible: true }, { ...RUN, action: "wait", minutes: 60, why: "the person said no" }] });
+  await w.go((w) => w.asked.length);
+  Object.assign(w.asked[0], { state: "answered", reply: "no, never" });
+  await w.go((w) => w.judged.length === 2);
+  assert.match(w.judged[1].prompt, /<the_person_said>\n- no, never/);
+  assert.equal(w.launched.length, 0);
+});
+
+test("a permission prompt is never answered, and a question of a session goes to the judge or to the person", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "reply", reply: "Take B" }, { ...DONE, outcome: "person", question: "Which one?" }, DONE] });
+  w.on.launch = (w) => { w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" }; };
+  await w.go((w, s) => s.status === "person");
+  const s = await w.go(undefined, 20);
+  assert.deepEqual([w.replies.length, w.judged.length], [0, 1]);
+  assert.match(s.line, /asks for a permission/);
+  w.session = { alive: true, state: "blocked", kind: "question", msg: "A or B?" };
+  await w.go((w) => w.replies.length === 1);
+  assert.deepEqual(w.replies[0], { words: "Take B", question: true });
+  await w.go((w) => w.asked.length === 1);
+  await w.go(undefined, 5);
+  assert.equal(w.replies.length, 1, "nothing is sent before the person answers");
+  Object.assign(w.asked[0], { state: "answered", reply: "The first" });
+  await w.go();
+  assert.match(w.replies[1].words, /^The person answered .*: The first$/);
+  assert.match(w.text, /\[x\] A/);
+});
+
+test("a PRD step runs one session for each phase, with the model of the phase, and is done when its PRD is in done/", async () => {
+  const file = "00231-x-v1.md", w = world(`1. [ ] /autopilot:run-autopilot ${file}\n`, { prds: { [file]: { bucket: "backlog", file, hard: true } } });
+  const phases = [() => { w.ap = { prd: file, phase: "review", pause: null, stamp: "1" }; w.prds[file].bucket = "wip"; }, () => { w.ap = { prd: file, phase: "done", pause: null, stamp: "2" }; }, () => { w.prds[file].bucket = "done"; }];
+  w.on.launch = () => phases.shift()();
+  assert.equal((await w.go()).status, "finished");
+  assert.deepEqual(w.launched.map((l) => l.argv.slice(2, 5).join(" ")), ["opus --effort medium", "opus --effort high", "sonnet --effort medium"]);
+  assert.match(w.launched[0].argv[5], /^\/autopilot:run-autopilot 00231-x-v1\.md\n\n/);
+  assert.equal(w.judged.length, 0);
+});
+
+test("the word of the judge does not finish a PRD, and a paused PRD asks the person", async () => {
+  const file = "00231-x.md", prds = { "00231": { bucket: "wip", file, hard: false } };
+  const w = world("1. [ ] A\n   run: prd 00231\n", { prds, answers: [DONE], limits: { tries: 1 } });
+  await w.go((w) => w.asked.length);
+  assert.equal(stepsOf(w.text)[0].done, false);
+  const x = world("1. [ ] A\n   run: prd 00231\n", { prds, ap: { prd: file, phase: "build", pause: "needs a key", stamp: "1" } });
+  await x.go((w) => w.asked.length);
+  assert.match(x.asked[0].question, /Autopilot paused 00231-x\.md: needs a key/);
+  assert.equal(x.launched.length, 0);
+});
+
+test("while the first step waits for the person, a step that the judge finds independent runs", async () => {
+  const w = world(">>> 1. [ ] Log in (waiting for the user)\n   Wait check: `false`\n2. [ ] B\n3. [ ] Push\n", { answers: [{ ...RUN, action: "person", question: "Log in" }, { steps: [1], why: "B is free" }, RUN, DONE, NONE] });
+  await w.go((w) => w.judged.length === 5);
+  assert.deepEqual(stepsOf(w.text).map((s) => s.done), [false, true, false]);
+});
+
+test("no session starts while another agent works in the checkout", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, DONE], busy: ["gems / fix"] });
+  const s = await w.go(undefined, 10);
+  assert.deepEqual([w.launched.length, w.judged.length, s.status], [0, 0, "waiting"]);
+  w.busy = [];
+  assert.equal((await w.go()).status, "finished");
+});
+
+test("pause starts nothing new, a limit pauses the run, and resume gives new limits", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [RUN, DONE, RUN, RUN, DONE], limits: { sessions: 1 } });
+  w.orders.push("pause");
+  await w.go(undefined, 5);
+  assert.equal(w.launched.length, 0);
+  w.orders.push("resume");
+  const s = await w.go((w, s) => s.paused && !w.orders.length);
+  assert.match(s.paused, /started 1 sessions, which is its limit/);
+  w.orders.push("resume");
+  assert.equal((await w.go()).status, "finished");
+});
+
+test("stop leaves the session alone, and the next runner takes it over", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN] });
+  await w.go((w, s) => s.active?.terminal);
+  w.orders.push("stop");
+  await w.go();
+  assert.deepEqual(w.ended, []);
+  const x = world(w.text, { saved: w.saved, answers: [DONE] });
+  assert.equal((await x.go()).status, "finished");
+  assert.equal(x.launched.length, 0);
+});
+
+test("a program that fails does not end the run, and the person is called when it goes on failing", async () => {
+  const w = world("1. [ ] A\n");
+  const s = await w.go((w, s) => s.status === "person", 20);
+  assert.match(s.line, /Trying again: no judge answered/);
+  w.answers = [RUN, DONE];
+  assert.equal((await w.go()).status, "finished");
+});
+
+test("a plan with a format fault or a wrong declaration starts nothing", async () => {
+  assert.equal(faultsOf("1. [ ] A\n   run: loop\n").length, 1);
+  assert.match(faultsOf("1. [x] A\n2. [ ] A\n").join(), /line 2: step 2 has the same text as another step/);
+  const w = world("1. [ ] A\n   run: loop\n");
+  assert.equal((await w.go(undefined, 5)).status, "person");
+  assert.equal(w.judged.length, 0);
+});
+
+test("a dry run says what it would do with each open step, and starts and writes nothing", async () => {
+  const text = "1. [x] A\n2. [ ] B\n3. [ ] C\n   run: prd 00231\n", w = world(text, { answers: [{ ...RUN, repo: "gems" }], prds: { "00231": { bucket: "backlog", file: "00231-x.md" } } }), out = [];
+  await foresee(w.r, (line) => out.push(line));
+  assert.match(out.join("\n"), /2 B\n {3}session with claude opus medium in gems\n {3}why: ready \(claude opus\)\n3 C\n {3}autopilot for 00231-x\.md \(backlog\)/);
+  assert.deepEqual([w.text, w.launched.length, actions(w)], [text, 0, []]);
+});

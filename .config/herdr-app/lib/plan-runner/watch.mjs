@@ -1,0 +1,133 @@
+// A session runs: the runner waits for it, answers it, or judges its work. `r`: the Runner.
+import { P, byTitle, hash, tickedSteps } from "./plan.mjs";
+import { reviewFacts } from "./facts.mjs";
+import { MIN, POLL, clamp, short } from "./engine.mjs";
+
+export async function supervise(r) {
+  const a = r.state.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
+  if (!a.terminal) {
+    // The runner before this one died between its note and the start.
+    if (!seen.alive) { r.state.active = null; return; }
+    a.terminal = seen.address;
+  }
+  const step = { label: a.label, title: a.title, id: hash(a.title) }, rec = r.rec(step), here = `Step ${a.label}, ${a.agent} ${a.model}`, asks = seen.alive && seen.state === "blocked";
+  if (a.question) return answered(r, a, step, rec, seen);
+  if (seen.alive && seen.state === "working") {
+    Object.assign(a, { quiet: 0, sleep_until: 0 });
+    const long = now - a.started_at > limits.session_hours * 60 * MIN;
+    return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
+  }
+  // A permission is the person's to give: nobody else answers such a prompt.
+  if (asks && seen.kind !== "question") return r.rest("person", `${here}: asks for a permission. Answer it in its tab. ${seen.msg}`, POLL);
+  if (seen.alive && seen.state === null && now - a.started_at < 3 * MIN) return r.rest("running", `${here}: starts`, POLL);
+  if (seen.alive && now < a.sleep_until) return r.rest("waiting", `${here}: ${a.sleep_why}`, a.sleep_until - now);
+  // A session can end its turn for a moment only: the third quiet look counts.
+  if (seen.alive && ++a.quiet < 3) return r.rest("running", `${here}: ${asks ? "asks a question" : "ended its turn"}`, POLL);
+  return ended(r, a, rec, seen);
+}
+
+// A question of a session is with the person.
+async function answered(r, a, step, rec, seen) {
+  const { state, reply } = await r.host.answer(a.question.id);
+  if (state === "pending") {
+    if (!(seen.alive && seen.state === "working")) return r.rest("person", `Step ${a.label}: your answer is needed (Decisions): ${a.question.why}`, 10000);
+    a.question = null;
+    return r.note(step, "answered", "The session goes on: you answered in its tab. You can dismiss the question in Decisions.");
+  }
+  a.question = null;
+  if (state === "dismissed") { a.on_hold = true; return r.halt("You dismissed the question of a session. Answer it in its tab, then resume."); }
+  r.note(step, "answered", reply);
+  rec.answers = [...rec.answers, reply];
+  Object.assign(a, { quiet: 0, replies: 0 });
+  // The message comes from the terminal of the runner, so it says whose words these are.
+  if (seen.alive) return r.host.reply(a.terminal, `The person answered your question in the decision inbox: ${reply}`, seen.state === "blocked");
+  await reopen(r, a);
+  rec.asked = true;
+  r.state.active = null;
+}
+
+async function ended(r, a, rec, seen) {
+  const text = r.host.readPlan(), step = text !== null && byTitle(text, a.title);
+  if (!step) {
+    r.state.active = null;
+    return r.halt(`The step "${short(a.title, 80)}" is not in the plan any more, or it is there twice. Put the plan right, then resume.`);
+  }
+  // The runner ticks, not a session: a tick on another step has no evidence.
+  const ticked = tickedSteps(a.before, text, a.title);
+  if (ticked.length && !a.excused) {
+    Object.assign(a, { excused: true, on_hold: true });
+    r.halt(`These steps were ticked while the session of step ${a.label} worked: ${ticked.map((t) => short(t, 60)).join("; ")}. Open them again if they are not done, then resume.`);
+  }
+  if (a.on_hold) return r.rest("paused", r.state.paused ?? "Paused", POLL);
+  const asks = seen.state === "blocked";
+  if (a.kind === "prd") {
+    const state = r.host.autopilot(), prd = r.host.prd(a.prd);
+    if (prd?.bucket === "done") return r.complete(step, `${prd.file} is in prds/done.`);
+    if (!asks && state?.pause) return put(r, a, step, `Autopilot paused ${a.prd}: ${state.pause}. What is your answer?`, "Autopilot paused the PRD.");
+    // The state changed since this session started: autopilot handed off, or put the PRD on hold.
+    if (!asks && (prd?.bucket === "hold" || (state && state.stamp !== a.stamp))) {
+      r.note(step, "next session", prd?.bucket === "hold" ? `Autopilot put ${a.prd} on hold.` : `Autopilot handed off. Next phase: ${state.phase}.`);
+      await close(r, a);
+      r.state.active = null;
+      return;
+    }
+  } else if (step.decl.check && !a.repo && !asks) {
+    r.show("running", `Step ${a.label}: its check runs`);
+    const check = await r.host.probe(step.decl.check, { long: true });
+    if (check.over) return r.complete(step, `Its check passed: ${step.decl.check}`);
+    const fault = `The check of this step fails: ${step.decl.check}\nResult: ${check.text.replace(/^still waiting /, "")}`;
+    // It fails again after a reply: the session can have a reason (a check that cannot pass), so
+    // the judge reads its screen.
+    return a.replies ? review(r, a, step, rec, seen, text, fault) : tell(r, a, step, rec, seen, `${fault}\nFind the cause and finish the step. If the check itself is wrong, say why and stop.`);
+  }
+  return review(r, a, step, rec, seen, text);
+}
+
+// `fault`: the check of the step failed, so the word of the judge does not finish the step.
+async function review(r, a, step, rec, seen, text, fault = null) {
+  const [screen, git] = await Promise.all([r.host.screen(a.terminal), r.host.evidence(a.cwd, a.head)]), spare = Math.max(0, r.config.limits.replies - a.replies), evidence = [fault, git].filter(Boolean).join("\n\n");
+  const answer = await r.judge("review", reviewFacts({ text, step, rec, active: a, seen, screen, evidence, spare }), step, a.agent), { why, judge } = answer;
+  const gated = (answer.irreversible || answer.direction_change) && ["reply", "retry"].includes(answer.outcome), outcome = gated ? "person" : answer.outcome;
+  if (outcome === "person") return put(r, a, step, answer.question ?? (seen.state === "blocked" && seen.msg ? seen.msg : why), why, judge);
+  if (outcome === "wait" && seen.alive) {
+    Object.assign(a, { quiet: 0, sleep_why: why, sleep_until: r.host.now() + clamp(answer.minutes ?? 10, 1, 120) * MIN });
+    return r.note(step, "wait", why, judge);
+  }
+  if (outcome === "done" && fault) return put(r, a, step, `The judge finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge);
+  // The evidence of a PRD is its folder, so the word of the judge does not finish it.
+  if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
+  if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);
+  return drop(r, a, step, rec, answer.reply ?? why, answer.stronger);
+}
+
+// Puts a question of a session to the person. The session stays open for the answer.
+async function put(r, a, step, question, why, judge = null) {
+  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nThe session is open in tab step-${a.label}. Plan: ${r.plan.file}`), why: short(why) };
+  r.note(step, "asked you", question, judge);
+}
+
+async function tell(r, a, step, rec, seen, words, judge = null) {
+  if (!seen.alive || a.replies >= r.config.limits.replies) return drop(r, a, step, rec, words, true);
+  a.replies++;
+  a.quiet = 0;
+  await r.host.reply(a.terminal, words, seen.state === "blocked");
+  r.note(step, "replied", words, judge);
+}
+
+// Ends a session that did not finish. Its commits stay, and a new session goes on from them.
+async function drop(r, a, step, rec, why, stronger) {
+  await reopen(r, a);
+  await close(r, a, true);
+  r.state.active = null;
+  rec.stronger ||= Boolean(stronger);
+  await r.failed(step, rec, why);
+}
+
+// A step that its session ticked without evidence is open again.
+const reopen = (r, a) => r.change(a.title, (t, x) => (x.done ? P.toggle(t, x.line, r.host.today()) : t));
+
+// Ends the terminal of a session that the runner started.
+export async function close(r, a, always = false) {
+  if (!a.terminal || !(always || r.config.close_finished)) return;
+  if ((await r.host.look(a.terminal)).alive) await r.host.end(a.terminal);
+}

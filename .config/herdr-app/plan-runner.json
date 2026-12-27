@@ -1,0 +1,21 @@
+{
+  "judge": [
+    { "agent": "claude", "model": "opus", "effort": "high" },
+    { "agent": "codex", "model": "gpt-6.3-astra", "effort": "high" }
+  ],
+  "profiles": {
+    "light": { "claude": ["sonnet", "medium"], "codex": ["gpt-6.3-astra", "low"] },
+    "standard": { "claude": ["opus", "medium"], "codex": ["gpt-6.3-astra", "medium"] },
+    "deep": { "claude": ["opus", "xhigh"], "codex": ["gpt-6.3-astra", "high"] }
+  },
+  "prd": {
+    "build": ["sonnet", "medium"],
+    "build_hard": ["opus", "medium"],
+    "review": ["opus", "high"],
+    "done": ["sonnet", "medium"]
+  },
+  "limits": { "sessions": 20, "hours": 24, "tries": 2, "replies": 3, "prd_sessions": 12, "session_hours": 4, "judge_calls": 120 },
+  "refuse_repos": ["claude-autopilot"],
+  "worktrees": "~/git/src/worktrees",
+  "close_finished": true
+}

@@ -625,15 +625,16 @@ const RUN = [
 // With neither, and for a check that a person cannot read (unfit), nothing runs. Nothing runs
 // either through a launcher whose path is not absolute or holds "=": env would read such a word
 // as a variable, and start the check with no launcher.
-export function probe(plan, command, { through = null, direct = false } = {}) {
+// `timeout`: the time a check gets, in ms.
+export function probe(plan, command, { through = null, direct = false, timeout = WAIT_MS } = {}) {
   const stop = unfit(command) ? `the check ${unfit(command)}` : !through && !direct ? "no sandbox launcher was named"
     : through && !/^\/[^=]*$/.test(through) ? "the path of the sandbox launcher cannot be used" : null;
   if (stop) return Promise.resolve({ over: false, text: `still waiting (not run: ${stop})` });
   // No shell reads the root or the check as code before the sandbox: they are arguments of sh.
   const args = ["-c", RUN, "sh", plan.root, command];
   return Promise.resolve().then(() => (through
-    ? exec("/usr/bin/env", ["GIT_DIR=/dev/null", through, "/bin/sh", ...args], { cwd: "/var/empty", timeout: WAIT_MS })
-    : exec("/bin/sh", args, { cwd: plan.root, timeout: WAIT_MS })))
+    ? exec("/usr/bin/env", ["GIT_DIR=/dev/null", through, "/bin/sh", ...args], { cwd: "/var/empty", timeout })
+    : exec("/bin/sh", args, { cwd: plan.root, timeout })))
     .then((result) => verdict(result), (e) => verdict(e, true));
 }
 

@@ -1,0 +1,175 @@
+// What the engine needs of the machine: git, herdr-core (`hc`), the model calls, the decision inbox.
+// The runner itself runs in the sandbox of the agents (run-agent), so nothing here has more rights
+// than an agent. Each session starts through herdr-core, which puts it in a sandbox of its own.
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { P, exec } from "./plan.mjs";
+
+const HOME = homedir(), APP = join(HOME, ".config/herdr-app"), LAUNCHER = join(HOME, "bin/run-agent"), PM = P.PM;
+const CHECK_MS = 600000, JUDGE_MS = 300000;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const files = (dir, end) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(end)) : []);
+const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw new Error(`${path}: ${e.message}`); } };
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+async function run(cmd, args, options) {
+  const r = await exec(cmd, args, options);
+  if (r.code !== 0) throw new Error(`${cmd} ${args[0]}: ${(r.stderr || r.stdout).trim().slice(0, 400) || `exit ${r.code}`}`);
+  return r.stdout;
+}
+const git = (cwd, ...args) => run("git", args, { cwd, env: { GIT_OPTIONAL_LOCKS: "0" } });
+const quiet = (work) => work.catch(() => "");
+const inbox = async (...args) => JSON.parse(await run(process.execPath, [join(APP, "bin/decision-inbox.mjs"), ...args]));
+
+// The plan, the PRDs and the state of autopilot in the checkout.
+const project = (plan) => ({
+  readPlan: () => (existsSync(plan.file) ? readFileSync(plan.file, "utf8") : null),
+  // Writes over the text that was read only, and commits the plan alone. `saved` false: the plan is
+  // newer. `error`: the plan is written, and git did not commit it.
+  async writePlan(next, read) {
+    if (this.readPlan() !== read) return { saved: false };
+    writeFileSync(plan.file, next);
+    try {
+      if (plan.git && plan.branch && (await git(plan.root, "branch", "--show-current")).trim() === plan.branch) {
+        const file = plan.file.slice(plan.root.length + 1);
+        await git(plan.root, "add", "--", file);
+        await git(plan.root, "commit", "-q", "--no-verify", "-m", "docs(plan): update worktree plan", "--", file);
+      }
+      return { saved: true };
+    } catch (e) { return { saved: true, error: e.message }; }
+  },
+  head: async (cwd) => (await quiet(git(cwd, "rev-parse", "HEAD"))).trim() || null,
+  async evidence(cwd, since) {
+    if (!plan.git) return "This folder is not a git repository.";
+    const range = since ? `${since}..HEAD` : "-5";
+    const [log, stat, status] = await Promise.all([quiet(git(cwd, "log", "--format=%h %s", range)), since ? quiet(git(cwd, "diff", "--stat=120", range)) : "", quiet(git(cwd, "status", "--short", "--branch"))]);
+    return `Commits since the session started:\n${log.trim() || "none"}\n\nFiles in these commits:\n${stat.slice(-3000).trim() || "none"}\n\ngit status:\n${status.slice(0, 2000).trim()}`;
+  },
+  // Where a PRD is: { bucket, file, hard }, or null. `id`: its number, or its file name.
+  prd(id) {
+    const number = id.slice(0, 5);
+    for (const bucket of ["wip", "backlog", "hold", "done"]) {
+      const dir = join(plan.root, PM, "prds", bucket), names = files(dir, ".md");
+      const file = names.find((n) => n === id || n === `${id}.md`) ?? names.find((n) => n.startsWith(`${number}-`) || n === `${number}.md`);
+      if (file) return { bucket, file, hard: /^session_model:\s*(opus|fable)/m.test(readFileSync(join(dir, file), "utf8").slice(0, 3000)) };
+    }
+    return null;
+  },
+  prds: () => ["wip", "backlog", "hold"].map((b) => `${b}: ${files(join(plan.root, PM, "prds", b), ".md").join(", ") || "none"}`).join("\n"),
+  // The hand-off file of autopilot: where its PRD stands between two sessions.
+  autopilot() {
+    const s = json(join(plan.root, PM, "autopilot/state.json"));
+    if (!s) return null;
+    const why = s.pause_reason ?? (s.phase === "paused" ? "paused" : null);
+    return { prd: s.prd || null, phase: s.next_phase || s.phase || "build", pause: why && (typeof why === "string" ? why : JSON.stringify(why)).slice(0, 1500),
+      stamp: [s.prd, s.phase, s.next_phase, s.cycle, s.tasks_completed].join("|") };
+  },
+});
+
+// The sessions, in terminals of herdr-core.
+const terminals = (space) => ({
+  // Starts a session in a terminal of its own, which shows as a tab. It has no parent: it lives on
+  // when the runner stops. The name lets a new runner find it.
+  async launch({ name, cwd, title, argv }) {
+    const tab = `tb${name}`, labels = space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [];
+    const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
+    // The name of the tab helps the person only, and Herdr can be closed: a failure is no fault.
+    for (let i = 0; space && i < 4; i++) {
+      const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", title], { timeout: 10000 }).catch(() => ({ code: 1 }));
+      if (r.code === 0) break;
+      await pause(500);
+    }
+    return made.address;
+  },
+  // A terminal: { address, alive, state, kind, msg }. `state` is null until its program reports one.
+  async look(terminal) {
+    const r = await exec("hc", ["get", terminal, "--json"]);
+    if (r.code === 3) return { alive: false, state: null };
+    if (r.code !== 0) throw new Error(`hc get: ${r.stderr.trim().slice(0, 300)}`);
+    const t = JSON.parse(r.stdout);
+    return { address: t.address, alive: t.state === "live", state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "" };
+  },
+  screen: async (terminal, count = 150) => (await quiet(run("hc", ["read", terminal, "--lines", String(count)]))).slice(-14000),
+  // A message to a session. A question on its screen is closed first (Escape), and the answer goes
+  // in as text. hc refuses a blocked session, so a permission prompt never gets an answer here.
+  async reply(terminal, text, question) {
+    if (question) {
+      const seen = await this.look(terminal);
+      if (seen.state !== "blocked" || seen.kind !== "question") throw new Error("the question is not on the screen any more");
+      await run("hc", ["keys", terminal, "esc"]);
+      await pause(2000);
+    }
+    await run("hc", ["send", terminal, text], { timeout: 90000 });
+  },
+  end: (terminal) => run("hc", ["kill", terminal]),
+  // The other agents that work in the checkout now: two writers in one tree break each other.
+  async others(cwd, mine) {
+    const busy = JSON.parse(await run("hc", ["ls", "--json"])).terminals.filter((t) => t.state === "live" && !mine.includes(t.address)
+      && (t.status === "working" || t.status === "blocked") && (t.cwd === cwd || t.cwd?.startsWith(`${cwd}/`)));
+    const dir = join(HOME, ".claude/autopilot-loops"), loops = files(dir, ".json").map((n) => json(join(dir, n)));
+    return [...busy.map((t) => t.where ?? t.address), ...loops.filter((l) => l?.root === cwd && Number.isInteger(l.pid) && running(l.pid)).map((l) => `autopilot loop ${l.pid}`)];
+  },
+});
+
+// One model call: no tools, no session, an answer in the schema. The caller checks the answer.
+async function judge({ agent, model, effort }, prompt, schema) {
+  const dir = mkdtempSync(join(tmpdir(), "plan-judge-")), options = { cwd: dir, input: prompt, timeout: JUDGE_MS };
+  try {
+    if (agent === "claude") {
+      const out = JSON.parse(await run("claude", ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model, "--effort", effort, "--output-format", "json", "--json-schema", JSON.stringify(schema)], options));
+      if (out.is_error || !out.structured_output) throw new Error(String(out.result ?? "no answer").slice(0, 300));
+      return out.structured_output;
+    }
+    const rules = join(dir, "schema.json"), answer = join(dir, "answer.json");
+    writeFileSync(rules, JSON.stringify(schema));
+    await run("codex", ["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "-s", "read-only", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "--output-schema", rules, "-o", answer, "-"], options);
+    return JSON.parse(readFileSync(answer, "utf8"));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// The repositories that a step can go to: the registered ones, without the refused ones.
+const repositories = (plan, config) => ({
+  repos() {
+    const list = join(HOME, ".config/gita/repos.csv"), paths = existsSync(list) ? readFileSync(list, "utf8").split("\n").map((l) => l.split(",")[0].trim()) : [];
+    return new Map(paths.filter((path) => path && path !== plan.root && !config.refuse_repos.includes(basename(path))).map((path) => [basename(path), path]));
+  },
+  // A worktree of another repository for one step. One that is there already is used again.
+  async worktree(repo, slug) {
+    const source = this.repos().get(repo), branch = `feature/${slug}`, cwd = join(config.worktrees.replace(/^~(?=\/)/, HOME), repo, `feature-${slug}`);
+    if (!source) throw new Error(`${repo} is not a registered repository`);
+    if (existsSync(cwd)) {
+      if ((await git(cwd, "branch", "--show-current")).trim() !== branch) throw new Error(`${cwd} is there already, on another branch`);
+      return { cwd, branch };
+    }
+    await quiet(git(source, "fetch", "-q", "origin"));
+    const from = (await quiet(git(source, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))).trim() || "origin/master";
+    const known = (await quiet(git(source, "branch", "--list", branch))).trim();
+    await git(source, "worktree", "add", ...(known ? [cwd, branch] : ["--no-track", "-b", branch, cwd, from]));
+    return { cwd, branch };
+  },
+});
+
+// `route`: where a check runs (bin/sandbox.mjs). `space`: the Herdr space for the tabs of sessions.
+export function openHost({ plan, config, route, space, store }) {
+  return {
+    ...project(plan), ...terminals(space), ...repositories(plan, config), judge,
+    now: () => Date.now(),
+    today() { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; },
+    // Sleeps, but wakes for an order of the person and for a change of the plan.
+    async sleep(ms) {
+      const changed = () => (existsSync(plan.file) ? statSync(plan.file).mtimeMs : 0), was = changed();
+      for (const end = Date.now() + ms; Date.now() < end && !store.ordered() && changed() === was;) await pause(Math.min(1000, end - Date.now()));
+    },
+    probe: (command, { long = false } = {}) => (route.why ? Promise.resolve({ over: false, text: `not run: ${route.why}` })
+      : P.probe(plan, command, { ...route, timeout: long ? CHECK_MS : P.WAIT_MS })),
+    // A question for the person, in the decision inbox of the sidebar.
+    async ask(title, question) {
+      const plain = (text) => text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, " ").trim();
+      return (await inbox("ask", plain(title).replace(/\s+/g, " ").slice(0, 120), plain(question).slice(0, 8000))).id;
+    },
+    answer: (id) => inbox("read", id),
+    // The status of the runner itself, for the agents list and the alerts of Herdr.
+    report(state, title) { if (process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${state}:app=plan-runner\x07\x1b]0;${title.replace(/[\x00-\x1f\x7f]/g, " ")}\x07`); },
+    print: (text) => console.log(P.unhidden(text)),
+  };
+}

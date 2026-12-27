@@ -179,6 +179,24 @@ Test the fact that ends the wait, not a sign that is near it:
 | a date | `test "$(date +%Y%m%d)" -ge 20270115` |
 | an answer or an action that leaves no trace | `false` |
 
+## Lines for the plan runner
+
+The plan runner (`docs/plan-runner.md`) starts a session for each open step. Three
+optional lines in the details of a step steer it, in lower case, one of each:
+
+```text
+run: session                 or  run: prd 00231
+agent: claude opus high      agent, model, and low, medium, high or xhigh
+check: npm test              exit code 0 shows that the step is finished
+```
+
+- Write a `check:` when a command can show the result: it is better evidence than a
+  report. It follows rules 2 and 4 of "A step that waits", but it can write and
+  can take 10 minutes.
+- Give each open step its own text: the runner knows a step by its text.
+- If the runner started your session, it ticks the step, not you. Your first message
+  says so. A step that you add is held until the person accepts it.
+
 ## What you do, and when
 
 1. Before work: if the file exists, read it. Follow the details of the step
@@ -202,7 +220,7 @@ Test the fact that ends the wait, not a sign that is near it:
    Also check, when you tick steps, that every open step that gates the
    pull request still serves the scope.
 4. Before the final report: tick the finished steps and put `>>>` before the
-   current step. Find each PRD that the plan names in `prds/backlog`,
+   current step (not in a session of the plan runner: the runner does it). Find each PRD that the plan names in `prds/backlog`,
    `prds/wip`, `prds/hold` or `prds/done`, and correct its step. Add the
    follow-ups as steps. Revise the waits (duty 8).
 5. Commit the plan with your last commit, or after it. Herdr compares the last

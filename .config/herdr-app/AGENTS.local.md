@@ -471,6 +471,19 @@ not in a tab note, so that every tab, every agent and the phone see it.
   the session's own project folder: from any other folder a nested launch
   fails with exit 71 (measured 2026-12-25).
   Rules for agents: `docs/worktree-plan.md`, "A step that waits" and duty 8.
+- The plan runner (asked 2026-12-27: runner, judge and panel, "in herdr for
+  now and will migrate to ovcaq once it is ready") works through the open steps,
+  one agent session for each. It is interim until OVCAQ PRD 00071: keep its
+  `run:` and `check:` lines the same as there, and add no capability here that
+  belongs there. How it works: `docs/plan-runner.md`; settings:
+  `plan-runner.json`. It changes the rule "never on a timer" above for itself
+  only: while it runs, it runs wait checks and `check:` lines without a click.
+  So it must stay in the agent sandbox (`route().direct`, else it refuses). The
+  panel still runs a check on a click only. Keep these too: it never answers a
+  permission prompt, a step that an agent added waits for Accept, and what
+  cannot be undone goes to the decision inbox. In a live trial, give
+  the steps `agent: codex` lines: Claude asks for trust in each new folder,
+  also below a trusted one (measured 2026-12-27).
 - Agent's note, 2026-12-11. A save of a mod file reloads the mod while the
   person uses it, possibly with the panel's editor open. Leaving an edit
   never removes a file (`mods/tab-notes/save.test.mjs`); keep that.
@@ -770,4 +783,5 @@ Run from this folder with `node --test <file>`:
 `mods/prefix/*.test.mjs`, `mods/folio/*.test.mjs`, `mods/beeline/link.test.mjs`,
 `mods/tab-notes/*.test.mjs`, `mods/pager/step.test.mjs`,
 `mods/runway/*.test.mjs`, `mods/space-switch/mru.test.mjs`. They load the real
-mod code against stand-ins for `herdr`, `gpui-kit` and `gpui-base`.
+mod code against stand-ins for `herdr`, `gpui-kit` and `gpui-base`. The plan runner:
+`lib/plan-runner/*.test.mjs` and `bin/plan-run.test.mjs`.

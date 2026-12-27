@@ -34,13 +34,28 @@ The header says "Plan" in a project, else "Notes".
 - **No sandbox** is a switch in the picker (`s`). It is off each time you open it.
 - A finished step has no play icon. A tab note has none.
 
+## Run the whole plan
+
+The plan runner works through the open steps: one agent session for each step, one after the other. It checks the result, ticks the step and goes on. It works on when you close the window.
+
+- **Dry run** opens a tab that says what a run would do with each open step. It starts no session. It uses some model calls.
+- **Run plan** starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `step-N`.
+- The bar shows what the runner does. Click the blue **Step** button to go to its session.
+- **Pause** starts no new session. **Resume** goes on, with new limits. **Stop** ends the runner. In all three cases the session that runs now works on.
+- **Decisions** in the bar shows what the runner decided, with the reason.
+- **Needs you** means one of these: a question in **Decisions** in the sidebar, a permission prompt in the tab of the session, or a step to accept.
+- **Accept N new steps**: an agent added or changed steps after the start. Read them, then click. Until then they do not run.
+- The runner asks you before anything that cannot be undone, and before a change of direction. It never answers a permission prompt.
+- To choose the agent of a step yourself, add a line `agent: claude opus high` to its details. A line `check: <command>` says how to see that the step is finished.
+- Models and limits are in `plan-runner.json`. For all rules, see `docs/plan-runner.md`.
+
 ## Steps that wait
 
 A step can wait for a person, another session, a job or a date. The plan file holds two parts: `(waiting for <who or what>)` at the end of the step line, and a line `Wait check: <command>` in the details.
 
 - A waiting step shows a **clock line**: who or what it waits for, and the command below it.
 - Click the **refresh icon** to run the command. If the wait is over, it ends: the step loses both parts and stays open. Else the line shows "Still waiting", the reason and the time.
-- The command runs only on your click. It runs in the agent sandbox, not with your own rights, and no login token is in its environment. An agent wrote the command: read it before you click.
+- The command runs only on your click, or while the plan runner works. It runs in the agent sandbox, not with your own rights, and no login token is in its environment. An agent wrote the command: read it before you click.
 - A command gets no **refresh icon** if it is longer than 300 characters, or if it holds a character that is not printable ASCII (a tab, a hidden character, a letter with an accent). The line says why, and shows such a character as its code, for example `<U+200B>`. Such a command never runs.
 - Herdr does not run a check in a process that has a controlling terminal. If the result is "not run: this command has a terminal", Herdr itself was started in a terminal: start Herdr from the Dock.
 - "Ends by hand" means that no command can check the wait. The file has `Wait check: false`.
@@ -93,7 +108,7 @@ A completion notification includes the current step. Settings, Look, Plan remind
 
 - Notes icon: open the plan.
 - Box: done. Number: current. Pencil: edit.
-- Play icon: run the step in a new agent session.
+- Play icon: run the step in a new agent session. **Run plan**: run all open steps, one after the other.
 - Clock line: the step waits. The refresh icon runs its command and ends the wait if it is over.
 - Add a step: type, then `Enter`.
 - One step per line, at most 100 characters.

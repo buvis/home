@@ -8,6 +8,7 @@ import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, Texta
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
 import * as fs from "fs/promises";
 import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible } from "./plan.js";
+import { PlanRunner } from "./runner.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -114,7 +115,7 @@ function folds(text, id) {
 const words = (typed) => [typed.title, typed.more].filter(Boolean).join("\n\n");
 
 export default class Notes extends View {
-  init() {
+  init(_props, cx) {
     this.at = null;           // what is shown: { file, tab, label, plan? }
     this.key = null;          // the tab, folder and branch `at` was found for
     this.text = null;         // the file as last read or written; null: no file
@@ -139,6 +140,8 @@ export default class Notes extends View {
     this.gen = 0;
     this.scroll = ScrollHandle.new(); // of the list of rows
     this.revealed = null;     // the file whose current step the list was last scrolled to
+    this.runner = new PlanRunner(); // the plan runner of the shown checkout (runner.js)
+    cx?.timer.every(3000, (cx) => this.runner.poll(this.at?.plan, cx));
   }
 
   // Finds what to show for the tab and its folder: the plan of the checkout, else the tab's note.
@@ -568,7 +571,7 @@ export default class Notes extends View {
   facts(t, free) {
     const at = this.at, { behind, stale, dirty } = this.info ?? {};
     // The agent to ask works in this checkout: a tab can hold panes of other repos.
-    const local = !at.plan.on, idle = panes().find((p) => p.tab === at.tab && p.terminal && (p.status === "idle" || p.status === "done") && inside(p.cwd, at.plan.root));
+    const local = !at.plan.on, idle = panes().find((p) => p.tab === at.tab && p.terminal && p.terminal !== this.runner.state?.terminal && (p.status === "idle" || p.status === "done") && inside(p.cwd, at.plan.root));
     const parts = [];
     // Lines that break the format (docs/worktree-plan.md). The tooltip names them, and the agent repairs them.
     const problems = this.text ? lint(this.text) : [];
@@ -709,6 +712,7 @@ export default class Notes extends View {
     // Ticks and edits stay possible while a write runs: each builds on the text that is shown.
     const at = this.at, shown = at && this.loaded && !this.editor, idle = shown && !this.busy, local = !at?.plan?.on;
     const facts = shown && at.plan ? this.facts(t, idle) : null;
+    const runner = shown && at.plan ? this.runner.bar(t, { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, ring }, act: (...a) => this.act(...a) }) : null;
     return v_flex().id("notes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_none().font_semibold().child(at?.plan ? "Plan" : "Notes"))
@@ -720,6 +724,7 @@ export default class Notes extends View {
         .when(Boolean(shown && local), (e) => e
           .child(button("notes-edit", "Text", t.muted, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }))))
       .when(Boolean(facts), (e) => e.child(facts))
+      .when(Boolean(runner), (e) => e.child(runner))
       .child(this.editor ? Editor.new(this.editor).flex_1().min_h(0).p(6)
         : !at ? div().p(12).text_color(t.dim).child("No tab")
         : !this.loaded ? h_flex().p(12).gap(8).items_center().text_color(t.dim).child(ring(t)).child("Loading")
