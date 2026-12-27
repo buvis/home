@@ -721,7 +721,7 @@ function heldLoop(labels = {}, more = {}) {
   return sidebar;
 }
 
-test("a loop that you put to wait is not new: the head leaves it out, its line has the hourglass and no state, and it goes last", () => {
+test("a loop that you put to wait is not new: the head leaves it out, its line has the hourglass as its state, and it goes last", () => {
   const draw = (labels) => {
     const sidebar = heldLoop(labels), block = expand(sidebar.loopBlock(INK)), head = part(block, "loops-fold"), line = part(block, "loops-t1");
 
@@ -732,14 +732,16 @@ test("a loop that you put to wait is not new: the head leaves it out, its line h
   assert.deepEqual(draw({ "buvis.waiting": "the limit" }), [["bare-0", "t1"], "↻ Loops", null, true, false, "Loops: 1 at work, 1 waiting. Click to fold them."]);
 });
 
-test("the hourglass of a loop that waits sits in the box of the tree's hourglass, and says what the loop waits for", () => {
+test("the hourglass of a loop that waits is its state, last on the line after its age, as in the tree, and says what the loop waits for", () => {
   const box = (labels) => {
-    const sidebar = heldLoop(labels), mine = part(expand(sidebar.loopBlock(INK)), "loops-wait-t1");
-    // The tree's own part for the same agent: the end of its row.
-    const tree = sidebar.agentEnd(sidebar.ag.list.find((a) => a.address === "t1"), INK, false, true).map(expand).find((n) => built(n, "id") === "wait-t1");
-    const look = (n) => [built(n, "p"), built(n, "text_color"), n.kids[0].path, built(n.kids[0], "size")];
+    const sidebar = heldLoop(labels, { since: Date.now() - 5 * 60_000 }), line = part(expand(sidebar.loopBlock(INK)), "loops-t1"), mine = line.kids.at(-1);
+    assert.equal(built(mine, "id"), "loops-wait-t1");
+    assert.equal(norm(line.kids.at(-2)), "5m");
+    // The tree's own part for the same agent: its state.
+    const tree = expand(sidebar.stateSlot(sidebar.ag.list.find((a) => a.address === "t1"), INK));
+    const look = (n) => [built(n, "w"), built(n, "text_color"), n.kids[0].path, built(n.kids[0], "size")];
     assert.deepEqual(look(mine), look(tree));
-    assert.ok(built(mine, "p") > 0);
+    assert.equal(built(mine, "w"), built(expand(sidebar.stateSlot({ status: "idle" }, INK)), "w"));
 
     return built(mine, "tooltip");
   };

@@ -63,9 +63,19 @@ export const agentRowViews = {
 
   // An agent's state, last on its row so names start at the indent, in one width
   // for every state, so the ages stay in one column.
-  stateSlot(a, t) {
-    // A waiting agent shows the hourglass instead.
-    return div().w(14).flex_none().flex().justify_center().opacity(fade(a, Date.now())).when(!a.waiting, (el) => el.child(this.mark(a, t)));
+  stateSlot(a, t, inLoops = false) {
+    const slot = div().w(14).flex_none().flex().justify_center();
+
+    if (!a.waiting) return slot.opacity(fade(a, Date.now())).child(this.mark(a, t));
+    // Waiting is a state: its mark is the hourglass, and in the tree a click ends the wait.
+    const tip = `Waiting${a.waiting === NO_NOTE ? "" : `: ${a.waiting}`}`;
+
+    return slot.id(`${inLoops ? "loops-wait" : "wait"}-${a.address}`).text_color(t.muted)
+      .tooltip(inLoops ? tip : `${tip}. Click to end the wait.`)
+      .when(!inLoops, (el) => el.rounded(4).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.wait(a.address, ""); }))
+      .child(svg("mods/my-space-folders/hourglass.svg").size(13));
   },
 
   // The characters a name has room for, after `used` px of everything else.
@@ -140,18 +150,15 @@ export const agentRowViews = {
 
   // What ends an agent's row: its helpers' fold, time at work or waiting for you
   // (under the pointer, the button that makes it wait), its state. A waiting
-  // agent shows the hourglass in place of its state: a click ends the wait.
+  // agent keeps its age: its hourglass is its state (stateSlot).
   agentEnd(a, t, inline = false, led = false) {
     const wait = div().id(`wait-${a.address}`).flex_none().p(2).rounded(4).cursor_pointer()
-      .text_color(a.waiting ? t.muted : t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(a.waiting ? `Waiting${a.waiting === NO_NOTE ? "" : `: ${a.waiting}`}. Click to end the wait.` : "Wait for something else")
+      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Wait for something else")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-
-        if (a.waiting) this.wait(a.address, "");
-
-        else openOverlay({ mod: "my-space-folders", kind: "dialog", width: 420, props: { wait: a.address } });
+        openOverlay({ mod: "my-space-folders", kind: "dialog", width: 420, props: { wait: a.address } });
       })
       .child(svg("mods/my-space-folders/hourglass.svg").size(13));
     const working = a.status === "working";
@@ -170,7 +177,7 @@ export const agentRowViews = {
       a.pinned ? div().id(`pin-${a.address}`).flex_none().text_color(t.dim).tooltip("Pinned: it stays in view with the filter on. Right-click to unpin.")
         .child(svg("mods/workspace-chrome/pin.svg").size(11)) : null,
       a.helpers.length ? this.helperFold(a, t) : null,
-      a.waiting || (this.hovered === a.address && a.status !== "working") ? wait : age,
+      !a.waiting && this.hovered === a.address && a.status !== "working" ? wait : age,
       a.waiting || led ? null : state,
     ].filter(Boolean);
   },

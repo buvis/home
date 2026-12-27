@@ -1313,6 +1313,22 @@ test("a waiting agent shows its note only on the hourglass and stays out of the 
   view.render();
   assert.equal(labels.length, 2);
 });
+test("a waiting agent keeps its age, and its hourglass is the state at the end of the row: a click ends the wait", () => {
+  const labels = [];
+  const { view } = sidebar([agent("t2", "s2", "tb2", "idle", Date.now() - 5 * 60_000)], {
+    terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],
+    hc: (args) => { labels.push(args); return Promise.resolve({ code: 0 }); },
+  });
+  // Under the pointer too: the button that makes an agent wait has no use here.
+  for (const hovered of [null, "t2"]) {
+    view.hovered = hovered;
+    const row = find(view.render(), "agent-t2");
+    assert.match(text(row), /5m/);
+    assert.equal(row.kids.at(-1), find(row, "wait-t2"));
+  }
+  find(view.render(), "wait-t2").on.on_click({}, { stop_propagation() {} });
+  assert.deepEqual(labels, [["label", "t2", "buvis.waiting="]]);
+});
 test("a waiting agent with its own row also keeps the note on the hourglass", () => {
   const { root } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "idle", 3)], {
     terminals: [{ address: "t2", state: "live", labels: { "buvis.waiting": "PR 252" } }],

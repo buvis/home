@@ -249,9 +249,9 @@ led to agents that were still at work.
   age. The head says "N new" for the loops that stopped, in red when one is
   blocked; folded, also the ring while a loop works and the count. A loop that
   you put to wait (the hourglass) is not new, as in "Needs you": it goes after
-  all others, the idle too, with the hourglass in place of its age and no
-  state. The hourglass has the box of the tree's (`agentEnd`) and says what the
-  loop waits for; the row in the tree ends the wait. In a narrow sidebar the
+  all others, the idle too, with the hourglass as its state after its age
+  (`stateSlot`, as in the tree). The hourglass says what the loop waits for;
+  the row in the tree ends the wait. In a narrow sidebar the
   label gives way before the name. The name's least width (48) leaves room for
   the age and the state at 160 px, the narrowest open sidebar: a test does the
   sum. Keep the 8 px at each side: head, names and states line up with the
@@ -363,7 +363,8 @@ led to agents that were still at work.
 - A kept helper that finished and is not looked at makes its parent "need
   you", as a blocked helper does. The walk then goes to the pane of that
   helper.
-- The hourglass on a row marks an agent that waits for something else. The
+- The hourglass on a row marks an agent that waits for something else. It is
+  the state, in the state column, and the age stays (the person, 2026-12-27). The
   mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
   count as "needs you". The mark goes when the agent works again.
 - Finished sessions close by themselves (decided by the person 2026-12-27).

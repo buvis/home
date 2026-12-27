@@ -9,7 +9,7 @@ import * as fs from "fs/promises";
 import { exec, home, focused, window, notify, terminals, agents, panes, run, checking, watchFolder } from "herdr";
 import { nameInk, size } from "./look.js";
 import { indent } from "./model.js";
-import { NO_NOTE, agentLabel, duration, endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, sameLoop, shellSpeaks, silentLoops } from "./agents.js";
+import { agentLabel, duration, endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, sameLoop, shellSpeaks, silentLoops } from "./agents.js";
 
 // What the sidebar remembers of loops, over a restart too: `seen`, the loops
 // that ran at the last read of the registry, and `ended`, the marks of those
@@ -288,7 +288,7 @@ export const loopViews = {
   // loops that stopped and wait for a look, in red when one of them is
   // blocked; folded, also the ring while a loop works, and how many there are.
   // A loop that you put to wait is not new, as in "Needs you": its line has the
-  // hourglass in place of its age, and no state. No filter of the list hides a
+  // hourglass as its state, after its age. No filter of the list hides a
   // line. Past eight lines the block counts the rest: a click on the count
   // shows them all, and "Show fewer" puts them away again.
   loopBlock(t) {
@@ -321,12 +321,9 @@ export const loopViews = {
       // The name's least width leaves room for the age and the state in the narrowest open sidebar (model.js narrow).
       .child(div().id(`loops-name-${x.key}`).flex_1().min_w(48).truncate().text_color(nameInk(x.a ?? { status: x.status, at: x.since }, t)).child(x.name))
       .child(div().flex_shrink(1).min_w(0).max_w(96).truncate().text_size(11).text_color(t.dim).child(x.more))
-      // The hourglass in the box that the tree's has (agent-rows.js agentEnd), with what the loop waits for. Its row in the tree ends the wait.
-      .child(x.a?.waiting ? div().id(`loops-wait-${x.key}`).flex_none().p(2).text_color(t.muted)
-          .tooltip(`Waiting${x.a.waiting === NO_NOTE ? "" : `: ${x.a.waiting}`}`).child(svg("mods/my-space-folders/hourglass.svg").size(13))
-        : div().flex_none().text_size(11).text_color(t.dim).child(x.since ? duration(Date.now() - x.since) : ""))
-      // The state at the end of the line, as the tree's rows have it: it fades with age.
-      .child(this.stateSlot(x.a ?? { status: x.status, at: x.since }, t));
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(x.since ? duration(Date.now() - x.since) : ""))
+      // The state at the end of the line, as the tree's rows have it: it fades with age. A loop that waits has the hourglass; its row in the tree ends the wait.
+      .child(this.stateSlot(x.a ?? { status: x.status, at: x.since }, t, true));
 
     return v_flex().id("loops-all").flex_none()
       .child(head)
