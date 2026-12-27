@@ -1,6 +1,7 @@
 # Plan for herdr-app
 
-Scope: the queued PRDs of this home, one at a time, starting with 00009.
+Scope: the queued PRDs of this home, one at a time, starting with 00009. Also the waypoint cutover
+of intake 00022 with phone answers for every kind of agent (added by the user 2026-12-27).
 
 - [x] Run PRD 00017 split-sidebar-main
       Attended, no autopilot loop here. The PRD is in prds/backlog.
@@ -61,3 +62,23 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Why: `prds/done` was never committed. PRD 00013 named `main.js` for lines now in `tree.js`.
       Do: approve the warrant request that runs `docs/dev/tmp/commit-followups.sh`.
       Check: `git ls-files` lists `prds/done`. The script ticks this step and commits the plan.
+- [ ] Run the waypoint server on this Mac (waiting for a gems release with PRD 00290)
+  Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00290-`
+  Why: gems PRDs 00286 to 00290 are the decisions, the server and the web inbox. 00286 is in work
+  in the worktree `feature-waypoint` (2026-12-27). The check reads local tags: fetch gems first.
+  Do: `intake/new/00022-waypoint-cutover/idea.md`, phase 1, items 1 and 2.
+  Order: independent of the PRD steps above. It can start before them when its wait is over.
+- [ ] Open waypoint on the iPhone (waiting for the user)
+  Wait check: ask: Open the waypoint page on your iPhone from the home screen and log in. The inbox must show, also with Wi-Fi off.
+  Do: intake 00022, phase 1, items 3 and 4. The session of the step above gives the commands.
+- [ ] Build phone answers for every kind of agent (waiting for the step Open waypoint on the iPhone)
+  Wait check: `grep -q "^- \[x\] Open waypoint on the iPhone" docs/dev/project-management/plans/next.md`
+  Why: the push links to the address that the step above makes.
+  Do: intake 00022, "Answers from the phone, for every kind of agent": the rule in
+  `~/.claude/AGENTS.md`, the push with a link, the wake line, and today's push as the net.
+- [ ] Answer one question of each kind of agent from the iPhone (waiting for the user)
+  Wait check: ask: Away from the Mac, tap the ntfy push of a test question from Claude, Codex, Copilot, Kiro and Pi, and reply on the page. Each agent must go on with your reply.
+- [ ] Move the Herdr plan and decision tools to waypoint (waiting for a gems release with PRD 00296)
+  Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00296-`
+  Why: the plan format, the decision store and the wait check exist twice until then.
+  Do: intake 00022, phase 2. Move one caller at a time, each with its tests.
