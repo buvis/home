@@ -641,7 +641,14 @@ export default class Notes extends View {
     const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
       : check ? unfit && `This check does not run: it ${unfit}.` : 'No "Wait check:" line: no command checks this wait.';
     // A second press of an answer that was drawn once does nothing: the first one took the question away.
-    const answer = (result) => (cx) => { if (this.checked.get(id)?.asks) this.finish(at, r, id, result, cx); };
+    const answer = (result) => (cx) => {
+      if (!this.checked.get(id)?.asks) return;
+      const question = this.runner.asked(at.plan, r.wait);
+      if (!question) return this.finish(at, r, id, result, cx);
+      // The plan runner asked for this check: it takes the answer, and it ends the wait (runner.js, answer).
+      this.checked.set(id, { ...result, ...(result.over && { text: "you said that it succeeded: the plan runner ends the wait" }), at: Date.now() });
+      this.act("Answering the plan runner", cx, () => this.runner.answer(question, result.over ? "Succeeded" : "Not yet").catch((e) => { this.checked.delete(id); throw e; }));
+    };
     return v_flex().ml(16).mt(3).gap(2).text_size(11)
       .child(h_flex().gap(6).items_center()
         .child(svg(CLOCK).size(12).flex_none().text_color(c))

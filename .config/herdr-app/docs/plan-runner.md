@@ -10,7 +10,7 @@ tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 | Part | Where | What it does |
 |---|---|---|
 | Runner | `bin/plan-run.mjs`, `lib/plan-runner/` | reads the plan, starts sessions, checks evidence, ticks |
-| Judge | `lib/plan-runner/judge.mjs` | one short model call for each decision that code cannot make |
+| Dredd, the judge | `lib/plan-runner/judge.mjs` | one short model call for each decision that code cannot make |
 | Panel | `mods/tab-notes/runner.js` | run, pause, resume, accept, stop, the last decisions |
 
 The runner has a terminal of its own, tab `plan-runner`, so it works on when
@@ -49,29 +49,59 @@ open steps with the same text, because the runner knows a step by its text.
 
 ## How a step runs
 
-1. **Pick.** The step with `>>>`, else the first open one. If it is stuck, the
-   judge says which later steps do not depend on it, and those can go first.
-2. **Unblock.** The runner runs the `Wait check:` of a step that waits. If the
-   wait is over, the runner ends it. Else the judge looks for a way: wait, ask
-   the person, or start a session that does the missing part, also in another
-   registered repository, in a worktree of its own. The judge cannot end a wait
-   that its check still sees.
+1. **Pick.** The step with `>>>`, else the first open one. If it is stuck,
+   Dredd says which later steps do not depend on it, and those can go first.
+2. **Unblock.** See "A step that waits". While the wait holds, Dredd looks for
+   a way: wait, ask the person, or start a session that does the missing part, also
+   in another registered repository, in a worktree of its own. Dredd cannot end
+   a wait that its check still sees, and it cannot end a manual check.
 3. **Choose the agent.** The `agent:` line wins. For a PRD, the phase decides
-   (`prd` in the settings). Else the judge picks a profile (light, standard,
+   (`prd` in the settings). Else Dredd picks a profile (light, standard,
    deep) and an agent from the settings. It cannot name another model.
-4. **Supervise.** The runner answers a question of the session through the
-   judge, or gives it to the person. It never answers a permission prompt.
+4. **Supervise.** The runner answers a question of the session through
+   Dredd, or gives it to the person. It never answers a permission prompt.
 5. **Check.** `check:` decides when the step has one. A PRD is finished when its
-   file is in `prds/done`. Else the judge reads the screen and the commits; a
+   file is in `prds/done`. Else Dredd reads the screen and the commits; a
    model of the other family than the worker goes first. The runner ticks. The
    tick of a session is no evidence: another step that a session ticks pauses
    the run.
 6. **Again.** A session that did not finish gets up to 3 replies, then a new
-   session tries, with a stronger profile when the judge asks for it. After 2
+   session tries, with a stronger profile when Dredd asks for it. After 2
    tries the person decides.
 
 A PRD takes several sessions: autopilot hands off at each phase, and the runner
 starts the next session. It never starts an autopilot loop.
+
+## A step that waits
+
+Nobody has to start a check while a run works (asked by the person 2026-12-27).
+
+- **A command** (`Wait check: <command>`) runs again every 5 minutes, also while the
+  step rests on the word of Dredd or while a question about it is open. When it
+  passes, the runner ends the wait and closes that question: the person did what it
+  asked for, so it needs no answer. Dredd reads the closed question before the step
+  starts, also when the step names its agent.
+- A question about an action that cannot be undone, or that changes the direction,
+  stays open when the wait ends: the step needs that answer also then.
+- While the first step is stuck, the checks of the later steps run too. When one
+  passes, Dredd looks again at which steps can go first.
+- **A manual check** (`Wait check: ask: <instructions>`) asks the person at once: the
+  run says "Needs you", and Decisions shows the instructions. Dredd is not asked.
+  `Succeeded` or `1` ends the wait. `Not yet` or `2` asks again after an hour. Other
+  words go to Dredd. An answer counts only for the wait that the question was about
+  (who it waits for, and its check), and an answer to another question never ends a
+  manual check. When Dredd reads the words as "wait", the person is asked again.
+- `Wait check: false` goes to Dredd first, because a session can perhaps do the
+  missing part. When Dredd would wait, or would start the step over the wait, the
+  person gets the same question as for a manual check.
+- The two answers in the Plan panel go to that question (`asked` and `answer` in
+  `runner.js`), and the runner ends the wait. A question that was answered or dismissed
+  before takes no second answer: the panel says so. When the wait goes away in the plan in
+  another way, the question closes, and the step is held until **Accept**: an agent
+  can take a wait away too.
+- While a session works, no wait check runs: only one step runs at a time, so
+  nothing could start.
+- The check of a step that is held does not run.
 
 ## A usage limit
 
@@ -97,19 +127,19 @@ Then the runner does this:
 3. It starts the step again on the open route of the same level. The level of the
    stopped session is the lowest profile of the settings that has its model with
    at least its effort. A model that the settings do not name counts as `deep`.
-   The next session never gets a lower level, also when the judge picks again.
+   The next session never gets a lower level, also when Dredd picks again.
    - A limit of one model: the model that the settings give the same agent at
      that level, when that is another model. Else the other agent.
    - A limit of the account: the other agent, with its `[model, effort]` of that
      level. This also moves a step with an `agent:` line.
 4. Only Claude can do a PRD step and a step that names a slash command
    (`/autopilot:...`). Such a step waits for the reset of Claude. The wait itself
-   uses no judge call and no try. As for each step that is stuck, the judge says
+   uses no call to Dredd and no try. As for each step that is stuck, Dredd says
    once which later steps can go first.
 5. When each agent of the level is at a limit, the step waits for the first reset.
 
-A judge of a locked agent is not asked. When each judge is locked, the run calls
-no judge and waits for the first reset: that counts no judge call. `status`
+A model of Dredd whose agent is locked is not asked. When each of them is locked, the
+run waits for the first reset and does not call Dredd: that counts no call. `status`
 shows each locked route with its reset, and the log has the actions `limit` and
 `moved`. **Resume** takes all locks away: that is the way to try a locked agent
 before its reset. A new runner keeps the locks that are not over
@@ -126,7 +156,7 @@ done, or the lock-out comes back.
 - An irreversible action, and a change of direction (gate 1 of `AGENTS.md`).
   The question comes to **Decisions** in the sidebar, and **Answer** in the
   Plan panel opens it. The answer goes to the
-  session, or to the judge when no session runs.
+  session, or to Dredd when no session runs.
 - A step that is new, or whose text, run, check or agent line changed after the
   start. It is held until **Accept**. An agent can add steps, so this is the
   gate that keeps an agent from giving itself work. The start of a run accepts
@@ -157,12 +187,12 @@ from the sandbox of a project it has no way to Herdr.
 
 `plan-runner.json`. A wrong value stops the start, with the reason.
 
-- `judge`: the models of the judge, in order. When one fails, the next one answers.
+- `judge`: the models of Dredd, in order. When one fails, the next one answers.
 - `profiles`: for each level, the `[model, effort]` of each agent. The pairs of one
   level must be equal in strength: at a usage limit a step moves between them.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
-- `limits`: for one run, sessions, hours and judge calls; for one step, tries, replies
+- `limits`: for one run, sessions, hours and calls to Dredd (`judge_calls`); for one step, tries, replies
   and PRD sessions; hours of one session before the person is told. At a limit the
   run pauses. A resume starts the counts again.
 - `refuse_repos`: repositories where no session starts. `worktrees`: where a new
@@ -176,19 +206,21 @@ read yet), `log.jsonl` (every decision with all its words).
 
 Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
 00294 there). So `version` stays 1 while fields are only added: a reader ignores a
-field that it does not know. Added 2026-12-27: `locked`, and the log actions
-`limit` and `moved`.
+field that it does not know. Added 2026-12-27: `locked`, `probe` in a step (its last
+wait check), `told` and `unanswered` in a step, `wait` and `manual` in a question, and
+the log actions `limit`, `moved` and `question closed`.
 
 ## Limits that are known
 
-- The plan must be on this computer. The phone shows the plan, not the runner.
+- The plan must be on this computer. The phone shows the plan, not the runner: a wait
+  that ends on the phone during a run needs **Accept** in the panel.
 - A folder that Claude does not know asks for trust first. That is a permission: the
   person answers it once in the tab.
 - Work in another repository stays on its branch. Nobody merges it.
 - A usage limit: the rules run in the tests, and the reader of the Claude record
   was run on the 13 records of this machine that end at a limit (2026-12-27). No
   run met a real limit yet. No Codex limit was seen here: its notice comes from
-  the text in its program. A notice that is not found goes to the judge as before.
+  the text in its program. A notice that is not found goes to Dredd as before.
   A Codex report that quotes the notice in its last 15 lines counts as a limit:
   the session ends, and the step starts again on Claude.
 - A step that names a path such as `/login` or `/health` counts as a step with a

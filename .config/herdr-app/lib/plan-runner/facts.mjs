@@ -44,7 +44,8 @@ const common = (text, step, rec) => [
 
 function waitFacts({ wait }, seen) {
   if (!wait) return "The step does not wait.";
-  const result = wait.hand ? "The check is `false`: no command can see the end of this wait." : seen ? `Result of the check now: ${seen.text}` : "The check cannot run.";
+  const result = wait.ask ? "Only the person can make this check. A question to the person about this wait gives these instructions and asks if it succeeded."
+    : wait.hand ? "The check is `false`: no command can see the end of this wait." : seen ? `Result of the check now: ${seen.text}` : "The check cannot run.";
   return `The step waits for: ${wait.who}\nCheck: ${wait.check ?? "none"}\n${result}`;
 }
 

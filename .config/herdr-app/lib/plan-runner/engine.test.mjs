@@ -26,7 +26,8 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
       if (!next) throw new Error("the test has no more answers");
       return next;
     },
-    ask: async (title, question) => { w.asked.push({ title, question, state: "pending", reply: null }); return String(w.asked.length - 1); }, answer: async (id) => w.asked[id],
+    ask: async (title, question) => { w.asked.push({ title, question, state: "pending", reply: null }); return String(w.asked.length - 1); }, answer: async (id) => ({ revision: 1, ...w.asked[id] }),
+    withdraw: async (id, revision) => { assert.deepEqual([w.asked[id].state, revision], ["pending", 1]); w.asked[id].state = "dismissed"; },
     launch: async (spec) => { w.launched.push(spec); w.session = { alive: true, state: "idle", kind: null, msg: "" }; w.on.launch?.(w); return `t${w.launched.length}`; },
     look: async (t) => ({ address: t, ...w.session }), screen: async () => w.screen, record: (cwd, session) => { w.read = [cwd, session]; return w.limit; },
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
@@ -178,6 +179,239 @@ test("the judge cannot end a wait that its check still sees, and it is not asked
   assert.equal(w.launched.length, 0);
   assert.equal(w.judged.length, 1);
   assert.match(w.text, /waiting for CI/);
+});
+
+// The person, 2026-12-27: "when a step is waiting, you need human operator to trigger recheck".
+test("a wait ends soon after its check passes, also when the judge said to look again in 12 hours", async () => {
+  const w = world("1. [ ] A (waiting for CI)\n   Wait check: `ci`\n", { answers: [{ ...RUN, action: "wait", minutes: 720, why: "CI is slow" }, RUN, DONE] });
+  await w.go((w, s) => s.log.at(-1)?.action === "wait");
+  const from = w.clock;
+  w.checks.ci = true;
+  assert.equal((await w.go()).status, "finished");
+  assert.ok(w.clock - from < 10 * 60000, `${(w.clock - from) / 60000} minutes`);
+});
+
+test("a check runs at most once in 5 minutes, also while an open question makes the runner look every 10 seconds, and resume runs it at once", async () => {
+  const w = world("1. [ ] A (waiting for the merge)\n   Wait check: `merged`\n", { answers: [{ ...RUN, action: "person", question: "Merge it" }] }), from = w.clock;
+  let runs = 0;
+  const probe = w.r.host.probe;
+  w.r.host.probe = (command) => { runs++; return probe(command); };
+  await w.go((w) => w.clock - from >= 9 * 60000);
+  assert.equal(runs, 2);
+  w.orders.push("resume");
+  await w.go(undefined, 1);
+  assert.equal(runs, 3);
+});
+
+test("when the person does what a question asked for, its check sees that, and the question closes without an answer", async () => {
+  const w = world("1. [ ] A (waiting for the merge)\n   Wait check: `merged`\n", { answers: [{ ...RUN, action: "person", question: "Merge it" }, RUN, DONE] });
+  await w.go((w) => w.asked.length === 1);
+  await w.go(undefined, 5);
+  assert.equal(w.asked[0].state, "pending");
+  w.checks.merged = true;
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.asked[0].state, "dismissed");
+  assert.equal(w.asked.length, 1);
+});
+
+test("an answer that comes just before its wait is over still reaches the judge", async () => {
+  const w = world("1. [ ] A (waiting for the merge)\n   Wait check: `merged`\n", { answers: [{ ...RUN, action: "person", question: "Merge it" }, { ...RUN, action: "wait", why: "the person said no" }] });
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "merged, but do not start this step" });
+  w.checks.merged = true;
+  w.r.rec(stepsOf(w.text)[0]).probe = null;
+  await w.go((w) => w.judged.length === 2);
+  assert.match(w.judged[1].prompt, /merged, but do not start this step/);
+  assert.equal(w.launched.length, 0);
+});
+
+test("while the first step is stuck, the wait of a later step ends when its check passes, and the judge looks again at what can go first", async () => {
+  const w = world(">>> 1. [ ] Log in (waiting for the user)\n   Wait check: `false`\n2. [ ] B (waiting for CI)\n   Wait check: `ci`\n", { answers: [{ ...RUN, action: "person", question: "Log in" }, NONE, { steps: [1], why: "B is free now" }, RUN, DONE] });
+  await w.go(undefined, 20);
+  assert.deepEqual([w.judged.length, w.launched.length], [2, 0], "the judge is not asked again while nothing changed");
+  w.checks.ci = true;
+  await w.go((w) => stepsOf(w.text)[1].done);
+  assert.equal(w.launched.length, 1);
+  assert.equal(stepsOf(w.text)[0].wait.who, "the user", "the first step still waits");
+});
+
+test("a wait that was written while the check of the old one ran stays", async () => {
+  const w = world("1. [ ] A (waiting for CI)\n   Wait check: `ci`\n");
+  w.r.host.probe = async () => { w.text = "1. [ ] A (waiting for the merge)\n   Wait check: `merged`\n"; return { over: true, text: "" }; };
+  await w.go(undefined, 1);
+  assert.match(w.text, /waiting for the merge/);
+});
+
+test("the check of a step that nobody accepted does not run", async () => {
+  const w = world(">>> 1. [ ] Log in (waiting for the user)\n   Wait check: `false`\n", { answers: [{ ...RUN, action: "person", question: "Log in" }] }), ran = [];
+  w.r.host.probe = async (command) => { ran.push(command); return { over: true, text: "" }; };
+  await w.go((w) => w.asked.length === 1);
+  w.text += "2. [ ] B (waiting for CI)\n   Wait check: `ci`\n";
+  const s = await w.go(undefined, 100);
+  assert.deepEqual([s.held, ran], [["B"], []]);
+});
+
+const MANUAL = "1. [ ] Release (waiting for the look of the page)\n   Wait check: ask: Open the page. The new button must show.\n";
+test("a manual check asks the person at once with its instructions, and no judge can wait or skip it", async () => {
+  const w = world(MANUAL), s = await w.go((w, s) => s.status === "person");
+  assert.deepEqual([w.judged.length, w.asked.length, w.report], [0, 1, "blocked"]);
+  assert.match(w.asked[0].question, /Open the page\. The new button must show\.[^]*1\. Succeeded[^]*2\. Not yet/);
+  assert.match(s.line, /Click Answer in the Plan panel, or Decisions in the sidebar: Make this check yourself: Open the page/);
+  await w.go(undefined, 50);
+  assert.deepEqual([w.asked.length, w.launched.length], [1, 0], "one question for one check");
+});
+
+test("Succeeded ends a manual check and the step starts, with no judge for the answer", async () => {
+  for (const reply of ["Succeeded", "1", " succeeded. "]) {
+    const w = world(MANUAL, { answers: [RUN, DONE] });
+    await w.go((w) => w.asked.length === 1);
+    Object.assign(w.asked[0], { state: "answered", reply });
+    assert.equal((await w.go()).status, "finished", reply);
+    assert.equal(w.text, "1. [x] Release\n");
+    assert.match(w.judged[0].prompt, /The step does not wait/, "the first call of the judge is for the start of the step");
+  }
+});
+
+test("Not yet asks again after an hour, and until then nothing says Needs you", async () => {
+  const w = world(MANUAL);
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "Not yet" });
+  const from = w.clock, s = await w.go(undefined, 3);
+  assert.deepEqual([s.status, w.report], ["waiting", "working"]);
+  await w.go((w) => w.asked.length === 2);
+  assert.ok(w.clock - from >= 60 * 60000);
+  assert.equal(w.judged.length, 0);
+  assert.match(w.text, /waiting for the look of the page/);
+});
+
+test("other words about a manual check go to the judge, and when it says wait the person is asked again later", async () => {
+  const w = world(MANUAL, { answers: [{ ...RUN, action: "wait", minutes: 30, why: "the page is down" }] });
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "the page is down, look later" });
+  await w.go((w) => w.asked.length === 2);
+  assert.match(w.judged[0].prompt, /the page is down, look later/);
+  assert.deepEqual([w.judged.length, w.launched.length], [1, 0]);
+});
+
+test("a wait with the check false goes to the person when the judge would wait for it or start the step over it", async () => {
+  for (const answer of [{ ...RUN, action: "wait", why: "somebody does it" }, RUN]) {
+    const w = world("1. [ ] A (waiting for the new key)\n   Wait check: `false`\n", { answers: [answer] });
+    const s = await w.go((w, s) => s.status === "person");
+    assert.match(w.asked[0]?.question ?? "", /The step waits for: the new key/);
+    assert.deepEqual([w.launched.length, s.status], [0, "person"]);
+  }
+});
+
+test("a manual check that ends in the plan closes its question, and the step waits for Accept, because an agent can take a wait away too", async () => {
+  const w = world(MANUAL, { answers: [RUN, DONE] });
+  await w.go((w) => w.asked.length === 1);
+  w.text = "1. [ ] Release\n";
+  const s = await w.go((w, s) => s.held.length === 1);
+  assert.equal(w.launched.length, 0);
+  assert.deepEqual(s.held, ["Release"]);
+  w.orders.push("accept");
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.asked[0].state, "dismissed");
+});
+
+test("an answer about something else is no answer to a manual check", async () => {
+  const w = world("1. [ ] A (waiting for the new key)\n   Wait check: `false`\n", { answers: [{ ...RUN, action: "person", question: "Which account?" }, RUN] });
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "the team account" });
+  await w.go((w) => w.asked.length === 2);
+  assert.equal(w.launched.length, 0);
+  assert.match(w.asked[1]?.question ?? "", /Make this check yourself/);
+});
+
+test("Succeeded ends only the manual check that it was said about", async () => {
+  for (const [before, after] of [["(waiting for the key)\n   Wait check: `false`", "(waiting for the legal review)\n   Wait check: `false`"], ["(waiting for the look)\n   Wait check: ask: Look at A", "(waiting for the look)\n   Wait check: ask: Look at B"]]) {
+    const w = world(`1. [ ] A ${before}\n`, { answers: [RUN, RUN] });
+    await w.go((w) => w.asked.length === 1);
+    w.text = `1. [ ] A ${after}\n`;
+    await w.go((w, s) => s.held.length === 1);
+    Object.assign(w.asked[0], { state: "answered", reply: "Succeeded" });
+    w.orders.push("accept");
+    await w.go((w) => w.asked.length === 2);
+    assert.deepEqual([w.launched.length, w.asked.length, stepsOf(w.text)[0].wait !== null], [0, 2, true], after);
+  }
+});
+
+const DECLARED = "1. [ ] A (waiting for CI)\n   Wait check: `ci`\n   run: session\n   agent: claude opus high\n";
+test("a question about an action that cannot be undone stays open when the wait ends first, and the step does not start without the answer", async () => {
+  const w = world(DECLARED, { answers: [{ ...RUN, irreversible: true, question: "This publishes. Go?" }, { ...RUN, action: "wait", minutes: 60, why: "the person said no" }] });
+  await w.go((w) => w.asked.length === 1);
+  w.checks.ci = true;
+  await w.go((w) => !stepsOf(w.text)[0].wait);
+  await w.go(undefined, 20);
+  assert.deepEqual([w.asked[0].state, w.launched.length], ["pending", 0]);
+  Object.assign(w.asked[0], { state: "answered", reply: "no" });
+  await w.go((w) => w.judged.length === 2);
+  assert.equal(w.launched.length, 0);
+});
+
+test("when a question closes because its wait is over, the judge reads that question before a step that names its agent starts", async () => {
+  const w = world(DECLARED, { answers: [{ ...RUN, action: "person", question: "Merge it, and say which account" }, { ...RUN, action: "wait", minutes: 60, why: "the account is not known" }] });
+  await w.go((w) => w.asked.length === 1);
+  w.checks.ci = true;
+  await w.go((w) => w.judged.length === 2 || w.launched.length);
+  assert.deepEqual([w.asked[0].state, w.launched.length], ["dismissed", 0]);
+  assert.match(w.judged[1].prompt, /say which account/);
+});
+
+test("when the part in another repo is done, each look at a manual check asks the person, and the judge is not called again and again", async () => {
+  const w = world("1. [ ] A (waiting for the merge)\n   Wait check: ask: Is the branch merged?\n", { answers: [{ ...RUN, repo: "gems" }, DONE, { ...RUN, repo: "gems" }] });
+  for (const [i, reply] of ["do the part in gems first", "it is not merged yet, I look tomorrow"].entries()) {
+    await w.go((w) => w.asked.length === i + 1);
+    Object.assign(w.asked[i], { state: "answered", reply });
+  }
+  await w.go((w) => w.asked.length === 3);
+  assert.deepEqual([w.asked.length, w.judged.length, w.launched.length], [3, 3, 1]);
+});
+
+test("a step does not start when its wait is rewritten while the judge looks", async () => {
+  const w = world(MANUAL, { answers: [RUN] }), { judge } = w.r.host;
+  w.r.host.judge = async (...args) => { w.text = w.text.replace("Open the page", "Open the other page"); return judge(...args); };
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "it looks fine" });
+  const s = await w.go(undefined, 20);
+  assert.deepEqual([w.launched.length, s.held], [0, ["Release"]]);
+  assert.match(w.text, /waiting for the look[^]*Open the other page/);
+});
+
+test("a manual wait that was added during the run and goes away again holds the step", async () => {
+  const w = world("1. [ ] Release\n   run: session\n   agent: claude opus high\n", { busy: ["another agent"] }), before = w.text;
+  await w.go(undefined, 1);
+  w.text = MANUAL + before.slice(before.indexOf("\n") + 1);
+  w.busy = [];
+  await w.go((w) => w.asked.length === 1);
+  assert.deepEqual([w.asked.length, w.r.state.held], [1, []], "an added wait does not hold the step");
+  w.text = before;
+  const s = await w.go(undefined, 20);
+  assert.deepEqual([w.launched.length, s.held], [0, ["Release"]]);
+});
+
+test("the answer to a later question does not end a manual check that the person did not pass", async () => {
+  const w = world(MANUAL, { answers: [{ ...RUN, action: "person", question: "Should a session fix it first?" }, RUN] });
+  for (const [i, reply] of ["the button is missing", "yes"].entries()) {
+    await w.go((w) => w.asked.length === i + 1);
+    Object.assign(w.asked[i], { state: "answered", reply });
+  }
+  await w.go((w) => w.asked.length === 3);
+  assert.deepEqual([w.asked.length, w.launched.length], [3, 0]);
+  assert.match(w.asked[2].question, /Make this check yourself/);
+});
+
+test("a step that the person accepts starts soon, also after a Not yet to the check that it had", async () => {
+  const w = world(MANUAL, { answers: [RUN, DONE] });
+  await w.go((w) => w.asked.length === 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "Not yet" });
+  await w.go(undefined, 3);
+  w.text = "1. [ ] Release\n";
+  await w.go((w, s) => s.held.length === 1);
+  w.orders.push("accept");
+  const from = w.clock;
+  assert.equal((await w.go()).status, "finished");
+  assert.ok(w.clock - from < 10 * 60000, `${(w.clock - from) / 60000} minutes`);
 });
 
 test("a step that waits for work in another repo starts a session in a worktree there, and stays open for its own part", async () => {
@@ -374,7 +608,7 @@ test("a session of an earlier runner that cannot be ended does not hold up the n
 test("a program that fails does not end the run, and the person is called when it goes on failing", async () => {
   const w = world("1. [ ] A\n");
   const s = await w.go((w, s) => s.status === "person", 20);
-  assert.match(s.line, /Trying again: no judge answered/);
+  assert.match(s.line, /Trying again: Dredd did not answer/);
   w.answers = [RUN, DONE];
   assert.equal((await w.go()).status, "finished");
 });
@@ -461,7 +695,7 @@ test("while each agent is at a limit no judge is called: the run waits for the f
   w.on.launch = (w) => { first(WEEKLY)(w); w.screen = w.launched.length === 2 ? "■ You’ve hit your usage limit. Try again at Sep 10th, 2001 11:00 PM.\n\n› " : "screen"; };
   await w.go((w, s) => Object.keys(s.locked).length === 2 && !s.active);
   const s = await w.go((w, s) => s.status === "waiting", 5);
-  assert.match(s.line, /^Each judge is at a usage limit, so the run waits until /);
+  assert.match(s.line, /^Each model of Dredd is at a usage limit, so the run waits until /);
   assert.deepEqual([w.judged.length, s.judge_calls], [2, 2], "a judge that cannot answer is not called and not counted");
   assert.equal((await w.go()).status, "finished");
   assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex", "claude"]);

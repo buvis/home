@@ -102,7 +102,7 @@ function status() {
   const state = store.read();
   if (options.includes("--json")) return console.log(JSON.stringify({ live: live(state), state }));
   if (!state) return console.log("no run yet");
-  const lines = [`${live(state) ? state.status : `not running (last: ${state.status})`}: ${state.line}`, `sessions: ${state.sessions}, judge calls: ${state.judge_calls}, last look: ${ago(state.beat)}`,
+  const lines = [`${live(state) ? state.status : `not running (last: ${state.status})`}: ${state.line}`, `sessions: ${state.sessions}, calls to Dredd: ${state.judge_calls}, last look: ${ago(state.beat)}`,
     state.paused && `paused: ${state.paused}`, state.active && `session: ${state.active.terminal}, step ${state.active.label}, ${state.active.agent} ${state.active.model} ${state.active.effort}`,
     // A usage limit: no session starts on that agent, or on that model of it, before its reset.
     ...Object.entries(state.locked ?? {}).filter(([, lock]) => lock.until > Date.now()).map(([way, lock]) => `locked: ${way} until ${clock(lock.until, Date.now())} (${lock.why})`),

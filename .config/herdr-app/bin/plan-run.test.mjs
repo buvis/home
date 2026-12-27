@@ -43,7 +43,7 @@ test("an unknown command prints the usage, and a checkout without a plan is refu
 test("status says what the runner does, what it holds and what it decided", () => {
   assert.equal(checkout().run("status").stdout, "no run yet\n");
   const r = checkout({ saved: {} }).run("status").stdout;
-  assert.match(r, /^running: Step 1 works\nsessions: 1, judge calls: 2/);
+  assert.match(r, /^running: Step 1 works\nsessions: 1, calls to Dredd: 2/);
   assert.match(r, /held: A new step\n- step 1 started: small/);
   assert.equal(JSON.parse(checkout({ saved: {} }).run("status", "--json").stdout).live, true);
   // A usage limit: the route that is locked, with its reset. A lock that is over is not shown.

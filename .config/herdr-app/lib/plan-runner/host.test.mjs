@@ -132,6 +132,20 @@ test("an error of hc shows its message, not its JSON", async (t) => {
   await assert.rejects(hosted().host.reply("t1", "go on", false), { message: "hc send: hc-relay: t1 is a kept terminal" });
 });
 
+test("a question that needs no answer any more is closed in the inbox, and an answer that came first is not lost", async (t) => {
+  const was = process.env.XDG_STATE_HOME, { host } = hosted();
+  t.after(() => { if (was === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = was; });
+  process.env.XDG_STATE_HOME = temp("plan-inbox-");
+  const one = await host.ask("Step 1", "Look at the page"), two = await host.ask("Step 2", "Look at the other page"), { state, revision } = await host.answer(one);
+  assert.equal(state, "pending");
+  await host.withdraw(one, revision);
+  assert.equal((await host.answer(one)).state, "dismissed");
+  const inbox = new URL("../../bin/decision-inbox.mjs", import.meta.url).pathname;
+  assert.equal(spawnSync(process.execPath, [inbox, "reply", two, "1", "Succeeded"]).status, 0);
+  await assert.rejects(host.withdraw(two, 1), /The request changed/);
+  assert.equal((await host.answer(two)).reply, "Succeeded");
+});
+
 test("no check runs without a sandbox", async () => {
   const { plan } = hosted(), mark = join(temp("plan-mark-"), "ran");
   const host = openHost({ plan, config: CONFIG, route: { why: "no launcher" }, space: null, store: null });

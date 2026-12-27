@@ -105,7 +105,7 @@ async function review(r, a, step, rec, seen, text, fault = null) {
     Object.assign(a, { quiet: 0, sleep_why: why, sleep_until: r.host.now() + clamp(answer.minutes ?? 10, 1, 120) * MIN });
     return r.note(step, "wait", why, judge);
   }
-  if (outcome === "done" && fault) return put(r, a, step, `The judge finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge);
+  if (outcome === "done" && fault) return put(r, a, step, `Dredd finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge);
   // The evidence of a PRD is its folder, so the word of the judge does not finish it.
   if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
   if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);

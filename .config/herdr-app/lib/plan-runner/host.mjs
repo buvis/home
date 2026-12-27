@@ -185,6 +185,9 @@ export function openHost({ plan, config, route, space, store }) {
       return (await inbox("ask", plain(title).replace(/\s+/g, " ").slice(0, 120), plain(question).slice(0, 8000))).id;
     },
     answer: (id) => inbox("read", id),
+    // Closes a question that needs no answer any more. An answer that came after `revision` was read is
+    // not lost: the inbox refuses then, and the next look reads it.
+    withdraw: (id, revision) => inbox("dismiss", id, String(revision)),
     // The status of the runner itself, for the agents list and the alerts of Herdr.
     report(state, title) { if (process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${state}:app=plan-runner\x07\x1b]0;${title.replace(/[\x00-\x1f\x7f]/g, " ")}\x07`); },
     // The terminal of the runner: open, entry, status, close.

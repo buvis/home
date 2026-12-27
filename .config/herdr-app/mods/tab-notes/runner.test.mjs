@@ -135,6 +135,26 @@ test("a question of the runner has a button that opens it, also while its line s
   assert.ok(!(await bar(state({ steps: { b: steps.b } }))).look().includes("answer"));
 });
 
+test("the open question of a live run about a manual check is found by its step and its check, and takes one answer", async () => {
+  const question = { id: "q1", why: "w", wait: "the look\nask: Look", manual: true }, wait = { title: "Ship it ", who: "the look", check: "ask: Look" }, steps = { a: { title: "Ship it", question } };
+  const b = await bar(state({ status: "person", steps }));
+  assert.deepEqual(b.r.asked(PLAN, wait), question);
+  for (const other of [{ check: "ask: Look again" }, { who: "another look" }, { title: "Other" }]) assert.equal(b.r.asked(PLAN, { ...wait, ...other }), null, JSON.stringify(other));
+  assert.equal(b.r.asked({ ...PLAN, root: "/other" }, wait), null);
+  answer.stdout = JSON.stringify({ state: "pending", revision: 3 });
+  await b.r.answer(question, "Succeeded");
+  assert.deepEqual(ran.map(([, args]) => args.slice(1).join(" ")), ["/app/bin/decision-inbox.mjs read q1", "/app/bin/decision-inbox.mjs reply q1 3 Succeeded"]);
+  ran = [];
+  answer.stdout = JSON.stringify({ state: "answered", revision: 3 });
+  await assert.rejects(b.r.answer(question, "Succeeded"), /was answered before/, "the person learns that the click did not count");
+  assert.equal(ran.length, 1, "an answered question gets no second answer");
+  answer = { code: 1, stdout: "", stderr: "Request not found.\n" };
+  await assert.rejects(b.r.answer(question, "Succeeded"), /Request not found\./);
+  files = {};
+  const dead = await bar(state({ status: "person", steps, beat: Date.now() - 120000 }));
+  assert.equal(dead.r.asked(PLAN, wait), null, "no runner would read the answer");
+});
+
 test("a prompt on the screen of the session has a button that says so and goes there", async () => {
   const b = await bar(state({ status: "person", in_session: true, active: ACTIVE, line: "Step 2 asks for a permission" }));
   assert.ok(b.look().includes("session"));
@@ -175,7 +195,7 @@ test("Decisions shows each decision with its reason, newest first", async () => 
   await b.click("log");
   b.look();
   const lines = said.filter((s) => /^\d\d:\d\d /.test(s));
-  assert.match(lines[0], /step 2 started: small work \(claude opus\)$/);
+  assert.match(lines[0], /step 2 started: small work \(Dredd, claude opus\)$/);
   assert.match(lines[1], /step 1 done: Its check passed$/);
 });
 

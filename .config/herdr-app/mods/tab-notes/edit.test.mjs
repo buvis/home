@@ -560,6 +560,26 @@ test("a check that a person makes goes the way of a command: its icon starts it,
   assert.deepEqual([runs(), readdirSync(root).sort()], [0, [".git", "code.txt", "docs"]], "no shell reads the instructions");
 });
 
+test("the answer to a manual check that the plan runner asked for goes to the runner, and the panel leaves the plan to it", async () => {
+  const before = "1. Go (waiting for the user)\n   Wait check: ask: Look\n2. Next\n", { view, cx, settle, plan } = await showing(before);
+  const said = () => draw(view, cx).words.filter((w) => /Checked at \d\d:\d\d\.$/.test(w)).map((w) => w.replace(/ Checked at .*$/, "")), sent = [];
+  let fault = null;
+  view.runner.asked = (p, wait) => (p === plan && [wait.title, wait.who, wait.check].join("|") === "Go|the user|ask: Look" ? { id: "q1" } : null);
+  view.runner.answer = async ({ id }, reply) => { sent.push([id, reply]); if (fault) throw fault; };
+  pass(view, cx, "notes-row-0");
+  await settle();
+  assert.deepEqual([sent, read(plan.file), said(), alerts], [[["q1", "Succeeded"]], before, ["You said that it succeeded: the plan runner ends the wait."], []]);
+  click(view, cx, "notes-row-0-check");
+  click(view, cx, "notes-row-0-no");
+  await settle();
+  assert.deepEqual([sent[1], said()], [["q1", "Not yet"], ["Still waiting (you said: not yet)."]]);
+  // An answer that did not reach the runner is no answer.
+  fault = new Error("Request not found.");
+  pass(view, cx, "notes-row-0");
+  await settle();
+  assert.deepEqual([said(), reported("Request not found."), read(plan.file)], [[], true, before]);
+});
+
 test("a manual check with no instructions has the same icon and answers, and says that the plan has none", async () => {
   const { view, cx, settle, plan } = await showing("1. Go (waiting for the user)\n   Wait check: false\n2. Next\n");
   assert.deepEqual([shownIds(view, cx), drawn.words.includes("No instructions in the plan. Look yourself: is the wait over?")], [["notes-row-0-check"], true]);

@@ -91,7 +91,7 @@ export function byTitle(text, title) {
 // What must not change under the runner without the person: the title, the declarations, and the
 // check of a wait. Details can change: sessions write their progress there.
 const mark = (s) => JSON.stringify([s.title, s.decl.kind, s.decl.prd, s.decl.check, s.decl.agent]);
-const waitMark = (s) => (s.wait ? `${s.wait.who}\n${s.wait.check}` : null);
+export const waitMark = (s) => (s.wait ? `${s.wait.who}\n${s.wait.check}` : null);
 export const snapshot = (text) => stepsOf(text).map((s) => ({ title: s.title, mark: mark(s), done: s.done, wait: waitMark(s) }));
 
 // The open steps that are new or changed since `before`, by title. A wait that a session adds only

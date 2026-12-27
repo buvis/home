@@ -1,5 +1,7 @@
-// The judge: one short model call for one decision. It has no tools and no memory. It sees the facts
-// that the runner collected and gives JSON; the runner checks the answer and does the work.
+// Dredd, the judge: one short model call for one decision. It has no tools and no memory. It sees the
+// facts that the runner collected and gives JSON; the runner checks the answer and does the work.
+// The person reads "Dredd" everywhere (2026-12-27). The keys `judge` and `judge_calls` stay: other
+// tools read them. The prompts say "judge", so that no model plays the part.
 const text = { type: "string" }, maybe = { type: ["string", "null"] }, flag = { type: "boolean" };
 const shape = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
@@ -88,5 +90,5 @@ export async function ask(kind, facts, { chain, call, avoid = null }) {
       errors.push(`${model.agent}: the answer does not fit the schema`);
     } catch (e) { errors.push(`${model.agent}: ${String(e?.message ?? e).slice(0, 300)}`); }
   }
-  throw new Error(`no judge answered (${errors.join("; ")})`);
+  throw new Error(`Dredd did not answer (${errors.join("; ")})`);
 }

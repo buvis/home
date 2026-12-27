@@ -1,10 +1,10 @@
 // The runner: it takes the open steps of a plan one after the other, starts a session for each, and
 // ticks a step when evidence shows that it is finished. It never works on two steps at a time.
-// Code decides what code can decide, the judge (judge.mjs) decides the rest, and the person decides
+// Code decides what code can decide, Dredd (judge.mjs) decides the rest, and the person decides
 // what is irreversible or changes the direction. This file picks and starts; watch.mjs supervises.
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf } from "./plan.mjs";
+import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf, waitMark } from "./plan.mjs";
 import { ask } from "./judge.mjs";
 import { decideFacts, freeFacts, task } from "./facts.mjs";
 import { bound, clock, lockedUntil, routeFor } from "./limits.mjs";
@@ -12,7 +12,9 @@ import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 
 export const MIN = 60000, POLL = 5000;
-const RECHECK = 5 * MIN, LOGGED = 40, LEVELS = ["light", "standard", "deep"];
+const RECHECK = 5 * MIN, ASK_AGAIN = 60 * MIN, LOGGED = 40, LEVELS = ["light", "standard", "deep"];
+// The answers to a manual check that need no judge: the words of the Plan panel, and the numbers of the question.
+const SAID = new Map([["succeeded", true], ["1", true], ["not yet", false], ["2", false]]);
 const REPORT = { running: "working", waiting: "working", person: "blocked", paused: "blocked", finished: "done", stopped: "done" };
 export const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 export const short = (text, max = 160) => { const line = String(text).replace(/\s+/g, " ").trim(); return line.length > max ? `${line.slice(0, max - 3)}...` : line; };
@@ -21,8 +23,8 @@ export const answerTo = (question, reply) => (question.text ? `${reply} (the ans
 const same = (a, b) => Boolean(a && b) && a.replace(/\.md$/, "") === b.replace(/\.md$/, "");
 // A limit of the run is reached: the run pauses, and the person decides if it goes on.
 class Halt extends Error {}
-// Each judge is at a usage limit until `until`: the run waits, and calls no judge that cannot answer.
-class Locked extends Error { constructor(until) { super("each judge is at a usage limit"); this.until = until; } }
+// Each model of Dredd is at a usage limit until `until`: the run waits, and calls none that cannot answer.
+class Locked extends Error { constructor(until) { super("each model of Dredd is at a usage limit"); this.until = until; } }
 
 export class Runner {
   constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0 }); }
@@ -32,7 +34,7 @@ export class Runner {
   begin(me) {
     const old = this.store.read(), text = this.host.readPlan(), now = this.host.now();
     if (text === null) throw new Error(`no plan at ${this.plan.file}`);
-    const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false }]));
+    const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false, probe: null }]));
     this.state = { version: 1, root: this.plan.root, branch: this.plan.branch, plan: this.plan.file, terminal: null, pid: null, ...me, status: "running", line: "Reading the plan", paused: null,
       started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [],
       // The agents and models that a usage limit locked, each until its reset (watch.mjs, limited).
@@ -60,7 +62,7 @@ export class Runner {
   rest(status, line, ms, session) { this.show(status, line, session); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
   finish(status, line) { this.over = true; this.note(null, status, line); this.show(status, line); }
   halt(why) { if (this.state.paused === why) return; this.state.paused = why; this.note(null, "paused", why); }
-  rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null }); }
+  rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null, probe: null, told: null, unanswered: false }); }
 
   async loop() {
     this.note(null, "run", "Started.");
@@ -76,7 +78,7 @@ export class Runner {
     } catch (e) {
       if (e instanceof Halt) { this.halt(e.message); return this.rest("paused", e.message, POLL); }
       if (e instanceof Locked) {
-        const now = this.host.now(), line = `Each judge is at a usage limit, so the run waits until ${clock(e.until, now)}.`;
+        const now = this.host.now(), line = `Each model of Dredd is at a usage limit, so the run waits until ${clock(e.until, now)}.`;
         // One line in the log for one wait.
         if (this.waits !== e.until) this.note(null, "wait", line);
         this.waits = e.until;
@@ -97,11 +99,13 @@ export class Runner {
       if (text !== null) { this.hold(text); s.base = snapshot(text); }
       this.note(null, "accepted", shown.join("; ") || "Nothing was held.");
       s.held = s.held.filter((t) => !shown.includes(t));
+      // The time to look again was for the step as it was before.
+      for (const rec of Object.values(s.steps).filter((x) => shown.includes(x.title))) rec.retry_at = 0;
     }
     if (order === "resume") {
       // Also the locks of a usage limit: a resume is the way to try a locked agent before its reset.
       Object.assign(s, { paused: null, sessions: 0, judge_calls: 0, started_at: this.host.now(), free: null, locked: {} });
-      for (const rec of Object.values(s.steps)) Object.assign(rec, { dismissed: false, retry_at: 0 });
+      for (const rec of Object.values(s.steps)) Object.assign(rec, { dismissed: false, retry_at: 0, probe: null });
       if (s.active) Object.assign(s.active, { sleep_until: 0, on_hold: false });
       this.note(null, "resumed", "You resumed the run.");
     }
@@ -116,9 +120,9 @@ export class Runner {
     // call and no count, and the run waits for the first reset (turn).
     const now = this.host.now(), until = (j) => lockedUntil(this.state.locked, j), open = this.config.judge.filter((j) => until(j) <= now);
     if (!open.length) throw new Locked(Math.min(...this.config.judge.map(until)));
-    if (this.state.judge_calls >= this.config.limits.judge_calls) throw new Halt(`The run used its ${this.config.limits.judge_calls} judge calls. Resume gives it as many again.`);
+    if (this.state.judge_calls >= this.config.limits.judge_calls) throw new Halt(`The run used its ${this.config.limits.judge_calls} calls to Dredd. Resume gives it as many again.`);
     this.state.judge_calls++;
-    this.show("running", `Step ${step.label}: the judge looks at it`);
+    this.show("running", `Step ${step.label}: Dredd looks at it`);
     return ask(kind, facts, { chain: open, call: this.host.judge, avoid });
   }
 
@@ -139,6 +143,8 @@ export class Runner {
     const s = this.state, all = stepsOf(text), open = all.filter((x) => !x.done).map((x) => x.title), fresh = changedSteps(s.base, text).filter((t) => !s.held.includes(t));
     s.held = [...s.held.filter((t) => open.includes(t)), ...fresh];
     for (const title of fresh) this.note(all.find((x) => x.title === title), "held", "The step is new or changed. It runs when you accept it.");
+    // A wait that somebody added holds no step, but from now on it cannot go away unseen.
+    s.base = s.base.map((b) => ({ ...b, wait: b.wait ?? waitMark(all.find((x) => x.title === b.title) ?? {}) }));
   }
 
   // ---- No session runs: find the step that can start now.
@@ -155,6 +161,8 @@ export class Runner {
     if (!blocked[0]) return;
     // The first step is stuck for longer: a step that does not depend on it can go first.
     if (blocked[0].person || blocked[0].until - this.host.now() > MIN) {
+      // A later step whose wait is over can be free now: the judge reads the plan without that wait.
+      if (await this.recheckAll(open.slice(1))) return;
       for (const step of await this.independent(text, open.slice(1), blocked[0])) {
         const why = await this.consider(step, text);
         if (!why) return;
@@ -168,7 +176,7 @@ export class Runner {
   async independent(text, later, first) {
     const s = this.state, rest = later.filter((x) => !s.held.includes(x.title));
     if (!rest.length) return [];
-    const key = hash(JSON.stringify([first.step.title, rest.map((x) => x.title)]));
+    const key = hash(JSON.stringify([first.step.title, rest.map((x) => [x.title, Boolean(x.wait)])]));
     if (s.free?.key !== key) {
       const answer = await this.judge("independent", freeFacts(text, first), first.step), all = stepsOf(text);
       const titles = [...new Set(answer.steps)].map((i) => all[i]?.title).filter((t) => rest.some((x) => x.title === t));
@@ -181,31 +189,92 @@ export class Runner {
 
   stuck(step, why, { until = this.host.now() + RECHECK, person = false } = {}) { return { step, why, until, person }; }
 
+  // Runs the command of a wait, at most once in RECHECK: { over, text }, or null when the step has no
+  // command that can run. It runs also while the step rests or its question is open, so nobody has to
+  // tell the runner that a wait is over.
+  async recheck(step, rec) {
+    const { wait } = step, now = this.host.now();
+    if (!wait?.check || wait.hand || wait.unfit) return null;
+    if (rec.probe?.check !== wait.check || now - rec.probe.at >= RECHECK) rec.probe = { check: wait.check, at: now, ...(await this.host.probe(wait.check)) };
+    return rec.probe;
+  }
+  // The steps behind the one that is stuck. true: a wait ended, so the plan is another one now.
+  async recheckAll(steps) {
+    let ended = false;
+    for (const step of steps.filter((x) => x.wait && !this.state.held.includes(x.title))) {
+      const rec = this.rec(step);
+      if (!(await this.recheck(step, rec))?.over) continue;
+      await this.endWait(step, rec, `${step.wait.who}: the check passed.`);
+      ended = true;
+    }
+    return ended;
+  }
+  // Takes the wait off a step, and gives the step as it is then (null: it is gone). A wait that somebody
+  // wrote while the check of the old one ran stays.
+  async endWait(step, rec, why, judge = null) {
+    // The time to look again was for the wait, and so were the words of the person about its check.
+    Object.assign(rec, { probe: null, retry_at: 0, told: null });
+    let ended = false;
+    const next = await this.change(step.title, (t, x) => { ended = waitMark(x) === waitMark(step); return ended ? P.endWait(t, x.line) : t; });
+    if (ended) this.note(step, "wait over", why, judge);
+    if (rec.question?.wait) await this.closeQuestion(step, rec);
+    return next;
+  }
+  // The wait that a question was about is over, so the person need not answer it. An answer that is
+  // there already stays: it is read before the step starts.
+  async closeQuestion(step, rec) {
+    const { state, revision } = await this.host.answer(rec.question.id);
+    if (state !== "pending") return;
+    await this.host.withdraw(rec.question.id, revision);
+    // `unanswered`: the judge had a reason to ask, so it looks again before the step starts.
+    if (!rec.question.manual) Object.assign(rec, { unanswered: true, answers: [...rec.answers, answerTo(rec.question, "No answer: the wait of the step ended first.")] });
+    rec.question = null;
+    this.note(step, "question closed", "The step does not wait for it any more, so it needs no answer.");
+  }
+
+  // Takes in an answer of the person. true: it ended the wait of the step, so the plan is another one now.
+  async hear(step, rec, question, reply) {
+    this.note(step, "you answered", reply);
+    // The two answers to a manual check are clear without a judge, while the step still has that wait.
+    const said = question.manual && question.wait === waitMark(step) ? SAID.get(reply.trim().toLowerCase().replace(/\.$/, "")) : undefined;
+    if (said === false) {
+      Object.assign(rec, { why: "You said that its manual check did not succeed yet. The runner asks again in an hour.", retry_at: this.host.now() + ASK_AGAIN });
+      return false;
+    }
+    rec.answers = [...rec.answers, answerTo(question, reply)];
+    if (said) { await this.endWait(step, rec, `${step.wait.who}: you made the check, and it succeeded.`); return true; }
+    // `asked`: the judge reads the answer before the step starts, because the answer can be a no.
+    Object.assign(rec, { asked: true, tries: 0, sessions: 0, retry_at: 0 });
+    // `told`: the manual check that these words are about. Only for that one can the judge go by them.
+    rec.told = question.manual ? question.wait : null;
+    return false;
+  }
+
   // Starts a step, or changes the plan for it (null: look again). Else says why it cannot start:
   // { step, why, until, person }.
   async consider(step, text) {
     const now = this.host.now(), rec = this.rec(step);
     if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then click Accept in the Plan panel.", { person: true, until: now + 15000 });
+    const seen = await this.recheck(step, rec);
+    if (seen?.over) { await this.endWait(step, rec, `${step.wait.who}: the check passed.`); return null; }
+    // Somebody ended the wait of an open question in the plan.
+    if (rec.question?.wait && rec.question.wait !== waitMark(step)) await this.closeQuestion(step, rec);
     if (rec.question) {
       const question = rec.question, { state, reply } = await this.host.answer(question.id);
       if (state === "pending") return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${question.why}`, { person: true, until: now + 10000 });
       rec.question = null;
-      // `asked`: the judge reads the answer before the step starts, because the answer can be a no.
-      if (state === "answered") { Object.assign(rec, { asked: true, tries: 0, sessions: 0, retry_at: 0, answers: [...rec.answers, answerTo(question, reply)] }); this.note(step, "you answered", reply); }
-      else rec.dismissed = true;
+      if (state !== "answered") rec.dismissed = true;
+      else if (await this.hear(step, rec, question, reply)) return null;
     }
     if (rec.dismissed) return this.stuck(step, "You dismissed its question. To look at it again, click Pause and then Resume in the Plan panel.", { person: true });
     if (rec.retry_at > now) return this.stuck(step, rec.why, { until: rec.retry_at });
-    let seen = null;
-    if (step.wait?.check && !step.wait.hand && !step.wait.unfit) {
-      seen = await this.host.probe(step.wait.check);
-      if (seen.over) { this.note(step, "wait over", `${step.wait.who}: the check passed.`); await this.change(step.title, (t, x) => P.endWait(t, x.line)); return null; }
-    }
+    if (step.wait?.ask && rec.told !== waitMark(step)) return this.askCheck(step, rec);
     if (!step.wait) {
       const others = await this.host.others(this.plan.root, [this.state.terminal]);
       if (others.length) return this.stuck(step, `Another agent works in this checkout: ${others.join(", ")}`, { until: now + 30000 });
-      if (step.decl.kind === "prd" && !rec.asked) return this.startPrd(step, rec, step.decl.prd, "The step names a PRD.");
-      if (step.decl.kind === "session" && step.decl.agent && !rec.asked) return this.start(step, rec, { kind: "session", ...step.decl.agent, why: "The step names its agent." });
+      const plain = !rec.asked && !rec.unanswered;
+      if (step.decl.kind === "prd" && plain) return this.startPrd(step, rec, step.decl.prd, "The step names a PRD.");
+      if (step.decl.kind === "session" && step.decl.agent && plain) return this.start(step, rec, { kind: "session", ...step.decl.agent, why: "The step names its agent." });
     }
     // A wait that its check still sees: the judge is asked again only when something else changed.
     const key = seen && hash(JSON.stringify([step.title, step.details, rec.answers, rec.helper, rec.tries]));
@@ -220,12 +289,17 @@ export class Runner {
   // Does what the judge decided, inside the limits that code knows.
   async follow(step, rec, answer, seen, key) {
     const { why, judge } = answer, foreign = answer.repo && answer.repo !== basename(this.plan.root) ? answer.repo : null;
+    // The words of the person did not end the wait (`told`): the next look asks the person again.
     const later = (reason, minutes) => {
-      Object.assign(rec, { why: reason, seen: key, retry_at: this.host.now() + clamp(minutes ?? 30, 5, 720) * MIN });
+      Object.assign(rec, { told: null, why: reason, seen: key, retry_at: this.host.now() + clamp(minutes ?? 30, 5, 720) * MIN });
       this.note(step, "wait", reason, judge);
       return this.stuck(step, reason, { until: rec.retry_at });
     };
-    if (answer.action === "person" || answer.irreversible || answer.direction_change) return this.askPerson(step, rec, answer.question ?? `The next action of this step needs your yes: ${why}`, why, judge);
+    if (answer.action === "person" || answer.irreversible || answer.direction_change) return this.askPerson(step, rec, answer.question ?? `The next action of this step needs your yes: ${why}`, why, judge, { stays: answer.irreversible || answer.direction_change });
+    // No command sees the end of this wait, so only the word of the person ends it: a judge that waits
+    // would wait for ever, and nobody would know.
+    const manual = Boolean(step.wait?.hand) && rec.told !== waitMark(step);
+    if (manual && (answer.action === "wait" || !foreign || rec.helper)) return this.askCheck(step, rec, judge);
     if (answer.action === "wait") return later(why, answer.minutes);
     if (foreign) {
       if (!this.host.repos().has(foreign)) return this.askPerson(step, rec, `This step needs work in ${foreign}, and the runner cannot start a session there (not registered in gita, or refused). ${why}`, why, judge);
@@ -234,9 +308,9 @@ export class Runner {
       // The judge cannot end a wait that its check still sees. An answer of the person can.
       if (seen && !rec.asked) return later(`${step.wait.who}: ${seen.text}`, 30);
       if (step.wait) {
-        this.note(step, "wait over", why, judge);
-        step = await this.change(step.title, (t, x) => P.endWait(t, x.line));
-        if (!step) return null;
+        step = await this.endWait(step, rec, why, judge);
+        // Somebody changed the step while the judge looked at it.
+        if (!step || step.wait || this.state.held.includes(step.title)) return null;
       }
       if (answer.kind === "prd") return this.startPrd(step, rec, answer.prd ?? step.decl.prd, why, judge);
     }
@@ -246,8 +320,18 @@ export class Runner {
     return this.start(step, rec, { kind: "session", agent: answer.agent, model, effort, ...step.decl.agent, repo: foreign, note: answer.note, why, judge });
   }
 
-  async askPerson(step, rec, question, why, judge = null) {
-    rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why), text: question };
+  // A check that only the person can make: the run says "Needs you", and Decisions shows what to look at.
+  askCheck(step, rec, judge = null) {
+    const { who, ask } = step.wait, what = ask ? P.unhidden(ask) : `Look yourself if this wait is over: ${P.unhidden(who)}`;
+    const part = rec.helper ? `\n\nA session finished its part in ${rec.helper.repo}, on branch ${rec.helper.branch}. Nobody merged it yet.` : "";
+    return this.askPerson(step, rec, `**Make this check yourself. Did it succeed?**\n\n${what}\n\nThe step waits for: ${P.unhidden(who)}${part}\n\n1. Succeeded: the wait ends, and the step can start.\n2. Not yet: the runner asks again in an hour.\n\nReply with one of the two, or say what you found.`, `Make this check yourself: ${what}`, judge, { manual: true });
+  }
+
+  // `wait` of a question: the wait of the step when it was asked. The question closes when that wait is
+  // over. `stays`: it does not close, because the step needs the answer also then.
+  // `manual`: it asks for the result of a manual check.
+  async askPerson(step, rec, question, why, judge = null, { manual = false, stays = false } = {}) {
+    rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why), text: question, wait: stays ? null : waitMark(step), manual };
     this.note(step, "asked you", question, judge);
     return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${short(why)}`, { person: true, until: this.host.now() + 10000 });
   }
@@ -306,7 +390,7 @@ export class Runner {
       s.active = null;
       return this.failed(step, rec, `The session did not start: ${e.message}`);
     }
-    rec.asked = false;
+    Object.assign(rec, { asked: false, unanswered: false, told: null });
     this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}, terminal ${s.active.terminal}. ${how.why}`, how.judge);
     this.save();
     return null;

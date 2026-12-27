@@ -50,6 +50,25 @@ export class PlanRunner {
   // The state to draw, for the plan that is shown only.
   shown(plan) { const s = this.root === plan?.root ? this.state : null; return { s, live: this.live && Boolean(s) }; }
 
+  // The open question of a live run about the manual check of a step, by the wait of the step (plan.js). Else null.
+  asked(plan, { title, who, check }) {
+    const { s, live } = this.shown(plan);
+    return (live && Object.values(s.steps ?? {}).find((r) => r.title === title.trim() && r.question?.manual && r.question.wait === `${who}\n${check}`)?.question) || null;
+  }
+
+  // Answers it, as Decisions does. The runner then ends the wait itself: a wait that is taken off in the
+  // plan looks like the edit of an agent, so that step would need an Accept.
+  async answer({ id }, reply) {
+    const inbox = async (...args) => {
+      const r = await exec("node", ["--disable-warning=ExperimentalWarning", `${appHome()}/bin/decision-inbox.mjs`, ...args], { timeout: 8000 });
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+      return JSON.parse(r.stdout);
+    };
+    const { state, revision } = await inbox("read", id);
+    if (state !== "pending") throw new Error(`The question was ${state} before, so this answer does not count. See Decisions.`);
+    await inbox("reply", id, String(revision), reply);
+  }
+
   // The icons for the header: run, or pause (resume) and stop, and the decisions. `ui`: the chip,
   // the ring and the buttons of the panel (`tool`: an icon). `open`: the plan has open steps. `free`:
   // no action of the panel runs. `act(label, cx, work)` runs work(cx) under the ring and reports its failure.
@@ -102,7 +121,7 @@ export class PlanRunner {
   history(s, t) {
     return v_flex().id("notes-runner-history").gap(3).max_h(220).overflow_y_scroll().children(s.log.slice(-SHOWN).reverse().map((e) => {
       const at = new Date(e.at), two = (n) => String(n).padStart(2, "0");
-      return div().text_color(t.dim).child(`${two(at.getHours())}:${two(at.getMinutes())} ${e.step ? `step ${e.step} ` : ""}${e.action}: ${e.why}${e.judge ? ` (${e.judge})` : ""}`);
+      return div().text_color(t.dim).child(`${two(at.getHours())}:${two(at.getMinutes())} ${e.step ? `step ${e.step} ` : ""}${e.action}: ${e.why}${e.judge ? ` (Dredd, ${e.judge})` : ""}`);
     }));
   }
 }
