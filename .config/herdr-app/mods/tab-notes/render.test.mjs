@@ -7,13 +7,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
-const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {}, said = [], tips = [];
+const used = new Set(), ids = new Set(), ran = [], drawn = [], scrolled = [], files = {}, said = [], tips = [], colors = [];
 const el = () => new Proxy(() => {}, {
   get: (_target, name) => (typeof name === "symbol" || name === "then" ? undefined : (...args) => {
     used.add(name);
     if (name === "id") ids.add(args[0]);
     if (name === "child" && typeof args[0] === "string") said.push(args[0]);
     if (name === "tooltip") tips.push(args[0]);
+    if (name === "text_color") colors.push([[...ids].at(-1), args[0]]);
     if (name === "when" && args[0]) args[1](el());
     if (name === "hover") args[0](el());
     return el();
@@ -120,7 +121,7 @@ test("a >>> behind a marker is drawn as written, and Fix puts it before the mark
 });
 
 // The person, 2026-12-25: a step that waits must show what it waits for and the command that checks it.
-test("a step that waits has a line with its wait, a button to check it and a button to end it, and its text is drawn without the wait", () => {
+test("a step that waits has a line with its wait, one button to check it or to end it, and its text is drawn without the wait", () => {
   const quiet = { spawn() {}, notify() {} };
   const text = "1. Go (waiting for the user)\n   Wait check: `test -f x`\n2. Sign (waiting for a decision)\n   Wait check: false\n3. Stuck (waiting for nobody)\n4. Plain\n";
   const show = (on, checked = []) => {
@@ -136,8 +137,8 @@ test("a step that waits has a line with its wait, a button to check it and a but
     return ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-cmd", "notes-row-2-check", "notes-row-2-end",
       "notes-row-4-wait", "notes-row-4-check", "notes-row-4-end", "notes-row-5-wait"].filter((id) => ids.has(id));
   };
-  assert.deepEqual(show(null), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-0-end", "notes-row-2-wait", "notes-row-2-end", "notes-row-4-wait", "notes-row-4-end"],
-    "a wait by hand and a wait with no check have nothing to run");
+  assert.deepEqual(show(null), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-0-check", "notes-row-2-wait", "notes-row-2-end", "notes-row-4-wait", "notes-row-4-end"],
+    "a wait has one button: its check, or End wait when it has no check to run");
   assert.deepEqual(drawn, ["Go", "Sign", "Stuck", "Plain"], "the words of the wait are in its own line");
   // A plan on another machine: the wait is shown, and nothing can be run or changed from here.
   assert.deepEqual(show("vps"), ["notes-waits", "notes-row-0-wait", "notes-row-0-cmd", "notes-row-2-wait", "notes-row-4-wait"]);
@@ -152,6 +153,25 @@ test("a step that waits has a line with its wait, a button to check it and a but
   assert.ok(used.has("font_family"));
   const types = readFileSync(new URL("../../gpui-kit.d.ts", import.meta.url), "utf8");
   assert.deepEqual([...used].filter((name) => !new RegExp(`\\b${name}[<(]`).test(types)), []);
+});
+
+// The person, 2026-12-27: the words of the wait can stay red, but a red button reads as a destructive action.
+test("the wait is drawn in red, and its check button is not", () => {
+  const { theme } = globalThis.__herdr, quiet = { spawn() {}, notify() {} };
+  globalThis.__herdr.theme = () => new Proxy({}, { get: (_target, name) => `<${String(name)}>` });
+  try {
+    const view = new Notes();
+    view.init();
+    view.render(quiet);
+    Object.assign(view, { at: { file: "/repo/plan.md", tab: "tab1", label: "master", plan: { root: "/repo", file: "/repo/plan.md", on: null, git: true } },
+      loaded: true, text: "1. Go (waiting for the user)\n   Wait check: `test -f x`\n", info: { prds: {}, behind: 0, stale: false, dirty: false } });
+    ids.clear();
+    colors.length = 0;
+    view.render(quiet);
+  } finally { globalThis.__herdr.theme = theme; }
+  const of = (id) => colors.find(([at]) => at === id)?.[1];
+  assert.equal(of("notes-row-0-wait"), "<blocked>");
+  assert.equal(of("notes-row-0-check"), "<accent>");
 });
 
 test("the header counts the steps that wait, also a sub-step, and its tooltip names each of them", () => {

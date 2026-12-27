@@ -450,8 +450,9 @@ not in a tab note, so that every tab, every agent and the phone see it.
   still waits. `false`: only a person ends it. `lint` reports a wait without a
   check, so a plan from before that day shows format problems until its
   session adds the checks. The panel draws a clock line below the step (who or
-  what, the command, `Check`, `End wait`) and the chip "N steps wait". `Check`
-  runs the command on a click only, through `~/bin/run-agent` from
+  what, the command, a check icon) and the chip "N steps wait". A check that
+  passes ends the wait; `End wait` shows only where no check can run (the
+  person, 2026-12-27). The icon runs the command on a click only, through `~/bin/run-agent` from
   `/var/empty` with `GIT_DIR=/dev/null` (`probe` in `plan.js`). Agents write
   plans and a mod runs outside the sandbox: never run a check without the
   launcher, and never on a timer. `probe` gives the check a clean environment

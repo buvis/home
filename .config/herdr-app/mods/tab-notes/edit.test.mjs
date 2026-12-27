@@ -523,11 +523,11 @@ test("Check runs the wait check through the sandbox launcher and shows what it s
   await settle();
   assert.deepEqual([existsSync(join(root, "ran.txt")), said().length, /^Still waiting \(exit 1\)\. Checked at/.test(said()[0])], [true, 1, true], `the command ran in the checkout: ${said()}`);
   assert.match(read(join(user, "started")), /^(?:\/private)?\/var\/empty\|\/dev\/null$/, "the launcher starts where no repo is");
+  assert.equal(read(plan.file), "1. Go (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`\n2. Next\n", "a check that fails changes nothing in the plan");
   writeFileSync(join(root, "built.txt"), "");
   click(view, cx, "notes-row-0-check");
   await settle();
-  assert.match(said()[0], /^The wait is over\. Checked at \d\d:\d\d\.$/);
-  assert.equal(read(plan.file), "1. Go (waiting for the build)\n   Wait check: `touch ran.txt && test -f built.txt`\n2. Next\n", "a check changes nothing in the plan");
+  assert.deepEqual([read(plan.file), said()], ["1. Go\n2. Next\n", []], "a check that passes ends the wait");
   assert.deepEqual(alerts, []);
 });
 
@@ -589,27 +589,41 @@ test("End wait keeps the open edit of a row that gets a twin, and of a note abov
   assert.deepEqual([read(note.plan.file), alerts], ["Phase two\n  1. Go\n  2. Next\n", []]);
 });
 
-// Review 2026-12-25, second pass: End wait while the check still ran. Its result came later and
-// was kept, for a wait that the step no longer had.
-test("a check that ends after End wait leaves no result behind", async () => {
-  const { view, cx, settle, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `true`\n2. Next\n");
+// The person, 2026-12-27: a check that passes ends the wait, with no second click.
+test("a check that passes ends the wait and commits the plan, and leaves no result behind", async () => {
+  const { view, cx, settle, git, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `true`\n2. Next\n");
   const runs = launcher();
   click(view, cx, "notes-row-0-check");
   assert.deepEqual([...view.checked.values()], [{ busy: true }], "the check runs still");
-  click(view, cx, "notes-row-0-end");
   await settle();
-  assert.deepEqual([runs(), read(plan.file), view.checked.size, alerts], [1, "1. Go\n2. Next\n", 0, []]);
+  assert.deepEqual([runs(), read(plan.file), git("status", "--porcelain").trim(), view.checked.size, alerts], [1, "1. Go\n2. Next\n", "", 0, []]);
 });
 
-test("End wait keeps the details of its step open, and forgets what the check of the wait said", async () => {
-  const { view, cx, settle, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `test -f built.txt`\n   Why: a decision.\n2. Next\n");
+test("a check that passes while the person edits its step leaves the edit open and the wait in place", async () => {
+  const before = "1. Go (waiting for the build)\n   Wait check: `true`\n2. Next\n";
+  const { view, cx, settle, plan } = await showing(before);
+  launcher();
+  click(view, cx, "notes-row-0-check");
+  click(view, cx, "notes-row-0-pen");
+  await settle();
+  assert.deepEqual([view.draft?.line, read(plan.file), alerts], [0, before, []]);
+  view.quit(cx);
+  assert.ok(draw(view, cx).words.some((w) => w.startsWith("The wait is over. Checked at")), "the result shows after the edit");
+  click(view, cx, "notes-row-0-check");
+  await settle();
+  assert.equal(read(plan.file), "1. Go\n2. Next\n", "the next check ends the wait");
+});
+
+test("a check that passes keeps the details of its step open, and what the check said before is gone", async () => {
+  const { view, cx, settle, root, plan } = await showing("1. Go (waiting for the build)\n   Wait check: `test -f built.txt`\n   Why: a decision.\n2. Next\n");
   const runs = launcher();
   click(view, cx, "notes-row-0-more");
   assert.ok(draw(view, cx).markdown.has("notes-row-0-d"));
   click(view, cx, "notes-row-0-check");
   await settle();
   assert.deepEqual([runs(), view.checked.size], [1, 1]);
-  click(view, cx, "notes-row-0-end");
+  writeFileSync(join(root, "built.txt"), "");
+  click(view, cx, "notes-row-0-check");
   await settle();
   assert.deepEqual([read(plan.file), view.checked.size, alerts], ["1. Go\n   Why: a decision.\n2. Next\n", 0, []]);
   assert.equal(draw(view, cx).markdown.get("notes-row-0-d"), "Why: a decision.", "the details stay open under the new text of the step");
@@ -656,7 +670,7 @@ test("a check runs once for each press of a drawn button, never for another plan
   // A plan on another machine has no button, and its check never runs here.
   Object.assign(view, { at: { ...at, plan: { ...plan, on: "vps" } }, loaded: true });
   assert.equal(draw(view, cx).clicks.has("notes-row-0-check"), false);
-  view.check(view.at, "id", "touch ran.txt", cx);
+  view.check(view.at, { line: 0, text: "Go" }, "id", "touch ran.txt", cx);
   await settle();
   assert.deepEqual([runs(), alerts], [1, []]);
 });

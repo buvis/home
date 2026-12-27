@@ -87,7 +87,7 @@ function argvOf(agent) {
 
 const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
 const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
-const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play"), CLOCK = shipped("clock");
+const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play"), REFRESH = own("refresh"), CLOCK = shipped("clock");
 const ring = (t) => svg(shipped("spinner")).size(12).flex_none().text_color(t.working).spin(900);
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
@@ -481,18 +481,19 @@ export default class Notes extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
   }
 
-  // The Check button of a step that waits: its command runs once, and the row shows what it says.
+  // The check icon of a step that waits: its command runs once. When it says that the wait is over,
+  // the wait ends; else the row shows what it said.
   // An agent wrote the command and the app runs outside the sandbox of the agents, so the command
   // runs through run-agent, the sandbox launcher. Without the launcher it does not run at all.
   // The panel runs a check on a click only, never on its own. `at`: the plan that the button was
-  // drawn for; its check runs in its own checkout, or not at all.
-  check(at, id, command, cx) {
+  // drawn for; its check runs in its own checkout, or not at all. `r`: the row of the step.
+  check(at, r, id, command, cx) {
     // Not loaded: the panel goes to another plan, and the rows of the plan before it are still drawn.
     if (!this.loaded || place(this.at) !== place(at)) return;
     const plan = at.plan;
     if (!plan || plan.on || this.checked.get(id)?.busy) return;
-    // This run of the check. End wait takes the entry away, also while the command runs: a result
-    // that comes after that is not kept.
+    // This run of the check. The end of the wait takes the entry away: a result that comes after
+    // that is not kept.
     const mine = { busy: true };
     this.checked.set(id, mine);
     cx.notify();
@@ -501,11 +502,13 @@ export default class Notes extends View {
       try { seen = await probe(plan, command, { through: `${home()}/bin/run-agent` }); } catch (e) { seen = verdict(e, true); }
       if (this.checked.get(id) !== mine) return;
       this.checked.set(id, { ...seen, at: Date.now() });
+      // Not under an open edit of this step: the edit would be lost. The row shows the result then.
+      if (seen.over && this.draft?.line !== r.line) this.unwait(at, r, id, cx);
       cx.notify();
     });
   }
 
-  // The End wait button of a step: the words of the wait leave its line, and the check leaves its
+  // The end of a wait, by its check or by End wait: the words of the wait leave the line of the step, and the check leaves its
   // details. That takes lines away above the rows below, so an open edit of another row goes up
   // with its row. `at` and `r`: what the button was drawn for.
   unwait(at, r, id, cx) {
@@ -615,9 +618,10 @@ export default class Notes extends View {
   // tells if the wait is over, and what that command said at the last click. `can`: the plan is
   // on this machine and the person can change it, so the wait can be checked and ended here.
   // A check that a person cannot read before the click (`unfit`) gets no button: it never runs.
+  // A check that passes ends the wait, so End wait shows only where no check can run.
   waiting(r, key, t, can) {
     const at = this.at, { who, check, hand, unfit } = r.wait, id = [place(at), r.text, check].join("\n"), seen = this.checked.get(id);
-    const busy = Boolean(seen?.busy), said = seen && !busy, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
+    const runs = Boolean(check) && !hand && !unfit, busy = Boolean(seen?.busy), said = seen && !busy, c = seen?.over ? t.done : t.blocked, mono = settings().font_family;
     const says = busy ? "Checking" : said ? `${seen.text[0].toUpperCase()}${seen.text.slice(1)}. Checked at ${stamp(seen.at)}.`
       : hand ? "Ends by hand: no command can check it." : unfit ? `This check does not run: it ${unfit}.`
       : check ? null : 'No "Wait check:" line: no command checks this wait.';
@@ -626,9 +630,9 @@ export default class Notes extends View {
         .child(svg(CLOCK).size(12).flex_none().text_color(c))
         .child(div().id(`${key}-wait`).flex_1().min_w(0).text_color(c).child(`Waiting for ${who}`))
         .when(busy, (e) => e.child(ring(t)))
-        .when(can && Boolean(check) && !hand && !unfit && !busy, (e) => e.child(button(`${key}-check`, "Check", t.blocked, "Run the wait check now, in the agent sandbox",
-          (cx) => this.check(at, id, check, cx))))
-        .when(can, (e) => e.child(button(`${key}-end`, "End wait", seen?.over ? t.done : t.muted, "The wait is over: take it off the step",
+        .when(can && runs && !busy, (e) => e.child(glyph(`${key}-check`, REFRESH, t.accent, "Check now, in the agent sandbox. If the wait is over, it ends",
+          (cx) => this.check(at, r, id, check, cx))))
+        .when(can && !runs, (e) => e.child(button(`${key}-end`, "End wait", t.muted, "The wait is over: take it off the step",
           (cx) => this.unwait(at, r, id, cx)))))
       .when(Boolean(check) && !hand, (e) => e.child(div().id(`${key}-cmd`).text_color(t.dim).when(typeof mono === "string" && Boolean(mono), (e) => e.font_family(mono)).child(visible(check))))
       .when(Boolean(says), (e) => e.child(div().text_color(said ? c : t.dim).child(says)));

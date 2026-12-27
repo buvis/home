@@ -292,7 +292,7 @@ removes the other misplaced pointers.
 
 The panel shows each step that waits with a clock, who or what it waits for,
 and its command. A click runs the command in the agent sandbox and shows the
-result. The panel never runs a check without a click, and never a check that
+result. A check that passes ends the wait. The panel never runs a check without a click, and never a check that
 a person cannot read (rule 2 of "A step that waits"). A step that waits
 without a `Wait check:` line is a format problem. So are a check below a
 step that does not wait, and a check that cannot run.
