@@ -664,7 +664,7 @@ test("the loops block has the parts of a folder of the tree: a head with a tile 
   // The head: a tile with the loop sign, the name in bold, the fold's chevron last.
   assert.deepEqual([norm(tile), norm(name)], ["↻", "Loops"]);
   assert.ok(name.calls.some(([call]) => call === "font_bold"));
-  assert.equal(head.kids.at(-1).path, "mods/workspace-chrome/chevron-down.svg");
+  assert.equal(head.kids.at(-1).kids[0].path, "mods/workspace-chrome/chevron-down.svg");
   // The row: a step in from the head, its state last.
   assert.ok(built(row, "pl") > built(head, "px"));
   assert.ok(walk(row.kids.at(-1)).some((n) => n.path === "mods/workspace-chrome/spinner.svg"));
@@ -685,7 +685,7 @@ test("the heading shows only the most urgent state and counts every loop in it, 
     sidebar.ag = { list, unlisted };
     const heading = part(expand(sidebar.loopBlock(INK)), "loops-fold"), badge = part(heading, "loops-status");
 
-    return [norm(heading), built(badge, "text_color"), hasSpinner(heading), heading.kids.at(-1).path.split("/").pop()];
+    return [norm(heading), built(badge, "text_color"), hasSpinner(heading), heading.kids.at(-1).kids[0].path.split("/").pop()];
   };
   assert.deepEqual(head([work, idle, waits]), ["↻ Loops 1", "yellow", true, "chevron-down.svg"]);
   assert.deepEqual(head([work, ended, waits]), ["↻ Loops 1", "blue", false, "chevron-down.svg"]);

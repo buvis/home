@@ -110,9 +110,9 @@ export const agentRowViews = {
           .on_click((_e, cx) => { localStorage.setItem("needs.folded", folded ? "0" : "1"); cx.notify(); })
           .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
             .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
-          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you"))
-          .child(this.countBadge("needs-status", count, list.length ? this.mark({ status: "blocked" }, t) : questionMark(t),
-            list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`)), folded)));
+          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you")),
+        this.countBadge("needs-status", count, list.length ? this.mark({ status: "blocked" }, t) : questionMark(t),
+          list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`), folded)));
 
     if (folded) return block;
     return block

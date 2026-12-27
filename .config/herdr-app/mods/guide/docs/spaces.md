@@ -117,7 +117,7 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 
 ## Focus and move through the list
 
-- Point at a heading or space to show the focus button near the right edge, just left of the fold arrow. On a space, click it to show only that space and its worktrees.
+- Point at a heading or space to show the focus button near the right edge, just left of the fold arrow. In a heading it takes the place of the badge. On a space, click it to show only that space and its worktrees.
 - Point at **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
 - **Needs you** and **Loops** show all their rows in focus. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
 - Click the **Focusing** bar or its **×** to show all again.

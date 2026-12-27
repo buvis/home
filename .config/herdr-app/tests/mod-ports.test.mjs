@@ -880,6 +880,10 @@ test("a folded helper badge counts only busy helpers when others are idle and yi
 });
 
 test("pinned headings align their tiles, labels, badges and actions before and during hover", () => {
+  // Where the age of an agent ends, from the right edge of its row: padding, state, gap.
+  // The person, 2026-12-27: "the badges are too far to left which is weird when you compare to agents in spaces".
+  const agentRow = find(sidebar([agent("t2", "s2", "tb2", "blocked", 1)]).root, "agent-t2");
+  const ages = style(agentRow).pr[0] + style(agentRow.kids.at(-1)).w[0] + style(agentRow).gap[0];
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
   const root = view.render();
@@ -892,19 +896,22 @@ test("pinned headings align their tiles, labels, badges and actions before and d
     assert.deepEqual(style(head).h, [31], id);
     head.on.on_hover(true, cx);
     const hovered = find(view.render(), id);
-    assert.match(style(hovered.kids[3]).tooltip[0], /^Focus /, id);
+    // On hover the focus button lies over the end of the badge, which keeps its room.
+    const [shown] = head.kids[2].kids, [hidden, focus] = hovered.kids[2].kids;
+    assert.match(style(focus).tooltip[0], /^Focus /, id);
+    assert.deepEqual([style(focus).size, style(focus).right, style(hidden).opacity, style(shown).opacity], [[16], [0], [0], undefined], id);
+    assert.equal(text(hidden), text(shown), id);
     for (const row of [head, hovered]) {
-      // The fold (or +) ends the heading. The focus button has its column just before it, empty until hover.
-      assert.equal(row.kids.length, 5, id);
-      const [tile, title, badge, focus, action] = row.kids;
-      assert.deepEqual(style(focus).size, [16], id);
+      // The fold (or +) ends the heading, and the badge has its column just before it.
+      assert.equal(row.kids.length, 4, id);
+      const [tile, title, { kids: [badge] }, action] = row.kids;
       assert.deepEqual([style(row).px, style(row).pr], [[8], undefined], id);
       assert.deepEqual(style(row).gap, [9], id);
       assert.deepEqual(style(tile).size, [20], id);
       assert.ok(style(title).font_bold, id);
       assert.deepEqual(style(badge).h, [20], id);
-      const { size, w, mx } = style(action);
-      assert.equal((size ?? w)[0] + 2 * (mx?.[0] ?? 0), 11, id);
+      const { w, mx } = style(action);
+      assert.equal(style(row).px[0] + w[0] + 2 * (mx?.[0] ?? 0) + style(row).gap[0], ages, id);
     }
     head.on.on_hover(false, cx);
   }
@@ -1660,19 +1667,20 @@ test("the fold ends a folder's heading, and focus shows just before it, in the f
     const row = find(view.render(), "folder-" + id);
     const focus = find(row, "folder-focus-" + id);
     assert.ok(focus);
-    assert.equal(row.kids.at(-2), focus);
+    assert.equal(row.kids.at(-2).kids.at(-1), focus);
+    assert.deepEqual(style(focus).right, [0]);
     // The same width holds the column while the button is away: nothing moves under the pointer.
     assert.equal(head.kids.length, row.kids.length);
-    assert.deepEqual(style(head.kids.at(-2)).size, style(focus).size);
+    assert.deepEqual([style(head.kids.at(-2)).min_w, style(row.kids.at(-2)).min_w], [style(focus).size, style(focus).size]);
     assert.deepEqual([style(head).pr, style(row).pr, style(row).px], [undefined, undefined, [8]]);
     head.on.on_hover(false, cx);
   }
   const fold = find(root, "folder-f1").kids.at(-1);
-  assert.match(asset(fold), /chevron-down/);
+  assert.match(asset(fold.kids[0]), /chevron-down/);
   // A space has no fold: it leaves that column empty, so its focus button is under the headings' one.
   find(root, "space-s1").on.on_hover(true, cx);
   const heading = find(root, "folder-f1"), space = find(view.render(), "space-s1");
-  assert.deepEqual(style(space).pr, [style(heading).px[0] + style(fold).size[0] + style(heading).gap[0]]);
+  assert.deepEqual(style(space).pr, [style(heading).px[0] + style(fold).w[0] + style(heading).gap[0]]);
 });
 
 test("space focus stays in its column while the merge button keeps its position", () => {

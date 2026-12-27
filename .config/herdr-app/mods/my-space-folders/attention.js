@@ -227,21 +227,33 @@ export const attention = {
     cx.notify();
   },
 
-  // Ends a section's heading: the focus button on hover, then the fold chevron at the edge.
+  // A heading ends in the columns of an agent's row. The badge ends where the ages end. On hover the focus
+  // button takes its place, as the wait button does with an age: the badge keeps its room, so nothing moves.
   // The press on the focus button must not fold the heading.
-  blockHeading(t, id, name, head, folded) {
+  focusSlot(t, id, badge, show, tip, press, lit = false) {
+    return h_flex().relative().min_w(16).h(20).flex_none().justify_end()
+      .when(Boolean(badge), el => el.child(show ? badge.opacity(0) : badge))
+      .when(show, el => el.child(div().id(id).absolute().right(0).top(2).size(16).flex().items_center().justify_center().rounded(4).cursor_pointer()
+        .text_color(lit ? t.accent : t.dim).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); press(cx); })
+        .child(svg("mods/my-space-folders/focus.svg").size(14))));
+  },
+
+  // The fold chevron, in the column of the agents' states: 13 + the 9 gap of a heading = 14 + the 8 gap of a row.
+  foldMark(folded, t) {
+    return div().w(13).flex_none().flex().justify_center()
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
+  },
+
+  // Ends a section's heading: its badge, then the fold chevron at the edge.
+  blockHeading(t, id, name, head, badge, folded) {
     return head.on_hover((over, cx) => {
       if (over) this.hoveredBlock = name;
       else if (this.hoveredBlock === name) this.hoveredBlock = null;
       cx.notify();
-    // The button's column stays empty until hover, so the badge does not move.
-    }).when(this.hoveredBlock !== name, el => el.child(div().size(16).flex_none()))
-      .when(this.hoveredBlock === name, el => el.child(div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4)
-      .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(`Focus ${name}`)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); this.focusSection(name, cx); })
-      .child(svg("mods/my-space-folders/focus.svg").size(14))))
-      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
+    }).child(this.focusSlot(t, id, badge, this.hoveredBlock === name, `Focus ${name}`, cx => this.focusSection(name, cx)))
+      .child(this.foldMark(folded, t));
   },
 
   // A click anywhere on the bar shows all.

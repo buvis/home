@@ -393,7 +393,9 @@ led to agents that were still at work.
   the tab, not the agent (`/exit` removes the record that Recall needs to
   bring it back).
 - A folder has the same focus button as a space, on hover, in one column just
-  left of the fold arrow, which ends each heading (asked 2026-12-14, 2026-12-27). It shows that folder, open, and nothing else; the
+  left of the fold arrow, which ends each heading (asked 2026-12-14, 2026-12-27).
+  In a heading it takes the place of the badge, which ends where the ages of the
+  agents end. It shows that folder, open, and nothing else; the
   focus bar (or the button again) shows all. State: `focusFolder`
   (`{machine, id}`), exclusive with `focusSpace`. Spaces that another
   machine's folder takes in do not show in a focused folder.

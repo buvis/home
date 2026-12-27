@@ -178,26 +178,18 @@ export const treeViews = {
 
     const showFocus = inFocus || this.hoveredFolder === f.id;
     const add = div().id(`folder-add-${f.id}`).flex_none().rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      // Keep the 11 px chevron column with a wider click target.
-      .when(inbox, el => el.w(21).mx(-5).h(24).flex().items_center().justify_center())
+      // Keep the 13 px chevron column with a wider click target.
+      .when(inbox, el => el.w(23).mx(-5).h(24).flex().items_center().justify_center())
       .when(!inbox, el => el.px(4))
       .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+");
 
     return head
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
-      .when(Boolean(badge), el => el.child(badge))
       .when(!inbox, el => el.child(add))
-      // The focus button's column stays empty until hover, so nothing moves under the pointer.
-      .when(!showFocus, el => el.child(div().size(16).flex_none()))
-      .when(showFocus, (el) => el.child(div().id(`folder-focus-${f.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-        .text_color(inFocus ? t.accent : t.dim)
-        .hover((s) => s.bg(t.raised).text_color(t.foreground))
-        .tooltip(inFocus ? "Show all folders" : `Focus ${f.name}`)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFolderFocus(machine, f.id); cx.notify(); })
-        .child(svg("mods/my-space-folders/focus.svg").size(14))))
-      .child(inbox ? add : svg(`mods/workspace-chrome/chevron-${f.folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
+      .child(this.focusSlot(t, `folder-focus-${f.id}`, badge, showFocus, inFocus ? "Show all folders" : `Focus ${f.name}`,
+        (cx) => { this.toggleFolderFocus(machine, f.id); cx.notify(); }, inFocus))
+      .child(inbox ? add : this.foldMark(f.folded, t));
   },
 
   // The automations' runs: each space the scheduler made, with its agent.
@@ -590,9 +582,9 @@ export const treeViews = {
       .relative()
       .id(`space-${w.id}`)
       .pl(indent(this.focusSpace ? null : folder, nested))
-      // Focus shows in the headings' focus column: 8 padding + 11 fold chevron + 9 gap.
+      // Focus shows in the headings' focus column: 8 padding + 13 fold chevron + 9 gap.
       // Merge stays still when it appears (9 gap + 16 button more).
-      .pr(showFocus ? 28 : showMerge ? 53 : 8)
+      .pr(showFocus ? 30 : showMerge ? 55 : 8)
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()

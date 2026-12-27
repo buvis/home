@@ -106,13 +106,18 @@ they change it. The rest is an agent's note: change it when it is wrong.
   "styling should correspond to automations"). A framed card is wrong, also for
   "Needs you" (2026-12-27: "I don't find this ... visually consistent").
 - The heading of each section, left to right: a 20 px tile with an icon, the bold name,
-  one badge, the focus button (on hover), one control (a chevron that folds, or `+`).
+  one badge, one control (a chevron that folds, or `+`). A folder also has a `+` before
+  its badge. The two right columns are those of an agent row: the badge ends where the
+  ages end, and the control stands in the column of the states (2026-12-27: "the badges
+  are too far to left which is weird when you compare to agents in spaces"). On hover the
+  focus button takes the place of the badge, as the button to wait does with an age.
   The fold ends the heading, at the right edge (2026-12-27: "it isn't common to have
   collapse toggle anywhere else then to the right corner"). Focus is not left of the
   name: there it would move the name or hide the tile. Each part
   has the same column in all sections. Code: `blockHeading` in
-  `mods/my-space-folders/attention.js`, `folderHead` in `tree.js`.
-- The badge counts the most urgent state only. Its tooltip has all counts.
+  `mods/my-space-folders/attention.js`, `folderHead` in `mods/my-space-folders/tree.js`.
+- The badge counts the most urgent state only. Its tooltip has all counts. "Needs you"
+  adds one for open Decisions.
 - Nothing moves under the pointer. A control that shows on hover has its room reserved
   at all times, and it shows in the same column in each row (2026-12-27: "the focus
   button appears at different places which makes it very weird").

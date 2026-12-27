@@ -308,11 +308,11 @@ export const loopViews = {
       .tooltip(`Loops: ${sum}. Click to ${folded ? "show" : "fold"} them.`)
       .on_click((_e, cx) => { localStorage.setItem(FOLDED, folded ? "0" : "1"); cx.notify(); })
       .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim).child(div().text_size(12).text_color("#ffffff").child("↻")))
-      .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Loops"))
-      .child(h_flex().id("loops-status").flex_none().items_center().gap(4).px(6).h(20).rounded(6).bg(t.hover)
+      .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Loops"));
+    const badge = h_flex().id("loops-status").flex_none().items_center().gap(4).px(6).h(20).rounded(6).bg(t.hover)
         .text_size(11.5).text_color(t[status] ?? t.muted)
         .child(status === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12) : this.mark({ status }, t))
-        .child(String(counts.get(status))));
+        .child(String(counts.get(status)));
     const line = (x) => h_flex().id(`loops-${x.key}`).h(28 + size().row).flex_none().mx(8).pl(inset).pr(8).gap(9).items_center().rounded(8)
       // The loop you are on: a lit line under its bright name, as its row in the tree.
       .when(Boolean(x.a?.focused), (el) => el.bg(t.selected))
@@ -328,7 +328,7 @@ export const loopViews = {
       .child(this.stateSlot(x.a ?? { status: x.status, at: x.since }, t, true));
 
     return v_flex().id("loops-all").flex_none()
-      .when(!full, el => el.child(this.blockHeading(t, "loops-focus", "Loops", head, folded)))
+      .when(!full, el => el.child(this.blockHeading(t, "loops-focus", "Loops", head, badge, folded)))
       .when(!folded, (el) => el.children((full || all ? lines : lines.slice(0, SHOWN)).map(line)))
       // In the box of a line, so its words start where the names do.
       .when(!full && !folded && rest > 0, (el) => el.child(div().id("loops-rest").flex_none().mx(8).pl(inset).pr(8).py(2).rounded(8).text_size(11).text_color(t.dim).cursor_pointer()
