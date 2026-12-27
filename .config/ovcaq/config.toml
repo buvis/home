@@ -1,0 +1,7 @@
+# User config of OVCAQ (buvis/ovcaq, docs/operations.md).
+
+# The agents that take over a session step of a worktree plan when a usage limit
+# stops its agent, at the same tier. OVCAQ PRD 00072 reads this key. Before that
+# PRD is built, nothing reads this table.
+[itinerary]
+failover_agents = ["claude", "codex"]
