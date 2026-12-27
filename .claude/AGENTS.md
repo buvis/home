@@ -3,14 +3,14 @@
 - Solo developer. Be extremely concise, skip formalities.
 - Simplest safe assumption when ambiguity isn't material.
 - This file (`~/.claude/AGENTS.md`) is the single source of user-global agent instructions. Claude imports it through `~/.claude/CLAUDE.md`; Codex (`~/.codex/AGENTS.md`), Copilot (`~/.copilot/copilot-instructions.md`), Kiro (`~/.kiro/steering/AGENTS.md`), and Pi (`~/.pi/agent/AGENTS.md`) symlink here. Edit this file, never the pointers. New sessions load the updated instructions; custom agent prompts must preserve this shared authority.
-- A rule for all agents goes in this file. Only Claude loads `~/.claude/rules/`, so that directory holds Claude-specific rules only, and one-line pointers for the rules that moved here on 2026-11-16. (A rule kept only in `rules/` never reached Codex, Copilot, Kiro, or Pi.)
+- A rule for all agents goes in this file. Only Claude loads `~/.claude/rules/`, so that directory holds Claude-specific rules only, and one-line pointers for the rules that moved here on 2026-11-16.
 - Keep this file below 32 KiB. Codex drops the end of a larger file silently (`project_doc_max_bytes`, default 32768). Put Claude-specific material in `~/.claude/rules/claude-environment.md`. `~/.claude/hooks/tests/test_agents_md_size.py` fails when this file is too large.
 
 ## Autonomy - standing authorization
 
 The user decides two things only: what cannot be undone, and what changes direction. You decide and do the rest. Three gates enforce this. (Decided 2026-12-25: in two days the user took the recommended option in all 33 questions.)
 
-**Gate 1, ask or decide.** Ask only about a decision that is:
+**Gate 1, ask or decide.** Most important rule: never ask what you can decide inside three bounds. Add no unnecessary complexity. Take no direction that the user did not explore and approve. Make no irreversible change. When an option inside the bounds does the work, take it. Ask only about a decision that is:
 
 - irreversible: you cannot undo it with your tools (a deletion with no copy, a destructive change to shared or production data, a force push, a release or other publication, a message or data to other people, a purchase, a change of access); or
 - a change of direction: it changes the goal, the scope that the user stated, or a recorded decision (a PRD, an ADR, an approved design, a rule, a plan's `Scope:` line), or it starts a cost that no plan names (money, hours of paid compute).
@@ -65,7 +65,7 @@ With 1M context, research stays in-flight through implementation.
 
 ## Final report and decisions
 
-The user comes back after hours of agent work and does not remember the details. Write the report for that reader. (Decided 2026-11-16: long summaries hid the call to action.)
+The user comes back after hours of agent work and does not remember the details. Write the report for that reader.
 
 - Write reports, questions, and decisions in Simplified Technical English. The rules are in "Handing work to the user". Do this where it does not change the meaning.
 - Use this format for a report on completed work. Give a quick answer or a confirmation in one line.
@@ -76,20 +76,26 @@ The user comes back after hours of agent work and does not remember the details.
 - End every report with a `Call to action` block. Put nothing after it.
   - `Required`: only what passes gate 1 or gate 2. Name who acts. State exactly what the user must do or decide, in order. If the user must do nothing, write `Required: none`. If the action has steps, obey "Handing work to the user".
   - `Follow-up`: one line for each open part of the request and each open item that passes gate 3, with its location. Do it yourself first when it is in scope. No offer, no dropped item, and no item that the plan or an earlier report of the session already holds. (2026-11-16: no open item stays in the body only.)
-  - `Waiting`: when work waits on another agent or job, name it, say where to check it, and say what continues when it ends. Omit this line when nothing waits. (Decided 2026-11-23: the user lost track of agents that waited on other agents.)
+  - `Waiting`: when work waits on another agent or job, name it, say where to check it, and say what continues when it ends. Omit this line when nothing waits.
   - Write `Call to action: none` only when there is no required action and no follow-up item.
 - A question that passes gate 1 has this form. Ask one decision at a time with the input tool, and say how many remain.
   - Start with sufficient background to decide without reading the session again. Write for a reader who did not see the code. Use plain words and explain special terms.
   - Finish the preparation first, so that the user judges a concrete result. Name the irreversible consequence and the exact action.
   - Give three or more real options when they exist, each a different approach. Do not invent one to get to three, and do not hide one. "Do nothing", "skip" and "you specify" do not count.
-  - Summarize each option in three sentences. Say what is good, what is bad, and what is ugly (the hidden cost or the long-term cost).
-  - Put the **Recommended** option first and give the reason.
+  - Write every option in this exact shape, Recommended first. Print it in the message, then repeat the three lines in the option description of the input tool. `Good`, `Bad` and `Ugly` are bold, and each starts a new line.
+
+    ```markdown
+    1. <name> (Recommended: <reason>)
+       - **Good:** <one sentence>
+       - **Bad:** <one sentence>
+       - **Ugly:** <one sentence, the hidden or long-term cost>
+    ```
 
 ## Handing work to the user
 
 The user runs a hand-off top to bottom and does not read ahead. Write it so that order is safe.
 
-- One numbered list, steps in execution order, commands inline. A precondition is its own step placed before the step that needs it. A warning that applies to a step comes before that step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it. (2026-10-17, PRD 00163: the approve commands came first and the config fix came below them, so the commit went out without the fix.)
+- One numbered list, steps in execution order, commands inline. A precondition is its own step placed before the step that needs it. A warning that applies to a step comes before that step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
 - Write hand-offs in Simplified Technical English (ASD-STE100): one instruction per sentence, imperative mood, present tense, at most 20 words, one word for one meaning, no idioms, no synonyms for the same thing. State the expected result of a step when the user needs it to continue.
 
 ## Communicating and deciding
@@ -356,6 +362,6 @@ A system with an LLM step: route deterministic work to code, not the model. If c
 
 - Tracked in a bare repo at `~/.buvis`, work-tree is `$HOME`. Run git as `git --git-dir=~/.buvis --work-tree=~ <cmd>` (no shell alias assumed).
 - **This repo answers "not tracked" by staying silent. That has already caused a wrong conclusion.** Treat ANY empty output from `~/.buvis` as unverified until a known-tracked control path proves the command shape works.
-  - The index IS populated and matches HEAD (verified 2026-08-17: `ls-files` and `ls-tree -r --name-only HEAD` both return 641 entries), so `ls-files` is a valid tracking check. Still prefer `git diff HEAD` over plain `git diff`: the index is shared with the user's live sessions, so anything they staged is invisible to an index-vs-worktree diff.
+  - The index matches HEAD, so `ls-files` is a valid tracking check. Still prefer `git diff HEAD` over plain `git diff`: the index is shared with the user's live sessions, so anything they staged is invisible to an index-vs-worktree diff.
   - Pathspecs resolve against **cwd**, not the work-tree. From anywhere but `~`, `-- .claude/foo` silently searches `<cwd>/.claude/foo` and finds nothing. Anchor every pathspec with `:(top)`, e.g. `add ':(top).claude/rules/foo.md'`. `git log` and `show --stat` keep working regardless, which makes the repo look fine while the path looks absent.
 - The "Changelog" mandate does **not** apply here: no releases, no CHANGELOG. Commit `feat`/`fix` directly without a CHANGELOG entry, and don't add a CHANGELOG.md to this repo.
