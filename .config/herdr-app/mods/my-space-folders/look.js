@@ -1,7 +1,7 @@
 // Looks that the sidebar's files share.
 
-import { svg, image } from "gpui-kit";
-import { layoutOptions } from "herdr";
+import { div, svg, image } from "gpui-kit";
+import { layoutOptions, shared } from "herdr";
 import { SIZES, stale } from "./comfort.js";
 
 export const STEP = 10;
@@ -17,6 +17,15 @@ export const nameInk = (a, t) => a.focused ? t.foreground
   : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
     : a.status === "done" && !stale(a, Date.now()) ? t.foreground : t.muted;
 export const size = () => SIZES[layoutOptions().sidebar_size] ?? SIZES.normal;
+
+// Keep space and session names distinct in both the plain list and Needs you.
+export function agentNames(a, t) {
+  const hue = shared("space.colors")?.[a.space] ?? "ansi6";
+  return {
+    space: div().font_semibold().text_color(hue.startsWith("#") ? hue : (MARK[hue] ?? t[hue])),
+    session: div().min_w(0).truncate().font_family("JetBrains Mono").text_size(10.5 + size().text).text_color(a.focused ? t.foreground : t.muted),
+  };
+}
 
 // A program's icon from the app's table: a one-color glyph or a picture.
 export function programIcon(p, size, color) {

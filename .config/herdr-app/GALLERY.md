@@ -215,6 +215,9 @@ sidebar searches. Two Claude Code panes with Warden
 The [status investigation](docs/dev/project-management/discovery/herdr-stale-claude-status-2026-12-14.md)
 confirms the mismatch and records the Stop hook as the leading cause.
 
+2026-12-27: In Needs you, `my-space-folders` uses each space's color and
+shows the session in monospace. Hover over a row to see both full names.
+
 2026-12-14: `my-tabs` hides the Projects and Automations buttons in focus mode.
 It restores the selected space's right panel preference after focus mode ends.
 

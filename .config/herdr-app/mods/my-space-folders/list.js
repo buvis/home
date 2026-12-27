@@ -2,10 +2,10 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, shared } from "herdr";
+import { run } from "herdr";
 import { agentLabel, duration, tucksAway } from "./agents.js";
 import { byState, middle } from "./comfort.js";
-import { MARK, STEP, nameInk, programIcon, size } from "./look.js";
+import { STEP, agentNames, nameInk, programIcon, size } from "./look.js";
 
 export const listView = {
   toggleView() {
@@ -56,10 +56,7 @@ export const listView = {
   // A row of the plain list: the agent, its space, its time in this state.
   flatRow(a, t, two) {
     this.order.push(a.address);
-    // The space in its own color, as in the tree; the session in a monospace face under it, so the two read apart.
-    const hue = (shared("space.colors") ?? {})[a.space] ?? "ansi6";
-    const space = div().font_semibold().text_color(hue.startsWith("#") ? hue : (MARK[hue] ?? t[hue])),
-      session = div().min_w(0).truncate().font_family("JetBrains Mono").text_size(10.5 + size().text).text_color(a.focused ? t.foreground : t.muted);
+    const { space, session } = agentNames(a, t);
     // Space first, then the session, as the "Needs you" rows read.
     const label = agentLabel(a.asker ?? a);
     const names = two

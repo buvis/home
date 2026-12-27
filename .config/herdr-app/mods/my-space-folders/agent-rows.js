@@ -5,7 +5,7 @@ import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, urgent } from "./agents.js";
-import { STEP, nameInk, size } from "./look.js";
+import { STEP, agentNames, nameInk, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
 
 const questionMark = (t) => div().size(14).flex_none().rounded(4).bg(t.accent + "26").text_size(10.5)
@@ -107,12 +107,16 @@ export const agentRowViews = {
       .when(pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
-      .children(list.slice(0, 5).map((a) => row(`needs-${a.address}`)
-        .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
-        .child(div().flex_none().max_w(110).truncate().text_color(t.foreground).child(a.space_name ?? ""))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.dim)
-          .child(middle(agentLabel(a.asker ?? a), this.room(64 + Math.min(110, (a.space_name?.length ?? 0) * 6)))))
-        .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""))))
+      .children(list.slice(0, 5).map((a) => {
+        const { space, session } = agentNames(a, t);
+        const label = agentLabel(a.asker ?? a);
+        const names = `Space: ${a.space_name}\nSession: ${label}`;
+        return row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
+          .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
+          .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(a.space_name))
+          .child(session.flex_1().text_ellipsis_middle().child(label))
+          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
+      }))
       .when(list.length > 5, (el) => el.child(div().px(8).text_size(11).text_color(t.dim).child(`+${list.length - 5} more`)));
   },
 

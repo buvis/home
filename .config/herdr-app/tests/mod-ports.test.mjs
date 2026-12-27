@@ -1004,9 +1004,18 @@ test("in a focused folder the toggles count only its agents, and a bar names it 
   find(root, "focus-exit").on.on_click({}, cx);
   assert.equal(text(find(view.render(), "show-idle")).trim(), "2");
 });
-test("a row under Needs you starts with the space name", () => {
-  const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta" }]);
-  assert.equal(text(find(root, "needs-t2").kids[0]), "beta");
+test("Needs you shows the space in its color and the session in monospace, with both names on hover", () => {
+  data.shared["space.colors"] = { s2: "#5b8def" };
+  const tab = "prd-00004-certificates-and-renewal";
+  const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta", tab_name: tab }]);
+  const row = find(root, "needs-t2");
+  const [space, session] = row.kids;
+  assert.equal(text(space), "beta");
+  assert.ok(style(space).font_semibold);
+  assert.deepEqual(style(space).text_color, ["#5b8def"]);
+  assert.deepEqual(style(session).font_family, ["JetBrains Mono"]);
+  assert.deepEqual(style(row).tooltip, [`Space: beta\nSession: ${tab}`]);
+  assert.deepEqual(style(row).accessibility_label, style(row).tooltip);
 });
 test("Needs you shows the longest wait first, and follows the age button once it is clicked", () => {
   // The list was put to youngest first before "Needs you" had an order: that is no choice for it.
