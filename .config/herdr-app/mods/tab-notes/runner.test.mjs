@@ -133,6 +133,14 @@ test("a question of the runner has a button that opens it, also while its line s
   assert.ok(!(await bar(state({ steps: { b: steps.b } }))).look().includes("answer"));
 });
 
+test("a prompt on the screen of the session has a button that says so and goes there", async () => {
+  const b = await bar(state({ status: "person", in_session: true, active: ACTIVE, line: "Step 2 asks for a permission" }));
+  assert.ok(b.look().includes("session"));
+  assert.ok(said.includes("Answer in its tab") && !said.includes("Step 2: claude sonnet low"));
+  await b.click("session");
+  assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
+});
+
 test("a paused run goes on with Resume, and says that its session still works", async () => {
   const b = await bar(state({ paused: "You paused it.", active: ACTIVE }));
   assert.deepEqual(b.look(), ["resume", "stop", "log", "session"]);

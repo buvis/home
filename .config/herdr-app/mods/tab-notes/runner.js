@@ -83,7 +83,9 @@ export class PlanRunner {
   running(s, t, free, ui, click) {
     const calm = s.status === "running" || s.status === "waiting", row = [ui.chip(s.paused && s.active ? "Paused after this step" : WORDS[s.status], calm ? t.working : t.blocked)];
     if (s.status === "running") row.push(ui.ring(t));
-    if (s.active?.terminal) row.push(ui.button("notes-runner-session", `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, t.accent, `Go to its tab. ${s.active.why}`, () => run("pane.focus", { terminal: s.active.terminal })));
+    // `in_session`: what the run waits for is on the screen of the session, so the button to its tab says that.
+    const who = s.active && `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`;
+    if (s.active?.terminal) row.push(ui.button("notes-runner-session", s.in_session ? "Answer in its tab" : who, s.in_session ? t.blocked : t.accent, `${s.in_session ? `Go to the session that waits for you. ${who}` : "Go to its tab"}. ${s.active.why}`, () => run("pane.focus", { terminal: s.active.terminal })));
     // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
     // The runner drops an answered question only when it comes to that step again: the inbox knows sooner.
     const waiting = shared("decisions.waiting"), asked = Object.values(s.steps ?? {}).filter((r) => r.question && (!waiting || waiting.includes(r.question.id)));

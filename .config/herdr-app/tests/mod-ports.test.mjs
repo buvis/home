@@ -1008,6 +1008,15 @@ test("a row under Needs you starts with the space name", () => {
   const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta" }]);
   assert.equal(text(find(root, "needs-t2").kids[0]), "beta");
 });
+test("a row under Needs you is named after the pane that its click goes to: the helper's, when the agent needs you only through it", () => {
+  // The plan runner (t2) works, and the session that it started (t3) asks for a permission.
+  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "blocked", 3)],
+    { terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2" }] });
+  const row = find(root, "needs-t2");
+  assert.equal(text(row.kids[1]), "tb3");
+  row.on.on_click({}, cx);
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
+});
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);
   assert.equal(spins([agent("t3", "s2", "tb3", "idle", 3)]), false);

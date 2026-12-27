@@ -68,11 +68,12 @@ const project = (plan) => ({
 
 // The sessions, in terminals of herdr-core.
 const terminals = (space) => ({
-  // Starts a session in a terminal of its own, which shows as a tab. It has no parent: it lives on
+  // Starts a session in a terminal of its own, which shows as a tab. The relay of the sandbox drops
+  // --no-parent and makes the runner its parent: with --outlive-parent the session still lives on
   // when the runner stops. The name lets a new runner find it.
   async launch({ name, cwd, title, argv }) {
     const tab = `tb${name}`, labels = space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [];
-    const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
+    const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
     // The name of the tab helps the person only, and Herdr can be closed: a failure is no fault.
     for (let i = 0; space && i < 4; i++) {
       const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", title], { timeout: 10000 }).catch(() => ({ code: 1 }));

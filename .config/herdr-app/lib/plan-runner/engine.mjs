@@ -18,7 +18,7 @@ const same = (a, b) => Boolean(a && b) && a.replace(/\.md$/, "") === b.replace(/
 class Halt extends Error {}
 
 export class Runner {
-  constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0 }); }
+  constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0, need: null }); }
 
   // Takes over what an earlier runner left: its session, the answers of the person, and the steps
   // that the person did not accept yet. The start itself accepts the rest of the plan as it is.
@@ -38,12 +38,20 @@ export class Runner {
     this.store.log(entry);
     this.host.print(`${step ? `step ${step.label}: ` : ""}${action}: ${entry.why}${judge ? ` (${judge})` : ""}`);
   }
-  show(status, line) {
-    Object.assign(this.state, { status, line: short(line, 400) });
+  // `session`: the state of the session when the person must act in its tab, else null. A blocked one
+  // has the mark of Herdr itself. The runner is not blocked then, so that a click on "Needs you" goes
+  // to the prompt and not to the terminal of the runner.
+  show(status, line, session = null) {
+    Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null });
     this.save();
-    this.host.report(REPORT[status], `Plan runner: ${short(line, 80)}`);
+    this.host.report(session === "blocked" ? "working" : REPORT[status], `Plan runner: ${short(line, 80)}`);
+    // The last line in the terminal of the runner says what the person must do now, or that it is over.
+    const need = REPORT[status] === "blocked" ? this.state.line : null;
+    if (need && need !== this.need) { this.host.print(""); this.host.print(`NEEDS YOU: ${need}`); this.host.print("(Text that you type here goes nowhere.)"); }
+    else if (!need && this.need && !this.over) this.host.print(`Goes on: ${this.state.line}`);
+    this.need = need;
   }
-  rest(status, line, ms) { this.show(status, line); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
+  rest(status, line, ms, session) { this.show(status, line, session); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
   finish(status, line) { this.over = true; this.note(null, status, line); this.show(status, line); }
   halt(why) { if (this.state.paused === why) return; this.state.paused = why; this.note(null, "paused", why); }
   rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null }); }
@@ -69,7 +77,7 @@ export class Runner {
 
   async obey(order) {
     const s = this.state;
-    if (order === "pause") this.halt("You paused the run.");
+    if (order === "pause") this.halt("You paused the run. The play icon in the Plan panel goes on.");
     if (order === "accept") {
       // Only what the panel showed: a step that came after that is held now.
       const text = this.host.readPlan(), shown = s.held;
@@ -118,9 +126,9 @@ export class Runner {
   // ---- No session runs: find the step that can start now.
   async pick() {
     const s = this.state, text = this.host.readPlan();
-    if (text === null) return this.rest("person", "The plan file is gone.", 30000);
+    if (text === null) return this.rest("person", "The plan file is gone. Put it back, or stop the run.", 30000);
     const faults = faultsOf(text);
-    if (faults.length) return this.rest("person", `The plan breaks its format: ${faults.slice(0, 3).join("; ")}`, 15000);
+    if (faults.length) return this.rest("person", `The plan breaks its format. Correct it in the Plan panel: ${faults.slice(0, 3).join("; ")}`, 15000);
     this.hold(text);
     const all = stepsOf(text), at = Math.max(0, all.findIndex((x) => x.here)), open = [...all.slice(at), ...all.slice(0, at)].filter((x) => !x.done);
     if (!open.length) return this.finish("finished", "Every step of the plan is done.");
@@ -158,16 +166,16 @@ export class Runner {
   // { step, why, until, person }.
   async consider(step, text) {
     const now = this.host.now(), rec = this.rec(step);
-    if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then accept it.", { person: true, until: now + 15000 });
+    if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then click Accept in the Plan panel.", { person: true, until: now + 15000 });
     if (rec.question) {
       const { state, reply } = await this.host.answer(rec.question.id);
-      if (state === "pending") return this.stuck(step, `Your answer is needed (Decisions): ${rec.question.why}`, { person: true, until: now + 10000 });
+      if (state === "pending") return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${rec.question.why}`, { person: true, until: now + 10000 });
       rec.question = null;
       // `asked`: the judge reads the answer before the step starts, because the answer can be a no.
       if (state === "answered") { Object.assign(rec, { asked: true, tries: 0, sessions: 0, retry_at: 0, answers: [...rec.answers, reply] }); this.note(step, "answered", reply); }
       else rec.dismissed = true;
     }
-    if (rec.dismissed) return this.stuck(step, "You dismissed its question. Resume looks at it again.", { person: true });
+    if (rec.dismissed) return this.stuck(step, "You dismissed its question. To look at it again, click Pause and then Resume in the Plan panel.", { person: true });
     if (rec.retry_at > now) return this.stuck(step, rec.why, { until: rec.retry_at });
     let seen = null;
     if (step.wait?.check && !step.wait.hand && !step.wait.unfit) {
@@ -220,8 +228,7 @@ export class Runner {
   async askPerson(step, rec, question, why, judge = null) {
     rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why) };
     this.note(step, "asked you", question, judge);
-    this.host.print("Answer it with the Answer button in the Plan panel, or with Decisions in the sidebar. Text that you type here goes nowhere.");
-    return this.stuck(step, `Your answer is needed (Decisions): ${short(why)}`, { person: true, until: this.host.now() + 10000 });
+    return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${short(why)}`, { person: true, until: this.host.now() + 10000 });
   }
 
   // A PRD step takes several sessions: autopilot ends a session at each phase, and the next one

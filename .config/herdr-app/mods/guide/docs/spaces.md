@@ -125,7 +125,7 @@ The list keys need a visible sidebar.
 
 ## Needs you and Decisions
 
-- **Needs you** at the top lists blocked agents. Click one to go to it.
+- **Needs you** at the top lists blocked agents. Click one to go to it. When an agent needs you only through a helper with a tab, the row has the name of the helper, and the click goes there.
 - **Decisions (n)** opens the questions that agents sent to you. See the agents guide.
 
 ## Loops

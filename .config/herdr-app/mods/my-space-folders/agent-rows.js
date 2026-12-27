@@ -99,7 +99,7 @@ export const agentRowViews = {
         .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
         .child(div().flex_none().max_w(110).truncate().text_color(t.foreground).child(a.space_name ?? ""))
         .child(div().flex_1().min_w(0).truncate().text_color(t.dim)
-          .child(middle(agentLabel(a), this.room(64 + Math.min(110, (a.space_name?.length ?? 0) * 6)))))
+          .child(middle(agentLabel(a.asker ?? a), this.room(64 + Math.min(110, (a.space_name?.length ?? 0) * 6)))))
         .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""))))
       .when(list.length > 5, (el) => el.child(div().px(8).text_size(11).text_color(t.dim).child(`+${list.length - 5} more`)));
   },

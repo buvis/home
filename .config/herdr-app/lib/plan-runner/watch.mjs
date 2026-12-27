@@ -18,7 +18,7 @@ export async function supervise(r) {
     return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
   }
   // A permission is the person's to give: nobody else answers such a prompt.
-  if (asks && seen.kind !== "question") return r.rest("person", `${here}: asks for a permission. Answer it in its tab. ${seen.msg}`, POLL);
+  if (asks && seen.kind !== "question") return r.rest("person", `Step ${a.label} asks for a permission in the tab of its session (${a.terminal}). Answer it there: ${seen.msg}`, POLL, seen.state);
   if (seen.alive && seen.state === null && now - a.started_at < 3 * MIN) return r.rest("running", `${here}: starts`, POLL);
   if (seen.alive && now < a.sleep_until) return r.rest("waiting", `${here}: ${a.sleep_why}`, a.sleep_until - now);
   // A session can end its turn for a moment only: the third quiet look counts.
@@ -30,7 +30,10 @@ export async function supervise(r) {
 async function answered(r, a, step, rec, seen) {
   const { state, reply } = await r.host.answer(a.question.id);
   if (state === "pending") {
-    if (!(seen.alive && seen.state === "working")) return r.rest("person", `Step ${a.label}: your answer is needed (Decisions): ${a.question.why}`, 10000);
+    // In its tab, not in Decisions: the relay of the sandbox (hc-relay) refuses text from the runner for a
+    // terminal that shows as a tab, so an answer in Decisions does not reach an open session.
+    if (seen.alive && seen.state !== "working") return r.rest("person", `Step ${a.label} needs your answer in the tab of its session (${a.terminal}): ${a.question.why}`, 10000, seen.state ?? "idle");
+    if (!seen.alive) return r.rest("person", `Step ${a.label} needs your answer. Its session ended: click Decisions in the sidebar. ${a.question.why}`, 10000);
     a.question = null;
     return r.note(step, "answered", "The session goes on: you answered in its tab. You can dismiss the question in Decisions.");
   }
@@ -102,7 +105,7 @@ async function review(r, a, step, rec, seen, text, fault = null) {
 
 // Puts a question of a session to the person. The session stays open for the answer.
 async function put(r, a, step, question, why, judge = null) {
-  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nThe session is open in tab step-${a.label}. Plan: ${r.plan.file}`), why: short(why) };
+  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why) };
   r.note(step, "asked you", question, judge);
 }
 
@@ -129,5 +132,7 @@ const reopen = (r, a) => r.change(a.title, (t, x) => (x.done ? P.toggle(t, x.lin
 // Ends the terminal of a session that the runner started.
 export async function close(r, a, always = false) {
   if (!a.terminal || !(always || r.config.close_finished)) return;
-  if ((await r.host.look(a.terminal)).alive) await r.host.end(a.terminal);
+  if (!(await r.host.look(a.terminal)).alive) return;
+  // The relay refuses it for a session that an earlier runner started: that must not hold up the run.
+  try { await r.host.end(a.terminal); } catch (e) { r.note(null, "error", `The session in ${a.terminal} did not end, so close its tab: ${e.message}`); }
 }

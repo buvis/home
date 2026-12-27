@@ -1,0 +1,49 @@
+# The plan runner cannot type into its sessions
+
+Status: new. Recorded 2026-12-27 by an agent, during the "Needs you" fix.
+
+## Problem
+
+The runner answers a session through `hc send` and `hc keys` (`reply` in
+`lib/plan-runner/host.mjs`). The relay of the agent sandbox refuses both for a
+kept terminal (`check_typing` in `~/bin/hc-relay`, PRD 00187, changed
+2026-12-27). Herdr keeps each terminal that shows as a tab, and the runner
+starts each session as a tab. So no text of the runner arrives.
+
+Read in the code and in the state of a live session (`t2s1`: `"keep": true`,
+parent: the runner). Not seen live: the run of 2026-12-27 sent no text yet.
+
+What stops working:
+
+- A reply of the judge, and the message that a `check:` failed. Each refused try
+  counts as a reply. After 3 the runner ends the session and starts a new one,
+  so the work in the context of the first one is lost.
+- An answer in Decisions to a question of an open session. Since 2026-12-27 the
+  runner sends the person to the tab of the session instead.
+
+The refusal is on purpose: when the program of a kept terminal is lost, the core
+puts a shell of the user in its place, and text would run there. Do not work
+around it.
+
+## Options
+
+1. Resume with the words (recommended: tabs stay, and the relay stays as it is).
+   The runner ends the session and starts it again as `claude --resume <id>
+   "<words>"` or `codex resume <id> "<words>"`. The label `revive.session` has
+   the id of a Claude session.
+   - Good: the context of the session stays.
+   - Bad: a new terminal for each reply, and a permission given for one session
+     is asked again.
+   - Ugly: it depends on the resume of each agent program.
+2. Sessions with no tab: started without the `herdr.*` labels, they are helpers
+   of the runner in the sidebar, and a click peeks at them.
+   - Good: the relay lets the runner type.
+   - Bad: a session is no tab any more, and "Needs you" must learn to peek.
+   - Ugly: a helper is not brought back after a restart of the core.
+3. No replies: the person pastes the words of the judge into the tab.
+   - Good: no new code path.
+   - Bad: each unfinished session waits for the person.
+   - Ugly: the runner is of little use at night.
+
+Check: a live trial in a scratch folder where a `check:` fails once and the
+session then gets the message and finishes the step.

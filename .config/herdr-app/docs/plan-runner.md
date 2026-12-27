@@ -16,7 +16,9 @@ tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 The runner has a terminal of its own, tab `plan-runner`, so it works on when
 the Herdr window closes. It runs in the sandbox of the agents (`run-agent`)
 and refuses to work outside it: it has the rights of an agent and no more.
-Each session starts through herdr-core, in a sandbox of its own, tab `step-N`.
+Each session starts through herdr-core, in a sandbox of its own, tab `step-N`. The relay makes the
+runner its parent; `--outlive-parent` lets it live on after a stop. A runner outside
+`~/.config/herdr-app` cannot name the tab: it shows the title of the session.
 
 ## The lines of a step
 
@@ -76,7 +78,10 @@ starts the next session. It never starts an autopilot loop.
   start. It is held until **Accept**. An agent can add steps, so this is the
   gate that keeps an agent from giving itself work. The start of a run accepts
   the plan as it is then.
-- A permission prompt, in the tab of the session.
+- A permission prompt, in the tab of the session. The session is marked then and the runner is not, so
+  that "Needs you" in the sidebar goes to the prompt. `in_session` in the state says so to the panel.
+- A question of a session that is open: in its tab too, because the relay (hc-relay) refuses text from
+  the runner for a terminal that shows as a tab (intake 00021).
 - A limit of the run.
 
 The runner starts nothing while another agent works in the same checkout.

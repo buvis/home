@@ -499,7 +499,9 @@ not in a tab note, so that every tab, every agent and the phone see it.
   permission prompt, a step that an agent added waits for Accept, and what
   cannot be undone goes to the decision inbox. In a live trial, give
   the steps `agent: codex` lines: Claude asks for trust in each new folder,
-  also below a trusted one (measured 2026-12-27).
+  also below a trusted one (measured 2026-12-27). "Needs you" must lead to the place
+  where the person acts (the person, 2026-12-27: a click went to the runner, "it wasn't
+  obvious what is needed from me"): each line that waits names the button or the tab.
 - Agent's note, 2026-12-11. A save of a mod file reloads the mod while the
   person uses it, possibly with the panel's editor open. Leaving an edit
   never removes a file (`mods/tab-notes/save.test.mjs`); keep that.

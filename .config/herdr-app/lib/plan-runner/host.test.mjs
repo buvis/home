@@ -101,6 +101,17 @@ test("a step for another repository gets a worktree from its default branch, and
   assert.ok(existsSync(join(made.cwd, "a.txt")));
 });
 
+// The relay of the sandbox makes the runner the parent of each session, also with --no-parent.
+test("a session starts so that it lives on when the runner stops", async (t) => {
+  const bin = temp("plan-bin-"), words = join(bin, "words"), path = process.env.PATH;
+  writeFileSync(join(bin, "hc"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${words}'\necho '{"address":"t7"}'\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = `${bin}:${path}`;
+  assert.equal(await hosted().host.launch({ name: "plan-1", cwd: bin, title: "step-1", argv: ["claude", "do it"] }), "t7");
+  const sent = readFileSync(words, "utf8").split("\n"), own = sent.slice(0, sent.indexOf("--"));
+  assert.ok(own.includes("--outlive-parent"), own.join(" "));
+});
+
 test("no check runs without a sandbox", async () => {
   const { plan } = hosted(), mark = join(temp("plan-mark-"), "ran");
   const host = openHost({ plan, config: CONFIG, route: { why: "no launcher" }, space: null, store: null });

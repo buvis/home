@@ -13,7 +13,7 @@ const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, que
 const NONE = { steps: [], why: "all depend on it" };
 
 function world(text, { answers = [], limits = {}, ...more } = {}) {
-  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [],
+  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], printed: [], report: null,
     session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
   const host = {
     now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
@@ -31,7 +31,7 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     look: async (t) => ({ address: t, ...w.session }), screen: async () => "screen",
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
     others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
-    report() {}, print() {},
+    report: (state) => { w.report = state; }, print: (text) => { w.printed.push(text); },
   };
   const store = { read: () => w.saved, save: (s) => { w.saved = structuredClone(s); }, take: () => w.orders.shift() ?? null, log() {} };
   const r = new Runner({ plan: { root: "/repo/bim", branch: "feature/x", file: "/repo/bim/plan.md", git: true }, config: { ...CONFIG, limits: { ...CONFIG.limits, ...limits } }, host, store });
@@ -232,6 +232,41 @@ test("a permission prompt is never answered, and a question of a session goes to
   assert.match(w.text, /\[x\] A/);
 });
 
+// The person, 2026-12-27: a click on "Needs you" went to the runner, where nothing said what to do.
+test("a prompt on the screen of a session marks that session alone, so that Needs you leads to the prompt", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "person", question: "Which one?" }] });
+  w.on.launch = (w) => { w.session = { alive: true, state: "blocked", kind: "permission", msg: "approve Bash: rm" }; };
+  let s = await w.go((w, s) => s.status === "person");
+  assert.deepEqual([w.report, s.in_session], ["working", true]);
+  assert.equal(s.line, "Step 1 asks for a permission in the tab of its session (t1). Answer it there: approve Bash: rm");
+  w.session = { alive: true, state: "blocked", kind: "question", msg: "A or B?" };
+  await w.go((w) => w.asked.length === 1);
+  s = await w.go(undefined, 2);
+  assert.deepEqual([w.report, s.status, s.in_session], ["working", "person", true]);
+  assert.match(s.line, /needs your answer in the tab of its session \(t1\)/);
+  // It only ended its turn: nothing marks the session once the person saw it, so the runner stays marked.
+  w.session = { alive: true, state: "idle", kind: null, msg: "" };
+  s = await w.go(undefined, 1);
+  assert.deepEqual([w.report, s.in_session], ["blocked", true]);
+  w.session = { alive: false, state: null };
+  s = await w.go(undefined, 1);
+  assert.deepEqual([w.report, s.in_session], ["blocked", false]);
+  assert.match(s.line, /click Decisions/);
+});
+
+test("the terminal of the runner ends with what the person must do, once, and says when it goes on", async () => {
+  const w = world("1. [ ] A\n", { answers: [{ ...RUN, action: "person", question: "Which one?", why: "two ways" }, RUN, DONE] });
+  await w.go((w, s) => s.status === "person");
+  await w.go(undefined, 5);
+  assert.equal(w.report, "blocked");
+  const need = "NEEDS YOU: Step 1: Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: two ways";
+  assert.deepEqual(w.printed.slice(-2), [need, "(Text that you type here goes nowhere.)"]);
+  assert.equal(w.printed.filter((t) => t === need).length, 1);
+  Object.assign(w.asked[0], { state: "answered", reply: "The first" });
+  await w.go();
+  assert.ok(w.printed.some((t) => t.startsWith("Goes on: ")));
+});
+
 test("a PRD step runs one session for each phase, with the model of the phase, and is done when its PRD is in done/", async () => {
   const file = "00231-x-v1.md", w = world(`1. [ ] /autopilot:run-autopilot ${file}\n`, { prds: { [file]: { bucket: "backlog", file, hard: true } } });
   const phases = [() => { w.ap = { prd: file, phase: "review", pause: null, stamp: "1" }; w.prds[file].bucket = "wip"; }, () => { w.ap = { prd: file, phase: "done", pause: null, stamp: "2" }; }, () => { w.prds[file].bucket = "done"; }];
@@ -288,6 +323,14 @@ test("stop leaves the session alone, and the next runner takes it over", async (
   const x = world(w.text, { saved: w.saved, answers: [DONE] });
   assert.equal((await x.go()).status, "finished");
   assert.equal(x.launched.length, 0);
+});
+
+test("a session of an earlier runner that cannot be ended does not hold up the next try", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "retry", why: "no commit" }, RUN, DONE] });
+  w.r.host.end = async () => { throw new Error("hc kill: t1 is not your helper"); };
+  const s = await w.go();
+  assert.deepEqual([s.status, w.launched.length], ["finished", 2]);
+  assert.match(s.log.find((e) => e.action === "error").why, /The session in t1 did not end, so close its tab/);
 });
 
 test("a program that fails does not end the run, and the person is called when it goes on failing", async () => {

@@ -48,7 +48,7 @@ export const attention = {
       const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
       // The helper's pane the walk goes to, when the agent needs you only through it.
-      const ask = own ? null : asks[0] ?? null;
+      const ask = own ? null : asks[0] ?? null, asker = ask && raw.find((x) => x.address === ask);
 
       return {
         ...a,
@@ -66,6 +66,8 @@ export const attention = {
         helpers: mine,
         stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
         ask,
+        // That helper as an agent, for its name in "Needs you": a row says where its click goes.
+        asker: asker ? { ...asker, named: tabs.get(asker.tab)?.named ?? true } : null,
         // "In front" for the walk: the pane it would go to.
         facing: ask ? front.has(ask) : a.focused,
         held: mine.some((h) => front.has(h.t.address)),
