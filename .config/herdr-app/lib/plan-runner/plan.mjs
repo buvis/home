@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
+import { AGENTS } from "./agents.mjs";
 
 // Runs a program in a session of its own (`detached`), so a wait check that an agent wrote gets no
 // controlling terminal. A program that does not start, or that is out of time, throws.
@@ -34,7 +35,6 @@ export const hash = (text) => createHash("sha256").update(text).digest("hex").sl
 
 const COMMAND = /^`?\/autopilot:run-autopilot\s+(\d{5}[\w.-]*)/;
 const PRD = /^\d{5}[\w.-]*$/;
-export const AGENTS = ["claude", "codex"];
 export const EFFORTS = ["low", "medium", "high", "xhigh"];
 
 // The declarations of a step: lines `run:`, `check:` and `agent:` of its details, in lower case at
@@ -60,8 +60,9 @@ export function declare(title, details) {
   if (check !== null && (!check || P.unfit(check))) faults.push(`has a "check:" line that cannot run: it ${check ? P.unfit(check) : "is empty"}`);
   if (agent !== undefined) {
     const [name, model, effort, ...rest] = agent.split(/\s+/);
-    if (AGENTS.includes(name) && /^[\w.[\]-]+$/.test(model ?? "") && EFFORTS.includes(effort) && !rest.length) out.agent = { agent: name, model, effort };
-    else faults.push(`has an unknown "agent:" value: write "agent: claude opus high" (${AGENTS.join(" or ")}, a model, ${EFFORTS.join(", ")})`);
+    // A model of Pi has its provider in front: github-copilot/claude-opus-5.5.
+    if (AGENTS.includes(name) && /^[\w.[\]/:-]+$/.test(model ?? "") && EFFORTS.includes(effort) && !rest.length) out.agent = { agent: name, model, effort };
+    else faults.push(`has an unknown "agent:" value: write "agent: claude opus high" (one of ${AGENTS.join(", ")}; a model; one of ${EFFORTS.join(", ")})`);
   }
   return out;
 }

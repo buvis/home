@@ -154,21 +154,35 @@ test("no check runs without a sandbox", async () => {
 });
 
 test("the usage limit of a Claude session is read from the end of its own record", () => {
-  const { host } = hosted(), root = temp("plan-records-"), dir = join(root, "-repo-my-app");
+  const { host } = hosted(), home = temp("plan-records-"), dir = join(home, ".claude/projects/-repo-my-app");
   const row = (more) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "x".repeat(2000) }] }, ...more });
   const stop = row({ message: { content: [{ type: "text", text: "You've hit your weekly limit · resets 10am (Europe/Prague)" }] }, error: "rate_limit", isApiErrorMessage: true, apiErrorParams: { rate_limit_info: { resetsAt: 1798362000 } } });
   const put = (name, lines) => writeFileSync(join(dir, name), `${lines.join("\n")}\n`);
-  mkdirSync(dir);
-  assert.equal(host.record("/repo/my.app", "mine", root), null, "no record yet");
+  mkdirSync(dir, { recursive: true });
+  assert.equal(host.stopped("claude", "/repo/my.app", "mine", home), null, "no record yet");
   put("other.jsonl", [stop]);
-  assert.equal(host.record("/repo/my.app", "mine", root), null, "the limit of another session in this folder is not its limit");
-  assert.equal(host.record("/repo/my.app", null, root), null, "a session of an earlier runner has no id");
+  assert.equal(host.stopped("claude", "/repo/my.app", "mine", home), null, "the limit of another session in this folder is not its limit");
+  assert.equal(host.stopped("claude", "/repo/my.app", null, home), null, "a session of an earlier runner has no id");
   put("mine.jsonl", [row({}), row({})]);
-  assert.equal(host.record("/repo/my.app", "mine", root), null, "the session works");
+  assert.equal(host.stopped("claude", "/repo/my.app", "mine", home), null, "the session works");
   // A long record: 400 KB before the refused turn.
   put("mine.jsonl", [...Array.from({ length: 200 }, () => row({})), stop, '{"type":"turn_duration"}']);
-  assert.deepEqual(host.record("/repo/my.app", "mine", root), { line: "You've hit your weekly limit · resets 10am (Europe/Prague)", model: false, until: 1798362000000 });
-  assert.equal(host.record("/repo/other", "mine", root), null, "another folder has other records");
+  assert.deepEqual(host.stopped("claude", "/repo/my.app", "mine", home), { line: "You've hit your weekly limit · resets 10am (Europe/Prague)", model: false, until: 1798362000000 });
+  assert.equal(host.stopped("claude", "/repo/other", "mine", home), null, "another folder has other records");
+  assert.equal(host.stopped("kiro", "/repo/my.app", "mine", home), null, "an agent that keeps no record has no limit there");
+});
+
+test("the usage limit of a Copilot session is read from the record that has its id", () => {
+  const { host } = hosted(), home = temp("plan-records-"), dir = join(home, ".copilot/session-state/mine");
+  const event = (type, data) => JSON.stringify({ type, timestamp: "2026-12-27T17:16:53.479Z", data });
+  // The entries of a real record of this machine (2026-12-27), with the long ones before the stop.
+  const stop = [...Array.from({ length: 200 }, () => event("instruction.update", { content: "x".repeat(2000) })), event("user.message", { content: "Work on step 1" }),
+    event("session.error", { errorType: "quota", errorCode: "quota_exceeded", statusCode: 402, message: "You have exceeded your monthly quota (Request ID: C3B2:1D6787:7AB63E:83533C:6B314805)" }), event("session.usage_checkpoint", { totalPremiumRequests: 0 }), event("session.shutdown", { shutdownType: "routine" })];
+  assert.equal(host.stopped("copilot", "/repo/my.app", "mine", home), null, "no record yet");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "events.jsonl"), `${stop.join("\n")}\n`);
+  assert.deepEqual(host.stopped("copilot", "/repo/my.app", "mine", home), { line: "You have exceeded your monthly quota", model: false, until: Date.UTC(2027, 0, 1) });
+  assert.equal(host.stopped("copilot", "/repo/my.app", "other", home), null, "another session has another record");
 });
 
 test("a sleep ends early for an order and for a change of the plan", async () => {

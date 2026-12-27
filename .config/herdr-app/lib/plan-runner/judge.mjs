@@ -2,6 +2,8 @@
 // facts that the runner collected and gives JSON; the runner checks the answer and does the work.
 // The person reads "Dredd" everywhere (2026-12-27). The keys `judge` and `judge_calls` stay: other
 // tools read them. The prompts say "judge", so that no model plays the part.
+import { makerOf } from "./agents.mjs";
+
 const text = { type: "string" }, maybe = { type: ["string", "null"] }, flag = { type: "boolean" };
 const shape = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
@@ -79,10 +81,11 @@ export function fits(schema, value) {
   return Object.entries(schema.properties).every(([key, rule]) => key in value && ok(rule, value[key]));
 }
 
-// Asks the models of the chain in turn until one gives an answer that fits. `avoid`: the agent that did
-// the work goes last, so a model of another family judges it when one answers.
+// Asks the models of the chain in turn until one gives an answer that fits. `avoid`: the session that did
+// the work, { agent, model }. The models of its maker go last, so a model of another family judges it
+// when one answers.
 export async function ask(kind, facts, { chain, call, avoid = null }) {
-  const order = [...chain.filter((c) => c.agent !== avoid), ...chain.filter((c) => c.agent === avoid)], errors = [];
+  const own = (c) => avoid !== null && makerOf(c) === makerOf(avoid), order = [...chain.filter((c) => !own(c)), ...chain.filter(own)], errors = [];
   for (const model of order) {
     try {
       const answer = await call(model, PROMPTS[kind](facts), SCHEMAS[kind]);

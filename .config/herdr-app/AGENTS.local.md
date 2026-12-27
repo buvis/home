@@ -506,8 +506,11 @@ not in a tab note, so that every tab, every agent and the phone see it.
   one agent session for each. It is interim until OVCAQ PRD 00071: keep its
   `run:` and `check:` lines the same as there, and add no capability here that
   belongs there. One exception that the person asked for (2026-12-27): at a
-  usage limit a step starts again on the other agent, at the same level
-  (`docs/plan-runner.md`, "A usage limit"). OVCAQ PRD 00072 carries that rule:
+  usage limit a step starts again on the next open agent, at the same level
+  (`docs/plan-runner.md`, "A usage limit"). The agents are claude, codex, kiro,
+  copilot and pi ("you forgot we also have copilot, kiro and pi", 2026-12-27):
+  count all five in a failover design. Pi's hosted models take the usage of
+  GitHub Copilot. OVCAQ PRD 00072 carries that rule:
   retire this runner only when its PRDs 00071 and 00072 are done. How it works:
   `docs/plan-runner.md`; settings:
   `plan-runner.json`. It changes the rule "never on a timer" above for itself

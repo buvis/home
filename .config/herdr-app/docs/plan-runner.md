@@ -39,7 +39,8 @@ All are optional, in lower case, one for each line, in the details of the step:
 - `run: session`: one agent session does the step. `run: prd 00231`: autopilot
   does the PRD. A step that starts with `/autopilot:run-autopilot <file>` is a
   PRD step too.
-- `agent: <claude or codex> <model> <low, medium, high or xhigh>`: the agent.
+- `agent: <claude, codex, copilot, kiro or pi> <model> <low, medium, high or xhigh>`:
+  the agent. A model of Pi has its provider in front: `github-copilot/claude-opus-5.5`.
 - `check: <command>`: exit code 0 shows that the step is finished. It follows
   the rules of a wait check, but it can take 10 minutes and it can write
   (a test run does).
@@ -57,12 +58,17 @@ open steps with the same text, because the runner knows a step by its text.
    a wait that its check still sees, and it cannot end a manual check.
 3. **Choose the agent.** The `agent:` line wins. For a PRD, the phase decides
    (`prd` in the settings). Else Dredd picks a profile (light, standard,
-   deep) and an agent from the settings. It cannot name another model.
+   deep) and an agent from the settings. It cannot name another model. Dredd
+   chooses between Claude and Codex. Copilot, Kiro and Pi do a step that names
+   them in its `agent:` line, and a step that a usage limit moves to them.
 4. **Supervise.** The runner answers a question of the session through
    Dredd, or gives it to the person. It never answers a permission prompt.
 5. **Check.** `check:` decides when the step has one. A PRD is finished when its
    file is in `prds/done`. Else Dredd reads the screen and the commits; a
-   model of the other family than the worker goes first. The runner ticks. The
+   model of the other family than the worker goes first. Claude and Codex each
+   run the models of one family. For Kiro, Copilot and Pi the name of the model
+   says the family: Codex looks first at the work of a Claude model there. The
+   runner ticks. The
    tick of a session is no evidence: another step that a session ticks pauses
    the run.
 6. **Again.** A session that did not finish gets up to 3 replies, then a new
@@ -114,13 +120,24 @@ until a reset. Code finds that (`limits.mjs`), and no model is asked:
   there, with the time of the reset and the kind of the limit (the account, or
   one model). Herdr can go on showing such a session as working, so the runner
   reads the record at each look.
-- Codex: its notice ("You've hit your usage limit ... try again at 3:05 PM") in
-  the last 15 lines of the screen, when its turn ended.
+- Copilot: the same way, with the record `~/.copilot/session-state/<id>/events.jsonl`.
+  The stop is the event `session.error` of the kind `quota` or `rate_limit`, with no
+  new turn after it. Copilot can ask to change the model then: the record counts,
+  and nobody answers.
+- Codex, Kiro and Pi: the notice in the last 20 lines with text of the screen, when
+  the turn ended. Only the notice of the agent itself counts. Codex: "You've hit your usage limit ... try again at 3:05 PM".
+  Kiro: "You've reached your monthly usage limit" (also weekly, daily, hourly, or
+  with no period), "You've reached your overage limit", and "You're using credits
+  faster than your rate limit allows. Please wait up to 2 hours". Pi: "Error: 429
+  quota exceeded", the error of GitHub Copilot.
 
 Then the runner does this:
 
 1. It locks the agent, or that one model of it, until the reset. A notice with no
-   time that code can read locks for one hour.
+   time that code can read locks until the end of the period that it names: a month
+   ends at the first of the next one, a week or a day at the next midnight, both
+   UTC. A notice with no period locks for one hour. Pi with a model of GitHub
+   Copilot takes the usage of Copilot, so one lock (`copilot`) holds both.
 2. It ends the session and opens the step again. This is no failed try. The
    commits and the work tree stay, and the next session is told to go on from
    them.
@@ -129,16 +146,20 @@ Then the runner does this:
    at least its effort. A model that the settings do not name counts as `deep`.
    The next session never gets a lower level, also when Dredd picks again.
    - A limit of one model: the model that the settings give the same agent at
-     that level, when that is another model. Else the other agent.
-   - A limit of the account: the other agent, with its `[model, effort]` of that
-     level. This also moves a step with an `agent:` line.
+     that level, when that is another model. Else the next agent.
+   - A limit of the account: the next agent that the level names in the settings,
+     in their order (today: claude, codex, kiro, copilot, pi), with its
+     `[model, effort]` of that level. This also moves a step with an `agent:` line.
+   - An agent that a level does not name is no route there: a step never goes to
+     a weaker model.
 4. Only Claude can do a PRD step and a step that names a slash command
    (`/autopilot:...`). Such a step waits for the reset of Claude. The wait itself
    uses no call to Dredd and no try. As for each step that is stuck, Dredd says
    once which later steps can go first.
 5. When each agent of the level is at a limit, the step waits for the first reset.
 
-A model of Dredd whose agent is locked is not asked. When each of them is locked, the
+A model of Dredd whose agent is locked is not asked. Kiro is the third model of
+Dredd, so a run has a judge while Claude and Codex are both locked. When each of them is locked, the
 run waits for the first reset and does not call Dredd: that counts no call. `status`
 shows each locked route with its reset, and the log has the actions `limit` and
 `moved`. **Resume** takes all locks away: that is the way to try a locked agent
@@ -149,7 +170,9 @@ The person asked for this rule 2026-12-27, to keep a run from a lock-out. OVCAQ
 only waits for the reset today (`runtime/decision.py`, `RATE_LIMIT`). Its PRD
 00072 (`itinerary-usage-limit-failover`, written 2026-12-27) carries this rule for
 session steps. Retire this runner only when PRDs 00071 and 00072 of OVCAQ are
-done, or the lock-out comes back.
+done, or the lock-out comes back. OVCAQ can start Claude and Codex only: its
+intake item 00073 (`copilot-kiro-pi-drivers`) asks for the three other agents,
+with what was measured here.
 
 ## What always goes to the person
 
@@ -190,9 +213,14 @@ from the sandbox of a project it has no way to Herdr.
 
 `plan-runner.json`. A wrong value stops the start, with the reason.
 
-- `judge`: the models of Dredd, in order. When one fails, the next one answers.
+- `judge`: the models of Dredd, in order. When one fails, the next one answers. An
+  agent of claude, codex or kiro: each can answer in one call with no tool. No such
+  call of Copilot or Pi could be proven (2026-12-27), so they are refused there.
 - `profiles`: for each level, the `[model, effort]` of each agent. The pairs of one
-  level must be equal in strength: at a usage limit a step moves between them.
+  level must be equal in strength: at a usage limit a step moves between them, in
+  the order of the file. Each level names claude and codex. Copilot, Kiro and Pi are
+  routes at the levels that name them. Kiro refuses the effort `medium` for its
+  Claude models (tried 2026-12-27), so its pairs say `high` there.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and calls to Dredd (`judge_calls`); for one step, tries, replies
@@ -223,15 +251,29 @@ the log actions `limit`, `moved` and `question closed`.
 - Work in another repository stays on its branch. Nobody merges it.
 - A usage limit: the rules run in the tests, and the reader of the Claude record
   was run on the 13 records of this machine that end at a limit (2026-12-27). No
-  run met a real limit yet. No Codex limit was seen here: its notice comes from
-  the text in its program. A notice that is not found goes to Dredd as before.
-  A Codex report that quotes the notice in its last 15 lines counts as a limit:
-  the session ends, and the step starts again on Claude.
+  run met a real limit yet. No Codex limit and no Kiro limit was seen here: their
+  notices come from the text in their programs. A notice that is not found goes to
+  Dredd as before. A report of Codex, Kiro or Pi that quotes its own notice in its
+  last 20 lines counts as a limit: the session ends, and the step starts again on
+  the next agent.
+- Kiro has no effort `medium`, so `high` stands for it in the settings. A step that
+  names Kiro with `high` thus counts as `standard` (`light` for its Sonnet model),
+  and at a limit it goes to `medium` on the next agent. Write `xhigh` for `deep`.
+- The error of Pi names no period, so it locks Copilot and Pi for one hour only. A
+  step that names Pi tries Pi again each hour while each other agent is locked, up
+  to the sessions of one run. A stop of Copilot itself locks both until the first
+  of the next month.
+- Copilot and Pi: GitHub Copilot had no usage left on 2026-12-27. So the stop itself
+  is proven on real sessions (the record of Copilot, the screen of Pi), and a turn
+  that works is not: the model names passed the check of Copilot, their efforts are
+  not tried. The rate-limit notices of Copilot come from the text in its program.
+- Kiro as a model of Dredd reads the steering files of the person (`~/.kiro/steering`):
+  Kiro has no option to leave them out. The runner checks its answer as each answer.
 - A step that names a path such as `/login` or `/health` counts as a step with a
   slash command: at a limit of Claude it waits and does not move.
 
 ## Tests
 
 `node --test lib/plan-runner/engine.test.mjs lib/plan-runner/limits.test.mjs lib/plan-runner/terminal.test.mjs lib/plan-runner/host.test.mjs
-bin/plan-run.test.mjs mods/tab-notes/runner.test.mjs`. The first has a stand-in for the
+lib/plan-runner/settings.test.mjs bin/plan-run.test.mjs mods/tab-notes/runner.test.mjs`. The first has a stand-in for the
 machine with its own clock; add a rule there.

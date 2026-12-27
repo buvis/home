@@ -8,6 +8,7 @@ import { P, exec, hash } from "../lib/plan-runner/plan.mjs";
 import { Runner } from "../lib/plan-runner/engine.mjs";
 import { openHost } from "../lib/plan-runner/host.mjs";
 import { clock } from "../lib/plan-runner/limits.mjs";
+import { checkSettings } from "../lib/plan-runner/settings.mjs";
 import { live, openStore } from "../lib/plan-runner/store.mjs";
 import { route } from "./sandbox.mjs";
 
@@ -32,15 +33,7 @@ const store = openStore(plan.root), ago = (at) => `${Math.max(0, Math.round((Dat
 
 // The settings. A wrong one stops the start, not a run in the night.
 function settings() {
-  const file = join(import.meta.dirname, "../plan-runner.json"), config = JSON.parse(readFileSync(file, "utf8"));
-  const pair = (p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "string" && x);
-  const wrong = [
-    !(Array.isArray(config.judge) && config.judge.length && config.judge.every((j) => ["claude", "codex"].includes(j.agent) && pair([j.model, j.effort]))) && "judge: a list of { agent, model, effort }",
-    ...["light", "standard", "deep"].map((l) => !(pair(config.profiles?.[l]?.claude) && pair(config.profiles?.[l]?.codex)) && `profiles.${l}: claude and codex, each [model, effort]`),
-    ...["build", "build_hard", "review", "done"].map((k) => !pair(config.prd?.[k]) && `prd.${k}: [model, effort]`),
-    ...["sessions", "hours", "tries", "replies", "prd_sessions", "session_hours", "judge_calls"].map((k) => !(config.limits?.[k] > 0) && `limits.${k}: a number above 0`),
-    !Array.isArray(config.refuse_repos) && "refuse_repos: a list of names", typeof config.worktrees !== "string" && "worktrees: a folder",
-  ].filter(Boolean);
+  const file = join(import.meta.dirname, "../plan-runner.json"), config = JSON.parse(readFileSync(file, "utf8")), wrong = checkSettings(config);
   if (wrong.length) fail(`plan-run: ${file} is not right:\n${wrong.join("\n")}`);
   return config;
 }

@@ -1,12 +1,13 @@
 {
   "judge": [
     { "agent": "claude", "model": "opus", "effort": "high" },
-    { "agent": "codex", "model": "gpt-6.3-astra", "effort": "high" }
+    { "agent": "codex", "model": "gpt-6.3-astra", "effort": "high" },
+    { "agent": "kiro", "model": "claude-opus-5.5", "effort": "high" }
   ],
   "profiles": {
-    "light": { "claude": ["sonnet", "medium"], "codex": ["gpt-6.3-astra", "low"] },
-    "standard": { "claude": ["opus", "medium"], "codex": ["gpt-6.3-astra", "medium"] },
-    "deep": { "claude": ["opus", "xhigh"], "codex": ["gpt-6.3-astra", "high"] }
+    "light": { "claude": ["sonnet", "medium"], "codex": ["gpt-6.3-astra", "low"], "kiro": ["claude-sonnet-5.5", "high"], "copilot": ["claude-sonnet-5.5", "medium"], "pi": ["github-copilot/claude-sonnet-5.5", "medium"] },
+    "standard": { "claude": ["opus", "medium"], "codex": ["gpt-6.3-astra", "medium"], "kiro": ["claude-opus-5.5", "high"], "copilot": ["claude-opus-5.6", "medium"], "pi": ["github-copilot/claude-opus-5.5", "medium"] },
+    "deep": { "claude": ["opus", "xhigh"], "codex": ["gpt-6.3-astra", "high"], "kiro": ["claude-opus-5.5", "xhigh"], "copilot": ["claude-opus-5.6", "xhigh"], "pi": ["github-copilot/claude-opus-5.5", "xhigh"] }
   },
   "prd": {
     "build": ["sonnet", "medium"],

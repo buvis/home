@@ -1,10 +1,11 @@
 // node --test lib/plan-runner/limits.test.mjs: how the runner reads a usage limit, and which route
-// it gives a step then. The notices of Claude are the words of real records of this machine; those
-// of Codex are the words in its program. All times are local, as the notices are.
+// it gives a step then. The notices of Claude, of Copilot (its quota) and of Pi are the words of real
+// records and screens of this machine; those of Codex, of Kiro and of a rate limit of Copilot are the
+// words in their programs. The times of Claude and Codex are local, as their notices are.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bound, clock, levelOf, limitOf, lockKey, lockedUntil, recordLimit, routeFor } from "./limits.mjs";
+import { bound, clock, copilotLimit, levelOf, limitOf, lockKey, lockedUntil, recordLimit, routeFor } from "./limits.mjs";
 
 const { profiles } = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
 const at = (...parts) => new Date(...parts).getTime(), HOUR = 3600000;
@@ -59,6 +60,64 @@ test("a notice with no time that code can read locks for one hour", () => {
   assert.deepEqual(limitOf("You've hit your usage limit · try again later", now), { line: "You've hit your usage limit", model: false, until: now + HOUR });
 });
 
+test("a notice of Kiro names no time: a month ends at the first of the next one, a week or a day at the next midnight, both UTC", () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0), kiro = (period) => limitOf(`• You've reached your ${period}usage limit. Please return soon to continue building. (Request ID: 1f0c)`, now, now, "kiro");
+  assert.deepEqual(kiro("monthly "), { line: "You've reached your monthly usage limit", model: false, until: Date.UTC(2027, 0, 1) });
+  assert.deepEqual([kiro("weekly ").until, kiro("daily ").until], [Date.UTC(2026, 11, 28), Date.UTC(2026, 11, 28)]);
+  assert.deepEqual([kiro("hourly ").until, kiro("").until, limitOf("You’ve reached your overage limit.", now, now, "kiro").until], [now + HOUR, now + HOUR, now + HOUR], "no day to wait for: one hour");
+});
+
+test("a notice of Kiro about its credits gives the wait that it names", () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0), wait = (words) => limitOf(`You're using credits faster than your rate limit allows. Please wait ${words} before trying again. (Request ID: 1f0c)`, now, now, "kiro").until - now;
+  assert.deepEqual(["up to 2 hours", "up to an hour", "up to 5 minutes", "up to a minute", "a few minutes"].map(wait), [2 * HOUR, HOUR, 5 * 60000, 60000, HOUR]);
+  for (const busy of ["You're sending requests faster than your rate limit allows. Please wait a moment before trying again.", "Too many requests, please wait before trying again."]) assert.equal(limitOf(busy, now, now, "kiro"), null, "a busy service is no usage limit");
+});
+
+test("a notice counts only on the screen of its own agent: a session that quotes the notice of another agent did not stop", () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0), seen = (text, agent) => limitOf(text, now, now, agent) !== null;
+  const notices = { claude: "You've hit your weekly limit · resets 10am", codex: "You’ve hit your usage limit. Try again at 3:05 PM.", kiro: "You've reached your monthly usage limit.", pi: "Error: 429 quota exceeded" };
+  // Claude and Codex show the same words. Copilot has no notice on its screen: its record says it.
+  const own = { claude: ["claude", "codex"], codex: ["claude", "codex"], kiro: ["kiro"], pi: ["pi"], copilot: [] };
+  for (const [agent, mine] of Object.entries(own)) assert.deepEqual(Object.keys(notices).filter((of) => seen(notices[of], agent)), mine, agent);
+});
+
+test("the error that Pi shows for a model of GitHub Copilot is a limit of the account of Copilot", () => {
+  const now = Date.UTC(2026, 11, 27, 8, 0), pi = { agent: "pi", model: "github-copilot/claude-opus-5.5" }, seen = limitOf("────\n\n Error: 429 quota exceeded\n\n If this looks like a pi bug, use /bug\n", now, now, "pi");
+  assert.deepEqual(seen, { line: "Error: 429 quota exceeded", model: false, until: now + HOUR });
+  assert.deepEqual([lockKey(seen, pi), lockKey(seen, { agent: "pi", model: "llamacpp/qwen" }), lockKey(seen, { agent: "copilot", model: "claude-opus-5.6" })], ["copilot", "pi", "copilot"]);
+  assert.equal(lockedUntil({ copilot: { until: 7, why: "quota" } }, pi), 7, "the lock of Copilot holds Pi too");
+});
+
+// The record of a Copilot session: one event for each line.
+const event = (type, data, timestamp = "2026-12-27T17:16:53.479Z") => JSON.stringify({ type, timestamp, data });
+const failed = (errorType, errorCode, message) => event("session.error", { errorType, errorCode, statusCode: errorType === "quota" ? 402 : 429, message });
+
+test("the record of a Copilot session gives the quota that ended its last turn, until the first of the next month", () => {
+  const now = Date.UTC(2026, 11, 27, 18, 0);
+  // The order of a real record: the turn starts and ends, then the error.
+  const lines = ['{"type":"session.start","data":{"sessi', event("user.message", { content: "hi" }), event("assistant.turn_start", {}), event("assistant.turn_end", {}), failed("quota", "quota_exceeded", "You have exceeded your monthly quota (Request ID: C3B2:1D6787:7AB63E:83533C:6B314805)"), event("session.shutdown", {}), ""].join("\n");
+  assert.deepEqual(copilotLimit(lines, now), { line: "You have exceeded your monthly quota", model: false, until: Date.UTC(2027, 0, 1) });
+  assert.equal(copilotLimit(failed("quota", "quota_exceeded", "You've reached the spending limit for this session."), now).until, now + HOUR, "no month in its words: one hour");
+});
+
+test("a rate limit in the record of a Copilot session gives its reset, counted from the time of the event", () => {
+  const now = Date.UTC(2026, 11, 27, 18, 0), then = Date.parse("2026-12-27T17:16:53.479Z"), weekly = (reset) => copilotLimit(failed("rate_limit", "user_weekly_rate_limited", `You've reached your weekly rate limit. Please wait for your limit to reset ${reset} or switch to auto model to continue. Learn More (https://docs.github.com/copilot)`), now);
+  assert.deepEqual([weekly("in 3 hours 20 minutes").until, weekly("in 45 minutes").until, weekly("in under a minute").until], [then + 200 * 60000, then + 45 * 60000, then + 60000]);
+  assert.deepEqual([weekly("on Dec 30, 2026 at 5:00 PM").until, weekly("in 2 hours").model], [at(2026, 11, 30, 17, 0), false]);
+  const model = copilotLimit(failed("rate_limit", "user_model_rate_limited", "You've hit the rate limit for this model. Please switch models or wait for your limit to reset"), now);
+  assert.deepEqual([model.model, model.until], [true, now + HOUR], "one model, and no time: one hour");
+  assert.equal(lockKey(model, { agent: "copilot", model: "claude-opus-5.6" }), "copilot claude-opus-5.6");
+});
+
+test("a Copilot session that went on after a limit, or that failed for another reason, did not stop at a limit", () => {
+  const now = Date.UTC(2026, 11, 27, 18, 0), quota = failed("quota", "quota_exceeded", "You have exceeded your monthly quota");
+  assert.equal(copilotLimit([quota, event("user.message", { content: "go on" })].join("\n"), now), null);
+  assert.equal(copilotLimit([quota, event("assistant.turn_start", {})].join("\n"), now), null, "Copilot tried again by itself: a new turn started");
+  assert.equal(copilotLimit(event("session.error", { errorType: "authentication", message: "You have exceeded your monthly quota" }), now), null, "the kind of the error counts, not its words");
+  assert.equal(copilotLimit([event("user.message", { content: "You have exceeded your monthly quota" }), event("assistant.turn_end", {})].join("\n"), now), null);
+  assert.equal(copilotLimit("", now), null);
+});
+
 // The record of a Claude session: one JSON object for each line.
 const entry = (more) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "ok" }] }, ...more });
 const refused = (text, more = {}) => entry({ message: { content: [{ type: "text", text }] }, error: "rate_limit", isApiErrorMessage: true, apiErrorStatus: 429, ...more });
@@ -84,6 +143,26 @@ test("the level of a session is the lowest level of the settings that is not wea
   assert.deepEqual([level("claude", "sonnet", "medium"), level("claude", "opus", "medium"), level("claude", "opus", "high"), level("claude", "opus", "xhigh")], ["light", "standard", "deep", "deep"]);
   assert.deepEqual(["low", "medium", "high"].map((e) => level("codex", "gpt-6.3-astra", e)), ["light", "standard", "deep"]);
   assert.equal(level("claude", "fable", "low"), "deep", "a model that the settings do not name never goes to a weaker route");
+  // Kiro takes no "medium" (tried on this machine, 2026-12-27), so its routes have "high" there: never weaker than the level.
+  assert.deepEqual([level("kiro", "claude-sonnet-5.5", "high"), level("kiro", "claude-opus-5.5", "high"), level("kiro", "claude-opus-5.5", "xhigh"), level("copilot", "claude-opus-5.6", "xhigh"), level("pi", "github-copilot/claude-opus-5.5", "medium")], ["light", "standard", "deep", "deep", "standard"]);
+});
+
+test("when more agents are locked, the step goes to the next agent that its level names, in the order of the settings", () => {
+  const now = at(2026, 11, 27, 9, 0), how = { kind: "session", agent: "claude", model: "opus", effort: "xhigh" }, lock = (...agents) => Object.fromEntries(agents.map((a, i) => [a, { until: now + (i + 2) * HOUR, why: a }]));
+  const next = (...agents) => { const { agent, model, effort } = routeFor(profiles, lock(...agents), how, now, false); return [agent, model, effort]; };
+  assert.deepEqual(Object.keys(profiles.deep), ["claude", "codex", "kiro", "copilot", "pi"], "the order that the tests below expect");
+  assert.deepEqual(next("claude", "codex"), ["kiro", "claude-opus-5.5", "xhigh"]);
+  assert.deepEqual(next("claude", "codex", "kiro"), ["copilot", "claude-opus-5.6", "xhigh"]);
+  assert.deepEqual(routeFor(profiles, lock("claude", "codex", "kiro", "copilot"), how, now, false), { until: now + 2 * HOUR, limit: "claude" }, "Pi takes the usage of Copilot, so it is no route then");
+  const pi = routeFor(profiles, lock("copilot"), { agent: "pi", model: "github-copilot/claude-opus-5.5", effort: "medium" }, now, false);
+  assert.deepEqual([pi.agent, pi.model, pi.effort, pi.limit], ["claude", "opus", "medium", "copilot"]);
+});
+
+test("an agent that a level does not name is no route at that level", () => {
+  const now = at(2026, 11, 27, 9, 0), locked = { claude: { until: now + 3 * HOUR, why: WEEKLY }, codex: { until: now + HOUR, why: CODEX } };
+  const some = { ...profiles, deep: { claude: profiles.deep.claude, codex: profiles.deep.codex } };
+  assert.deepEqual(routeFor(some, locked, { agent: "claude", model: "opus", effort: "xhigh" }, now, false), { until: now + HOUR, limit: WEEKLY }, "Kiro at a lower level does not take a deep step");
+  assert.equal(routeFor(some, locked, { agent: "claude", model: "opus", effort: "medium" }, now, false).agent, "kiro");
 });
 
 test("a locked agent gives its step to the other agent at the same level, and an open route stays as it is", () => {
@@ -106,8 +185,8 @@ test("a limit of one model moves the step to the model of the same level on the 
 test("a step that only its agent can do waits for the reset, and so does a step whose every route is locked", () => {
   const now = at(2026, 11, 27, 9, 0), how = { kind: "prd", agent: "claude", model: "opus", effort: "medium" };
   assert.deepEqual(routeFor(profiles, { claude: { until: now + 3 * HOUR, why: WEEKLY } }, how, now, true), { until: now + 3 * HOUR, limit: WEEKLY });
-  const both = { claude: { until: now + 3 * HOUR, why: WEEKLY }, codex: { until: now + HOUR, why: CODEX } };
-  assert.deepEqual(routeFor(profiles, both, how, now, false), { until: now + HOUR, limit: WEEKLY }, "the first reset ends the wait");
+  const all = { claude: { until: now + 3 * HOUR, why: WEEKLY }, codex: { until: now + HOUR, why: CODEX }, kiro: { until: now + 2 * HOUR, why: "Kiro" }, copilot: { until: now + 4 * HOUR, why: "Copilot" } };
+  assert.deepEqual(routeFor(profiles, all, how, now, false), { until: now + HOUR, limit: WEEKLY }, "the first reset ends the wait");
 });
 
 test("a PRD and a slash command stay with Claude, and a path is no slash command", () => {

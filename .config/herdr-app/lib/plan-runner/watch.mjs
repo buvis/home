@@ -3,6 +3,12 @@ import { P, byTitle, hash, tickedSteps } from "./plan.mjs";
 import { reviewFacts } from "./facts.mjs";
 import { levelOf, limitOf, lockKey } from "./limits.mjs";
 import { MIN, POLL, answerTo, clamp, short } from "./engine.mjs";
+import { RECORDED } from "./agents.mjs";
+
+// The lines with text at the end of a screen where a limit notice counts. Kiro and Pi draw up to 10
+// lines of their own under the notice, and Pi leaves the rest of a tall screen empty between the two
+// (80 empty lines on this machine, 2026-12-27): so empty lines do not count.
+const SEEN = 20;
 
 export async function supervise(r) {
   const a = r.state.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
@@ -13,10 +19,11 @@ export async function supervise(r) {
   }
   const step = { label: a.label, title: a.title, id: hash(a.title) }, rec = r.rec(step), here = `Step ${a.label}, ${a.agent} ${a.model}`, asks = seen.alive && seen.state === "blocked";
   if (a.question) return answered(r, a, step, rec, seen);
+  // The record of a session has the usage limit that stopped it. Herdr can go on showing a Claude session
+  // as working then, and Copilot can ask to change the model: the turn ended all the same.
+  const limit = seen.alive ? r.host.stopped(a.agent, a.cwd, a.session) : null;
+  if (limit) return ended(r, a, rec, seen, limit);
   if (seen.alive && seen.state === "working") {
-    // Herdr can go on showing a Claude session as working after a usage limit stopped it: its turn ended.
-    const limit = a.agent === "claude" && r.host.record(a.cwd, a.session);
-    if (limit) return ended(r, a, rec, seen, limit);
     Object.assign(a, { quiet: 0, sleep_until: 0 });
     const long = now - a.started_at > limits.session_hours * 60 * MIN;
     return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
@@ -69,9 +76,9 @@ async function ended(r, a, rec, seen, limit = null) {
     r.halt(`These steps were ticked while the session of step ${a.label} worked: ${ticked.map((t) => short(t, 60)).join("; ")}. Open them again if they are not done, then resume.`);
   }
   if (a.on_hold) return r.rest("paused", r.state.paused ?? "Paused", POLL);
-  // Claude keeps the turn that a usage limit refused in the record of the session. Codex prints a
-  // notice and ends its turn: the last lines of its screen have it.
-  limit ??= a.agent === "claude" ? r.host.record(a.cwd, a.session) : limitOf((await r.host.screen(a.terminal, 15)).split("\n").slice(-15).join("\n"), r.host.now(), a.started_at);
+  // Claude and Copilot keep the stop in the record of the session. Codex, Kiro and Pi print a notice and
+  // end the turn: the last lines of the screen have it.
+  limit ??= RECORDED.includes(a.agent) ? r.host.stopped(a.agent, a.cwd, a.session) : limitOf((await r.host.screen(a.terminal)).split("\n").filter((line) => line.trim()).slice(-SEEN).join("\n"), r.host.now(), a.started_at, a.agent);
   if (limit) return limited(r, a, step, rec, limit);
   const asks = seen.state === "blocked";
   if (a.kind === "prd") {
@@ -100,7 +107,7 @@ async function ended(r, a, rec, seen, limit = null) {
 // `fault`: the check of the step failed, so the word of the judge does not finish the step.
 async function review(r, a, step, rec, seen, text, fault = null) {
   const [screen, git] = await Promise.all([r.host.screen(a.terminal), r.host.evidence(a.cwd, a.head)]), spare = Math.max(0, r.config.limits.replies - a.replies), evidence = [fault, git].filter(Boolean).join("\n\n");
-  const answer = await r.judge("review", reviewFacts({ text, step, rec, active: a, seen, screen, evidence, spare }), step, a.agent), { why, judge } = answer;
+  const answer = await r.judge("review", reviewFacts({ text, step, rec, active: a, seen, screen, evidence, spare }), step, a), { why, judge } = answer;
   const gated = (answer.irreversible || answer.direction_change) && ["reply", "retry"].includes(answer.outcome), outcome = gated ? "person" : answer.outcome;
   if (outcome === "person") return put(r, a, step, answer.question ?? (seen.state === "blocked" && seen.msg ? seen.msg : why), why, judge);
   if (outcome === "wait" && seen.alive) {

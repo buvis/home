@@ -10,6 +10,7 @@ import { decideFacts, freeFacts, task } from "./facts.mjs";
 import { bound, clock, lockedUntil, routeFor } from "./limits.mjs";
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
+import { RECORDED, START } from "./agents.mjs";
 
 export const MIN = 60000, POLL = 5000;
 const RECHECK = 5 * MIN, ASK_AGAIN = 60 * MIN, LOGGED = 40, LEVELS = ["light", "standard", "deep"];
@@ -377,10 +378,8 @@ export class Runner {
       catch (e) { return this.askPerson(step, rec, `The runner cannot make a worktree in ${how.repo}: ${e.message}. What should it do?`, e.message); }
     } else if ((await this.host.others(this.plan.root, [s.terminal])).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
-    // Claude writes the record of the session under this id: a usage limit is read from it (watch.mjs).
-    const session = agent === "claude" ? randomUUID() : null;
-    const argv = agent === "claude" ? ["claude", "--model", model, "--effort", effort, words, "--session-id", session]
-      : ["codex", "--no-daemon", "--sandbox", "danger-full-access", "--ask-for-approval", "on-request", "-m", model, "-c", `model_reasoning_effort="${effort}"`, words];
+    // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
+    const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
     s.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;

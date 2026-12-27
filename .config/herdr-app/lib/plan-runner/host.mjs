@@ -5,7 +5,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, r
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { MARK, STEP } from "../finished-sessions.mjs";
-import { recordLimit } from "./limits.mjs";
+import { copilotLimit, recordLimit } from "./limits.mjs";
 import { P, exec } from "./plan.mjs";
 import { openTerminal } from "./terminal.mjs";
 
@@ -96,16 +96,17 @@ const terminals = (space) => ({
     return { address: t.address, alive: t.state === "live", state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "" };
   },
   screen: async (terminal, count = 150) => (await quiet(run("hc", ["read", terminal, "--lines", String(count)]))).slice(-14000),
-  // The usage limit that stopped a Claude session: { line, model, until }, or null. Claude names the
-  // folder of its records after the folder of the session, and a record after the id of the session,
-  // which the runner gives at the start (--session-id).
-  record(cwd, session, root = join(HOME, ".claude/projects")) {
-    const file = join(root, cwd.replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`);
-    if (!session || !existsSync(file)) return null;
-    // Only its end: a record can have many megabytes, and the refused turn is the last entry.
+  // The usage limit that stopped a session, from the record that its agent keeps: { line, model, until },
+  // or null (also for an agent that keeps none). The runner gives the id of the session at the start
+  // (--session-id). Claude names the folder of its records after the folder of the session, and a record
+  // after the id. Copilot names a folder after the id. `home`: where these folders are.
+  stopped(agent, cwd, session, home = HOME) {
+    const file = { claude: join(home, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`), copilot: join(home, ".copilot/session-state", String(session), "events.jsonl") }[agent];
+    if (!session || !file || !existsSync(file)) return null;
+    // Only its end: a record can have many megabytes, and the stop is among its last entries.
     const total = statSync(file).size, size = Math.min(total, 262144), buffer = Buffer.alloc(size), fd = openSync(file, "r");
     try { readSync(fd, buffer, 0, size, total - size); } finally { closeSync(fd); }
-    return recordLimit(buffer.toString("utf8"), Date.now());
+    return (agent === "claude" ? recordLimit : copilotLimit)(buffer.toString("utf8"), Date.now());
   },
   // A message to a session. A question on its screen is closed first (Escape), and the answer goes
   // in as text. hc refuses a blocked session, so a permission prompt never gets an answer here.
@@ -136,6 +137,12 @@ async function judge({ agent, model, effort }, prompt, schema) {
       const out = JSON.parse(await run("claude", ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model, "--effort", effort, "--output-format", "json", "--json-schema", JSON.stringify(schema)], options));
       if (out.is_error || !out.structured_output) throw new Error(String(out.result ?? "no answer").slice(0, 300));
       return out.structured_output;
+    }
+    if (agent === "kiro") {
+      // Kiro takes no schema, so the words give it, and the caller checks the answer. No tool is trusted,
+      // and a call that cannot ask refuses each tool (tried on this machine, 2026-12-27).
+      const out = await run("kiro-cli", ["chat", "--no-interactive", "--trust-tools=", "--model", model, "--effort", effort], { ...options, input: `${prompt}\n\nAnswer with one JSON object that fits this JSON schema, and with nothing else:\n${JSON.stringify(schema)}` });
+      return JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
     }
     const rules = join(dir, "schema.json"), answer = join(dir, "answer.json");
     writeFileSync(rules, JSON.stringify(schema));
