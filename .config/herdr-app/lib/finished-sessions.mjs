@@ -1,10 +1,14 @@
 // Which agent sessions are left over from a finished step or PRD, and what to do with each.
 // The rule (the person, 2026-12-27): a session closes when its step or PRD is done, its last report
-// asks nothing of the person, and it was quiet for 30 minutes. One that still asks gets a mark.
-// Every doubt keeps the session open.
+// asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
+// the session itself then answers that it is done. No person takes part in that question. A session
+// that still asks the person something gets a mark. Every doubt keeps the session open. A space
+// never closes.
 
-export const QUIET_MS = 30 * 60000;
+export const QUIET_MS = 10 * 60000;
 export const ASKS = "buvis.asks"; // the terminal label that the sidebar shows as a mark
+export const ASKED = "buvis.close-asked"; // the number of answers when Herdr asked: one question for one state
+const ANSWER_MS = 60000, LATER_MS = 60000;
 
 const cut = (text, max = 160) => { const line = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim(); return line.length > max ? line.slice(0, max - 1) + "…" : line; };
 
@@ -19,6 +23,42 @@ export function finishedWork(tab, { steps, prds }) {
   const id = /(?:^|[^\d])(\d{5})(?!\d)/.exec(tab)?.[1];
   const has = (folder) => (prds[folder] ?? []).some((name) => name.startsWith(id));
   return id && has("done") && !["wip", "backlog", "hold"].some(has) ? "PRD " + id : null;
+}
+
+// The question to the session, and its answer: null when an answer of a turn is no reply to it.
+export const question = (work) => `[Automatic check by Herdr. No person reads this.] The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you, changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
+export function replyOf(answer = "") {
+  const last = [...answer.replace(/[*`]/g, "").matchAll(/^\s*HERDR-CLOSE:\s*(yes|no)\b[\s,.:-]*(.*)$/gim)].at(-1);
+  return last ? { done: last[1].toLowerCase() === "yes" && !last[2], left: cut(last[2] || "it gave no reason") } : null;
+}
+
+// What a Claude session left running: background commands, subagents, and a wake-up in the future.
+// `since`: the start of its process, which took older tasks along.
+export function runningTasks(jsonl, { since, now }) {
+  const open = new Map();
+  let wake = 0;
+  for (const line of jsonl.split("\n")) {
+    if (!/"(backgroundTaskId|isAsync|task_id|scheduledFor)"|<task-id>/.test(line)) continue;
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (!(Date.parse(row.timestamp) >= since)) continue;
+    const r = row.toolUseResult ?? {};
+    if (r.backgroundTaskId) open.set(r.backgroundTaskId, "a background command");
+    if (r.isAsync && r.agentId) open.set(r.agentId, "a subagent");
+    if (r.task_id && r.task_type) open.delete(r.task_id); // stopped by the session
+    if (Number.isFinite(r.scheduledFor)) wake = r.scheduledFor;
+    for (const [, id, rest] of line.matchAll(/<task-id>([\w-]+)<\/task-id>(.*?)<\/task-notification>/g)) if (/<status>(completed|failed|killed|stopped)</.test(rest)) open.delete(id);
+  }
+  return [...open.values(), ...(wake > now ? ["a scheduled wake-up"] : [])];
+}
+
+// The programs below an agent that started later than the agent itself: work, not its own helpers
+// (MCP servers start with it; its `caffeinate -t` runs no work and outlives a turn by minutes). `all`: { pid, ppid, start, command }.
+export function laterPrograms(all, pid) {
+  const agent = all.find((p) => p.pid === pid);
+  if (!agent) return ["its process is not found"];
+  const below = (parent) => all.filter((p) => p.ppid === parent).flatMap((p) => [p, ...below(p.pid)]);
+  return below(pid).filter((p) => !/^(\S*\/)?caffeinate -i -t \d+$/.test(p.command.trim()) && !(p.start - agent.start <= LATER_MS)).map((p) => cut(p.command, 60));
 }
 
 // The answer that ended each turn, oldest first, from the transcript of Claude Code or Codex.
@@ -41,7 +81,7 @@ export function finalAnswers(agent, jsonl) {
 // has no "Required" line, so the report before it still counts.
 export function readReports(answers) {
   for (const answer of [...answers].reverse()) {
-    const lines = answer.replace(/[*`]/g, "").split("\n").map((l) => l.replace(/^[\s>•-]+/, "").trim());
+    const lines = answer.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").split("\n").map((l) => l.replace(/^[\s>•-]+/, "").trim());
     const value = (name) => { const at = lines.findLastIndex((l) => new RegExp("^" + name + "\\b[^:]*:", "i").test(l)); return at < 0 ? null : { at, text: lines[at].slice(lines[at].indexOf(":") + 1).trim() }; };
     const none = (v) => /^(none|nothing)\s*([.,;(]|$)/i.test(v.text);
     const required = value("Required"), waiting = value("Waiting"), session = value("Session");
@@ -60,8 +100,9 @@ export function readReports(answers) {
 }
 
 // Why a session must stay whatever its report says, or null. "t": hc get. "tab": of herdr-app ls,
-// with "shown": the person looks at it. "claude": Claude's own state of the session.
-export function mustStay({ t, tab, claude, screen, now }) {
+// with "shown": the person looks at it. "claude": Claude's own state of the session. "running":
+// what it left at work. "answered": it just said that it is done, so it need not be quiet again.
+export function mustStay({ t, tab, claude, screen, running, answered, now }) {
   const labels = t.labels ?? {}, state = t.status?.state;
   if (t.state !== "live" || !["done", "idle"].includes(state)) return "it is " + (state ?? "not live");
   if (tab.shown) return "you look at it";
@@ -69,43 +110,65 @@ export function mustStay({ t, tab, claude, screen, now }) {
   if (labels["herdr.pinned"]) return "it is pinned";
   if (labels["buvis.waiting"]) return "you put it to wait";
   if (labels["buvis.loop"]) return "it belongs to a loop";
-  if (claude && claude !== "idle") return "a command of it still runs";
+  if (labels["revive.agent"] === "claude" && claude !== "idle") return claude === "shell" ? "a command of it still runs" : "Claude does not say that it is idle";
+  if (running.length) return "still at work: " + cut([...new Set(running)].join(", "));
   if (labels["revive.agent"] === "claude" && /^❯[ \u00a0]+\S/m.test(screen.split("\n").slice(-8).join("\n"))) return "its prompt holds text";
+  if (answered) return null;
   const quiet = now - t.status_ms;
-  return quiet >= QUIET_MS ? null : "quiet for " + Math.max(0, Math.floor(quiet / 60000)) + " of 30 minutes";
+  return quiet >= QUIET_MS ? null : "quiet for " + Math.max(0, Math.floor(quiet / 60000)) + " of " + QUIET_MS / 60000 + " minutes";
 }
 
-// Looks at each session with a finished step or PRD. With "act" it closes tabs and sets the marks.
-// "host": bin/close-finished.mjs. Gives { tab, space, terminal, work, what, why } for each.
-export async function sweep(host, { act = false } = {}) {
-  const spaces = await host.spaces(), out = [];
-  const read = (agent, id) => {
-    const text = id ? host.transcript(agent, id) : null;
-    return text === null ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(finalAnswers(agent, text));
+// What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
+async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
+  const answers = () => { const text = id ? host.transcript(agent, id) : null; return text === null ? null : finalAnswers(agent, text); };
+  let all = answers();
+  const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(all.filter((a) => !replyOf(a)));
+  const asks = report.word === "asks" ? report.text : null;
+  if (act && asks !== (t.labels[ASKS] ?? null)) await host.mark(terminal, ASKS, asks);
+  if (asks) return { what: "asks", why: asks };
+  if (report.word !== "clear") return { what: "stays", why: report.text };
+
+  // Looks again at everything: the window and the session can change at any time.
+  const look = async (answered) => {
+    const now = await host.get(terminal), seen = (await host.spaces()).find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
+    if (!own || now?.labels?.["revive.session"] !== id) return { why: "it changed" };
+    const why = mustStay({ t: now, tab: { ...own, shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
+      running: await host.running(now, agent, id), screen: await host.screen(terminal), answered, now: host.now() });
+    return { why, last: seen.tabs.length === 1 };
   };
-  for (const space of spaces.filter((s) => !s.machine)) {
-    let left = space.tabs.length;
-    for (const raw of space.tabs) {
-      const tab = { ...raw, shown: space.active && raw.active };
-      if (!/^step[- ]?\d|\d{5}/i.test(tab.name ?? "")) continue;
+  let reply = replyOf(all.at(-1)), seen = await look(Boolean(reply));
+  if (seen.why) return { what: "stays", why: seen.why };
+  if (!reply) {
+    if (t.labels[ASKED] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
+    if (!act) return { what: "ready", why: "Herdr asks it at the next run" };
+    await host.ask(terminal, question(work));
+    await host.mark(terminal, ASKED, String(all.length));
+    for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) { await host.pause(3000); all = answers() ?? all; reply = replyOf(all.at(-1)); }
+    if (!reply) return { what: "stays", why: "Herdr asked it, and waits for the answer" };
+    seen = await look(true);
+  }
+  if (!reply.done) return { what: "stays", why: "it says that it is not done: " + reply.left };
+  if (seen.why) return { what: "stays", why: seen.why };
+  if (!act) return { what: "ready", why: "it says that it is done" };
+  // A shell takes the place of the last tab, so the space stays.
+  await host.close(tab.id, seen.last ? { space: space.id, folder: t.cwd } : null);
+  return { what: "closed", why: null };
+}
+
+// Looks at each session with a finished step or PRD. `host`: bin/close-finished.mjs.
+// Gives { tab, space, terminal, work, what, why } for each.
+export async function sweep(host, { act = false } = {}) {
+  const out = [];
+  for (const space of (await host.spaces()).filter((s) => !s.machine)) {
+    for (const tab of space.tabs.filter((x) => /^step[- ]?\d|\d{5}/i.test(x.name ?? ""))) {
       for (const { terminal } of tab.terminals) {
         const row = { tab: tab.name, space: space.name, terminal };
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];
           if (!["claude", "codex"].includes(agent)) continue;
-          const work = finishedWork(tab.name, await host.work(t.cwd)), had = t.labels[ASKS] ?? null;
-          const report = work && read(agent, id);
-          const asks = report?.word === "asks" ? report.text : null;
-          if (act && asks !== had) await host.mark(terminal, asks);
-          if (!work) continue;
-          const stay = async () => { const now = await host.get(terminal); return now?.labels?.["revive.session"] === id && now ? mustStay({ t: now, tab, claude: host.claude(id), screen: await host.screen(terminal), now: host.now() }) : "it changed"; };
-          const why = report.word === "clear" ? await stay() : report.text;
-          // The last tab takes its space along, and a worktree without a space is forgotten.
-          if (act && !why) {
-            await host.close(tab.id, left === 1 ? { space: space.id, folder: t.cwd } : null);
-            left = Math.max(1, left - 1);
-          }
-          out.push({ ...row, work, what: asks ? "asks" : why ? "stays" : act ? "closed" : "ready", why });
+          const work = finishedWork(tab.name, await host.work(t.cwd));
+          if (work) out.push({ ...row, work, ...await handle(host, act, { space, tab, terminal, t, agent, id, work }) });
+          else if (act && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
         } catch (e) { out.push({ ...row, what: "failed", why: e.message }); }
       }
     }

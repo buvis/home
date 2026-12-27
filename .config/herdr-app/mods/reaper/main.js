@@ -7,7 +7,7 @@
 // from a finished step or PRD (bin/close-finished.mjs has the rule).
 // Lives in an empty floating block, draws nothing.
 import { View, div } from "gpui-kit";
-import { exec, home, appHome, notify, window } from "herdr";
+import { exec, home, appHome, notify, setShared, window } from "herdr";
 import { detachedAttachIds } from "./sweep.js";
 
 export default class Reaper extends View {
@@ -21,9 +21,11 @@ export default class Reaper extends View {
     if (this.closing) return;
     this.closing = true;
     try {
-      const r = await exec("node", [`${appHome()}/bin/close-finished.mjs`, "--close", "--json"], { timeout: 120_000 });
+      const r = await exec("node", [`${appHome()}/bin/close-finished.mjs`, "--close", "--json"], { timeout: 600_000 });
       if (!r.stdout.trim()) throw new Error(r.stderr.trim() || `exit ${r.code}`);
-      const found = JSON.parse(r.stdout), closed = found.filter((f) => f.what === "closed"), failed = found.filter((f) => f.what === "failed");
+      const found = JSON.parse(r.stdout);
+      setShared("reaper.finished", found); // why each one stays, for an agent that looks into it
+      const closed = found.filter((f) => f.what === "closed"), failed = found.filter((f) => f.what === "failed");
       if (closed.length) notify({ title: closed.length === 1 ? "Closed a finished session" : `Closed ${closed.length} finished sessions`, body: `${closed.map((f) => `${f.space} / ${f.tab}`).join(", ")}. Recall, Closed brings them back.`, level: "info" });
       if (failed.length) throw new Error(failed.map((f) => `${f.space} / ${f.tab}: ${f.why}`).join("; "));
       this.closeError = null;

@@ -1,9 +1,10 @@
 // Rule: a session closes by itself only when its step or PRD is done, its last report asks nothing,
-// and it was quiet for 30 minutes. Every doubt keeps it open.
+// it was quiet for 10 minutes, nothing of it runs, and it says itself that it is done. Every doubt
+// keeps it open, and a space never closes.
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKS, QUIET_MS, finalAnswers, finishedWork, mustStay, readReports, sweep } from "./finished-sessions.mjs";
+import { ASKED, ASKS, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
 
 const NOW = 1_800_000_000_000;
 const STEPS = [{ label: "7", done: true }, { label: "8", done: false }, { label: "22e", done: true }, { label: "9", done: true }, { label: "9", done: true }];
@@ -30,6 +31,7 @@ test("a report asks nothing only when it says so", () => {
 test("a report that asks, waits or wants to go on keeps its session", () => {
   assert.deepEqual(readReports(["- **Required (only you):** 1 decision\n  a. Decide: the merge of [PR 366](https://x.test/366)."]), { word: "asks", text: "a. Decide: the merge of PR 366." });
   assert.deepEqual(readReports(["Required:\n1. Press Clean up."]), { word: "asks", text: "1. Press Clean up." });
+  assert.deepEqual(readReports(["Required for [step 7](/plan.md:41):\n1. Read the text."]), { word: "asks", text: "1. Read the text." }, "the colon of a link ends nothing");
   assert.equal(word("Required: none now. I ask you when CI is green."), "open");
   assert.equal(word("Required: none.\nWaiting: the CI run."), "open");
   assert.equal(word("Required: none.\nSession: keep it open until the loop ends."), "open");
@@ -52,7 +54,7 @@ test("only the answer that ends a turn is a report", () => {
 
 const session = (labels = {}, more = {}) => ({ state: "live", cwd: "/repo", status: { state: "done" }, status_ms: NOW - QUIET_MS, labels: { "revive.agent": "claude", "revive.session": "s1", ...labels }, ...more });
 const TAB = { id: "tb1", name: "step-7", active: false, terminals: [{ terminal: "t1", sub_agents: [] }] };
-const stay = (more = {}) => mustStay({ t: session(), tab: TAB, claude: "idle", screen: "────\n❯ \n────", now: NOW, ...more });
+const stay = (more = {}) => mustStay({ t: session(), tab: TAB, claude: "idle", running: [], screen: "────\n❯ \n────", now: NOW, ...more });
 
 test("a session in use, or one that the person keeps, stays", () => {
   assert.equal(stay(), null);
@@ -67,51 +69,137 @@ test("a session in use, or one that the person keeps, stays", () => {
     "a second pane": { tab: { ...TAB, terminals: [...TAB.terminals, { terminal: "t2" }] } },
     helper: { tab: { ...TAB, terminals: [{ terminal: "t1", sub_agents: [{}] }] } },
     "a background command": { claude: "shell" },
+    "a Claude that does not say idle": { claude: undefined },
+    "a subagent": { running: ["a subagent"] },
+    "a subagent after its answer": { running: ["a subagent"], answered: true },
     "a draft": { screen: "────\n❯ and then\n────" },
   };
   for (const [name, more] of Object.entries(cases)) assert.ok(stay(more), name);
+  assert.equal(stay({ ...cases.recent, answered: true }), null, "its own answer ended the quiet time");
 });
 
-// A window with one space; `reports` by session id.
-function windowOf(tabs, sessions, reports) {
-  const did = [];
+test("only a plain yes is a yes", () => {
+  assert.equal(replyOf("Nothing is left.\n**HERDR-CLOSE: yes**").done, true);
+  assert.deepEqual(replyOf("HERDR-CLOSE: no, a test run is open"), { done: false, left: "a test run is open" });
+  assert.equal(replyOf("HERDR-CLOSE: yes, but the loop still runs").done, false);
+  assert.equal(replyOf("HERDR-CLOSE: yes\nHERDR-CLOSE: no, wait").done, false);
+  assert.equal(replyOf("Yes, close it."), null);
+  assert.equal(replyOf(undefined), null);
+});
+
+const row = (min, toolUseResult, text = "") => JSON.stringify({ timestamp: new Date(NOW + min * 60000).toISOString(), toolUseResult, message: { content: text } });
+const ended = (id, status = "completed") => `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>`;
+test("a background command, a subagent and a wake-up count until they end", () => {
+  const left = (...rows) => runningTasks(rows.join("\n"), { since: NOW, now: NOW + 3600000 });
+  const shell = row(1, { backgroundTaskId: "b1" }), agent = row(1, { isAsync: true, agentId: "a1" });
+  assert.deepEqual(left(shell, agent), ["a background command", "a subagent"]);
+  assert.deepEqual(left(shell, agent, row(2, undefined, ended("b1", "failed")), row(3, undefined, ended("a1"))), []);
+  assert.deepEqual(left(shell, row(2, { task_id: "b1", task_type: "local_bash" })), [], "the session stopped it");
+  assert.deepEqual(left(shell, row(2, undefined, "<task-notification>\n<task-id>b1</task-id>\nnews\n</task-notification>")), ["a background command"], "news is no end");
+  assert.deepEqual(left(row(-5, { backgroundTaskId: "b0" })), [], "it went with the process before this one");
+  assert.deepEqual(left(row(1, { scheduledFor: NOW + 7200000 })), ["a scheduled wake-up"]);
+  assert.deepEqual(left(row(1, { scheduledFor: NOW + 7200000 }), row(2, { scheduledFor: 0, stopped: true })), []);
+});
+
+test("a program below the agent counts when it started later than the agent", () => {
+  const all = [{ pid: 1, ppid: 0, start: 0, command: "claude" }, { pid: 2, ppid: 1, start: 5000, command: "mcp" }, { pid: 3, ppid: 2, start: 900000, command: "npm test" }, { pid: 4, ppid: 9, start: 900000, command: "other" }];
+  assert.deepEqual(laterPrograms(all, 1), ["npm test"]);
+  const awake = (command) => laterPrograms([all[0], { pid: 5, ppid: 1, start: 900000, command }], 1);
+  assert.deepEqual(awake("caffeinate -i -t 300"), [], "Claude itself keeps the Mac awake for a turn, and a while longer");
+  assert.equal(awake("caffeinate -i npm test").length, 1, "this one runs work");
+  assert.deepEqual(laterPrograms(all.slice(0, 2), 1), []);
+  assert.equal(laterPrograms(all, 77).length, 1, "an agent that is not found is a doubt");
+});
+
+// A window with one space. `reports` and `replies` by session id: the last report, and what the
+// session answers to Herdr (nothing when it is not given).
+function windowOf(tabs, sessions, reports, replies = {}) {
+  const did = [], said = Object.fromEntries(Object.entries(reports).map(([id, text]) => [id, [text]]));
+  let clock = NOW, open = tabs;
   return {
-    did, now: () => NOW, claude: () => "idle", screen: async () => "❯ ",
-    spaces: async () => [{ id: "sp1", name: "repo", machine: null, active: true, tabs }],
+    did, said, now: () => clock, pause: async (ms) => { clock += ms; }, claude: () => ({ status: "idle" }), screen: async () => "❯ ", running: async () => [],
+    spaces: async () => [{ id: "sp1", name: "repo", machine: null, active: true, tabs: open }],
     get: async (t) => sessions[t],
     work: async () => ({ steps: STEPS, prds: PRDS }),
-    transcript: (_agent, id) => (reports[id] ? claudeLine(reports[id]) : null),
-    mark: async (t, text) => { did.push(["mark", t, text]); },
-    close: async (tab, keep) => { did.push(["close", tab, keep]); },
+    transcript: (_agent, id) => said[id]?.map((text) => claudeLine(text)).join("\n") ?? null,
+    mark: async (t, key, text) => { did.push([key, t, text]); sessions[t] = { ...sessions[t], labels: { ...sessions[t].labels, [key]: text } }; },
+    async ask(t, text) {
+      const id = sessions[t].labels["revive.session"];
+      did.push(["ask", t]);
+      assert.equal(text, question(finishedWork(tabs.find((x) => x.terminals[0].terminal === t).name, { steps: STEPS, prds: PRDS })));
+      if (replies[id]) said[id].push(replies[id]);
+    },
+    close: async (tab, keep) => { did.push(["close", tab, keep]); open = open.filter((x) => x.id !== tab); },
   };
 }
 const tabOf = (n, name) => ({ id: `tb${n}`, name, active: false, terminals: [{ terminal: `t${n}`, sub_agents: [] }] });
 const of = (id, labels = {}) => session({ "revive.session": id, ...labels });
+const whats = async (w, act = true) => (await sweep(w, { act })).map((r) => r.what);
+const NONE = "Required: none.", YES = "HERDR-CLOSE: yes";
+const closed = (w) => w.did.filter(([what]) => what === "close");
 
-test("it closes the ready ones, marks the ones that ask, and leaves the space of a last tab in place", async () => {
-  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e"), tabOf(3, "finish-00183")], { t1: of("a"), t2: of("b"), t3: of("c") }, { a: "Required: none.", b: "Required: none.", c: "Required: decide the merge." });
-  assert.deepEqual((await sweep(w, { act: true })).map((r) => r.what), ["closed", "closed", "asks"]);
-  assert.deepEqual(w.did, [["close", "tb1", null], ["close", "tb2", null], ["mark", "t3", "decide the merge."]]);
-  const last = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: "Required: none.", b: "Required: none." });
-  await sweep(last, { act: true });
-  assert.deepEqual(last.did, [["close", "tb1", null], ["close", "tb2", { space: "sp1", folder: "/repo" }]]);
+test("it asks each ready session and closes the ones that say they are done; the space of a last tab stays", async () => {
+  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: NONE, b: NONE }, { a: YES, b: YES });
+  assert.deepEqual(await whats(w), ["closed", "closed"]);
+  assert.deepEqual(w.did, [["ask", "t1"], [ASKED, "t1", "1"], ["close", "tb1", null], ["ask", "t2"], [ASKED, "t2", "1"], ["close", "tb2", { space: "sp1", folder: "/repo" }]]);
+});
+
+test("a session that says no stays, and is asked again only after new work", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: "HERDR-CLOSE: no, a loop runs" });
+  assert.match((await sweep(w, { act: true }))[0].why, /a loop runs/);
+  await sweep(w, { act: true });
+  assert.equal(w.did.filter(([what]) => what === "ask").length, 1);
+  w.said.a.push("The loop ended.\nRequired: none.");
+  await sweep(w, { act: true });
+  assert.equal(w.did.filter(([what]) => what === "ask").length, 2);
+  assert.deepEqual(closed(w), []);
+});
+
+test("a session that does not answer stays, is not asked twice, and closes when a late yes comes", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE });
+  assert.deepEqual([await whats(w), await whats(w)], [["stays"], ["stays"]]);
+  assert.equal(w.did.filter(([what]) => what === "ask").length, 1);
+  w.said.a.push(YES);
+  assert.deepEqual(await whats(w), ["closed"]);
+});
+
+test("work that starts or shows between the yes and the closing keeps the session", async () => {
+  for (const change of [(w) => { w.running = async () => ["a subagent"]; }, (w) => { w.said.a.push(YES); w.claude = () => ({ status: "busy" }); }, (w) => { w.said.a.push(YES, "New work is done.\nRequired: decide."); }]) {
+    const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }), ask = w.ask;
+    w.ask = async (...a) => { await ask(...a); w.said.a.push(YES); change(w); };
+    await sweep(w, { act: true });
+    assert.deepEqual(closed(w), []);
+  }
+});
+
+test("a session with something at work is not even asked", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: YES });
+  w.running = async () => ["a background command"];
+  assert.deepEqual(await whats(w), ["stays"]);
+  assert.deepEqual(w.did, []);
+});
+
+test("a session that asks the person something gets a mark, and no question from Herdr", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: "Required: decide the merge." });
+  assert.deepEqual(await whats(w), ["asks"]);
+  assert.deepEqual(w.did, [[ASKS, "t1", "decide the merge."]]);
 });
 
 test("without the order to act, it changes nothing", async () => {
-  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: "Required: none.", b: "Required: decide." });
-  assert.deepEqual((await sweep(w)).map((r) => r.what), ["ready", "asks"]);
+  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: NONE, b: "Required: decide." }, { a: YES });
+  assert.deepEqual(await whats(w, false), ["ready", "asks"]);
   assert.deepEqual(w.did, []);
 });
 
 test("a mark goes when the session asks no more, or when its step is open again", async () => {
-  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-8")], { t1: of("a", { [ASKS]: "old", "herdr.pinned": "1" }), t2: of("b", { [ASKS]: "old" }) }, { a: "Required: none.", b: "Required: decide." });
-  assert.deepEqual((await sweep(w, { act: true })).map((r) => r.what), ["stays"]);
-  assert.deepEqual(w.did, [["mark", "t1", null], ["mark", "t2", null]]);
+  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-8")], { t1: of("a", { [ASKS]: "old", "herdr.pinned": "1" }), t2: of("b", { [ASKS]: "old" }) }, { a: NONE, b: "Required: decide." });
+  assert.deepEqual(await whats(w), ["stays"]);
+  assert.deepEqual(w.did, [[ASKS, "t1", null], [ASKS, "t2", null]]);
 });
 
 test("a session that cannot be reopened stays, and one failure does not stop the others", async () => {
-  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("lost"), t2: of("b") }, { b: "Required: none." }), get = w.get;
-  assert.deepEqual((await sweep(w, { act: true })).map((r) => r.what), ["stays", "closed"]);
+  const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("lost"), t2: of("b") }, { b: NONE }, { b: YES }), get = w.get;
   w.get = async (t) => { if (t === "t1") throw new Error("gone"); return get(t); };
-  assert.deepEqual((await sweep(w, { act: true })).map((r) => r.what), ["failed", "closed"]);
+  assert.deepEqual(await whats(w), ["failed", "closed"]);
+  assert.deepEqual(await whats(windowOf([tabOf(1, "step-7")], { t1: of("lost") }, {})), ["stays"]);
 });

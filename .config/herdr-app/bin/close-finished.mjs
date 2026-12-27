@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // The sessions that are left over from a finished step or PRD (lib/finished-sessions.mjs has the rule).
 //   close-finished.mjs           lists them, with what keeps each one open
-//   close-finished.mjs --close   closes those that are ready and marks those that still ask
+//   close-finished.mjs --close   asks those that are ready, closes the ones that say they are done,
+//                                and marks those that still ask the person something
 //   --json                       the same as JSON
 // The reaper mod runs it with --close every 5 minutes. A closed tab comes back from Recall, Closed.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { P, exec, stepsOf } from "../lib/plan-runner/plan.mjs";
-import { ASKS, sweep } from "../lib/finished-sessions.mjs";
+import { laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
 
 const args = process.argv.slice(2), HOME = homedir();
 if (args.some((a) => !["--close", "--json"].includes(a))) { console.error("usage: close-finished.mjs [--close] [--json]"); process.exit(2); }
@@ -32,6 +33,15 @@ function transcript(agent, id) {
   return file ? readFileSync(file, "utf8") : null;
 }
 
+// Every program with its start. The sandbox of the agents refuses `ps`: then nothing is ready.
+let table;
+async function programs() {
+  const r = await exec("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart=", "-o", "args="], { env: { LC_ALL: "C" } }).catch((e) => ({ code: 1, stderr: e.message }));
+  if (r.code !== 0) return null;
+  return r.stdout.split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*)$/.exec(l)).filter(Boolean)
+    .map(([, pid, ppid, start, command]) => ({ pid: Number(pid), ppid: Number(ppid), start: Date.parse(start), command }));
+}
+
 const host = {
   now: () => Date.now(),
   spaces: async () => JSON.parse(await run("herdr-app", "ls")).spaces,
@@ -39,15 +49,23 @@ const host = {
   screen: (terminal) => run("hc", "read", terminal, "--lines", "12"),
   work: (cwd) => { if (!works.has(cwd)) works.set(cwd, work(cwd)); return works.get(cwd); },
   transcript,
-  // "idle", "busy", or "shell" while a background command runs; null for another agent.
+  // Claude's own record of the session. Its status: "idle", "busy", or "shell" while a background command runs.
   claude(id) {
     const dir = join(HOME, ".claude/sessions");
     for (const n of names(dir).filter((f) => f.endsWith(".json"))) {
-      try { const s = JSON.parse(readFileSync(join(dir, n), "utf8")); if (s.sessionId === id) return s.status; } catch { /* it is written or gone */ }
+      try { const s = JSON.parse(readFileSync(join(dir, n), "utf8")); if (s.sessionId === id) return s; } catch { /* it is written or gone */ }
     }
     return null;
   },
-  mark: (terminal, text) => run("hc", "label", terminal, ASKS + "=" + (text ?? "")),
+  async running(t, agent, id) {
+    table = await programs();
+    const later = !table ? ["not known, this shell cannot list programs"] : ["claude", "codex"].includes(t.foreground?.name) ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
+    return [...later, ...(agent === "claude" ? runningTasks(transcript(agent, id) ?? "", { since: host.claude(id)?.startedAt ?? 0, now: Date.now() }) : [])];
+  },
+  pause: (ms) => new Promise((r) => setTimeout(r, ms)),
+  // hc waits for a draft of the person and refuses a session that shows a question.
+  ask: (terminal, text) => run("hc", "send", terminal, text),
+  mark: (terminal, key, text) => run("hc", "label", terminal, key + "=" + (text ?? "")),
   async close(tab, keep) {
     if (keep) await run("herdr-app", "do", "tab.new", "--space", keep.space, "--folder", keep.folder, "--focus", "false");
     await run("herdr-app", "do", "tab.close", "--id", tab, "--confirmed", "true");

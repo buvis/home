@@ -368,8 +368,14 @@ led to agents that were still at work.
   count as "needs you". The mark goes when the agent works again.
 - Finished sessions close by themselves (decided by the person 2026-12-27).
   The rule is in `lib/finished-sessions.mjs`: the step or PRD in the tab name
-  is done, the last report says `Required: none`, 30 minutes quiet. The
-  `reaper` mod runs `bin/close-finished.mjs --close` every 5 minutes. A
+  is done, the last report says `Required: none`, 10 minutes quiet, no
+  background command, subagent or wake-up, and the session itself answers
+  `HERDR-CLOSE: yes` to Herdr's question. The person takes no part in it. A
+  space never closes. Every session gets the question once for each state
+  (label `buvis.close-asked`). The `reaper` mod runs
+  `bin/close-finished.mjs --close` every 5 minutes and keeps the last result in
+  shared `reaper.finished` (the agents' sandbox refuses `ps`, so a run from an
+  agent finds nothing ready). A
   session that still asks stays, with `?` on its row (terminal label
   `buvis.asks=<question>`). Agent's notes: name the tab of a session after its
   step or PRD, else it never closes; every doubt keeps a session open; close
