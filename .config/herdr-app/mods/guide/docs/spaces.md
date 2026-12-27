@@ -50,7 +50,7 @@ Each agent has its own row below its space.
 - Click the chevron to fold or show helpers.
 - Click a helper to go to its pane. A helper without a pane opens in a peek window.
 
-Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting). Idle marks are faint. A done mark fades as it gets older.
+Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting), **?** (its step or PRD is done, but it still asks you something). Idle marks are faint. A done mark fades as it gets older.
 
 An autopilot loop (`autoclaude`, `autocodex`) has **↻** before its name. Its row is working while the loop runs. When the loop stops, the row stays and shows how it ended:
 

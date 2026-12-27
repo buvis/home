@@ -13,6 +13,10 @@
 export const WAITING = "buvis.waiting";
 export const NO_NOTE = "-";
 
+// A terminal label: the session's step or PRD is done, and its report still asks
+// the person for this (bin/close-finished.mjs sets it and takes it off).
+export const ASKS = "buvis.asks";
+
 // The scheduler writes machine-local space IDs into its terminal labels.
 export function automationNames(terminals) {
   const names = new Map();

@@ -588,6 +588,20 @@ test("a loop that waits goes after every other loop, the idle too: it asks for n
   assert.deepEqual(sidebar.loopLines().map((x) => x.key), ["works", "idle", "waits"]);
 });
 
+test("a finished session that still asks shows what it asks, until it works again", () => {
+  const sidebar = drawing();
+  tab();
+  const row = (status) => {
+    host.agents = [{ address: "t1", status, space: "s1", tab: "tb", since: 1, focused: false }];
+    const [a] = sidebar.agentState([], [{ address: "t1", state: "live", labels: { "buvis.asks": "decide the merge" } }]).list;
+    return expand(sidebar.stateSlot(a, INK));
+  };
+  const mark = part(row("done"), "asks-t1");
+  assert.equal(norm(mark), "?");
+  assert.ok(part(row("idle"), "asks-t1"));
+  assert.ok(!norm(row("working")).includes("?"));
+});
+
 test("a loop in a helper's pane shows under its parent, and in the loops block", async () => {
   startLoop();
   const sidebar = drawing();

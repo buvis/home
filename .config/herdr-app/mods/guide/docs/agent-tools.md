@@ -111,6 +111,22 @@ Muster has no window. Every 10 minutes, while the window shows, it records runni
 
 Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi) that have no viewer. It acts only while you are at this computer. Terminals keep running.
 
+## Finished sessions (automatic)
+
+Every 5 minutes, while the window shows, Herdr closes the agent sessions that are left over from finished work. It closes a tab only when all of this is true:
+
+- The tab name has the number of a step or a PRD (`step-7`, `00183-review`).
+- The step is ticked in the plan of that checkout, or the PRD is in `prds/done`.
+- The last report of the session says that nothing is required from you.
+- The session was quiet for 30 minutes, and you do not look at it.
+
+A notice names each tab that it closed. To get one back, open Recall (Ctrl-Q e) and choose **Closed**.
+
+A finished session that still asks you something stays open. Its row in the sidebar shows **?**. Point at the mark to read the question.
+
+- To keep a session open, pin it or mark it as waiting.
+- To see what keeps each finished session open, run `node ~/.config/herdr-app/bin/close-finished.mjs`. This command closes nothing.
+
 ## From the phone (wicket)
 
 Connect to this computer from the phone (for example with Moshi) and select a plain shell. The list opens by itself on a narrow screen. On a wide screen (the phone on its side), run `wicket`. Esc in the list gives the shell.

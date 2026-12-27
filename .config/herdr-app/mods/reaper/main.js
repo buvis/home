@@ -3,15 +3,35 @@
 // on every tab switch (the narrow-then-wide flash). While you are at the laptop
 // (the pager mod's presence: not idle 5 min, no screensaver, lid open), this
 // ends Moshi `hc attach` sessions the phone has left. Nothing is lost: the
-// core keeps the terminals. Lives in an empty floating block, draws nothing.
+// core keeps the terminals. It also closes the agent sessions that are left over
+// from a finished step or PRD (bin/close-finished.mjs has the rule).
+// Lives in an empty floating block, draws nothing.
 import { View, div } from "gpui-kit";
-import { exec, home, appHome } from "herdr";
+import { exec, home, appHome, notify, window } from "herdr";
 import { detachedAttachIds } from "./sweep.js";
 
 export default class Reaper extends View {
   init(_props, cx) {
     this.osewa = `${home()}/.local/bin/osewa`;
     cx.timer.every(5 * 60_000, (cx) => cx.spawn(async () => this.sweep()));
+    cx.timer.every(5 * 60_000, (cx) => { if (window()?.visible !== false) cx.spawn(async () => this.closeFinished()); });
+  }
+
+  async closeFinished() {
+    if (this.closing) return;
+    this.closing = true;
+    try {
+      const r = await exec("node", [`${appHome()}/bin/close-finished.mjs`, "--close", "--json"], { timeout: 120_000 });
+      if (!r.stdout.trim()) throw new Error(r.stderr.trim() || `exit ${r.code}`);
+      const found = JSON.parse(r.stdout), closed = found.filter((f) => f.what === "closed"), failed = found.filter((f) => f.what === "failed");
+      if (closed.length) notify({ title: closed.length === 1 ? "Closed a finished session" : `Closed ${closed.length} finished sessions`, body: `${closed.map((f) => `${f.space} / ${f.tab}`).join(", ")}. Recall, Closed brings them back.`, level: "info" });
+      if (failed.length) throw new Error(failed.map((f) => `${f.space} / ${f.tab}: ${f.why}`).join("; "));
+      this.closeError = null;
+    } catch (e) {
+      // Once for each distinct error: the next run tries again.
+      if (String(e) !== this.closeError) notify({ title: "Could not close finished sessions", body: String(e.message ?? e), level: "error" });
+      this.closeError = String(e);
+    } finally { this.closing = false; }
   }
 
   async sweep() {

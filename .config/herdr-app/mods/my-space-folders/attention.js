@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway, loopAgents } from "./agents.js";
+import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -23,6 +23,7 @@ export const attention = {
     // In front: an agent, or a helper's pane whose program is no agent.
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
+    const open = new Map(all.map((k) => [k.address, k.labels?.[ASKS] ?? null]));
     const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
     // The registry doesn't say autoclaude or autocodex, and the row of a stopped loop doesn't either.
     for (const address of [...loop.own, ...loop.added.map((a) => a.address)]) if (!loops.get(address)) loops.set(address, "loop");
@@ -56,6 +57,8 @@ export const attention = {
         loop: loops.get(a.address) ?? null,
         // Work again ends the wait (the mark comes off below).
         waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
+        // Its work is done, but it still asks the person for something.
+        asks: a.status === "working" ? null : open.get(a.address) ?? null,
         // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
         // Needing you only through a helper: since that helper did, not since its own work began.
         at: ask ? since.get(ask) : a.since ?? 0,

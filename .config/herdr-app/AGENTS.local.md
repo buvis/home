@@ -366,6 +366,15 @@ led to agents that were still at work.
 - The hourglass on a row marks an agent that waits for something else. The
   mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
   count as "needs you". The mark goes when the agent works again.
+- Finished sessions close by themselves (decided by the person 2026-12-27).
+  The rule is in `lib/finished-sessions.mjs`: the step or PRD in the tab name
+  is done, the last report says `Required: none`, 30 minutes quiet. The
+  `reaper` mod runs `bin/close-finished.mjs --close` every 5 minutes. A
+  session that still asks stays, with `?` on its row (terminal label
+  `buvis.asks=<question>`). Agent's notes: name the tab of a session after its
+  step or PRD, else it never closes; every doubt keeps a session open; close
+  the tab, not the agent (`/exit` removes the record that Recall needs to
+  bring it back).
 - A folder has the same focus button as a space, on hover at the right of its
   row (asked 2026-12-14). It shows that folder, open, and nothing else; the
   focus bar (or the button again) shows all. State: `focusFolder`

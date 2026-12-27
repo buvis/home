@@ -50,6 +50,7 @@ export const agentRowViews = {
           line(pane?.cwd, t.dim),
           line(branch ? `branch ${branch}` : null, t.dim),
           line(`${a.waiting ? "waiting" : a.status}${age}`, t.muted),
+          line(a.asks ? `Its step is done. It still asks: ${a.asks}` : null, t.accent),
           line(this.peek[a.address], t.foreground),
         ].filter(Boolean)));
 
@@ -123,12 +124,14 @@ export const agentRowViews = {
   },
 
   // An agent's state: the one busy ring at work, "!" when blocked, a dot when
-  // it finished, a ring when idle.
+  // it finished, a ring when idle, "?" when its step is done but it still asks.
   mark(a, t) {
 
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
 
     if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+
+    if (a.asks) return div().id(`asks-${a.address}`).size(14).flex_none().rounded(4).bg(t.accent + "26").text_size(10.5).font_bold().text_color(t.accent).flex().items_center().justify_center().tooltip(`Its step is done. It still asks: ${a.asks}`).child("?");
 
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
 
