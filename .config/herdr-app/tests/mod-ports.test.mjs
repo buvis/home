@@ -1029,6 +1029,42 @@ test("a row under Needs you is named after the pane that its click goes to: the 
   row.on.on_click({}, cx);
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
 });
+test("Needs you and Alt-Shift-Down go straight to the step that needs an answer after its turn ends", () => {
+  const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner", tab_name: "plan-runner",
+    title: "Plan runner: Step 4 needs your answer in the tab of its session (t3): Paste there what Decisions shows" };
+  const step = { ...agent("t3", "s2", "tb3", "done", 1), tab_name: "step-4" };
+  const { root, view } = sidebar([runner, step], { terminals: [{ address: "t2", state: "live" },
+    { address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }] });
+  const row = find(root, "needs-t2");
+  assert.equal(text(row.kids[1]), "step-4");
+  const focus = ["run", "pane.focus", { terminal: "t3" }];
+  row.on.on_click({}, cx);
+  assert.deepEqual(calls.pop(), focus);
+  view.attend();
+  assert.deepEqual(calls.at(-1), focus);
+  data.agents = [runner, { ...step, status: "idle" }];
+  find(root, "agents-view").on.on_click({}, cx);
+  const flat = find(view.render(), "agent-t2");
+  assert.match(text(flat), /step-4/);
+  flat.on.on_click({}, cx);
+  assert.deepEqual(calls.at(-1), focus);
+  data.agents = [runner];
+  data.panes = [{ terminal: "t3", tab: "tb3", pane: "p-t3" }];
+  find(view.render(), "agent-t2").on.on_click({}, cx);
+  assert.deepEqual(calls.at(-1), focus, "the tab still takes an answer without agent status");
+});
+test("a runner keeps its own target for a closed step or a request to accept plan changes", () => {
+  const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner" };
+  const step = agent("t3", "s2", "tb3", "done", 1);
+  const terminals = [{ address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }];
+  for (const title of ["Plan runner: Step 4 needs your answer in the tab of its session (t9): Reply",
+    "Plan runner: Step 5 needs your answer in the tab of its session (t3): Reply",
+    "Plan runner: Accept the new steps in the Plan panel"]) {
+    const { root } = sidebar([{ ...runner, title }, step], { terminals });
+    find(root, "needs-t2").on.on_click({}, cx);
+    assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
+  }
+});
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);
   assert.equal(spins([agent("t3", "s2", "tb3", "idle", 3)]), false);
@@ -1446,11 +1482,45 @@ test("the pointer on an agent offers to make it wait, but not while it works", (
   find(view.render(), "wait-t4").on.on_click({}, { stop_propagation() {} });
   assert.deepEqual(calls.findLast(([name]) => name === "openOverlay")[1].props, { wait: "t4" });
 });
-test("the spaces list shows the decision count and opens the inbox dialog", () => {
+test("Needs you keeps the question count in the Decisions label and leaves the age column empty", () => {
+  data.shared["decisions.pending"] = 3;
+  const { root, view } = sidebar([agent("t2", "s2", "tb2", "blocked", 2)]);
+  const [header, inbox, blocked] = find(root, "needs-you").kids;
+  assert.equal(text(header), "Needs you · 2");
+  assert.equal(inbox, find(root, "agent-decisions"));
+  assert.deepEqual(inbox.kids.map(text), ["?", "Decisions (3)"]);
+  assert.deepEqual(style(inbox.kids[0]).text_color, [data.theme.accent]);
+  assert.deepEqual(style(inbox.kids[1]).text_color, [data.theme.accent]);
+  assert.ok(style(inbox.kids[1]).font_semibold);
+  assert.equal(style(inbox).bg, undefined);
+  assert.deepEqual(style(inbox).h, style(blocked).h);
+  assert.deepEqual(style(inbox).px, style(blocked).px);
+  assert.equal(walk(root).filter(node => style(node).id?.[0] === "agent-decisions").length, 1);
+  find(root, "needs-t2").on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
+  find(root, "agents-view").on.on_click({}, cx);
+  const list = view.render();
+  assert.ok(find(list, "agent-decisions"));
+  assert.ok(find(list, "agent-t2"));
+  assert.equal(find(list, "needs-t2"), undefined);
+  data.shared["decisions.pending"] = 0;
+  assert.equal(find(view.render(), "needs-you"), undefined);
+});
+test("the Decisions row keeps its name in a narrow list and uses the short label on the rail", () => {
   data.shared["decisions.pending"] = 2;
-  const button = find(sidebar([]).root, "agent-decisions");
-  assert.equal(text(button), "Decisions (2)");
-  button.on.on_click();
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "blocked", 2)]);
+  find(root, "space-list").on.on_size_change({ width: 160, height: 800 }, cx);
+  assert.equal(text(find(view.render(), "agent-decisions")), "? Decisions (2)");
+  data.layout = { id: "sidebar", size: { px: 44 } };
+  const rail = view.render();
+  assert.equal(find(rail, "needs-you"), undefined);
+  assert.equal(text(find(rail, "agent-decisions")), "! 2");
+});
+test("Needs you opens the inbox even when no agent is blocked", () => {
+  data.shared["decisions.pending"] = 2;
+  const block = find(sidebar([]).root, "needs-you");
+  assert.equal(text(block), "Needs you · 1 ? Decisions (2)");
+  find(block, "agent-decisions").on.on_click();
   const opened = calls.find(([name]) => name === "openOverlay")?.[1];
   assert.equal(opened.mod, "my-agents");
   assert.equal(opened.props.decisions, true);

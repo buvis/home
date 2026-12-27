@@ -6,7 +6,10 @@ import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, urgent } from "./agents.js";
 import { STEP, nameInk, size } from "./look.js";
-import { indent, where, helperChoices } from "./model.js";
+import { indent, where, helperChoices, openDecisions } from "./model.js";
+
+const questionMark = (t) => div().size(14).flex_none().rounded(4).bg(t.accent + "26").text_size(10.5)
+  .font_bold().text_color(t.accent).flex().items_center().justify_center().child("?");
 
 export const agentRowViews = {
   hover(address, over, cx) {
@@ -87,15 +90,24 @@ export const agentRowViews = {
   // A small shortcut list, framed and headed as the focused pane is (my-pane),
   // in red for blue, so it does not read as a part of the tree. A row: space,
   // session, time waiting. The longest wait first, or as the age button says once it is clicked.
-  needs(t) {
-    const list = byAge(this.ag.scoped.filter((a) => kind(a) === "blocked"), this.needsOldest);
+  needs(t, pending) {
+    const blocked = this.ag.scoped.filter((a) => kind(a) === "blocked");
+    // The plain list starts with blocked agents unless a filter hides one.
+    const listed = this.flat && blocked.every((a) => this.order.includes(a.address));
+    const list = listed ? [] : byAge(blocked, this.needsOldest);
 
-    if (!list.length) return null;
+    const count = list.length + (pending > 0 ? 1 : 0);
+    if (!count) return null;
+    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
+      .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
+    const inbox = `Decisions (${pending})`;
 
     return v_flex().id("needs-you").flex_none().mx(10).mb(6).pb(3).rounded(8).border_1().border_color(t.blocked).bg(t.background)
-      .child(h_flex().h(22).mb(2).px(8).items_center().rounded_tl(7).rounded_tr(7).bg(t.blocked + "33").border_b(1).border_color(t.blocked).text_size(11.5).font_medium().text_color(t.foreground).child(`Needs you · ${list.length}`))
-      .children(list.slice(0, 5).map((a) => h_flex().id(`needs-${a.address}`).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5).text_size(11.5 + size().text).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
+      .child(h_flex().h(22).mb(2).px(8).items_center().rounded_tl(7).rounded_tr(7).bg(t.blocked + "33").border_b(1).border_color(t.blocked).text_size(11.5).font_medium().text_color(t.foreground).child(`Needs you · ${count}`))
+      .when(pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
+        .child(questionMark(t))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
+      .children(list.slice(0, 5).map((a) => row(`needs-${a.address}`)
         .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
         .child(div().flex_none().max_w(110).truncate().text_color(t.foreground).child(a.space_name ?? ""))
         .child(div().flex_1().min_w(0).truncate().text_color(t.dim)
@@ -141,7 +153,7 @@ export const agentRowViews = {
 
     if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
 
-    if (a.asks) return div().id(`asks-${a.address}`).size(14).flex_none().rounded(4).bg(t.accent + "26").text_size(10.5).font_bold().text_color(t.accent).flex().items_center().justify_center().tooltip(`Its step is done. It still asks: ${a.asks}`).child("?");
+    if (a.asks) return questionMark(t).id(`asks-${a.address}`).tooltip(`Its step is done. It still asks: ${a.asks}`);
 
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
 

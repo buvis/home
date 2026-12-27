@@ -35,7 +35,7 @@ Agents can send you questions that need judgment. They do not block a terminal.
 
 - Ask an agent to "use the decision inbox".
 - A notice says **Decision requested**.
-- Click **Decisions (n)** in the sidebar, or run **Decisions** from the command palette.
+- Click the **Decisions** row under **Needs you**, or run **Decisions** from the command palette.
 - When more than one request waits, choose one on the left. Read the text.
 - Type a reply and click **Reply**, or press Cmd-Enter (Ctrl-Enter). The agent reads it later.
 - **Go to session** closes the dialog and shows the terminal that asks. You see it only while that terminal is open.

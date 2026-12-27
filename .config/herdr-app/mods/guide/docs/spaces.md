@@ -125,10 +125,11 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 
 The list keys need a visible sidebar.
 
-## Needs you and Decisions
+## Needs you
 
 - **Needs you** at the top lists blocked agents. Click one to go to it. When an agent needs you only through a helper with a tab, the row has the name of the helper, and the click goes there.
-- **Decisions (n)** opens the questions that agents sent to you. See the agents guide.
+- Look for the **?** beside **Decisions (n)** in the first row. The number in parentheses counts pending questions. Click the row to open the inbox. The header counts the inbox as one item. On the rail, click **! n**.
+- When the Plan panel says **Answer in its tab**, click the step in **Needs you** to go straight to the session. Alt-Shift-Down goes there too when that step is next. You can still open the runner from its tab.
 
 ## Loops
 

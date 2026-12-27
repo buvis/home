@@ -23,7 +23,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { topHead } from "./comfort.js";
 import { spaces, panes, focused, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
-import { QUIET, STATES, kind } from "./agents.js";
+import { QUIET, STATES } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
@@ -376,13 +376,10 @@ export default class Spaces extends View {
       .when(!collapsed && !this.noChips, el => el.child(this.stateToggles(t)))
       .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
-      .when(pending > 0, el => el.child(h_flex().flex_none().px(collapsed ? 0 : 9).pb(2).when(collapsed, row => row.justify_center())
-        // What the person is asked to do: the filled button. Not red: red is for a click that deletes.
-        .child(div().id("agent-decisions").px(7).py(3).flex_none().rounded(5).text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground).cursor_pointer()
-          .tooltip(`Decisions (${pending})`).hover(s => s.opacity(0.88)).on_click(openDecisions)
-          .child(collapsed ? `! ${pending}` : `Decisions (${pending})`))))
-      // The plain list starts with its blocked group, so it needs no block over it.
-      .when(!collapsed && (!flat || this.ag.scoped.some((a) => kind(a) === "blocked" && !this.order.includes(a.address))), el => { const block = this.needs(t); return block ? el.child(block) : el; })
+      .when(collapsed && pending > 0, el => el.child(h_flex().flex_none().pb(2).justify_center()
+        .child(div().id("agent-decisions").px(7).py(3).rounded(5).text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground)
+          .tooltip(`Decisions (${pending})`).cursor_pointer().hover(s => s.opacity(0.88)).on_click(openDecisions).child(`! ${pending}`))))
+      .when(!collapsed, el => { const block = this.needs(t, pending); return block ? el.child(block) : el; })
       // Every loop, together (loops.js).
       .when(!collapsed, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
       .child(v_flex().flex_1().min_h(0).relative()

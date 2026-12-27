@@ -8,6 +8,23 @@ import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, help
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
+// watch.mjs names the answer tab in the runner's title even when the step reports done or idle.
+// Check the address and the step label together. Other waits (Accept, Resume) belong to the runner.
+function answerSession(a, all, raw, ps) {
+  if (a.app !== "plan-runner" || a.status !== "blocked") return null;
+  const match = /^Plan runner: Step (\S+) needs your answer in the tab of its session \(([^)]+)\):/.exec(a.title);
+  if (!match) return null;
+  const [, step, address] = match;
+  const session = all.find(k => k.address === address && k.state === "live" && k.labels?.["buvis.step"] === `step-${step}`);
+  if (!session) return null;
+  const agent = raw.find(x => x.address === address);
+  if (agent) return agent.space === a.space ? agent : null;
+  // A live step can have a pane without reporting an agent status.
+  const pane = ps.find(p => p.terminal === address);
+  const tab = pane && spaces().find(s => s.id === a.space)?.tabs.find(t => t.id === pane.tab);
+  return tab ? { address, tab: tab.id, tab_name: tab.name, title: pane.title } : null;
+}
+
 export const attention = {
   // ---- agents ----
 
@@ -47,8 +64,8 @@ export const attention = {
       // not looked at). The finished ones first, a look ends that; then the longest wait.
       const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
-      // The helper's pane the walk goes to, when the agent needs you only through it.
-      const ask = own ? null : asks[0] ?? null, asker = ask && raw.find((x) => x.address === ask);
+      const asker = own ? answerSession(a, all, raw, this.ps) : asks.length && raw.find((x) => x.address === asks[0]);
+      const ask = asker?.address ?? null;
 
       return {
         ...a,
@@ -61,7 +78,7 @@ export const attention = {
         asks: a.status === "working" ? null : open.get(a.address) ?? null,
         // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
         // Needing you only through a helper: since that helper did, not since its own work began.
-        at: ask ? since.get(ask) : a.since ?? 0,
+        at: !own && ask ? since.get(ask) : a.since ?? 0,
         project: project.get(a.space) ?? a.space,
         helpers: mine,
         stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),

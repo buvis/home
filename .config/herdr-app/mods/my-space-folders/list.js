@@ -61,11 +61,12 @@ export const listView = {
     const space = div().font_semibold().text_color(hue.startsWith("#") ? hue : (MARK[hue] ?? t[hue])),
       session = div().min_w(0).truncate().font_family("JetBrains Mono").text_size(10.5 + size().text).text_color(a.focused ? t.foreground : t.muted);
     // Space first, then the session, as the "Needs you" rows read.
+    const label = agentLabel(a.asker ?? a);
     const names = two
       ? [v_flex().flex_1().min_w(0).child(space.min_w(0).truncate().child(a.space_name ?? ""))
-        .child(session.child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]
+        .child(session.child(middle(label, Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]
       : [space.flex_none().max_w(120).truncate().child(a.space_name ?? ""),
-        session.flex_1().child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
+        session.flex_1().child(middle(label, Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
 
     return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(this.lit(a), (el) => this.highlight(el, t.hover, a.address))
