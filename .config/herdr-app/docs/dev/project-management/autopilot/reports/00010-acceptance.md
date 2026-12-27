@@ -1,6 +1,6 @@
 # PRD 00010 roster agent popup: acceptance
 
-Phases 0, 1 and 2 built attended, 2026-12-25 (no autopilot loop in this home). Phase 3 is open: the click list below did not run. Three reviews ran on the build; their fixes are in (see "Review fixes").
+Phases 0, 1 and 2 built attended, 2026-12-25 (no autopilot loop in this home). Phase 3 done 2026-12-27: the person ran the click list and reported "all went fine". Accepted without screenshots. Three reviews ran on the build; their fixes are in (see "Review fixes").
 
 ## Result of the build
 
@@ -44,14 +44,14 @@ Restart Herdr first.
 
 | Step | Result |
 |---|---|
-| 1. In Runway, click a card's step button. The popup lists the agents, each with a digit. Press Down and Up: the highlight moves. Press Escape: the popup closes and nothing starts. | not run |
-| 2. Click the button again and press the digit of Claude. A tab named `<number> Claude` opens in the checkout's space and runs that card's workflow. | not run |
-| 3. In Runway, click `Implement` in the header of a local repository. Do not use a card's step button here: its rows can leave the sandbox, so after `s` a digit starts an agent without the sandbox. Press `s`: `No sandbox` is checked, both rows are dim and show `sandbox only`, and no row is highlighted. Press `1`, then `2`: nothing starts. Press `s` again, then Escape. | not run |
-| 4. In Issues, open an issue and click `Solve`. Press Enter. The panel asks for a branch name or uses the issue's worktree, and the highlighted agent starts there with the issue as its task. | not run |
-| 5. In PRs, open a PR. There is one `Review` button and no button per agent. The other buttons are one word each. (The chips above the buttons can have two words.) | not run |
-| 6. Click `Review` and press a digit. A tab named `#<n> <agent>` opens in the PR's checkout, and the agent gets the review task for that PR. | not run |
-| 7. Click `Solve` in Issues, do not choose, press Escape, then open the PRs panel. Nothing starts. | not run |
-| 8. In the Notes panel of a project with a plan, click the play icon of an open step and press a digit. A tab named `Step <n> <agent>` opens in the checkout's space, and the agent gets that step as its task. | not run |
+| 1. In Runway, click a card's step button. The popup lists the agents, each with a digit. Press Down and Up: the highlight moves. Press Escape: the popup closes and nothing starts. | ok |
+| 2. Click the button again and press the digit of Claude. A tab named `<number> Claude` opens in the checkout's space and runs that card's workflow. | ok |
+| 3. In Runway, click `Implement` in the header of a local repository. Do not use a card's step button here: its rows can leave the sandbox, so after `s` a digit starts an agent without the sandbox. Press `s`: `No sandbox` is checked, both rows are dim and show `sandbox only`, and no row is highlighted. Press `1`, then `2`: nothing starts. Press `s` again, then Escape. | ok |
+| 4. In Issues, open an issue and click `Solve`. Press Enter. The panel asks for a branch name or uses the issue's worktree, and the highlighted agent starts there with the issue as its task. | ok |
+| 5. In PRs, open a PR. There is one `Review` button and no button per agent. The other buttons are one word each. (The chips above the buttons can have two words.) | ok |
+| 6. Click `Review` and press a digit. A tab named `#<n> <agent>` opens in the PR's checkout, and the agent gets the review task for that PR. | ok |
+| 7. Click `Solve` in Issues, do not choose, press Escape, then open the PRs panel. Nothing starts. | ok |
+| 8. In the Notes panel of a project with a plan, click the play icon of an open step and press a digit. A tab named `Step <n> <agent>` opens in the checkout's space, and the agent gets that step as its task. | ok |
 
 ## Follow-ups (not done here)
 

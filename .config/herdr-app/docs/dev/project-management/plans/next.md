@@ -40,11 +40,12 @@ Scope: the queued PRDs of this home, one at a time, starting with 00009.
       Do: approve the warrant request that runs `docs/dev/tmp/prd-00009/pager-commit.sh`.
       Check: `rg -l registerHooks mods tests` prints `tests/harness.mjs` only, also on a clean HEAD checkout.
       Order: it needs no step above; it must land before the harness is relied on in HEAD by PRD 00010.
->>> - [ ] Run PRD 00010 roster-agent-popup (attended)
-      PRD: `prds/hold/00010-roster-agent-popup-v1.md`. Starts when 00009 is in `prds/done`.
-      Build as step 00009: attended, all review lenses, commit through warrant.
+- [x] Run PRD 00010 roster-agent-popup (attended)
+      PRD: `prds/done/00010-roster-agent-popup-v1.md`.
       Why: the person saw on 2026-12-25 that the agent list differs from panel to panel.
-- [ ] Run PRD 00011 mod-ui-kit (attended)
+      Done 2026-12-27: `a9bfb8d4` is pushed, and the person ran the click list: all ok.
+      Report: `autopilot/reports/00010-acceptance.md`.
+>>> - [ ] Run PRD 00011 mod-ui-kit (attended)
       PRD: `prds/hold/00011-mod-ui-kit-v1.md`. Starts when 00010 is in `prds/done`.
       Build as step 00009.
 - [ ] Run PRD 00012 panel-status-signals (attended)
