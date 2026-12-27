@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { installHost } from "../../tests/harness.mjs";
 
-let clicks, said, used, files, ran, commands, visible, answer, meanwhile;
+let clicks, said, used, files, ran, commands, visible, answer, meanwhile, waiting;
 // As in the app: an element takes no builder after it got a parent.
 const owned = new WeakSet();
 const own = (e) => { if (e === null || typeof e !== "function") return; assert.ok(!owned.has(e), "an element was added to a parent twice"); owned.add(e); };
@@ -30,6 +30,7 @@ const el = () => {
 globalThis.__herdr = {
   home: () => "/home", appHome: () => "/app", window: () => ({ visible }), spaces: () => [{ id: "s1" }, { id: "s2", active: true }],
   readTextFile: async (path) => { if (path in files) return files[path]; throw new Error("no such file"); },
+  shared: (key) => (key === "decisions.waiting" ? waiting : undefined),
   openOverlay: (o) => { commands.push(["openOverlay", o.mod, o.props]); },
   exec: async (...a) => { ran.push(a); meanwhile?.(); return answer; }, run: (...a) => { commands.push(a); },
 };
@@ -41,7 +42,7 @@ const PLAN = { root: "/repo", file: "/repo/next.md", on: null }, T = new Proxy({
 const state = (more = {}) => ({ version: 1, root: "/repo", terminal: "t9", status: "running", line: "Step 2, claude: works", paused: null, beat: Date.now(), held: [], active: null,
   log: [{ at: Date.now(), step: "1", action: "done", why: "Its check passed", judge: null }, { at: Date.now(), step: "2", action: "started", why: "small work", judge: "claude opus" }], ...more });
 const ACTIVE = { terminal: "t5", label: "2", agent: "claude", model: "sonnet", effort: "low", why: "small work" };
-beforeEach(() => { meanwhile = null; files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
+beforeEach(() => { waiting = null; meanwhile = null; files = {}; ran = []; commands = []; used = new Set(); visible = true; answer = { code: 0, stdout: "", stderr: "" }; });
 
 // The bar for a state file. `look` draws it; `click` clicks in what was drawn last.
 async function bar(saved, { open = true, free = true, plan = PLAN } = {}) {
@@ -123,6 +124,12 @@ test("a question of the runner has a button that opens it, also while its line s
   const two = await bar(state({ steps: { ...steps, b: { title: "Second", question: { id: "q2" } } } }));
   two.look();
   assert.ok(said.includes("Answer 2 questions"));
+  waiting = ["q2"];
+  two.look();
+  await two.click("answer");
+  assert.equal(commands.at(-1)[2].request, "q2", "an answered question is not offered again");
+  waiting = [];
+  assert.ok(!two.look().includes("answer"));
   assert.ok(!(await bar(state({ steps: { b: steps.b } }))).look().includes("answer"));
 });
 

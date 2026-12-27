@@ -4,7 +4,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, checking, notify, nextCommand } from "herdr";
-import { DecisionDialog, DecisionInbox, decisionsButton, openDecisions } from "./decisions.js";
+import { DecisionDialog, DecisionInbox, decisionsButton, openDecisions, publish } from "./decisions.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -86,10 +86,10 @@ export default class Agents extends View {
     this.migratingPins = new Set();
     if (checking()) return;
     // Shared state outlasts a restart: no count from the last run until this one has read the inbox.
-    setShared("decisions.pending", 0);
+    publish(null);
     this.inbox.start(cx, (current, added) => {
       // my-space-folders shows the count while this copy runs unseen (props.inbox).
-      setShared("decisions.pending", current.length);
+      publish(current);
       if (added.length) notify({ title: added.length === 1 ? "Decision requested" : `${added.length} decisions requested`, body: added[0].title });
     });
     cx.spawn(async () => { for (;;) if (await nextCommand() === "decisions") openDecisions(); });

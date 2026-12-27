@@ -628,6 +628,18 @@ Ctrl-Q table at open. The guides are `mods/guide/docs/*.md`.
   that names the action, use the icon that Herdr's mods use for that action
   already, and keep words where an icon alone does not say what the click does.
   A lone button gets no row of its own: put it in the header.
+- **Dialogs look alike** (the person, 2026-12-27: "maintain visual consistency in
+  our herdr mods dialogs"). Before you make or change a dialog, copy the parts of
+  one that is right: `mods/my-agents/decisions.js` (much text and a reply),
+  `mods/ship-confirm/main.js` (a question). The measures: `t.popover` ground, 18
+  padding, a 15 px semibold title with `Esc` at its right, a footer with the
+  buttons of `dialogButton` (`mods/my-space-folders/model.js`: 32 high, 8 radius, a
+  border; the main action filled and last). Never a bare word as a button. A mod
+  cannot import from another folder, so the parts are copied, and
+  `tests/mod-ports.test.mjs` compares the copies.
+- **Text to read gets room.** A dialog with paragraphs is 900 px wide or more and
+  0.8 of the window high, 14 px text with 1.6 line height, drawn as Markdown.
+  Look at it with a real long text before you report it done.
 - **Errors go to the log.** Call `notify({level: "error"})`; do not draw a
   banner in the mod. `my-toast` records errors and warnings in shared
   `alerts.log`; the status bar count opens it. When you report after an

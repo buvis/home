@@ -4,7 +4,7 @@
 // sends it orders. How it works: docs/plan-runner.md.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, appHome, openOverlay, readTextFile, run, spaces, window } from "herdr";
+import { exec, home, appHome, openOverlay, readTextFile, run, shared, spaces, window } from "herdr";
 
 const LIVE = ["running", "waiting", "person", "paused"], STALE = 90000, SHOWN = 10;
 const PLAY = "mods/tab-notes/play.svg", PAUSE = "mods/tab-notes/pause.svg", STOP = "mods/workspace-chrome/square.svg", LOG = "mods/tab-notes/history.svg";
@@ -85,9 +85,10 @@ export class PlanRunner {
     if (s.status === "running") row.push(ui.ring(t));
     if (s.active?.terminal) row.push(ui.button("notes-runner-session", `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, t.accent, `Go to its tab. ${s.active.why}`, () => run("pane.focus", { terminal: s.active.terminal })));
     // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
-    const asked = Object.values(s.steps ?? {}).filter((r) => r.question);
+    // The runner drops an answered question only when it comes to that step again: the inbox knows sooner.
+    const waiting = shared("decisions.waiting"), asked = Object.values(s.steps ?? {}).filter((r) => r.question && (!waiting || waiting.includes(r.question.id)));
     if (asked.length) row.push(ui.button("notes-runner-answer", asked.length === 1 ? "Answer" : `Answer ${asked.length} questions`, t.blocked, `Read and answer:\n${asked.map((r) => r.title).join("\n")}`,
-      () => openOverlay({ mod: "my-agents", kind: "dialog", width: 660, height: 480, props: { decisions: true, request: asked[0].question.id } })));
+      () => openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true, request: asked[0].question.id } })));
     if (free && s.held.length) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, t.blocked, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
     return [h_flex().flex_wrap().gap(6).items_center().children(row), div().id("notes-runner-line").text_color(calm ? t.muted : t.blocked).child(s.line)];
   }

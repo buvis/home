@@ -40,7 +40,7 @@ const kit = {
   Textarea: { new: () => element("v_flex").id("reply-input") },
   TextareaState: { new() {
     let text = "";
-    return { value: () => text, set_value: value => { text = value; }, on() {} };
+    return { value: () => text, set_value: value => { text = value; }, on() {}, focus() {}, set_auto_grow() {} };
   } },
 };
 const host = installHost({ kit, herdr });
@@ -266,6 +266,31 @@ test("the decision dialog shows follow-ups and replies to the selected revision"
   await tasks.shift()(context);
   assert.deepEqual(commands, [["pending"], ["reply", "request", "2", "Tuesday."]]);
   assert.match(text(view.render()), /No decisions waiting/);
+});
+
+// A mod cannot import from another folder: these copies must stay the same.
+test("the decision dialog has the buttons of the other dialogs, and one size wherever it opens", async () => {
+  const tasks = [], context = { ...cx, spawn: (task) => tasks.push(task) };
+  const ask = (id) => ({ id, title: id, messages: ["Which day?\nTuesday"], terminal: "t1", revision: 1 });
+  let waiting = [ask("one")];
+  data.props = { decisions: true, overlay: "decision-dialog" };
+  data.exec = () => ({ code: 0, stdout: JSON.stringify(waiting), stderr: "" });
+  const open = async () => { const view = new Agents(); view.init({}, context); await tasks.shift()(context); view.decisions.input.set_value("Yes"); return view.render(); };
+  const look = (node) => node.calls.filter(([name]) => !["id", "tooltip", "hover"].includes(name));
+  const alone = await open(), { dialogButton } = await import("../mods/my-space-folders/model.js");
+  for (const [id, primary] of [["reply-decision", true], ["dismiss-decision", false], ["close-decisions", false]]) {
+    assert.deepEqual(look(find(alone, id)), look(plain(dialogButton(call("theme"), id, "x", primary, () => {}))), id);
+  }
+  assert.match(text(alone), /Which day\? {2}\nTuesday/, "a line break of the agent stays one");
+  assert.equal(find(alone, "decision-list"), undefined, "one question needs no list");
+  assert.equal(find(alone, "decision-session"), undefined, "its terminal is gone");
+  waiting = [ask("one"), ask("two")];
+  data.terminals = [{ address: "t1", state: "live" }];
+  const two = await open();
+  assert.ok(find(two, "decision-list") && find(two, "decision-session"));
+  const sizes = ["my-agents/decisions.js", "my-space-folders/model.js", "tab-notes/runner.js"].map((file) =>
+    /mod: "my-agents", kind: "dialog", (.*?), props: \{ decisions: true/.exec(readFileSync(new URL(`../mods/${file}`, import.meta.url), "utf8"))?.[1]);
+  assert.deepEqual(sizes, Array(3).fill("width: 920, height: 0.8"));
 });
 
 test("the decision count opens the inbox and polls only while visible", async () => {
@@ -1353,6 +1378,7 @@ test("the unseen inbox copy of the agents mod keeps the decision count and publi
   assert.equal(data.shared["decisions.pending"], 0);
   await tasks.shift()(context);
   assert.equal(data.shared["decisions.pending"], 1);
+  assert.equal(data.shared["decisions.waiting"].length, 1);
   view.render(context);
   assert.ok(!calls.some(([name]) => name === "setAgentOrder"));
 });
