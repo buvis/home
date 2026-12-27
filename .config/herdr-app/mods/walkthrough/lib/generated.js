@@ -25,6 +25,10 @@ const PATTERNS = [
   /\.snap$/i,
 ];
 
+// local: autopilot's run records (sessions, reports, ledger, metrics). The loop writes them,
+// and one pull request can hold megabytes of them (7 MB on 2026-12-27, limit 0.64 MB).
+PATTERNS.push(/(^|\/)docs\/dev\/project-management\/autopilot\//);
+
 export function isGenerated(path) {
   if (typeof path !== "string" || !path) return false;
   if (LOCKFILES.has(path.split("/").pop())) return true;

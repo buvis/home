@@ -5,7 +5,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, openOverlay, closeOverlay, theme } from "herdr";
+import { run, props, closeOverlay, theme } from "herdr";
 
 export default class ShipConfirm extends View {
   init(_props, cx) {
@@ -18,11 +18,13 @@ export default class ShipConfirm extends View {
     run("ship-it.merge", {});
   }
 
-  // Merges nothing: the person clicks Ship again after reading.
+  // Merges nothing: the person clicks Ship again after reading. ship-it closes this
+  // dialog and opens the walkthrough (it knows the pull request, and it stays):
+  // opened from here, by a dialog that closed in the same moment, the walkthrough's
+  // first commands got no answer (2026-12-27). This dialog does not close itself,
+  // so a lost command leaves it here for a second click.
   walkthrough() {
-    const { overlay, folder } = props();
-    closeOverlay(overlay);
-    openOverlay({ mod: "walkthrough", kind: "dialog", width: 0.74, height: 0.8, props: { folder, scope: "pr" } });
+    run("ship-it.walkthrough", {});
   }
 
   render() {

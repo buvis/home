@@ -65,6 +65,12 @@ Choose how it is written:
 
 Click **Generate**. The diff goes to the model. The work runs in the background, so you can close the dialog. **Cancel** stops it.
 
+- Opened from Ship's **Read walkthrough**, it reads that pull request and Generate starts by itself.
+- While it opens, it names the step that runs, for example `Reading the diff…`.
+- A step with no answer after 40 seconds shows an error. The error names the command that did not answer. Click **Try again**.
+- Autopilot run records (`docs/dev/project-management/autopilot/`) count as generated files. They are listed and not sent to the model.
+- A very long line is cut on screen after 600 characters.
+
 ## Read a walkthrough
 
 - The first page is a recap with a diagram. Then come the steps, then **Not covered**.

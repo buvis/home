@@ -28,12 +28,15 @@ import { readDiff, readPreferences, matters, keyFor, findShown, preparePrompt, f
 import { button, chip, menu, picker, logo, kbd, tag, eyebrow, upper, meter, callout, pageFrame, PAGE_PADDING, formatElapsed, formatTokens } from "./ui.js";
 import { turnSource, isOpen, firstLine } from "./lib/turns.js";
 import { AUTO, DEFAULT_AUTO, autoOf, startTurns, loadTurns, turnLabel, turnItems, chooseTurn, turnTick, autoGenerate, announce, hookHelp, startRecorder, stopRecorder } from "./turnview.js";
+import { runStart, watchWaits, waitView, generateAsAsked, seen } from "./local-start.js"; // local
 
 const PREFS = "walkthrough.prefs";
 // local: the one shared busy ring (AGENTS.local.md), in place of upstream's braille frames and bare "…" labels.
 const ring = (t, size = 12) => svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900);
 // Lines drawn on one page; a step past this says how many it leaves out.
 const MAX_PAGE_LINES = 2500;
+// local: characters of one line that are drawn (more than a row of any window shows).
+const MAX_LINE_CHARS = 600;
 // The walkthrough's summary is cut past this until "Show more".
 const SUMMARY_CHARS = 150;
 const NOTE_LABEL = { choice: "Decision", upkeep: "Upkeep", gap: "Limitation", divergence: "Divergence", untested: "Untested" };
@@ -114,6 +117,9 @@ export class Walkthrough {
     this.pr = null;
     this.prs = null; // null until listed
     this.prError = null;
+    // local: Ship names its pull request and asks for the writing to start (mods/ship-it): that one is read, not the one of the branch.
+    if (Number.isInteger(p.pr)) this.pr = { number: p.pr };
+    this.generateAsked = p.generate === true;
     this.turn = null; // Last turn: the one shown (lib/turns.js), picked by hand when turnPinned
     this.turns = [];
     this.turnPinned = false;
@@ -190,13 +196,17 @@ export class Walkthrough {
     // starting commands, watches, recording, model jobs or the release check.
     if (checking()) { this.repo = null; this.language ??= "en"; return; }
 
-    cx.spawn(async (cx) => {
+    // local: the start is kept as `this.startUp` and run by runStart (local-start.js). Each stage is named with `at(`
+    // and drawn; a start that fails or does not end says so and can run again. Upstream: one unnamed `cx.spawn`.
+    this.startUp = async (cx, at) => {
       if (!this.folder || this.remote) { this.repo = null; cx.notify(); return; }
-      const [repo, cli, locale] = await Promise.all([repoAt(exec, this.folder).catch(() => null), backendVersion(this.backend), this.language ? null : systemLocale()]);
+      // local: `seen(` marks each command, so that a stage with no answer names the command.
+      const [repo, cli, locale] = await Promise.all([seen(this, "git rev-parse", repoAt(exec, this.folder).catch(() => null)), seen(this, `${this.backend} --version`, backendVersion(this.backend)), this.language ? null : seen(this, "defaults read", systemLocale())]);
       this.repo = repo;
       this.cli = cli;
       if (!this.language) this.language = fromLocale(locale);
       if (!repo) { cx.notify(); return; }
+      at("Reading the branches", cx);
       await ensureDirs();
       this.read = await loadRead(repo.top);
       const [base, bases, commits] = await Promise.all([
@@ -206,13 +216,19 @@ export class Walkthrough {
       this.bases = bases;
       this.commits = commits;
       this.commit = commits[0] ?? null;
+      if (this.scope === "pr") at("Listing the pull requests", cx);
       if (this.scope === "pr") await this.loadPullRequests();
-      await startTurns(this, cx);
-      startRecorder(this, cx);
+      at("Reading the agent turns", cx);
+      // local: once, also when the start runs again (the recorder is a timer).
+      if (!this.rec) { await startTurns(this, cx); startRecorder(this, cx); }
+      at("Reading the diff", cx);
       await this.reload(cx);
+      at(null, cx);
       this.watch(cx);
       await autoGenerate(this, cx, this.turn); // the turn the tab shows: this terminal's newest, else the newest
-    });
+      await generateAsAsked(this, cx);
+    };
+    cx.spawn(async (cx) => runStart(this, cx));
     cx.timer.every(1000, (cx) => this.tick(cx));
     // A newer release, at most once a day (lib/update.js); not under `herdr-app check`, which runs nothing.
     cx.spawn(async (cx) => { await this.update.check(); cx.notify(); });
@@ -432,6 +448,7 @@ export class Walkthrough {
   }
 
   async tick(cx) {
+    watchWaits(this, cx); // local: a stage of the start, or a read, that does not end is reported (local-start.js)
     // A note on what Copy, Send or Post did fades: soon when it worked, later when it didn't.
     if (this.sent && Date.now() - this.sentAt >= (/^(✓ )?(Sent|Copied|Posted)\b/.test(this.sent) ? 1000 : 10_000)) { this.sent = null; cx.notify(); }
     if (this.ticking || !this.repo) return;
@@ -1121,6 +1138,9 @@ export class Walkthrough {
       .when(actions.length > 0, (e) => e.child(h_flex().mt(8).gap(8).items_center().children(actions)));
     const goTo = (key, label) => button(t, `go-${key}`, label, (_e, cx) => this.pickScope(key, cx), { kind: "ghost", small: true });
     if (this.remote) return center("This space is on another machine", "Walkthroughs read git and run the model on this computer only.", { icon: "⇄" });
+    // local: the stage of the start that runs, or what went wrong with it, in place of a bare "Reading…" (local-start.js).
+    const waiting = waitView(this, t, { center, button });
+    if (waiting) return waiting;
     if (this.repo === undefined) return center("Reading…");
     if (this.repo === null) return center("Not a git repository", this.folder ? `Nothing to walk through in ${this.folder}.` : "Focus a terminal in a repository, then open the walkthrough again.", { icon: "⎇" });
     if (this.error) return center("Couldn't read the diff", this.error, { icon: "!", color: t.ansi1 });
@@ -1587,6 +1607,8 @@ export class Walkthrough {
 
   line(t, file, { kind, number, text }, font, numbers = 44) {
     if (kind === "meta") return div().h(20).px(10).flex().items_center().text_size(11).text_color(t.dim).font_family(font).child(text);
+    // local: a row shows one line and cuts the rest, so only its start is coloured. A run record's 1 MB line stopped the render (Herdr's limit is about 50 ms).
+    if (text.length > MAX_LINE_CHARS) text = `${text.slice(0, MAX_LINE_CHARS)} …`;
     const side = kind === "-" ? "-" : "+";
     const spot = this.spot(file, number, side);
     const selected = this.target && sameSpot(this.target, spot);

@@ -715,6 +715,55 @@ panel in each space you touched.
 - Herdr's JavaScript engine is about 12 times slower than node for compute,
   and long synchronous work is interrupted. Precompute in node or split the
   work across timer ticks.
+- One piece of script work in a task or a callback is stopped after about
+  0.5 s (measured 2026-12-27: alive at 500 ms, gone before 600 ms). There is
+  no error: no throw, no `catch`, no `finally`, nothing in `herdr-app status`.
+  The view keeps its last frame. The copy lives on: its timers run and a new
+  task runs. Pieces of 250 ms with an awaited command between them all ran.
+  The engine parses and hashes a diff at about 75 ms for each MB, so a 7.4 MB
+  pull request ended the walkthrough's read. `mods/walkthrough/lib/local-pieces.js`
+  shows the split, and `local-start.js` shows a timer that reports a task
+  that does not come back.
+- `exec` does not obey its timeout while a child of the command holds its
+  output open: `sh -c 'sleep 40 & echo started'` with a 5 s timeout answered
+  after 40 s.
+- A view that waits for commands when it opens names the step that runs and
+  gives it a time limit (the walkthrough: 40 s, then an error with Try again).
+  On 2026-12-27 the walkthrough's first commands (`git rev-parse`,
+  `claude --version`, `defaults read`) got no answer in three of three dialogs
+  that the Ship dialog opened in the click that closed it, with two folders,
+  before and after the local edits. The cause inside Herdr is not found.
+  Measured the same day, all with an answer in less than 0.1 s: the same
+  commands in the same folders from a float mod, at the same second as a
+  stalled dialog; the walkthrough opened as a window by a float mod (3 times);
+  a window opened by a window that closed itself in the same callback (close
+  first, and open first). Not measured: a dialog that a closing dialog opens
+  (an agent cannot click, and a dialog takes the keyboard). Do not open a
+  dialog in the callback that closes another one: ship-it closes the Ship
+  dialog and opens the walkthrough 250 ms later from a timer. With that, the
+  person's Ship, Read walkthrough worked at 15:36 the same day (the run began
+  1.7 s after the dialog opened, with no warning). Which of the two changes
+  was necessary is not known. A silent first step runs once more by itself.
+  If it happens again, the warning "Walkthrough: the first try got no answer"
+  names the command.
+- A window (`kind: "window"`) that a float mod with no size opens is not
+  drawn (3 shots, 2026-12-27), but its view runs: `init`, timers, `exec` and
+  `localStorage`. An overlay gets a new `localStorage` store on each open
+  (the overlay id is in its props): read a probe's notes from
+  `data/<mod>/store-*.json`, and do not keep state there across opens.
+- `herdr-app check` says nothing about a start that returns early under
+  `checking()` (the walkthrough's does).
+- To run mod code hidden in the live app, copy the sources into a sub-folder
+  of a float mod that draws nothing (`mods/last-pane`) and import them from
+  its `main.js`. Write the log with `writeTextFile` and pass the text written
+  last as `expected` (`null` only creates a file): a log written through
+  `exec` is empty when commands do not run. Do not call `handle.focus()` in
+  the copy: it takes the person's keyboard. Remove the folder and the import
+  afterwards.
+- A save does not always load at once. On 2026-12-27 a save of a float mod's
+  `main.js` showed no effect for minutes, and the next save of a file in its
+  sub-folder loaded both (once it was the other way round). Prove the load
+  with an effect before you read a silent log as a result.
 - The app stops a render that runs for about 50 ms (measured 2026-12-25: a
   render that spins for 60 ms fails with "interrupted", in `herdr-app check`
   and in the window; one of 50 ms passes; the first render after a reload ran

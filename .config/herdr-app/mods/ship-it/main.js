@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, run, layout, agents, shared, setShared, spaces, panes, focused, watchFolder, exec, appHome, openOverlay, nextCommand, notify, checking, window } from "herdr";
+import { theme, run, layout, agents, shared, setShared, spaces, panes, focused, watchFolder, exec, appHome, openOverlay, closeOverlay, nextCommand, notify, checking, window } from "herdr";
 import { ring } from "./buvis-lib.js";
 import { cleanupPlan, removeCheckout, checkTerminals } from "./cleanup.js";
 import { mergeBlock } from "./blocked.js";
@@ -64,7 +64,7 @@ export default class ShipIt extends View {
     });
     cx.timer.every(60000, (cx) => { if (this.back(cx)) this.refreshCounts(cx); }); // checks its own 5-minute age limit
     // "ship-it.merge" comes back from the confirm dialog Ship opens.
-    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "merge" || c === "ship-it.merge") this.merge(cx); if (c === "cleanup" || c === "ship-it.cleanup") this.cleanup(cx); if (c === "ask-cleanup" || c === "ship-it.ask-cleanup") this.tryAskCleanup(cx); cx.notify(); } });
+    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "merge" || c === "ship-it.merge") this.merge(cx); if (c === "walkthrough" || c === "ship-it.walkthrough") this.readWalkthrough(cx); if (c === "cleanup" || c === "ship-it.cleanup") this.cleanup(cx); if (c === "ask-cleanup" || c === "ship-it.ask-cleanup") this.tryAskCleanup(cx); cx.notify(); } });
   }
 
   // Local edit: polls wait while the window is hidden (minimized, covered, on another
@@ -313,11 +313,28 @@ export default class ShipIt extends View {
     this.pendingMerge = { root: g.root, on: g.on, number: pr.number, sha: pr.headRefOid, method, at: Date.now() };
     const how = { squash: "Squash and merge", merge: "Merge", rebase: "Rebase and merge" }[method];
     // Local edit: ship-confirm in place of confirm, to offer the walkthrough first.
-    openOverlay({ mod: "ship-confirm", kind: "dialog", width: 560, height: 260, props: {
+    this.confirmOverlay = openOverlay({ mod: "ship-confirm", kind: "dialog", width: 560, height: 260, props: {
       title: `Ship #${pr.number}?`,
       detail: `${how} ${pr.headRefName} into ${pr.baseRefName}.${warn.length ? ` Note: ${warn.join(", ")}.` : ""} Then use Clean up.`,
       folder: g.on ? null : g.root,
     } });
+  }
+
+  // Local edit: "Read walkthrough" of the Ship dialog comes back here ("ship-it.walkthrough"). This panel opens
+  // the walkthrough, of the pull request that the dialog named, and asks it to start writing. The dialog does not
+  // open it itself: opened by the dialog while it closed, the walkthrough's first commands got no answer (2026-12-27).
+  // Merges nothing: the pending merge is dropped, and Ship asks again after the reading.
+  // The Ship dialog stays open until this runs, so a command that gets lost (the first one after this mod's
+  // files change) leaves the dialog there for a second click.
+  // The walkthrough opens a moment after the Ship dialog is closed, not in the same callback: all three
+  // walkthroughs that stalled were opened in the callback that closed that dialog.
+  readWalkthrough(cx) {
+    const m = this.pendingMerge;
+    this.pendingMerge = null;
+    if (!m || m.on) return;
+    if (this.confirmOverlay) closeOverlay(this.confirmOverlay);
+    this.confirmOverlay = null;
+    cx.timer.after(250, () => openOverlay({ mod: "walkthrough", kind: "dialog", width: 0.74, height: 0.8, props: { folder: m.root, scope: "pr", pr: m.number, generate: true } }));
   }
 
   // Merges exactly the commit that was shown (--match-head-commit): a push in

@@ -33,7 +33,7 @@ A second click on the button of the open panel closes the panel. In a narrow win
 
 - Ship is off when the pull request cannot merge. Hover to read the reason.
 - Click Ship. Read the warnings in the dialog. Confirm within 120 seconds.
-- The dialog recommends the walkthrough. **Read walkthrough** opens it for this pull request and merges nothing. Click Ship again after it.
+- The dialog recommends the walkthrough. **Read walkthrough** opens it for this pull request and merges nothing. The writing starts by itself. Click Ship again after it.
 - A repository on another machine has no walkthrough button.
 - The method is squash if allowed, else merge, else rebase.
 - After the merge, **Clean up** shows for a linked worktree.

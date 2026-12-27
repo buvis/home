@@ -13,6 +13,7 @@
 import { exec, home, appHome, readTextFile, writeTextFile, notify } from "herdr";
 import { loadSections, sourceKey, describe, git, worthReading, ghError, turnsKey, snapshotTree } from "./lib/sources.js";
 import { buildDigest } from "./lib/digest.js";
+import { parsedInPieces } from "./lib/local-pieces.js"; // local
 import { buildPrompt } from "./lib/prompt.js";
 import { schemaFor, normalize, VERSION } from "./lib/walkthrough.js";
 import { cacheKey, codeKey, placeKey, deadline, MAX_PROMPT_CHARS } from "./lib/cache.js";
@@ -111,7 +112,8 @@ export async function backendVersion(backend) {
  */
 export async function readDiff(repo, source) {
   const { sections, unread } = await loadSections(exec, repo.top, source);
-  const digest = buildDigest(sections);
+  // local: a large patch is parsed in pieces, a command between them (lib/local-pieces.js): Herdr stops one long piece of work without an error.
+  const digest = buildDigest(await parsedInPieces(sections, () => exec("true", [])));
   for (const u of unread) digest.files.push({ path: u.path, oldPath: null, status: "added", binary: false, scope: "unread", hunks: [], generated: false, unread: u.why });
   return { ...digest, unread, sk: sourceKey(source), what: describe(source, repo) };
 }

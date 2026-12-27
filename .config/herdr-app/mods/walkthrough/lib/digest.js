@@ -19,7 +19,8 @@ import { isGenerated } from "./generated.js";
 export function buildDigest(sections) {
   const files = [];
   for (const section of sections) {
-    for (const file of parseDiff(section.patch, section.scope)) files.push({ ...file, generated: isGenerated(file.path) });
+    // local: a section may come parsed (`files`, from lib/local-pieces.js).
+    for (const file of section.files ?? parseDiff(section.patch, section.scope)) files.push({ ...file, generated: isGenerated(file.path) });
   }
 
   const idByAlias = {};
