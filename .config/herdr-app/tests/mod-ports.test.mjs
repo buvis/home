@@ -1094,6 +1094,58 @@ test("folder headings keep the add button and omit the space count", () => {
   assert.ok(find(heading, "folder-add-f1"));
 });
 const three = () => sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
+
+test("jumps reveal the highlighted space or session once, even within a space", () => {
+  const { view } = three(), moves = [];
+  view.scroll.scroll_to_item = i => moves.push(i);
+  const jump = (space, tab, terminal, expected) => {
+    data.spaces = data.spaces.map(s => ({ ...s, active: s.id === space }));
+    data.agents = data.agents.map(a => ({ ...a, focused: a.address === terminal }));
+    data.focused = { space, tab, terminal };
+    const list = find(view.render(), "space-list");
+    const at = list.kids.findIndex(row => style(row).id?.[0] === expected);
+    assert.ok(at >= 0, expected);
+    assert.deepEqual(moves.splice(0), [at], expected);
+    view.render();
+    assert.deepEqual(moves, [], "leave manual scrolling alone");
+  };
+  jump("s3", "tb4", "shell", "space-s3");
+  jump("s2", "tb2", "t2", "agent-t2");
+  jump("s2", "tb3", "t3", "agent-t3");
+  view.toggleView();
+  jump("s2", "tb2", "t2", "agent-t2");
+  data.layout = { id: "sidebar", size: { px: 44 } };
+  jump("s1", "tb1", "t1", "space-s1");
+});
+
+test("late rows keep a visible selection in view but never undo a manual scroll away", () => {
+  const { view } = three(), moves = [];
+  view.scroll = { ...view.scroll, viewport_size: () => ({ height: 100 }), scroll_to_item: i => moves.push(i) };
+  data.spaces = data.spaces.map(s => ({ ...s, active: s.id === "s2" }));
+  view.render();
+  assert.deepEqual(moves.splice(0), [2]);
+  data.agents = [...data.agents, agent("t4", "s1", "tb1", "idle", 4)];
+  view.render();
+  assert.deepEqual(moves.splice(0), [3], "a row loaded above the selection");
+  view.scroll.offset = () => ({ y: 180 });
+  view.render();
+  data.agents = [...data.agents, agent("t5", "s1", "tb1", "idle", 5)];
+  view.render();
+  assert.deepEqual(moves, []);
+});
+
+test("an upward jump leaves room for the sticky folder header above the session", () => {
+  const { view } = three(), moves = [];
+  data.shared["space-folders"] = { "": { list: [{ id: "f", name: "Work" }], of: { s2: "f" } } };
+  data.spaces = data.spaces.map(s => ({ ...s, active: s.id === "s2" }));
+  data.focused = { space: "s2", tab: "tb2", terminal: "t2" };
+  view.scroll = { ...view.scroll, offset: () => ({ y: 120 }), scroll_to_item: i => moves.push(i) };
+  const rows = find(view.render(), "space-list").kids;
+  const at = rows.findIndex(row => style(row).id?.[0] === "agent-t2");
+  assert.equal(style(rows[at - 1]).h[0], 26, "one preceding session is shorter than the header");
+  assert.deepEqual(moves, [at - 2]);
+});
+
 test("the search shows a space that has the typed words with all its agents, and nothing else", () => {
   const { view, root } = three();
   assert.ok(find(root, "agents-search"));

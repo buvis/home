@@ -22,7 +22,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { topHead } from "./comfort.js";
-import { spaces, panes, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
+import { spaces, panes, focused, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
 import { QUIET, STATES, kind } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { MARK, size } from "./look.js";
@@ -37,6 +37,8 @@ import { folderActions } from "./folder-actions.js";
 import { AUTOMATIONS, folders, newSpaceIn, folderOf, saveFolders, narrow, where, NEW_FOLDER, lastPart, openDecisions } from "./model.js";
 
 export { rule, glyph, tone } from "./model.js";
+
+const STICKY_HEIGHT = 28;
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -220,6 +222,35 @@ export default class Spaces extends View {
     return el;
   }
 
+  highlight(el, color, id) {
+    this.highlighted = { el, id };
+    return el.bg(color);
+  }
+
+  // Follow a jump, then keep a visible row in view as worktrees load above it.
+  revealJump(rows, items) {
+    const at = rows.indexOf(this.highlighted?.el);
+    if (at < 0) { this.revealed = null; return; }
+    const { id } = this.highlighted, tab = focused()?.tab, last = this.revealed;
+    const y = this.scroll.offset().y;
+    let top = 0;
+    if (items) for (let i = 0; i < at; i++) top += items[i].h;
+    this.revealed = { id, tab, top };
+    if (last?.id === id && last.tab === tab) {
+      if (last.top === top) return;
+      // The person scrolled away from the previous position.
+      if (last.top < y || last.top >= y + this.scroll.viewport_size().height) return;
+    }
+
+    // On the way up the sticky header would cover a row at the top edge.
+    let start = at;
+    if (items && top < y + STICKY_HEIGHT && topHead(items, top)) {
+      let room = 0;
+      while (start > 0 && room < STICKY_HEIGHT) room += items[--start].h;
+    }
+    this.scroll.scroll_to_item(start);
+  }
+
   // One space down (1) or up (-1) from the one in front, past the spaces in
   // folded folders and machines, round from the end to the top.
   step(dir) {
@@ -296,12 +327,15 @@ export default class Spaces extends View {
     this.ps = panes();
     this.heights = new Map();
     this.heads = new Map();
+    this.highlighted = null;
     const tree = this.grouped(t, collapsed, seen);
     const flat = this.flat && !collapsed; // the rail keeps the tree
 
     if (flat) this.order = [];
     const rows = flat ? this.flatList(t, seen) : tree;
-    const sticky = collapsed || flat ? null : topHead(rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) })), this.scroll.offset().y);
+    const items = collapsed || flat ? null : rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) }));
+    this.revealJump(rows, items);
+    const sticky = items && topHead(items, this.scroll.offset().y);
     this.seen = seen;
     setAgentOrder(this.order);    // A row that went while the pointer was on it (the filter, a fold) gets no leave.
 
@@ -370,7 +404,7 @@ export default class Spaces extends View {
           .on_mouse_move((_e, cx) => { if (this.overFolder !== "out") { this.overFolder = "out"; this.over = null; cx.notify(); } })
           .child("Drop here to take it out of its folder"))))
         // The folder whose rows are at the top keeps its name in view.
-        .when(Boolean(sticky), el => el.child(h_flex().id("sticky-head").absolute().top(0).left(0).right(12).h(28).px(16).gap(9).items_center()
+        .when(Boolean(sticky), el => el.child(h_flex().id("sticky-head").absolute().top(0).left(0).right(12).h(STICKY_HEIGHT).px(16).gap(9).items_center()
           .bg(t.chrome).border_b(1).border_color(t.border).font_bold().text_size(12 + size().text).cursor_pointer()
           .text_color(sticky.f.color ? (MARK[sticky.f.color] ?? sticky.f.color) : t.foreground)
           .on_click(() => { if (sticky.f.id === AUTOMATIONS.id) this.openRuns(); else if (!this.query) this.toggleFolder(sticky.machine, sticky.f.id); })

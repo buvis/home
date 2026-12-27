@@ -68,7 +68,7 @@ export const listView = {
         session.flex_1().child(middle(agentLabel(a), Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
 
     return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
-      .when(this.lit(a), (el) => el.bg(t.hover))
+      .when(this.lit(a), (el) => this.highlight(el, t.hover, a.address))
       .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))

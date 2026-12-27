@@ -584,7 +584,7 @@ export const treeViews = {
       .flex_none()
       .justify_center()
       .rounded(8)
-      .when(on, (el) => el.bg(t.selected))
+      .when(on, (el) => this.highlight(el, t.selected, w.id))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
@@ -643,7 +643,7 @@ export const treeViews = {
       .justify_center()
       .gap(4)
       .when(Boolean(automation), (el) => el.tooltip(w.name))
-      .when(w.active, (el) => el.bg(t.raised))
+      .when(w.active, (el) => this.highlight(el, t.raised, w.id))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))

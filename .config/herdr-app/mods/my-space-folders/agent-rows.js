@@ -201,7 +201,7 @@ export const agentRowViews = {
   runRows({ w, folder, nested }, t, a) {
     const inset = indent(this.focusSpace ? null : folder, nested);
     const line = h_flex().id(`run-${w.id}`).h(28 + size().row).flex_none().pl(inset).pr(8).gap(9).items_center().rounded(8).cursor_pointer()
-      .when(a.focused, (el) => el.bg(t.selected))
+      .when(a.focused, (el) => this.highlight(el, t.selected, a.address))
       .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))
@@ -260,7 +260,7 @@ export const agentRowViews = {
     const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
-      .when(this.lit(a), (el) => el.bg(t.hover))
+      .when(this.lit(a), (el) => this.highlight(el, t.hover, a.address))
       .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => this.hover(a.address, over, cx))

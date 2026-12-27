@@ -3,6 +3,8 @@
 
 The sidebar shows all spaces and their agents in one list. You can sort them into folders, filter them, search them and switch between them fast.
 
+When you jump to a space or session, the sidebar scrolls just enough to show the highlighted row. You can then scroll away. A jump leaves your search, filters and folded folders as they are.
+
 ## Sidebar header and footer
 
 - Click the magnifier next to "Herdr" to open the picker.

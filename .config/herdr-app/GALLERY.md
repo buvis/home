@@ -49,6 +49,7 @@ The `my-space-folders` sidebar groups labeled scheduler runs from all machines
 under **Automations**. Drag its header among local folders to change its saved
 position. Right-click it to set a color, edit the folder, or open a space there.
 Unnamed scheduler spaces show the automation's name.
+The sidebar scrolls to the highlighted row when you jump to a space or session.
 Hover over a space to show its focus button. Click it to show only that space
 and its open Git worktrees. The × in the sidebar header restores the full list.
 
