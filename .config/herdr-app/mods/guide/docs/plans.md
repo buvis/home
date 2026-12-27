@@ -42,7 +42,7 @@ The icons in the header steer it. Hover over an icon to read what it does.
 
 - The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `step-N`.
 - While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the session waits for you, the button is red and says **Answer in its tab**.
-- The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner. In all three cases the session that runs now works on.
+- The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner and closes its tab. When that is the last tab of the space, a shell takes its place, so the space stays open. In all three cases the session that runs now works on.
 - The **clock with an arrow** shows what the runner decided, with the reason.
 - The tab `plan-runner` shows the same decisions in blocks, one for each step, each with its time. The lines at the bottom say what happens now.
 - **Needs you** means one of these: a question, a permission prompt in the tab of the session, or a step to accept. The red text names the button or the tab, and the last lines of the tab `plan-runner` say the same. When the session shows the prompt, a click on **Needs you** in the sidebar goes to the session.

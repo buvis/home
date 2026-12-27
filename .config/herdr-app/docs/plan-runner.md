@@ -99,6 +99,12 @@ The runner starts nothing while another agent works in the same checkout.
 `status [--json]`, `pause`, `resume`, `accept`, `stop` (the session of
 the step works on, and the next run takes it over), `stop-session`.
 
+The tab of the runner closes when the runner ends. Herdr closes a space with its
+last tab (a stop closed the `.claude` space on 2026-12-27). So the shell that
+`start` puts around the runner then runs `bin/keep-space.mjs`: when that tab is the
+last one, a new shell opens in the space first. The runner cannot do this itself:
+from the sandbox of a project it has no way to Herdr.
+
 ## Settings
 
 `plan-runner.json`. A wrong value stops the start, with the reason.

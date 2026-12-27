@@ -55,7 +55,9 @@ async function start() {
   }
   const id = hash(`${plan.root} ${Date.now()}`).slice(0, 10), tab = `tbplan-run-${id}`;
   const r = await exec("hc", ["run", "--json", "--bg", "--no-parent", "--no-notify", "--cwd", plan.root, ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : []),
-    "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", join(homedir(), "bin/run-agent"), "node", join(import.meta.dirname, "plan-run.mjs"), "run", ...(space ? ["--space", space] : [])]);
+    // However the runner ends, its space stays: from its sandbox the runner has no way to Herdr.
+    "--", "/opt/homebrew/bin/bash", "-lc", '"${@:2}"; code=$?; node "$1"; exit "$code"', "bash", join(import.meta.dirname, "keep-space.mjs"),
+    join(homedir(), "bin/run-agent"), "node", join(import.meta.dirname, "plan-run.mjs"), "run", ...(space ? ["--space", space] : [])]);
   if (r.code !== 0) fail(`plan-run: the terminal did not start: ${r.stderr.trim()}`);
   const { address } = JSON.parse(r.stdout);
   if (space) for (let i = 0; i < 4; i++) {

@@ -65,6 +65,30 @@ test("a second runner does not start in the same checkout", () => {
   assert.match(r.stderr, /a runner works here already \(t9\)/);
 });
 
+// The runner has no way to Herdr from its sandbox: what "start" puts around it opens the shell.
+test("however the runner ends, a shell takes its place when its tab is the last one of the space", () => {
+  const home = temp("plan-home-"), bin = join(home, "bin"), words = join(home, "words"), list = join(home, "list"), sent = join(home, "sent");
+  const program = (name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  mkdirSync(bin);
+  program("hc", `printf '%s\\0' "$@" > '${sent}'\necho '{"address":"t7"}'`);
+  program("herdr-app", `if [ "$1" = ls ]; then cat '${list}'; elif [ "$2" = tab.new ]; then echo "$@" > '${words}'; fi`);
+  program("run-agent", "exit 7"); // the runner, which ends
+  const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, HC_TERMINAL_ID: "t7" }, c = checkout({ env });
+  assert.equal(c.run("start", "--space", "s2").stdout, "t7\n");
+  const argv = readFileSync(sent, "utf8").split("\0").slice(0, -1), [shell, ...rest] = argv.slice(argv.indexOf("--") + 1);
+  const opened = (...tabs) => {
+    writeFileSync(words, "");
+    writeFileSync(list, JSON.stringify({ spaces: [{ id: "s1", tabs: [["t1"]] }, { id: "s2", tabs }].map((s) => ({ ...s, tabs: s.tabs.map((x) => ({ terminals: x.map((terminal) => ({ terminal })) })) })) }));
+    const r = spawnSync(shell, rest, { cwd: c.dir, encoding: "utf8", env: { ...process.env, ...env } });
+    assert.equal(r.status, 7, `the exit code of the runner stays: ${r.stderr}`);
+    return readFileSync(words, "utf8").trim();
+  };
+  assert.equal(opened(["t7"]), `do tab.new --space s2 --folder ${c.dir} --focus false`);
+  assert.equal(opened(["t7"], ["t8"]), "", "another tab keeps the space");
+  assert.equal(opened(["t7", "t8"]), "", "a second terminal keeps the tab");
+  assert.equal(opened(["t8"]), "", "the person closed the tab of the runner");
+});
+
 test("outside the agent sandbox the runner itself refuses to work", () => {
   // A home folder that this process can write: the sign of a shell outside the sandbox.
   const r = checkout({ env: { HOME: temp("plan-home-") } }).run("run");
