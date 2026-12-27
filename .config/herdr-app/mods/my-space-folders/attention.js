@@ -227,18 +227,21 @@ export const attention = {
     cx.notify();
   },
 
+  // Ends a section's heading: the focus button on hover, then the fold chevron at the edge.
   // The press on the focus button must not fold the heading.
-  blockHeading(t, id, name, head) {
-    // Reserve the button's width and gap so the fold chevron stays under the pointer.
-    return head.when(this.hoveredBlock !== name, el => el.pr(33)).on_hover((over, cx) => {
+  blockHeading(t, id, name, head, folded) {
+    return head.on_hover((over, cx) => {
       if (over) this.hoveredBlock = name;
       else if (this.hoveredBlock === name) this.hoveredBlock = null;
       cx.notify();
-    }).when(this.hoveredBlock === name, el => el.child(div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4)
+    // The button's column stays empty until hover, so the badge does not move.
+    }).when(this.hoveredBlock !== name, el => el.child(div().size(16).flex_none()))
+      .when(this.hoveredBlock === name, el => el.child(div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4)
       .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(`Focus ${name}`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.focusSection(name, cx); })
-      .child(svg("mods/my-space-folders/focus.svg").size(14))));
+      .child(svg("mods/my-space-folders/focus.svg").size(14))))
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
   },
 
   // A click anywhere on the bar shows all.

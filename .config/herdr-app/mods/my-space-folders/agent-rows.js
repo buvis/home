@@ -112,8 +112,7 @@ export const agentRowViews = {
             .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
           .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you"))
           .child(this.countBadge("needs-status", count, list.length ? this.mark({ status: "blocked" }, t) : questionMark(t),
-            list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`))
-          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim)))));
+            list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`)), folded)));
 
     if (folded) return block;
     return block

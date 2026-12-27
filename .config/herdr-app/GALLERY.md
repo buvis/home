@@ -50,7 +50,7 @@ under **Automations**. Drag its header among local folders to change its saved
 position. Right-click it to set a color, edit the folder, or open a space there.
 Unnamed scheduler spaces show the automation's name.
 The sidebar scrolls to the highlighted row when you jump to a space or session.
-The focus button appears in the same rightmost column on headings and spaces.
+The focus button appears in one column on headings and spaces, left of the fold arrow.
 Hover over a space and click the button to show only that space
 and its open Git worktrees. The × in the sidebar header restores the full list.
 Focus **Needs you**, **Loops** or **Automations** from the heading to see that section alone.

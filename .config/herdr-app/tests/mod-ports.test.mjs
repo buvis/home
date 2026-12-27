@@ -890,12 +890,15 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   for (const id of ["needs-fold", "loops-fold", "folder-automations"]) {
     const head = find(root, id);
     assert.deepEqual(style(head).h, [31], id);
-    assert.deepEqual(style(head).pr, [33], id);
     head.on.on_hover(true, cx);
     const hovered = find(view.render(), id);
-    assert.deepEqual(style(hovered.kids[4]).size, [16], id);
+    assert.match(style(hovered.kids[3]).tooltip[0], /^Focus /, id);
     for (const row of [head, hovered]) {
-      const [tile, title, badge, action] = row.kids;
+      // The fold (or +) ends the heading. The focus button has its column just before it, empty until hover.
+      assert.equal(row.kids.length, 5, id);
+      const [tile, title, badge, focus, action] = row.kids;
+      assert.deepEqual(style(focus).size, [16], id);
+      assert.deepEqual([style(row).px, style(row).pr], [[8], undefined], id);
       assert.deepEqual(style(row).gap, [9], id);
       assert.deepEqual(style(tile).size, [20], id);
       assert.ok(style(title).font_bold, id);
@@ -1648,7 +1651,7 @@ test("with only the agent in front in need, the walk says that no other agent ne
   view.attend();
   assert.equal(calls.findLast(([name]) => name === "notify")[1].title, "No other agent needs you");
 });
-test("folder focus stays in the space focus column without shifting the fold or add controls", () => {
+test("the fold ends a folder's heading, and focus shows just before it, in the focus column of the spaces", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder" }], of: { s1: "f1" } } };
   const { view, root } = sidebar([], scheduled());
   for (const id of ["f1", "automations"]) {
@@ -1657,15 +1660,22 @@ test("folder focus stays in the space focus column without shifting the fold or 
     const row = find(view.render(), "folder-" + id);
     const focus = find(row, "folder-focus-" + id);
     assert.ok(focus);
-    assert.equal(row.kids.at(-1), focus);
-    const right = style(row).pr ?? style(row).px;
-    assert.deepEqual(right, [8]);
-    assert.deepEqual(style(head).pr, [right[0] + style(row).gap[0] + style(focus).size[0]]);
+    assert.equal(row.kids.at(-2), focus);
+    // The same width holds the column while the button is away: nothing moves under the pointer.
+    assert.equal(head.kids.length, row.kids.length);
+    assert.deepEqual(style(head.kids.at(-2)).size, style(focus).size);
+    assert.deepEqual([style(head).pr, style(row).pr, style(row).px], [undefined, undefined, [8]]);
     head.on.on_hover(false, cx);
   }
+  const fold = find(root, "folder-f1").kids.at(-1);
+  assert.match(asset(fold), /chevron-down/);
+  // A space has no fold: it leaves that column empty, so its focus button is under the headings' one.
+  find(root, "space-s1").on.on_hover(true, cx);
+  const heading = find(root, "folder-f1"), space = find(view.render(), "space-s1");
+  assert.deepEqual(style(space).pr, [style(heading).px[0] + style(fold).size[0] + style(heading).gap[0]]);
 });
 
-test("space focus stays at the right edge while the merge button keeps its position", () => {
+test("space focus stays in its column while the merge button keeps its position", () => {
   const { view } = sidebar([]);
   const draw = () => plain(view.row({ w: data.spaces[1], i: 1, twin: "s1" }, data.theme));
   const idle = draw();
@@ -1673,8 +1683,7 @@ test("space focus stays at the right edge while the merge button keeps its posit
   const hovered = draw(), row = hovered.kids[0];
   assert.equal(row.kids.at(-1), find(row, "focus-s2"));
   assert.equal(row.kids.at(-2), find(row, "merge-s2"));
-  assert.deepEqual(style(hovered).pr, [8]);
-  assert.deepEqual(style(idle).pr, [8 + style(row).gap[0] + style(find(row, "focus-s2")).size[0]]);
+  assert.deepEqual(style(idle).pr, [style(hovered).pr[0] + style(row).gap[0] + style(find(row, "focus-s2")).size[0]]);
 });
 
 test("the focus button stays at the end of a hovered space row", () => {
