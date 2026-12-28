@@ -59,9 +59,18 @@ open steps with the same text, because the runner knows a step by its text.
    a wait that its check still sees, and it cannot end a manual check.
 3. **Choose the agent.** The `agent:` line wins. For a PRD, the phase decides
    (`prd` in the settings). Else Dredd picks a profile (local, light, standard,
-   deep) and an agent from the settings. It cannot name another model. Dredd
-   chooses between Claude and Codex. Copilot, Kiro and Pi do a step that names
-   them in its `agent:` line, and a step that a usage limit moves to them.
+   deep) from the settings. It cannot name another model.
+   - **The agents take turns** (the person, 2026-12-28: "Claude being selected
+     in all the cases. You seem biased". The prompt of Dredd said "claude by
+     default"). The code decides, not a model: a step that names no agent goes
+     to the next agent of `turns` in the settings. The state keeps the last
+     one, also for the next run. An agent that a usage limit locks loses its
+     turn.
+   - Dredd names an agent only when the step needs that one: Claude for a
+     skill of a plugin, a subagent or a workflow, Codex when the text of the
+     step asks for it. A step with a slash command goes to Claude. These steps
+     take no turn. Kiro, Copilot and Pi do a step that names them in its
+     `agent:` line, and a step that a usage limit moves to them.
    - **A model of this machine goes first** (the person, 2026-12-28: it costs
      nothing, so it is preferred for a task that it is likely to finish without
      issues). Dredd picks `local` for a small change in one file with a clear
@@ -256,6 +265,14 @@ from the sandbox of a project it has no way to Herdr.
   name models of OpenRouter (the person, 2026-12-27: Pi takes local models or
   OpenRouter, not the usage of GitHub Copilot). OpenRouter bills each token, so
   write no model of OpenRouter in an `agent:` line unless the person asks for it.
+- `turns`: the agents that take turns for a step that names no agent, in this
+  order. Each level names each of them. Pi is refused there: its models of the
+  settings cost money. The list is Claude and Codex: each one finished steps
+  of a run. Kiro and Copilot are not in the list, because no step of theirs
+  that finishes was seen (Kiro stopped at its trust prompt in a new folder,
+  2026-12-28; GitHub Copilot had no usage left until 2027-01-01). Add one when
+  a step of it finishes: write a line `agent: kiro claude-sonnet-5.5 high` in
+  a small step to try it.
 - `local`: the route before `light`, a model of this machine in Pi. `probe` is the
   command that names the model that is ready, as a list of words: the preflight of
   the `use-qwen` skill, which takes an approved model on a server that answers one
@@ -285,14 +302,17 @@ Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
 field that it does not know. Added 2026-12-27: `locked`, `probe` in a step (its last
 wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a question, `own` and
 `fault` (a failure, not a question: the bar and the tab show it in red), and
-(2026-12-28) `long` (a session works for `session_hours` without a stop), `local` in `active` (the session runs a model of this machine), and the log actions `limit`, `moved` and `question closed`.
+(2026-12-28) `long` (a session works for `session_hours` without a stop), `local` in `active` (the session runs a model of this machine), `turn` (the agent that had the last turn), and the log actions `limit`, `moved` and `question closed`.
 
 ## Limits that are known
 
 - The plan must be on this computer. The phone shows the plan, not the runner: a wait
   that ends on the phone during a run needs **Accept** in the panel.
-- A folder that Claude does not know asks for trust first. That is a permission: the
-  person answers it once in the tab.
+- A folder that an agent does not know asks for trust first: Claude, Codex and Kiro
+  each have such a prompt (seen 2026-12-28 in new scratch folders). That is a
+  permission: the person answers it once in the tab, for each agent that gets a turn
+  there. Herdr does not report the prompt of Codex or Kiro, so the run shows "starts"
+  for 3 minutes and then asks the person in Decisions (seen with Kiro).
 - Work in another repository stays on its branch. Nobody merges it.
 - A usage limit: the rules run in the tests, and the reader of the Claude record
   was run on the 13 records of this machine that end at a limit (2026-12-27). No

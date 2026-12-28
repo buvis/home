@@ -9,6 +9,7 @@
     "standard": { "claude": ["opus", "medium"], "codex": ["gpt-6.3-astra", "medium"], "kiro": ["claude-opus-5.5", "high"], "copilot": ["claude-opus-5.6", "medium"], "pi": ["openrouter/anthropic/claude-opus-5.6", "medium"] },
     "deep": { "claude": ["opus", "xhigh"], "codex": ["gpt-6.3-astra", "high"], "kiro": ["claude-opus-5.5", "xhigh"], "copilot": ["claude-opus-5.6", "xhigh"], "pi": ["openrouter/anthropic/claude-opus-5.6", "xhigh"] }
   },
+  "turns": ["claude", "codex"],
   "local": { "probe": ["~/.agents/skills/use-qwen/scripts/qwen-run.sh", "--approved-only", "--preflight"], "effort": "medium" },
   "prd": {
     "build": ["sonnet", "medium"],

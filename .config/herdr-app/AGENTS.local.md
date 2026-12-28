@@ -535,7 +535,10 @@ not in a tab note, so that every tab, every agent and the phone see it.
   task is likely to be completed by a local model without issues ... it saves my
   money. Openrouter access is a fallback when we need to use a model otherwise
   not available due to limits being reached", 2026-12-28): the level `local` of
-  the runner. OVCAQ PRD
+  the runner. No agent is the default ("I'm noticing Claude being selected in
+  all the cases. You seem biased", 2026-12-28): a step that names no agent
+  goes to the next agent of `turns` in the settings, and code decides that,
+  not Dredd. Never write "claude by default" in a routing rule. OVCAQ PRD
   00072 carries that rule:
   retire this runner only when its PRDs 00071 and 00072 are done. How it works:
   `docs/plan-runner.md`; settings:

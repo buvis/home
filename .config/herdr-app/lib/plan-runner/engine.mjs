@@ -22,6 +22,8 @@ export const short = (text, max = 160) => { const line = String(text).replace(/\
 // An answer with its question: "option A" alone says nothing to the judge and to the next session.
 export const answerTo = (question, reply) => (question.text ? `${reply} (the answer to this question of the runner: ${short(question.text, 2000)})` : reply);
 const same = (a, b) => Boolean(a && b) && a.replace(/\.md$/, "") === b.replace(/\.md$/, "");
+// The step names a slash command, which only Claude has.
+const slash = (step) => bound({ kind: "session", agent: "claude" }, `${step.title}\n${step.details}`);
 // A limit of the run is reached: the run pauses, and the person decides if it goes on.
 class Halt extends Error {}
 // Each model of Dredd is at a usage limit until `until`: the run waits, and calls none that cannot answer.
@@ -37,7 +39,7 @@ export class Runner {
     if (text === null) throw new Error(`no plan at ${this.plan.file}`);
     const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false, probe: null }]));
     this.state = { version: 1, root: this.plan.root, branch: this.plan.branch, plan: this.plan.file, terminal: null, pid: null, ...me, status: "running", line: "Reading the plan", paused: null,
-      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [],
+      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [], turn: old?.turn ?? null,
       // The agents and models that a usage limit locked, each until its reset (watch.mjs, limited).
       locked: Object.fromEntries(Object.entries(old?.locked ?? {}).filter(([, lock]) => lock.until > now)) };
   }
@@ -327,9 +329,24 @@ export class Runner {
     // `rec.level`: a usage limit stopped a session of that level, and the next one is never below it.
     // `stronger` comes from a session of "light" or above (watch.mjs, drop), so one level more starts there.
     const asked = rec.stronger ? LEVELS[Math.min(LEVELS.length - 1, Math.max(1, LEVELS.indexOf(answer.profile)) + 1)] : answer.profile;
-    const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], how = { kind: "session", agent: answer.agent, repo: foreign, note: answer.note, why, judge };
-    const local = level === "local" ? await this.local(step) : null, [model, effort] = this.config.profiles[level === "local" ? "light" : level][answer.agent];
-    return this.start(step, rec, local ? { ...how, ...local } : { ...how, model, effort, ...step.decl.agent });
+    const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], how = { kind: "session", repo: foreign, note: answer.note, why, judge };
+    const local = level === "local" ? await this.local(step) : null, hosted = level === "local" ? "light" : level;
+    if (local) return this.start(step, rec, { ...how, ...local });
+    // The agent line of the step wins. Then the agent that the judge names, because the step needs it.
+    // Then Claude for a slash command. Each other step goes to the agent whose turn it is.
+    const named = step.decl.agent, turn = named || answer.agent !== "any" || slash(step) ? null : this.nextTurn(hosted);
+    const agent = named ? named.agent : turn ?? (answer.agent === "any" ? "claude" : answer.agent);
+    const [model, effort] = named ? [named.model, named.effort] : this.config.profiles[hosted][agent];
+    return this.start(step, rec, { ...how, agent, model, effort, turn });
+  }
+
+  // The agent whose turn it is: the agents of `turns` in the settings, one after the other, so that no
+  // agent does all the steps that name none (the person, 2026-12-28: Claude got each of them). An agent
+  // that a usage limit locks loses its turn. The state keeps the last one (`start`), also for the next run.
+  nextTurn(level) {
+    const all = this.config.turns, from = all.indexOf(this.state.turn) + 1, order = all.map((_, i) => all[(from + i) % all.length]);
+    const open = (agent) => { const [model, effort] = this.config.profiles[level][agent]; return lockedUntil(this.state.locked, { agent, model, effort }) <= this.host.now(); };
+    return order.find(open) ?? order[0];
   }
 
   // The level "local": Pi with a model of this machine. It costs nothing, so a step that such a model is
@@ -339,7 +356,7 @@ export class Runner {
   // so that the end of the session knows it (start, and watch.mjs).
   async local(step) {
     const probe = this.config.local?.probe;
-    if (!probe || step.decl.agent || bound({ kind: "session", agent: "claude" }, `${step.title}\n${step.details}`)) return null;
+    if (!probe || step.decl.agent || slash(step)) return null;
     this.show("running", `Step ${step.label}: looks for a model of this machine`);
     const { model, why } = await this.host.local(probe), way = { agent: "pi", model, effort: this.config.local.effort, level: "light", local: model };
     if (model && lockedUntil(this.state.locked, way) <= this.host.now()) return way;
@@ -417,6 +434,8 @@ export class Runner {
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;
+    // The turn is taken here, where a session starts: a step that waits or halts above keeps it.
+    if (how.turn) s.turn = how.turn;
     // Saved before the start: a runner that dies here finds the session again by its name.
     this.show("running", `Step ${step.label}: starting ${agent} ${model}`);
     try { s.active.terminal = await this.host.launch({ name, cwd: place.cwd, title: `step-${step.label}`, argv }); }

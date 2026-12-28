@@ -9,7 +9,14 @@ const levels = (change) => ({ ...CONFIG, profiles: { ...CONFIG.profiles, standar
 
 test("the settings of this machine are right, and so are settings that name Claude and Codex only", () => {
   assert.deepEqual(checkSettings(CONFIG), []);
-  assert.deepEqual(checkSettings(levels(({ claude, codex }) => ({ claude, codex }))), []);
+  assert.deepEqual(checkSettings({ ...levels(({ claude, codex }) => ({ claude, codex })), turns: ["claude", "codex"] }), []);
+});
+
+test("the agents that take turns are agents of each level, and Pi is not one of them", () => {
+  assert.match(checkSettings({ ...levels(({ claude, codex }) => ({ claude, codex })), turns: ["claude", "codex", "kiro"] })[0], /^turns: /, "a level does not name Kiro");
+  assert.deepEqual(checkSettings({ ...CONFIG, turns: ["claude", "codex", "kiro", "copilot"] }), [], "each agent that each level names can take turns");
+  for (const bad of [undefined, [], "claude", ["claude", "claude"], ["claude", "pi"], ["claude", "gemini"]]) assert.match(checkSettings({ ...CONFIG, turns: bad })[0], /^turns: /, JSON.stringify(bad));
+  assert.deepEqual(checkSettings({ ...CONFIG, turns: ["codex"] }), []);
 });
 
 test("each level names Claude and Codex, because the judge chooses between them", () => {

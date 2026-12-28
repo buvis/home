@@ -758,7 +758,7 @@ const HOUR = 3600000, WEEKLY = (w, hours = 5) => ({ line: "You've hit your weekl
 const first = (limit) => (w) => { w.limit = w.launched.length === 1 ? limit(w) : null; };
 const PRDS = { "00231": { bucket: "backlog", file: "00231-x-v1.md", hard: false } };
 // The settings of a person who has Claude and Codex only.
-const TWO = { judge: CONFIG.judge.slice(0, 2), profiles: Object.fromEntries(Object.entries(CONFIG.profiles).map(([level, named]) => [level, { claude: named.claude, codex: named.codex }])) };
+const TWO = { judge: CONFIG.judge.slice(0, 2), turns: ["claude", "codex"], profiles: Object.fromEntries(Object.entries(CONFIG.profiles).map(([level, named]) => [level, { claude: named.claude, codex: named.codex }])) };
 // The end of the screen of a session that stopped at a limit, with what each program draws under its notice.
 const KIRO = `  Work on step 1\n\n• You've reached your monthly usage limit. Please return next month to continue building. (Request ID: 1f0c)\n\n${"─".repeat(60)}\n Trust All Tools active, confirmations are off · /quit to exit\n${"─".repeat(60)}\nDefault · claude-opus-5.5 · xhigh · ◔ 7%   ~/repo\n\n›  ask a question or describe a task ↵\n   /sessions to resume · /copy to clipboard\n[hc] incomplete: older output may be missing`;
 // Seen on this machine, 2026-12-27, in a terminal of 120 rows, with a model of GitHub Copilot: Pi keeps its
@@ -1021,4 +1021,63 @@ test("a model of this machine whose route is locked gives its step to the level 
   u.on.launch = (w) => { u.free = w.r.state.active.local; };
   await u.go();
   assert.deepEqual([u.launched.length, claude(u), u.free], [1, SONNET, false]);
+});
+
+// The person, 2026-12-28: "I'm noticing Claude being selected in all the cases. You seem biased". The
+// judge named Claude by default. Now it names an agent only when the step needs that one.
+// The tests have a list of their own: the list of the settings is the person's to change.
+const ANY = { ...RUN, agent: "any" }, who = (w) => w.launched.map((l) => l.argv[0]), THREE = { turns: ["claude", "codex", "kiro"] };
+
+test("steps that name no agent take turns in the order of the settings, and the next run goes on from the last one", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n3. [ ] C\n4. [ ] D\n", { answers: [ANY, DONE, ANY, DONE, ANY, DONE, ANY, DONE], config: THREE });
+  await w.go();
+  assert.deepEqual(who(w), ["claude", "codex", "kiro-cli", "claude"]);
+  assert.deepEqual(w.launched[2].argv.slice(3, 7), ["--model", CONFIG.profiles.standard.kiro[0], "--effort", CONFIG.profiles.standard.kiro[1]], "the model of its level");
+  const next = world("1. [ ] E\n", { answers: [ANY, DONE], saved: w.saved, config: THREE });
+  await next.go();
+  assert.deepEqual(who(next), ["codex"]);
+  // The person takes the agent of the last turn out of the list: the first one of the list goes on.
+  const fewer = world("1. [ ] E\n", { answers: [ANY, DONE], saved: { turn: "kiro" }, config: { turns: ["claude", "codex"] } });
+  await fewer.go();
+  assert.deepEqual(who(fewer), ["claude"]);
+});
+
+test("a step that needs one agent takes no turn: a slash command, an agent line, an agent that the judge names, a model of this machine", async () => {
+  const text = "1. [ ] Run /catchup for the branch\n2. [ ] B\n   agent: claude fable high\n3. [ ] C\n4. [ ] D\n5. [ ] E\n";
+  const w = world(text, { answers: [ANY, DONE, ANY, DONE, { ...RUN, agent: "codex" }, DONE, ANY, DONE, ANY, DONE], config: THREE });
+  await w.go();
+  assert.deepEqual(who(w), ["claude", "claude", "codex", "claude", "codex"], "the two last steps have the first and the second turn");
+  assert.deepEqual(w.launched[1].argv.slice(1, 5), ["--model", "fable", "--effort", "high"], "the model and the effort of the agent line");
+  const free = world("1. [ ] A\n2. [ ] B\n", { answers: [{ ...SMALL, agent: "any" }, DONE, ANY, DONE], local: { model: LOCAL }, config: THREE });
+  await free.go();
+  assert.deepEqual(who(free), ["pi", "claude"]);
+  // No model of this machine is ready: the agent whose turn it is does the step at "light".
+  const off = world("1. [ ] A\n2. [ ] B\n", { answers: [{ ...SMALL, agent: "any" }, DONE, { ...SMALL, agent: "any" }, DONE], config: THREE });
+  await off.go();
+  assert.deepEqual([claude(off), off.launched[1].argv.slice(6, 10)], [SONNET, ["-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="low"']]);
+});
+
+test("an agent that a usage limit locks loses its turn, so that the step does not go to the first agent of the settings", async () => {
+  const lock = { until: 2e12, why: "You've hit your usage limit." };
+  // The lock of the account of Codex, then the lock of its model of the level only.
+  for (const key of ["codex", `codex ${CONFIG.profiles.standard.codex[0]}`]) {
+    const w = world("1. [ ] A\n2. [ ] B\n3. [ ] C\n", { answers: [ANY, DONE, ANY, DONE, ANY, DONE], saved: { locked: { [key]: lock } }, config: THREE });
+    await w.go();
+    assert.deepEqual(who(w), ["claude", "kiro-cli", "claude"], key);
+  }
+  // Each agent of the list is locked at the level "light": the step goes on to a route of that level that
+  // is no part of the list. (The locks are of models, so that a judge stays open.)
+  const light = { ...ANY, profile: "light" }, locked = Object.fromEntries(THREE.turns.map((a) => [`${a} ${CONFIG.profiles.light[a][0]}`, lock]));
+  const all = world("1. [ ] A\n", { answers: [light, DONE], saved: { locked }, config: THREE });
+  await all.go();
+  assert.deepEqual(who(all), ["copilot"]);
+});
+
+test("a step that does not start takes no turn: the same agent has the turn when the run goes on", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [ANY, DONE, ANY, ANY, DONE], limits: { sessions: 1 }, config: THREE });
+  const s = await w.go((w, s) => s.paused);
+  assert.match(s.paused, /which is its limit/);
+  w.orders.push("resume");
+  await w.go();
+  assert.deepEqual(who(w), ["claude", "codex"], "Codex had the turn at the limit of the run, and it has it after");
 });
