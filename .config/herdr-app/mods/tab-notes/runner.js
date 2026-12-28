@@ -82,7 +82,7 @@ export class PlanRunner {
     if (free && live) {
       if (s.paused) press("notes-runner-resume", PLAY, t.ansi2, "Resume: go on, with new limits", "resume", "Resuming");
       else press("notes-runner-pause", PAUSE, t.ansi3, "Pause: start no new session. The session of this step works on.", "pause", "Pausing");
-      press("notes-runner-stop", STOP, t.ansi3, "Stop: end the runner. The session of this step works on.", "stop", "Stopping the runner");
+      press("notes-runner-stop", STOP, t.blocked, "Stop: terminate the runner. The session of this step works on.", "stop", "Stopping the runner");
     }
     if (s?.log?.length) out.push(ui.tool("notes-runner-log", LOG, t.accent, this.open ? "Hide the decisions" : `Decisions: what the runner decided, and why${live ? "" : `\nLast run: ${s.line}`}`, (cx) => { this.open = !this.open; cx.notify(); }, this.open));
     return out;
@@ -101,7 +101,7 @@ export class PlanRunner {
   }
 
   // The parts of a live run: its state, its session, the steps to accept, and what it does now.
-  // The buttons look as the others of the panel. None is red: red is for a click that deletes
+  // The buttons look as the others of the panel. None is red: red is for a click that deletes or terminates
   // (tests/red-controls.test.mjs). The chip says the state, and who waits: the run, or its session.
   running(s, t, free, ui, click) {
     const calm = s.status === "running" || s.status === "waiting", word = s.in_session && !s.own ? "Its session waits for you" : calm && s.paused && s.active ? "Paused after this step" : WORDS[s.status];

@@ -1,5 +1,5 @@
 // Rule: a control is red only when its click deletes, removes or discards something (the person,
-// 2026-12-27, on a red "Answer" button in the Plan panel). A state that is no control may be red:
+// 2026-12-27, on a red "Answer" button in the Plan panel), or terminates it (2026-12-28, on Stop). A state that is no control may be red:
 // a blocked agent, an error, a failed check. The rule and the looks to use: docs/ui-design.md.
 // Run: node --test tests/red-controls.test.mjs
 import assert from "node:assert/strict";
@@ -14,8 +14,8 @@ const RED = /\b\w+\.(?:blocked|ansi1|ansi9)\b/;
 // A control: a call of a button helper of a mod, or an element that takes a click.
 const HELPER = /\b(?:ui\.)?(?:button|tool|glyph|link|click|press|main|dialogButton)\(/;
 const CONTROL = new RegExp(`\\.on_click\\(|\\.cursor_pointer\\(\\)|${HELPER.source}`);
-// A click that loses something.
-const LOSES = /\b(?:delet|remov|discard|drop|kill|trash)/i;
+// A click that loses or terminates something.
+const LOSES = /\b(?:delet|remov|discard|drop|kill|trash|terminat)/i;
 
 // The line that opens the call in which line i stands (at most 10 lines back), else i.
 const depth = (line) => (line.match(/\(/g)?.length ?? 0) - (line.match(/\)/g)?.length ?? 0);
@@ -44,6 +44,7 @@ test("the scan tells a red control that loses nothing from a red state and from 
   assert.equal(one('row.push(ui.button("answer", "Answer", t.blocked, "Read and answer", open));'), true, "a red button that only opens a dialog");
   assert.equal(one('div().id("decisions").text_color(t.blocked).cursor_pointer().on_click(open)'), true, "a red word that takes a click");
   assert.equal(one('tool("notes-remove", TRASH, t.blocked, "Delete this step and its details", go)'), false, "a red delete");
+  assert.equal(one('press("stop", STOP, t.blocked, "Stop: terminate the runner", "stop")'), false, "a red stop that terminates");
   assert.equal(one('div().text_color(t.blocked).child("failed")'), false, "a red state");
   assert.equal(one('ui.button("session", who, t.accent, "Go to its tab", go)'), false, "a control that is not red");
   const call = ['action && button("action", action.label, (cx) => (asks', "  ? this.pick(card) : this.unpark(card)),", '  false, asks ? t.ansi3 : t.blocked, "undo"),'];
@@ -64,6 +65,6 @@ test("no mod draws a red control whose click deletes, removes or discards nothin
       lines.forEach((line, i) => { if (wrong(lines, i)) found.push(`${path}:${i + 1}: ${line.trim().slice(0, 160)}`); });
     }
   }
-  assert.deepEqual(found, [], "Red is for a click that deletes. The main action of a dialog is filled (t.solid). "
+  assert.deepEqual(found, [], "Red is for a click that deletes or terminates. The main action of a dialog is filled (t.solid). "
     + "Other controls: see the table of colors in docs/ui-design.md. If the click does lose something, say so in its label or tooltip.");
 });

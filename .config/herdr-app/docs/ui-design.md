@@ -30,16 +30,17 @@ they change it. The rest is an agent's note: change it when it is wrong.
 |---|---|---|
 | `t.ansi2` green | starts work | run a step, run the plan, Build, Ask agent |
 | `t.ansi6` cyan | makes a worktree or goes to it | Worktree, Go to worktree |
-| `t.ansi3` yellow | changes the thing | edit, move, Fix, pause, stop, End wait, Un-park |
+| `t.ansi3` yellow | changes the thing | edit, move, Fix, pause, End wait, Un-park |
 | `t.accent` blue | shows, opens, copies, checks, saves, adds, answers | details, copy, refresh, save, Answer |
 | `t.muted` gray | steps back and changes nothing | Cancel, Not yet |
-| `t.blocked` red | deletes, removes or discards | the trash icon |
+| `t.blocked` red | deletes, removes, discards or terminates | the trash icon, Stop of a plan run |
 
 - An action has a color. Gray icons at the end of a row do not look like buttons
   (2026-12-27: "we have so many uncolored action buttons").
 - Red is only for a click that loses something (2026-12-27: "red being used for button
-  with no destructive action"). `tests/red-controls.test.mjs` fails for a red control
-  whose label and tooltip name no loss. Red means `t.blocked`, `t.ansi1` and a red hex.
+  with no destructive action") or terminates it (2026-12-28: "stop button terminates so
+  it should be red"). Pause is yellow: the run goes on later. `tests/red-controls.test.mjs` fails for a red control
+  whose label and tooltip name no loss and no end. Red means `t.blocked`, `t.ansi1` and a red hex.
   A red state is right, also in a row that takes a click (a failed run in a list). The red
   `No sandbox` switch of the agent popup stays, because it takes a safeguard away.
 - Text that takes a click (the number of a step) keeps the color of the text, and turns

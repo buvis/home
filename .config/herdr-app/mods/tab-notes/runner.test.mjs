@@ -180,17 +180,17 @@ test("each button of the bar looks as the other buttons of the panel, and a run 
 });
 
 // docs/ui-design.md, the table of actions.
-test("the icons of a run say by their color what they do: green starts or goes on, yellow stops, blue shows", async () => {
+test("the icons of a run say by their color what they do: green starts or goes on, yellow pauses, red ends it, blue shows", async () => {
   const log = [{ at: Date.now(), action: "start", why: "w" }], look = async (saved) => { const b = await bar(saved); b.look(); return b; };
   await look(null);
   assert.deepEqual(Object.fromEntries(hues), { start: "ansi2" });
   const live = await look(state({ status: "running", active: ACTIVE, log }));
-  assert.deepEqual(Object.fromEntries(hues), { pause: "ansi3", stop: "ansi3", log: "accent" });
+  assert.deepEqual(Object.fromEntries(hues), { pause: "ansi3", stop: "blocked", log: "accent" });
   await live.click("log");
   live.look();
   assert.equal(hues.get("log"), "accent, lit", "the log icon is lit while the log shows");
   await look(state({ status: "paused", paused: true, log }));
-  assert.deepEqual(Object.fromEntries(hues), { resume: "ansi2", stop: "ansi3", log: "accent" });
+  assert.deepEqual(Object.fromEntries(hues), { resume: "ansi2", stop: "blocked", log: "accent" });
 });
 
 test("the chip says Needs you when the run itself asks, also in the tab of a session or after a click on Pause", async () => {
