@@ -1494,6 +1494,14 @@ test("a row under Needs you is named after the pane that its click goes to: the 
   row.on.on_click({}, cx);
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
 });
+test("a_finished_session_of_a_working_runner_does_not_need_you", () => {
+  const session = { address: "t3", state: "live", parent: "t2" };
+  for (const [status, needs] of [["working", false], ["blocked", true]]) {
+    const { root } = sidebar([{ ...agent("t2", "s2", "tb2", status, 2), app: "plan-runner" }, agent("t3", "s2", "tb3", "done", 3)],
+      { terminals: [{ address: "t2", state: "live" }, session] });
+    assert.equal(Boolean(find(root, "needs-t2")), needs, status);
+  }
+});
 // The second title is that of a run that started before the words changed (2026-12-27).
 for (const title of ["Plan runner: The session of step 4 (t3) waits for your answer in its tab: Paste there what Decisions sh...",
   "Plan runner: Step 4 needs your answer in the tab of its session (t3): Paste there what Decisions shows"])

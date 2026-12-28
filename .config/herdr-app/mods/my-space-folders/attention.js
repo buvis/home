@@ -52,6 +52,9 @@ export const attention = {
     for (const a of raw) if (a.app === "plan-runner") loops.set(a.address, a.app);
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
+    // A working plan runner reads its session's result itself: "done" there asks you for nothing.
+    for (const a of raw) if (a.app === "plan-runner" && a.status === "working")
+      for (const h of kids.get(a.address)) if (listed.get(h.t.address) === "done") listed.set(h.t.address, "idle");
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
     const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
     // Herdr calls a finished agent idle the moment you look at it. Here it stays

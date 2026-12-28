@@ -186,6 +186,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   session it started"). A program that supervises a session names that session.
   While that session is blocked, the plan runner's row has the gray hourglass and a gray name, and
   its tab and pane header have the gray hourglass, not the yellow ring (2026-12-28: "showing the plan-runner as working at that moment is also confusing").
+  While the runner works, a finished session of it has no blue "done" dot: the runner reads that
+  result, not the person.
 - **Errors go to the log**, not in a banner. How: `AGENTS.local.md`, "Rules and
   decisions of the person".
 

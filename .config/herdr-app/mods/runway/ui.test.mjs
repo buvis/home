@@ -812,6 +812,22 @@ test("a_plan_runner_with_a_blocked_session_shows_the_hourglass_not_the_ring", as
   }
 });
 
+test("a_session_tab_of_a_working_runner_has_no_done_dot", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Tabs} = await import("../my-tabs/main.js");
+  globalThis.__herdr.layout = () => ({});
+  globalThis.__herdr.spaces = () => [{id: "s1", active: true, tabs: [{id: "t2", name: "step-7", named: true, active: false, status: "done"}]}];
+  globalThis.__herdr.terminals = () => [{address: "step", parent: "run", state: "live"}];
+  const tabs = new Tabs();
+  tabs.init();
+  Object.assign(tabs, {panels: {s1: null}, space: "s1"});
+  for (const [status, dot] of [["working", false], ["blocked", true]]) {
+    globalThis.__herdr.panes = () => [{terminal: "run", tab: "t1", app: "plan-runner", status}, {terminal: "step", tab: "t2", status: "done"}];
+    const dots = walk(expand(tabs.render())).filter(n => n.calls.some(([m, a]) => m === "size" && a[0] === 6));
+    assert.equal(dots.length > 0, dot, status);
+  }
+});
+
 test("long worktree and PR names leave room for repository actions", async () => {
   world({...LOCAL, agents: AGENTS});
   const {default: Strip} = await import("../ship-it/main.js");
