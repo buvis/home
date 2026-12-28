@@ -162,6 +162,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
   dialog with `dialogButton`. Compare the other parts yourself.
 - Measures: `t.popover` ground, 18 padding, a 15 px semibold title, a footer with the
   buttons of `dialogButton` (`mods/my-space-folders/model.js`: 32 high, 8 radius, a border).
+- A dialog of an agent shows its mark (40 px tile) and bold name at the top left (2026-12-28:
+  "agent identity isn't obvious ... it should be given some emphasis").
+- A click in a dialog that fails says so in the dialog, in red beside the buttons: the toast of an
+  error only goes to the log (2026-12-28: "after sending reply nothing happened"). Log it too.
 - No `Esc` label (2026-12-28: "yes, I know I can dismiss with ESC, it is very common").
   Name a key only where it does something that is not usual.
 - **A dialog that asks has two ways out** (2026-12-28: "To ask me to decide or put it back

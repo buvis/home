@@ -51,5 +51,13 @@ around it.
    - Bad: each unfinished session waits for the person.
    - Ugly: the runner is of little use at night.
 
+## Also: Kiro's trust prompt (2026-12-28)
+
+Kiro asks to trust each new folder, also with `--trust-all-tools`, and reports no
+status at that prompt. The session of step 6 (gems backlog worktree) stood there
+from 15:47 to 22:05, and Decisions cannot answer it. Seen twice (the trial folder
+`turn-trial-kiro` too). To decide: how the runner tells this before the start, or
+names it in its question. Do not trust a folder for the person.
+
 Check: a live trial in a scratch folder where a `check:` fails once and the
 session then gets the message and finishes the step.

@@ -354,6 +354,16 @@ test("only a successful removal of the final question closes the inbox", async (
   assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
 });
 
+// The person, 2026-12-28: "after sending reply nothing happened". my-toast only logs an error.
+test("an answer that does not arrive says so in the dialog", async () => {
+  const { root, click, type, flush } = await openQuestions(["lost"]);
+  type("Yes");
+  data.exec = () => ({ code: 1, stderr: "The request changed." });
+  click("reply-decision");
+  await flush();
+  assert.match(text(find(root(), "decision-failed")), /The request changed/);
+});
+
 // The person, 2026-12-28: "Ask me to decide, or put it back to inbox." Two ways out, and an icon that deletes.
 test("a question offers two ways out, and says what its icon deletes", async () => {
   const { root } = await openQuestions(["one"]);

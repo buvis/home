@@ -1,4 +1,4 @@
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, spaces, terminals, theme, window } from "herdr";
 import { answerOf, choices, commandOf, origin, wordsFor } from "./question.js";
@@ -78,6 +78,9 @@ export function decisionsButton(t, count, compact) {
 // Dialogs get a different localStorage per overlay. Keep drafts private to this mod across opens:
 // { text, pick } for each question.
 const drafts = new Map();
+const mark = (key, name, tint) => ({ name, icon: `icons/${key}.svg`, tint, tile: "#1c1d21", color: "#ffffff" });
+const LAUNCHED = { claude: mark("claude", "Claude Code", false), codex: mark("codex", "Codex", false),
+  "kiro-cli": mark("kiro", "Kiro", false), copilot: mark("copilot", "Copilot", true), pi: mark("pi", "Pi", true) };
 const TRASH = "mods/tab-notes/trash.svg", COPY = "mods/tab-notes/copy.svg", CHECK = "mods/workspace-chrome/check.svg";
 const ring = () => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(theme().working).spin(900);
 
@@ -111,7 +114,7 @@ async function deliver(cx, terminal, id, answer) {
     throw new Error(`Your answer did not reach the session: ${said || `hc ${args[0]} failed`}`);
   };
   const { state, status } = JSON.parse(await hc("get", terminal, "--json"));
-  if (state !== "live" || !status?.state) throw new Error("Your answer did not reach the session: no agent works in its tab now.");
+  if (state !== "live" || !status?.state) throw new Error("Your answer did not reach the session: no agent works in its tab now, or it waits at a start prompt. Answer in its tab.");
   if (status.state === "blocked") {
     if (status.kind !== "question") throw new Error("The session asks for a permission first. Give that in its tab, then answer here.");
     // Its own question is on the screen: close that one, and the answer goes in as text.
@@ -182,6 +185,7 @@ export class DecisionDialog {
     if (this.busy || request.id !== this.selected || index < 0) return;
     if (dismiss ? this.confirming !== request : this.confirming || !answer) return;
     this.busy = true;
+    this.failed = null;
     cx.notify();
     const { id, revision } = request, session = dismiss ? null : sessionOf(origin(request), request.terminal), terminal = session ?? request.terminal;
     cx.spawn(async (cx) => {
@@ -198,7 +202,10 @@ export class DecisionDialog {
         publish(this.inbox.requests); // at once: the poll comes seconds later
         if (this.selected === id) this.select(this.inbox.requests[Math.min(index, this.inbox.requests.length - 1)]?.id);
       } catch (error) {
-        notify({ title: "Decisions", body: error?.message || "Could not save your decision.", level: "error",
+        const body = error?.message || "Could not save your decision.";
+        // my-toast only logs an error, so the dialog says it too.
+        this.failed = { id, body, terminal };
+        notify({ title: "Decisions", body, level: "error",
           ...(terminal ? { action: { name: "pane.focus", args: { terminal } } } : {}) });
       } finally {
         this.busy = false;
@@ -235,6 +242,23 @@ export class DecisionDialog {
     return div().id("decision-source").min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(tip), (el) => el.tooltip(tip))
       .when(Boolean(pane), (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click(() => { close(); run("pane.focus", { terminal: pane.terminal }); }))
       .child(from.step ? `${from.project} · step ${from.step}` : space?.name ?? "Decisions");
+  }
+
+  // The agent behind the question: the session of the step, else the terminal that asked.
+  agent(request, from) {
+    const address = from.step ? from.terminal : request.terminal;
+    const session = address && terminals().find((x) => x.address === address);
+    if (session?.program?.agent) return session.program;
+    // Herdr names a start through the sandbox launcher "run-agent": its command says which agent it is.
+    return session?.argv?.map((word) => LAUNCHED[word.split("/").at(-1)]).find(Boolean) ?? null;
+  }
+
+  // Its mark and name, large: the person has many agents and must see at once which one asks.
+  identity(t, program) {
+    const icon = program.icon && (program.tint ? svg(program.icon).size(24).text_color(program.color ?? t.foreground) : image(program.icon).size(26));
+    return v_flex().id("decision-agent").flex_none().items_center().gap(4)
+      .child(h_flex().size(40).items_center().justify_center().rounded(10).bg(program.tile ?? t.raised).when(Boolean(icon), (el) => el.child(icon)))
+      .child(div().text_size(13).font_bold().child(program.name));
   }
 
   // One option: a click chooses it, Answer sends it. The two are apart, because an answer can allow
@@ -286,11 +310,14 @@ export class DecisionDialog {
       }, { disabled: this.busy }))
       .child(button(t, "confirm-remove", "Delete question", false, (_e, cx) => this.finish(cx, request, true),
         { disabled: this.busy }).text_color(t.blocked).border_color(t.blocked));
+    const failed = this.failed?.id === request.id ? this.failed : null;
+    const there = failed && panes().some((p) => p.terminal === failed.terminal) ? failed.terminal : null;
     return row
       .child(button(t, "dismiss-decision", svg(TRASH).size(14).flex_none().text_color(t.blocked), false, (_e, cx) => { this.confirming = request; cx.notify(); },
         { disabled: this.busy, tip: "Delete this question. The agent gets no answer." }))
-      .child(div().flex_1())
+      .child(div().id("decision-failed").flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(failed?.body ?? ""))
       .when(this.busy, el => el.child(ring()))
+      .when(Boolean(there), el => el.child(button(t, "decision-tab", "Answer in its tab", false, () => { close(); run("pane.focus", { terminal: there }); })))
       .child(button(t, "close-decisions", "Back to inbox", false, close, { tip: "Answer later (Esc). What you chose and typed stays." }))
       .child(button(t, "reply-decision", "Answer", true, (_e, cx) => this.finish(cx, request, false),
         { disabled: this.busy || !this.answer(request), tip: "Send your answer (Cmd-Enter or Ctrl-Enter)" }));
@@ -299,6 +326,7 @@ export class DecisionDialog {
   render() {
     const t = theme(), requests = this.inbox.requests, index = requests.findIndex(r => r.id === this.selected);
     const request = requests[index], from = request && origin(request), close = () => closeOverlay(this.overlay);
+    const program = request && this.agent(request, from);
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
         if (!request || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
@@ -313,6 +341,7 @@ export class DecisionDialog {
         .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
       .when(Boolean(request), el => el
         .child(h_flex().flex_none().items_center().gap(12)
+          .when(Boolean(program), row => row.child(this.identity(t, program)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().child(this.source(t, request, from, close)))
             .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title)))

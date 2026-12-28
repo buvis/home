@@ -7,6 +7,8 @@ There are two ways out:
 - **Answer** sends your answer. Click an option, type your own words, or do both. When a plan step asks, the answer goes into the tab of its session.
 - **Back to inbox** leaves the question for later. What you chose and typed stays.
 
+The mark and name of the agent that asks stand left of the title. When an answer does not arrive, the dialog says why, and **Answer in its tab** goes to the session. An agent at its own start prompt (Kiro asks to trust a new folder) takes no answer from here.
+
 The line above the title says who asks. Click it to show that session. The copy icon of an option copies its command. The red trash icon deletes a question: the agent sees that you dismissed it.
 
 From an agent session on this machine, run these commands. Keep the ID returned by `ask`.
