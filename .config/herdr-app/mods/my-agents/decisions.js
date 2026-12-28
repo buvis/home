@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { appHome, closeOverlay, exec, notify, openOverlay, props, run, setShared, terminals, theme, window } from "herdr";
+import { agents, appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, terminals, theme, window } from "herdr";
 
 async function inbox(...args) {
   const result = await exec("node", ["--disable-warning=ExperimentalWarning", `${appHome()}/bin/decision-inbox.mjs`, ...args], { timeout: 8000 });
@@ -81,6 +81,18 @@ const ring = () => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none()
 // Agents write Markdown or plain lines: each line break stays one.
 const lines = (message) => message.replace(/([^\n])\n(?!\n)/g, "$1  \n");
 
+// Only replace watch.mjs's directions when the runner's own step still has a live tab.
+function answerTab(request) {
+  const step = /^Plan step (\S+): /.exec(request.title)?.[1];
+  if (!step || !agents().some(a => a.address === request.terminal && a.app === "plan-runner")) return null;
+  const directions = /\n\nWhile its session \(([^)]+)\) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there\. Plan: (.+)$/.exec(request.messages[0]);
+  if (!directions) return null;
+  const [, terminal, plan] = directions;
+  const live = terminals().some(x => x.address === terminal && x.state === "live" &&
+    x.parent === request.terminal && x.labels?.["buvis.step"] === `step-${step}`);
+  return live && panes().some(p => p.terminal === terminal) ? { terminal, plan, end: directions.index } : null;
+}
+
 // The button of the dialogs here, as dialogButton() of my-space-folders/model.js.
 const button = (t, id, label, primary, action, { disabled = false, tip = null } = {}) => h_flex().id(id).h(32).px(14).flex_none().items_center().rounded(8).border_1()
   .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
@@ -90,10 +102,11 @@ const button = (t, id, label, primary, action, { disabled = false, tip = null } 
 export class DecisionDialog {
   init(cx, checking) {
     this.inbox = new DecisionInbox();
+    this.overlay = props().overlay;
     this.confirming = null;
     this.busy = false;
-    this.input = TextareaState.new({ placeholder: "Type a reply…", rows: 3 });
-    this.input.set_auto_grow(3, 8);
+    this.input = TextareaState.new({ placeholder: "Type a reply…", rows: 2 });
+    this.input.set_auto_grow(2, 8);
     this.input.focus();
     this.input.on("change", (_e, cx) => {
       if (this.selected) drafts.set(this.selected, this.input.value());
@@ -112,6 +125,7 @@ export class DecisionDialog {
   select(id) {
     this.confirming = null;
     this.selected = id;
+    if (!this.inbox.requests.length) return closeOverlay(this.overlay);
     this.threadScroll = ScrollHandle.new(); // each question starts at its top
     this.input.set_value(drafts.get(id) ?? "");
   }
@@ -161,17 +175,17 @@ export class DecisionDialog {
       .child(arrow("decision-next", "right", "Next question", requests[index + 1]));
   }
 
-  thread(t, request) {
-    return v_flex().id(`decision-thread-${request.id}`).flex_1().min_h(0).gap(16).pr(14).overflow_y_scrollbar().track_scroll(this.threadScroll)
-      .child(div().flex_none().px(14).py(10).border_l(3).border_color(t.accent).bg(t.accent + "12")
-        .text_size(16).line_height(1.4).font_semibold().text_color(t.foreground).whitespace_normal().child(request.title))
+  thread(t, request, tab) {
+    return v_flex().id(`decision-thread-${request.id}`).flex_1().min_h(0).gap(12).pr(14).overflow_y_scrollbar().track_scroll(this.threadScroll)
+      .child(div().flex_none().text_size(15).line_height(1.4).font_semibold().text_color(t.ansi6).whitespace_normal().child(request.title))
       .children(request.messages.map((message, i) => v_flex().flex_none().gap(6).text_size(14).line_height(1.6)
         .when(i > 0, item => item.pt(12).border_t(1).border_color(t.border)
           .child(div().text_size(12).font_semibold().text_color(t.ansi3).child("Follow-up")))
-        .child(TextView.markdown(`decision-${request.id}-${i}`, lines(message)).raw_html(false).selectable(true).scrollable(false).w_full().text_color(t.foreground))));
+        .child(TextView.markdown(`decision-${request.id}-${i}`, lines(tab && i === 0 ? message.slice(0, tab.end) : message))
+          .raw_html(false).selectable(true).scrollable(false).w_full().text_color(t.foreground))));
   }
 
-  actions(t, request, close) {
+  actions(t, request, tab, close) {
     const row = h_flex().flex_none().items_center().gap(8);
     if (this.confirming === request) return row
       .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.ansi3)
@@ -185,7 +199,7 @@ export class DecisionDialog {
       .child(button(t, "confirm-remove", "Remove without reply", false, (_e, cx) => this.finish(cx, request, true),
         { disabled: this.busy }).text_color(t.blocked).border_color(t.blocked));
     return row
-      .when(terminals().some(x => x.address === request.terminal), el => el
+      .when(!tab && terminals().some(x => x.address === request.terminal), el => el
         .child(button(t, "decision-session", "Go to session", false, () => { close(); run("pane.focus", { terminal: request.terminal }); },
           { tip: "Show the terminal that asked. The question stays pending." })))
       .child(button(t, "dismiss-decision", "Remove…", false, (_e, cx) => { this.confirming = request; cx.notify(); },
@@ -193,39 +207,35 @@ export class DecisionDialog {
       .child(div().flex_1())
       .when(this.busy, el => el.child(ring()))
       .child(button(t, "close-decisions", "Close for now", false, close, { tip: "Keep the question pending and save your draft." }))
-      .child(button(t, "reply-decision", "Reply", true, (_e, cx) => this.finish(cx, request, false),
+      .child(tab ? button(t, "answer-in-tab", "Answer in its tab", true, () => {
+        close();
+        run("pane.focus", { terminal: tab.terminal });
+      }, { tip: `${tab.terminal} · ${tab.plan}` }) : button(t, "reply-decision", "Reply", true, (_e, cx) => this.finish(cx, request, false),
         { disabled: this.busy || !this.input.value().trim(), tip: "Send your reply (Cmd-Enter or Ctrl-Enter)" }));
   }
 
   render() {
     const t = theme(), requests = this.inbox.requests, index = requests.findIndex(r => r.id === this.selected);
-    const request = requests[index], close = () => closeOverlay(props().overlay);
+    const request = requests[index], tab = request && answerTab(request), close = () => closeOverlay(this.overlay);
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
-        if (!request || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
+        if (!request || tab || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
         this.finish(cx, request, false);
         cx.stop_propagation();
       })
       .size_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground).text_size(13)
       .child(h_flex().flex_none().items_center().gap(8)
-        .child(h_flex().flex_1().items_center().gap(8)
-          .child(h_flex().size(24).items_center().justify_center().rounded(6).bg(t.accent + "26").text_color(t.accent).font_bold().child("?"))
-          .child(div().text_size(15).font_semibold().child("Decisions"))
-          .when(Boolean(request), el => el.child(div().px(7).py(3).rounded(5).bg(t.ansi3 + "1a")
-            .text_size(11.5).font_medium().text_color(t.ansi3).child("Pending"))))
-        .when(Boolean(request), el => el.child(this.pager(t, index)))
-        .child(h_flex().flex_1().justify_end().text_size(11.5).text_color(t.muted).child("Esc to close")))
+        .child(div().flex_1().text_size(15).font_semibold().text_color(t.accent).child("Decisions"))
+        .when(requests.length > 1, el => el.child(this.pager(t, index)))
+        .child(h_flex().flex_1().justify_end().text_size(11.5).text_color(t.muted).child("Esc")))
       .when(!request, el => el
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
-          .children(this.inbox.loaded ? ["No decisions waiting."] : this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"]))
+          .children(this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"]))
         .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
       .when(Boolean(request), el => el
-        .child(this.thread(t, request))
-        .child(h_flex().flex_none().items_center()
-          .child(div().flex_1().text_size(12.5).font_semibold().text_color(t.ansi6).child("Your reply"))
-          .child(div().text_size(12).text_color(t.muted).child("Closing keeps this question pending.")))
-        .child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Textarea.new(this.input).w_full().text_size(14)))
-        .child(this.actions(t, request, close)));
+        .child(this.thread(t, request, tab))
+        .when(!tab, body => body.child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
+          .child(Textarea.new(this.input).w_full().text_size(14))))
+        .child(this.actions(t, request, tab, close)));
   }
 }

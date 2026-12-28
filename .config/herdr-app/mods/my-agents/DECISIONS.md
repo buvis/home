@@ -1,8 +1,10 @@
 # Decisions in Herdr
 
-Open **Decisions** under **Needs you** or from the command palette. Use the arrows to read one question at a time. Follow-ups appear on the same page. Press **Esc** or click **Close for now** to leave the question pending.
+Open **Decisions** under **Needs you** or from the command palette. Arrows appear when several questions wait. Follow-ups appear on the same page. Press **Esc** or click **Close for now** to leave the question pending. The dialog closes when no questions remain.
 
-Click **Reply** to send your answer. To decline, click **Remove…**, then **Remove without reply**. The agent sees that you dismissed the question. **Keep pending** cancels removal.
+Click **Reply** to send your answer. When a plan step asks for an answer in its open session, click **Answer in its tab** and reply there.
+
+To decline, click **Remove…**, then **Remove without reply**. The agent sees that you dismissed the question. **Keep pending** cancels removal.
 
 From an agent session on this machine, run these commands. Keep the ID returned by `ask`.
 

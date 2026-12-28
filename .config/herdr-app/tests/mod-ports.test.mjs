@@ -262,7 +262,7 @@ test("the decision dialog shows follow-ups and replies to the selected revision"
   find(view.render(), "reply-decision").on.on_click(null, context);
   await tasks.shift()(context);
   assert.deepEqual(commands, [["pending"], ["reply", "request", "2", "Tuesday."]]);
-  assert.match(text(view.render()), /No decisions waiting/);
+  assert.deepEqual(calls.at(-1), ["closeOverlay", "decision-dialog"]);
 });
 
 // A mod cannot import from another folder: these copies must stay the same.
@@ -301,15 +301,74 @@ async function openQuestions(ids, selected) {
     commands.push(args.slice(2));
     return { code: 0, stdout: JSON.stringify(args[2] === "pending" ? questions : {}), stderr: "" };
   };
+  const start = calls.length;
   const view = new Agents();
   view.init({}, context);
   const flush = () => tasks.shift()(context);
+  assert.ok(!calls.slice(start).some(([name]) => name === "closeOverlay"), "wait for the initial read");
   await flush();
   const root = () => view.render();
   const click = id => find(root(), id).on.on_click({}, context);
   const type = value => { view.decisions.input.set_value(value); view.decisions.input.fire("change", context); };
   return { root, click, type, input: view.decisions.input, commands, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
+
+test("an empty inbox closes on open and when another client resolves the last question", async () => {
+  await openQuestions([]);
+  assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
+  calls.length = 0;
+  const { questions, refresh } = await openQuestions(["one"]);
+  questions.pop();
+  await refresh();
+  assert.deepEqual(calls.filter(([name]) => name === "closeOverlay"), [["closeOverlay", "questions"]]);
+});
+
+test("a failed first read leaves the dialog open to retry", async () => {
+  const tasks = [];
+  const context = { ...cx, spawn: task => tasks.push(task) };
+  data.props = { decisions: true, overlay: "questions" };
+  data.exec = () => ({ code: 1, stderr: "Unavailable" });
+  const view = new Agents();
+  view.init({}, context);
+  await tasks.shift()(context);
+  assert.ok(!calls.some(([name]) => name === "closeOverlay"));
+  assert.match(text(view.render()), /could not be read/);
+});
+
+test("only a successful removal of the final question closes the inbox", async () => {
+  const { click, flush } = await openQuestions(["one"]);
+  click("dismiss-decision");
+  const exec = data.exec;
+  data.exec = () => ({ code: 1, stderr: "Unavailable" });
+  click("confirm-remove");
+  await flush();
+  assert.ok(!calls.some(([name]) => name === "closeOverlay"));
+  data.exec = exec;
+  click("confirm-remove");
+  await flush();
+  assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
+});
+
+test("only a verified live plan step replaces runner directions and the reply field with its tab", async () => {
+  const { root, click, refresh, questions, commands } = await openQuestions(["step"]);
+  questions[0] = { ...questions[0], title: "Plan step 4: Fix CI", terminal: "t1", revision: 2,
+    messages: ['Restart CI?\n\nWhile its session (t2) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: /project/plan.md'] };
+  data.agents = [{ address: "t1", app: "plan-runner" }];
+  data.terminals = [{ address: "t2", parent: "t1", state: "live", labels: { "buvis.step": "step-3" } }];
+  data.panes = [{ terminal: "t2" }];
+  await refresh();
+  assert.match(text(root()), /While its session/);
+  assert.ok(find(root(), "reply-input"));
+  data.terminals[0].labels["buvis.step"] = "step-4";
+  assert.match(text(root()), /Restart CI\?/);
+  assert.doesNotMatch(text(root()), /While its session|plan.md/);
+  assert.equal(find(root(), "reply-input"), undefined);
+  assert.equal(find(root(), "reply-decision"), undefined);
+  root().on.on_key_down({ key: "enter", modifiers: { platform: true } }, { stop_propagation() {} });
+  click("answer-in-tab");
+  assert.deepEqual(calls.slice(-2), [["closeOverlay", "questions"], ["run", "pane.focus", { terminal: "t2" }]]);
+  assert.deepEqual(commands, [["pending"], ["pending"]]);
+});
 
 test("the inbox pages through identical titles and keeps each draft with its question", async () => {
   const { root, click, type, input, commands, flush, refresh, questions } = await openQuestions(["one", "two", "three"], "two");
@@ -330,13 +389,15 @@ test("the inbox pages through identical titles and keeps each draft with its que
   click("reply-decision");
   await flush();
   assert.deepEqual(commands.at(-1), ["reply", "two", "1", "Tuesday"]);
-  assert.match(text(root()), /1 of 1/);
+  assert.equal(find(root(), "decision-next"), undefined);
+  assert.doesNotMatch(text(root()), /1 of 1|Pending|Closing keeps/);
+  assert.ok(!calls.some(([name]) => name === "closeOverlay"));
   assert.equal(input.value(), "Wednesday");
 });
 
 test("glancing, closing and cancelling removal all leave the decision pending", async () => {
   const { root, click, commands, type } = await openQuestions(["glance"]);
-  assert.match(text(root()), /Esc to close/);
+  assert.match(text(root()), /Esc/);
   assert.match(text(find(root(), "close-decisions")), /Close for now/);
   type("draft");
   click("dismiss-decision");
