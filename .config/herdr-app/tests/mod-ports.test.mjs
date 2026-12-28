@@ -1176,6 +1176,19 @@ test("each sidebar count stands close to its mark, with one gap in headings and 
   }
 });
 
+test("Needs you keeps the terminal-style tint when folded and divides only the open list", () => {
+  const { root, view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
+  const head = find(root, "needs-fold");
+  assert.deepEqual(style(head).bg, [data.theme.blocked + "33"]);
+  assert.deepEqual(style(head).border_b, [1]);
+  assert.deepEqual(style(head).border_color, [data.theme.blocked]);
+  assert.equal(style(find(root, "needs-t2")).bg, undefined);
+  head.on.on_click({}, cx);
+  const folded = style(find(view.render(), "needs-fold"));
+  assert.deepEqual(folded.bg, style(head).bg);
+  assert.equal(folded.border_b, undefined);
+});
+
 test("Needs you keeps the count while folded and restores the fold after a reload", () => {
   data.layout = { id: "sidebar", size: { px: 160 } };
   data.shared["decisions.pending"] = 2;

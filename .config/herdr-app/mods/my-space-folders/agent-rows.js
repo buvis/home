@@ -110,6 +110,8 @@ export const agentRowViews = {
         h_flex().id("needs-fold").h(31).flex_none().px(8).gap(9).items_center().rounded(8).text_color(t.foreground)
           .cursor_pointer().hover(s => s.bg(t.hover))
           .tooltip(folded ? "Show Needs you" : "Fold Needs you")
+          .bg(t.blocked + "33")
+          .when(!folded, el => el.rounded_bl(0).rounded_br(0).border_b(1).border_color(t.blocked))
           .on_click((_e, cx) => { localStorage.setItem("needs.folded", folded ? "0" : "1"); cx.notify(); })
           .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
             .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))

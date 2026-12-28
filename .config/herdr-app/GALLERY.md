@@ -207,6 +207,8 @@ remain unchanged because these are partial ports. Regression command:
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
 
+2026-12-28: `my-space-folders` gives Needs you the focused terminal's header tint and divider in red.
+
 2026-12-27: `my-space-folders` pins Automations above the scroll area and lets you fold Needs you. Badges count runs, spaces in folded folders and folded helpers in the most urgent state.
 
 2026-12-28: `my-space-folders` restores the red frame around Needs you, open or folded, and keeps the heading aligned with Loops and Automations.

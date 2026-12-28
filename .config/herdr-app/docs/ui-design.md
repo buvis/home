@@ -122,6 +122,9 @@ they change it. The rest is an agent's note: change it when it is wrong.
   name: there it would move the name or hide the tile. Each part
   has the same column in all sections. Code: `blockHeading` in
   `mods/my-space-folders/attention.js`, `folderHead` in `mods/my-space-folders/tree.js`.
+- Give the "Needs you" heading the focused terminal's 20% tint and 1 px divider
+  (2026-12-28: "style it similar to terminal highlight"). Use the red of the frame
+  for both. When folded, keep the tint and omit the divider.
 - Keep heading counts light (2026-12-27: "look at the badges mass"). Use a plain
   state mark and a number close to it (2026-12-28: "bring them closer"), with the same
   gap in headings and filters. The number ends where the ages end. Keep no room for a
