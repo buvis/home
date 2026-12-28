@@ -54,7 +54,7 @@ Each agent has its own row below its space.
 
 Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting), **?** (its step or PRD is done, but it still asks you something). Idle marks are faint. A done mark fades as it gets older.
 
-An autopilot loop (`autoclaude`, `autocodex`) has **↻** before its name. Its row is working while the loop runs. When the loop stops, the row stays and shows how it ended:
+A loop (`autoclaude`, `autocodex`, `plan-runner`) has **↻** before its name. Its row is working while the loop runs. When an autopilot loop stops, the row stays and shows how it ended:
 
 - Done: the loop finished all its work.
 - Blocked: the loop stopped for another reason (paused, failed or killed). It needs you.
@@ -140,7 +140,7 @@ The list keys need a visible sidebar.
 
 ## Loops
 
-The **Loops** block below **Needs you** shows all autopilot loops together, one line for each loop. It looks like a folder of the list: a heading with the ↻ sign, then the lines. The filters and the focus do not hide its lines. The rail does not show the block.
+The **Loops** block below **Needs you** shows all loops together, one line for each loop. It looks like a folder of the list: a heading with the ↻ sign, then the lines. The filters and the focus do not hide its lines. The rail does not show the block.
 
 - The badge counts only loops in the most urgent state. Blocked comes first, then done, working, idle and waiting. One finished loop and four working loops give a blue dot and **1**. Point at the heading for all counts.
 - A line shows the space, age and state. A custom tab name also appears. Point at the line to see the launcher name when available.

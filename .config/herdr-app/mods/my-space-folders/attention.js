@@ -48,6 +48,8 @@ export const attention = {
     for (const address of [...loop.own, ...loop.added.map((a) => a.address)]) if (!loops.get(address)) loops.set(address, "loop");
     // That loop has a line of its own: the row is another program's.
     for (const address of loop.stale) loops.set(address, null);
+    // The plan runner is a loop too. It has no label and no registry entry: its report names it.
+    for (const a of raw) if (a.app === "plan-runner") loops.set(a.address, a.app);
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));

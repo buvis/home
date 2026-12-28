@@ -614,6 +614,15 @@ test("a loop in a helper's pane shows under its parent, and in the loops block",
   assert.deepEqual([sidebar.ag.list.map((a) => a.address), sidebar.loopLines().map((x) => [x.key, x.more, x.status])], [["t2"], [["t1", "step", "working"]]]);
 });
 
+test("the plan runner is a loop: its row has the loop sign and a line in the loops block", () => {
+  const sidebar = drawing();
+  tab();
+  host.agents = [{ address: "t1", app: "plan-runner", status: "working", space: "s1", tab: "tb", since: 1, focused: false }];
+  sidebar.ag = sidebar.agentState([], [{ address: "t1", state: "live" }]);
+  assert.equal(sidebar.ag.list[0].loop, "plan-runner");
+  assert.deepEqual(sidebar.loopLines().map((x) => [x.key, x.status]), [["t1", "working"]]);
+});
+
 test("the loops block draws one line for each loop: a click goes to its pane, or takes a stopped line away; its header folds it", async () => {
   startLoop();
   const sidebar = drawing();
