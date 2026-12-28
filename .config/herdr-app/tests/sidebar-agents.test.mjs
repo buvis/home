@@ -4,7 +4,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentLabel, agentText, attend, automationNames, guest, kind, matches, needsYou, outsideAutomations, queue, stays, loopAgents,
-  endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, shellSpeaks, silentLoops } from "../mods/my-space-folders/agents.js";
+  endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, shellSpeaks, silentLoops, helpers } from "../mods/my-space-folders/agents.js";
+
+test("a chain of hand-offs stays on one level; a fork indents", () => {
+  const of = (address, parent) => ({ address, parent, state: "live" });
+  const all = [of("a", "root"), of("b", "a"), of("c", "b"), of("d", "c"), of("e", "c")];
+  assert.deepEqual(helpers(all, "root").map((h) => [h.t.address, h.lines.join("|")]),
+    [["a", "├"], ["b", "├"], ["c", "└"], ["d", "|├"], ["e", "|└"]]);
+});
 
 test("the filter badges do not count agents of automation spaces", () => {
   const names = automationNames([{ address: "t1", labels: { "herdr.space": "sp1", automation: "weekly-shell" } }]);

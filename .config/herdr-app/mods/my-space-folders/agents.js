@@ -43,13 +43,26 @@ export function helperStatus(k, listed) {
 }
 
 // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
+// An only child's only child stays on its level: hand-offs (build, review, next
+// build) make chains that would else indent out of the sidebar.
 export function helpers(all, addr, lead = []) {
-  const kids = all.filter((k) => k.parent === addr && k.state === "live");
+  const under = (a) => all.filter((k) => k.parent === a && k.state === "live");
+  const kids = under(addr);
 
   return kids.flatMap((k, i) => {
-    const last = i === kids.length - 1;
+    const last = i === kids.length - 1, chain = [k];
 
-    return [{ t: k, lines: [...lead, last ? "└" : "├"] }, ...helpers(all, k.address, [...lead, last ? "" : "│"])];
+    let next = under(k.address);
+
+    while (next.length === 1) {
+      chain.push(next[0]);
+      next = under(next[0].address);
+    }
+
+    return [
+      ...chain.map((t, j) => ({ t, lines: [...lead, last && j === chain.length - 1 ? "└" : "├"] })),
+      ...helpers(all, chain.at(-1).address, [...lead, last ? "" : "│"]),
+    ];
   });
 }
 
