@@ -71,8 +71,8 @@ export default class Pane extends View {
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;
-    // A plan runner whose session is blocked only waits: it must not look at work.
-    const waits = st === "working" && p.app === "plan-runner" && terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error"));
+    // A plan runner that only waits still reports work: its title or its blocked session says so.
+    const waits = st === "working" && p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") || terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error")));
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
@@ -95,7 +95,7 @@ export default class Pane extends View {
       .when(Boolean(p.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(p.branch)))
       .child(div().flex_1())
       .when(st === "working" && !waits, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(waits, el => el.child(div().id(`ph-waits-${pane}`).flex_none().tooltip("Waits for its session, which is blocked")
+      .when(waits, el => el.child(div().id(`ph-waits-${pane}`).flex_none().tooltip("The plan runner waits")
         .child(svg("mods/my-space-folders/hourglass.svg").size(13).text_color(t.muted))))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))

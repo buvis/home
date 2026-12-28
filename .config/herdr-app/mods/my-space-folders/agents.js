@@ -94,6 +94,7 @@ export const needsYou = (a) => !a.waiting && (a.status === "blocked" || a.status
 // as blocked for its parent; a parent that is done stays done unless a helper is blocked (`jammed`).
 export const STATES = ["blocked", "done", "idle", "working", "waiting"];
 export const kind = (a) => a.waiting ? "waiting" : a.status === "done" && !a.jammed ? "done" : a.status === "blocked" || a.stuck ? "blocked"
+  : a.rests ? "waiting"
   : a.status === "working" ? "working" : "idle";
 
 // With the filter on, an agent goes when its state is off (`off`: the person

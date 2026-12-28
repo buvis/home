@@ -631,9 +631,9 @@ test("the plan runner does not look at work while its session is blocked", () =>
     sidebar.ag = sidebar.agentState([], [{ address: "t1", state: "live" }, { address: "t2", state: "live", parent: "t1", name: "plan-ab", status }]);
     const [a] = sidebar.ag.list;
 
-    return [a.onSession, sidebar.loopLines()[0].status, part(expand(sidebar.stateSlot(a, INK)), "on-session-t1") !== undefined];
+    return [a.rests, sidebar.loopLines()[0].status, part(expand(sidebar.stateSlot(a, INK)), "on-session-t1") !== undefined];
   };
-  assert.deepEqual(state("blocked"), ["plan-ab", "waiting", true]);
+  assert.deepEqual(state("blocked"), ["Waits for its session plan-ab, which is blocked", "waiting", true]);
   assert.deepEqual(state("working"), [null, "working", false]);
 });
 

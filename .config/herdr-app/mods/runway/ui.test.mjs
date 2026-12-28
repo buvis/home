@@ -790,26 +790,57 @@ test("each split pane shows its own full working directory on hover", async () =
   }
 });
 
-test("a_plan_runner_with_a_blocked_session_shows_the_hourglass_not_the_ring", async () => {
+// Every signal of a plan runner, in every place outside the sidebar that draws a state.
+test("a_waiting_plan_runner_never_shows_the_busy_ring", async () => {
   world({...LOCAL, agents: AGENTS});
   const {default: Pane} = await import("../my-pane/main.js");
   const {default: Tabs} = await import("../my-tabs/main.js");
-  const runner = {pane: "r", terminal: "run", tab: "t1", app: "plan-runner", status: "working"};
-  globalThis.__herdr.panes = () => [runner];
+  const {default: Switch} = await import("../space-switch/main.js");
   globalThis.__herdr.props = () => ({pane: "r"});
   globalThis.__herdr.layout = () => ({});
-  globalThis.__herdr.spaces = () => [{id: "s1", active: true, tabs: [{id: "t1", name: "plan-runner", named: true, active: true, status: "working"}]}];
+  const space = {id: "s1", name: "s1", active: true, status: "working", tabs: [{id: "t1", name: "plan-runner", named: true, active: true, status: "working"}]};
+  globalThis.__herdr.spaces = () => [space];
   const tabs = new Tabs();
   tabs.init();
   Object.assign(tabs, {panels: {s1: null}, space: "s1"});
-  for (const [status, held] of [["blocked", true], ["working", false]]) {
-    globalThis.__herdr.terminals = () => [{address: "step", parent: "run", state: "live", status}];
-    for (const view of [new Pane(), tabs]) {
-      const nodes = walk(expand(view.render(makeCx())));
-      assert.equal(nodes.some(n => n.path === "mods/my-space-folders/hourglass.svg"), held);
-      assert.equal(nodes.some(n => n.path === "mods/workspace-chrome/spinner.svg"), !held);
+  for (const [title, session, waits] of [
+    ["Plan runner: Step 1: works", "working", false],
+    ["Plan runner: Step 1: its check runs", "done", false],
+    ["Plan runner: Step 1: Dredd looks at it", "idle", false],
+    ["Plan runner waits: Each model is at a usage limit", null, true],
+    ["Plan runner waits: Step 2: its wait is not over", null, true],
+    ["Plan runner waits: Step 1: tests still run", "done", true],
+    ["Plan runner waits: Trying again: hc failed", null, true],
+    ["Plan runner waits: asks you for a permission", "blocked", true],
+    // A runner that started before the title said so.
+    ["Plan runner: asks you for a permission", "blocked", true],
+  ]) {
+    const runner = {pane: "r", terminal: "run", address: "run", tab: "t1", space: "s1", app: "plan-runner", status: "working", title};
+    globalThis.__herdr.panes = () => [runner];
+    globalThis.__herdr.agents = () => [runner];
+    globalThis.__herdr.terminals = () => session ? [{address: "step", parent: "run", state: "live", status: session}] : [];
+    const views = {header: () => new Pane().render(makeCx()), tab: () => tabs.render(), card: () => Object.assign(new Switch(), {text: {}}).card(globalThis.__herdr.theme(), space, 0)};
+    for (const [name, render] of Object.entries(views)) {
+      const nodes = walk(expand(render()));
+      assert.equal(nodes.some(n => n.path === "mods/workspace-chrome/spinner.svg"), !waits, `${name}: ${title}`);
+      if (name !== "card") assert.equal(nodes.some(n => n.path === "mods/my-space-folders/hourglass.svg"), waits, `${name}: ${title}`);
     }
   }
+});
+
+test("recall_shows_a_waiting_plan_runner_as_idle", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Recall} = await import("../recall/main.js");
+  const runner = {address: "run", pane: "r", tab: "t1", space: "s1", app: "plan-runner", status: "working", title: "Plan runner waits: Each model is at a usage limit"};
+  globalThis.__herdr.agents = () => [runner];
+  globalThis.__herdr.terminals = () => [];
+  globalThis.__herdr.panes = () => [{pane: "r", terminal: "run", tab: "t1", status: "working"}];
+  globalThis.__herdr.spaces = () => [{id: "s1", status: "working", tabs: [{id: "t1", status: "working"}]}];
+  const snap = () => Recall.prototype.snapshot.call({worktrees: new Map()});
+  const states = s => [s.spaces[0].status, s.spaces[0].tabs[0].status, s.panes[0].status, s.agents[0].status];
+  assert.deepEqual(states(snap()), ["idle", "idle", "idle", "idle"]);
+  runner.title = "Plan runner: Step 1: works";
+  assert.deepEqual(states(snap()), ["working", "working", "working", "working"]);
 });
 
 test("a_session_tab_of_a_working_runner_has_no_done_dot", async () => {

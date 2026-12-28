@@ -1556,6 +1556,16 @@ test("a runner keeps its own target for a closed step or a request to accept pla
     assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
   }
 });
+test("a_waiting_plan_runner_has_the_hourglass_on_its_row_and_no_busy_ring", () => {
+  for (const [title, waits] of [["Plan runner: Step 1: works", false], ["Plan runner waits: Each model is at a usage limit", true]]) {
+    const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), app: "plan-runner", title }], { terminals: [{ address: "t2", state: "live" }] });
+    for (const id of ["agent-t2", "loops-t2"]) {
+      const nodes = walk(find(root, id) ?? root);
+      assert.equal(nodes.some((n) => asset(n)?.endsWith("spinner.svg")), !waits, `${id}: ${title}`);
+      assert.equal(nodes.some((n) => asset(n)?.endsWith("hourglass.svg")), waits, `${id}: ${title}`);
+    }
+  }
+});
 test("a_helper_row_has_its_tab_name_and_is_lit_while_you_are_on_it", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "working", 3)], {
     terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2", name: "plan-00011" }],

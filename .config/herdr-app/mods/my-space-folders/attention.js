@@ -94,7 +94,9 @@ export const attention = {
         at: !own && ask ? since.get(ask) : a.since ?? 0,
         project: project.get(a.space) ?? a.space,
         helpers: mine,
-        onSession: held ? held.name || held.address : null,
+        // Why the runner only waits: it reports work then, so every mark here looks at this first.
+        rests: held ? `Waits for its session ${held.name || held.address}, which is blocked`
+          : a.app === "plan-runner" && a.status === "working" && /^Plan runner waits:/.test(a.title ?? "") ? a.title : null,
         stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
         jammed,
         ask,

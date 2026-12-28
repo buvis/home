@@ -296,6 +296,21 @@ test("Not yet asks again after an hour, and until then nothing says Needs you", 
   assert.match(w.text, /waiting for the look of the page/);
 });
 
+test("the_runner_says_waits_in_its_title_whenever_it_does_not_work", () => {
+  const said = (status, session = null) => {
+    let out;
+    Runner.prototype.show.call({ state: {}, save() {}, host: { report: (state, title) => { out = [state, title.startsWith("Plan runner waits: ")]; }, status() {} } }, status, "line", { session });
+    return out;
+  };
+  assert.deepEqual(said("running"), ["working", false]);
+  assert.deepEqual(said("waiting"), ["working", true]);
+  assert.deepEqual(said("person", "blocked"), ["working", true]);
+  assert.deepEqual(said("person"), ["blocked", false]);
+  assert.deepEqual(said("paused"), ["blocked", false]);
+  assert.deepEqual(said("finished"), ["done", false]);
+  assert.deepEqual(said("stopped"), ["done", false]);
+});
+
 test("other words about a manual check go to the judge, and when it says wait the person is asked again later", async () => {
   const w = world(MANUAL, { answers: [{ ...RUN, action: "wait", minutes: 30, why: "the page is down" }] });
   await w.go((w) => w.asked.length === 1);

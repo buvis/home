@@ -53,7 +53,7 @@ export const agentRowViews = {
           line([a.space_name, a.tab_name, a.pane_name].filter(Boolean).join(" · "), t.muted),
           line(pane?.cwd, t.dim),
           line(branch ? `branch ${branch}` : null, t.dim),
-          line(`${a.waiting ? "waiting" : a.status}${age}`, t.muted),
+          line(`${a.waiting || a.rests ? "waiting" : a.status}${age}`, t.muted),
           line(a.asks ? `Its step is done. It still asks: ${a.asks}` : null, t.accent),
           line(this.peek[a.address], t.foreground),
         ].filter(Boolean)));
@@ -194,8 +194,8 @@ export const agentRowViews = {
   // it finished, a ring when idle, "?" when its step is done but it still asks.
   mark(a, t) {
 
-    if (a.onSession) return div().id(`on-session-${a.address}`).flex_none().text_color(t.muted)
-      .tooltip(`Waits for its session ${a.onSession}, which is blocked`)
+    if (a.rests) return div().id(`on-session-${a.address}`).flex_none().text_color(t.muted)
+      .tooltip(a.rests)
       .child(svg("mods/my-space-folders/hourglass.svg").size(13));
 
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);

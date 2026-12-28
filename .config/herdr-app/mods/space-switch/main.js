@@ -5,7 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  agents, closeOverlay, focused, hc, nextCommand, panes, props, run, setShared, shared, spaces, theme,
+  agents, closeOverlay, focused, hc, nextCommand, panes, props, run, setShared, shared, spaces, terminals, theme,
 } from "herdr";
 import { previous, recent, tailOf, visit } from "./mru.js";
 
@@ -102,7 +102,10 @@ export default class SpaceSwitch extends View {
     const on = i === this.at;
     const tab = space.tabs.find((x) => x.active);
     const names = agents().filter((a) => a.space === space.id).map((a) => a.program?.name ?? "agent");
-    const status = space.status;
+    // A plan runner that only waits still reports work: a space with no other work is not at work.
+    const waits = a => a.app === "plan-runner" && (/^Plan runner waits:/.test(a.title ?? "") || terminals().some(k => k.parent === a.address && k.state === "live" && (k.status === "blocked" || k.status === "error")));
+    const busy = agents().filter(a => a.space === space.id && a.status === "working");
+    const status = space.status === "working" && busy.length && busy.every(waits) ? "idle" : space.status;
     const glyph = status === "working"
       ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
       : div().w(12).flex_none().text_color(t[status] ?? t.dim).child(status === "idle" ? "○" : status ? "●" : "·");

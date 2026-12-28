@@ -125,8 +125,8 @@ export default class Tabs extends View {
     // Keep a readable active tab before spending width on the two panel captions.
     const labels = available >= 145 + 205;
     const tabRoom = Math.max(0, available - (focusMode ? 0 : labels ? 205 : 66));
-    // A plan runner whose session is blocked only waits: it must not look at work.
-    const held = p => p.app === "plan-runner" && terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error"));
+    // A plan runner that only waits still reports work: its title or its blocked session says so.
+    const held = p => p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") || terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error")));
     // A working runner reads its session's result itself, so that tab has no "done" dot.
     const runners = new Set(allPanes.filter(p => p.app === "plan-runner" && p.status === "working").map(p => p.terminal));
     const read = p => terminals().some(k => k.address === p.terminal && runners.has(k.parent));
@@ -162,7 +162,7 @@ export default class Tabs extends View {
         .when(!program?.icon && Boolean(modIcon), el => el.child(image(modIcon).size(14)))
         .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working" && !waits, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(tabInk ?? t.working).spin(900)))
-        .when(waits, el => el.child(div().id(`tab-waits-${c.id}`).flex_none().tooltip("Waits for its session, which is blocked")
+        .when(waits, el => el.child(div().id(`tab-waits-${c.id}`).flex_none().tooltip("The plan runner waits")
           .child(svg("mods/my-space-folders/hourglass.svg").size(13).text_color(tabInk ?? t.muted))))
         .when(c.status === "blocked" || (c.status === "done" && !taken), el => el.child(div().size(6).rounded(3).bg(tabInk ?? t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(ink ?? t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));

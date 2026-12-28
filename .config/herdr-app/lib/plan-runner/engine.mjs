@@ -58,7 +58,11 @@ export class Runner {
   show(status, line, { session = null, own = false, fault = false, long = false } = {}) {
     Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null, own, fault, long });
     this.save();
-    this.host.report(session === "blocked" ? "working" : REPORT[status], `Plan runner: ${short(line, 80)}`);
+    // It reports work while it only waits too (Herdr makes "idle" a "done" dot): the title says "waits".
+    const waits = status === "waiting" || session === "blocked";
+    this.host.report(waits ? "working" : REPORT[status], `Plan runner${waits ? " waits" : ""}: ${short(line, 80)}`);
+    // The last lines in the terminal of the runner: what happens now, or what the person must do. They
+    // say which of the two waits for the person: the runner, or the session.
     // The last lines in the terminal of the runner: what happens now, or what the person must do. They
     // say which of the two waits for the person: the runner, or the session.
     this.host.status(fault ? "fault" : session !== null && !own ? "session" : status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);

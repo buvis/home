@@ -259,7 +259,7 @@ export const loopViews = {
   // goes after all of them, so the count of "+N more" takes it first.
   loopLines() {
     const rows = [...this.ag.list, ...(this.ag.tucked ?? [])].filter((a) => a.loop).map((a) => ({
-      key: a.address, name: a.space_name ?? "", status: a.waiting || a.onSession ? "waiting" : a.status, a,
+      key: a.address, name: a.space_name ?? "", status: a.waiting || a.rests ? "waiting" : a.status, a,
       more: a.named && a.tab_name !== a.loop && !LAUNCHER.test(a.tab_name) ? a.tab_name : "",
       tip: agentLabel(a),
       since: (a.status === "working" ? a.since : a.at) || null,

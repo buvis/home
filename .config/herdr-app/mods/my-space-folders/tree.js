@@ -634,7 +634,9 @@ export const treeViews = {
 
   compact({ w, i, automation }, t) {
     // With work filtered out, it is not news.
-    const status = this.off.includes("working") && w.status === "working" ? null : w.status;
+    // A space whose only "work" is a runner that waits is not at work.
+    const mine = this.ag.list.filter((a) => a.space === w.id), seen = mine.some((a) => a.rests) ? urgent(mine.map(kind)) : w.status;
+    const status = this.off.includes("working") && seen === "working" ? null : seen;
 
     return h_flex()
       .id(`space-${w.id}`)

@@ -406,11 +406,17 @@ export default class Recall extends View {
   }
 
   snapshot() {
+    // A plan runner that only waits still reports work: show it, and a tab or space with no other work, as idle.
+    const live = terminals(), all = agents();
+    const waits = new Set(all.filter((a) => a.app === "plan-runner" && a.status === "working" && (/^Plan runner waits:/.test(a.title ?? "")
+      || live.some((k) => k.parent === a.address && k.state === "live" && (k.status === "blocked" || k.status === "error")))).map((a) => a.address));
+    const rests = (x, mine) => x.status === "working" && mine.some((a) => waits.has(a.address)) && mine.every((a) => a.status !== "working" || waits.has(a.address));
+    const calm = (x, is) => (is ? { ...x, status: "idle" } : x);
     return {
-      spaces: spaces(),
-      panes: panes(),
-      agents: agents(),
-      terminals: terminals(),
+      spaces: spaces().map((s) => calm({ ...s, tabs: s.tabs.map((t) => calm(t, rests(t, all.filter((a) => a.tab === t.id)))) }, rests(s, all.filter((a) => a.space === s.id)))),
+      panes: panes().map((p) => calm(p, waits.has(p.terminal))),
+      agents: all.map((a) => calm(a, waits.has(a.address))),
+      terminals: live,
       focused: focused(),
       history: mru.load(shared(HISTORY)),
       closed: loadClosed(shared(CLOSED)),
