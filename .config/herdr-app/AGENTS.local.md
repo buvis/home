@@ -527,7 +527,13 @@ not in a tab note, so that every tab, every agent and the phone see it.
   copilot and pi ("you forgot we also have copilot, kiro and pi", 2026-12-27):
   count all five in a failover design. Pi takes local models or OpenRouter,
   never the usage of GitHub Copilot ("why Pi would take from Copilot usage?
-  Let Pi use either local models or my openrouter sub", 2026-12-27). OVCAQ PRD
+  Let Pi use either local models or my openrouter sub", 2026-12-27). A model of
+  this machine goes first for a task that it is likely to finish, and OpenRouter
+  is the last route ("Local models use is unrestricted and preferred in case the
+  task is likely to be completed by a local model without issues ... it saves my
+  money. Openrouter access is a fallback when we need to use a model otherwise
+  not available due to limits being reached", 2026-12-28): the level `local` of
+  the runner. OVCAQ PRD
   00072 carries that rule:
   retire this runner only when its PRDs 00071 and 00072 are done. How it works:
   `docs/plan-runner.md`; settings:

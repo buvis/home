@@ -21,6 +21,12 @@ test("a level cannot name an agent that the runner cannot start, or an agent wit
   assert.equal(checkSettings(levels((named) => ({ ...named, kiro: ["claude-opus-5.5"] }))).length, 1);
 });
 
+test("a model of this machine is optional, and its entry names the probe command and an effort", () => {
+  const { local, ...rest } = CONFIG;
+  assert.deepEqual([checkSettings(rest), typeof local.probe[0]], [[], "string"]);
+  for (const bad of [null, {}, { probe: [], effort: "medium" }, { probe: "qwen-run.sh", effort: "medium" }, { probe: ["qwen-run.sh"] }, { probe: ["qwen-run.sh", 3], effort: "medium" }]) assert.match(checkSettings({ ...CONFIG, local: bad })[0], /^local: /, JSON.stringify(bad));
+});
+
 test("only an agent that can answer with no tool is a model of the judge", () => {
   assert.deepEqual(checkSettings({ ...CONFIG, judge: [{ agent: "kiro", model: "claude-opus-5.5", effort: "high" }] }), []);
   for (const agent of ["copilot", "pi"]) assert.match(checkSettings({ ...CONFIG, judge: [{ agent, model: "claude-opus-5.6", effort: "high" }] })[0], /^judge: .* claude, codex, kiro$/, agent);

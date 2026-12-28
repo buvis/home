@@ -10,7 +10,7 @@ const shape = (properties) => ({ type: "object", properties, required: Object.ke
 export const SCHEMAS = {
   decide: shape({
     action: { type: "string", enum: ["run", "wait", "person"] }, kind: { type: "string", enum: ["session", "prd"] }, prd: maybe, repo: maybe,
-    profile: { type: "string", enum: ["light", "standard", "deep"] }, agent: { type: "string", enum: ["claude", "codex"] },
+    profile: { type: "string", enum: ["local", "light", "standard", "deep"] }, agent: { type: "string", enum: ["claude", "codex"] },
     note: maybe, minutes: { type: ["integer", "null"] }, question: maybe, irreversible: flag, direction_change: flag, why: text,
   }),
   review: shape({
@@ -35,7 +35,7 @@ Answer fields:
 - action: "run" when a session can do the step now. "wait" when something that is not the person must happen first (minutes: when to look again, 5 to 720). "person" when only the person can go on: a decision that is theirs, a login, a PIN, a physical action, a judgment that a rule reserves for them.
 - kind: "prd" when the step means: run one PRD with autopilot from build to done. Put its number or file name in prd. "session" for all other work, also for review, repair or closing work on a PRD.
 - repo: null when the work is in this checkout. When the work belongs in another repository, its name from the list of registered repositories. A step that waits for "a session in <repo>" can run now with that repo: the runner makes a worktree there and starts the session.
-- profile: the intelligence that the step needs. "light": mechanical work with a clear result (tick, move, rename, a small documentation change). "standard": normal implementation or investigation. "deep": design, unclear cause, security, data loss, concurrency, review of other work. Do not pay for more than the step needs.
+- profile: the intelligence that the step needs. "local": a small change in one file with a clear result, which a model on this machine is likely to finish without issues (a typo, a rename, one function, one test, a short documentation change). It costs nothing, so take it when the step fits, and take "light" when you doubt. "light": other mechanical work with a clear result (tick, move, a change of one kind in several files). "standard": normal implementation or investigation. "deep": design, unclear cause, security, data loss, concurrency, review of other work. Do not pay for more than the step needs.
 - agent: "claude" for steps that name a slash command or a skill, and by default. "codex" when the step asks for it, or when an earlier Claude try failed and a second view helps.
 - note: null, or a short instruction for the session that the step does not say and that these facts prove (for example what an earlier try missed).
 - ${ASK} null when action is not "person".

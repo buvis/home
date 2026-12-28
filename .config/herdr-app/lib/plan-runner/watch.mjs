@@ -145,8 +145,10 @@ async function say(r, a, step, seen, words, judge = null) {
   return false;
 }
 
+// A model of this machine in a tab gets no reply: only the person can type there, and their time costs
+// more than a session of the level "light".
 async function tell(r, a, step, rec, seen, words, judge = null) {
-  if (!seen.alive || a.replies >= r.config.limits.replies) return drop(r, a, step, rec, words, true);
+  if (!seen.alive || a.replies >= r.config.limits.replies || (a.local && seen.kept)) return drop(r, a, step, rec, words, true);
   a.replies++;
   a.quiet = 0;
   if (await say(r, a, step, seen, words, judge)) r.note(step, "replied", words, judge);
@@ -157,6 +159,12 @@ async function drop(r, a, step, rec, why, stronger) {
   await reopen(r, a);
   await close(r, a, true);
   r.state.active = null;
+  // A model of this machine did not finish the step. That cost nothing, so it is no failed try: the next
+  // session is one of the level "light" or above, and it gets the reason.
+  if (a.local) {
+    Object.assign(rec, { level: "light", note: why });
+    return r.note(step, "moved", `The model of this machine did not finish the step, so the next session runs at the level "light" or above: ${why}`);
+  }
   rec.stronger ||= Boolean(stronger);
   await r.failed(step, rec, why);
 }
@@ -167,7 +175,7 @@ async function drop(r, a, step, rec, why, stronger) {
 async function limited(r, a, step, rec, limit) {
   if (limit.until > r.host.now()) r.state.locked[lockKey(limit, a)] = { until: limit.until, why: limit.line };
   // `limited` goes to the next session (facts.mjs, task). `note` stays: it is the reason of a failed try.
-  Object.assign(rec, { level: levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
+  Object.assign(rec, { level: a.local ? "light" : levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
   r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);
   await reopen(r, a);
   await close(r, a, true);

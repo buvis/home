@@ -13,7 +13,7 @@ import * as watch from "./watch.mjs";
 import { RECORDED, START } from "./agents.mjs";
 
 export const MIN = 60000, POLL = 5000;
-const RECHECK = 5 * MIN, ASK_AGAIN = 60 * MIN, LOGGED = 40, LEVELS = ["light", "standard", "deep"];
+const RECHECK = 5 * MIN, ASK_AGAIN = 60 * MIN, LOGGED = 40, LEVELS = ["local", "light", "standard", "deep"];
 // The answers to a manual check that need no judge: the words of the Plan panel, and the numbers of the question.
 const SAID = new Map([["succeeded", true], ["1", true], ["not yet", false], ["2", false]]);
 const REPORT = { running: "working", waiting: "working", person: "blocked", paused: "blocked", finished: "done", stopped: "done" };
@@ -321,9 +321,26 @@ export class Runner {
       if (answer.kind === "prd") return this.startPrd(step, rec, answer.prd ?? step.decl.prd, why, judge);
     }
     // `rec.level`: a usage limit stopped a session of that level, and the next one is never below it.
-    const asked = rec.stronger ? LEVELS[Math.min(2, LEVELS.indexOf(answer.profile) + 1)] : answer.profile;
-    const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], [model, effort] = this.config.profiles[level][answer.agent];
-    return this.start(step, rec, { kind: "session", agent: answer.agent, model, effort, ...step.decl.agent, repo: foreign, note: answer.note, why, judge });
+    // `stronger` comes from a session of "light" or above (watch.mjs, drop), so one level more starts there.
+    const asked = rec.stronger ? LEVELS[Math.min(LEVELS.length - 1, Math.max(1, LEVELS.indexOf(answer.profile)) + 1)] : answer.profile;
+    const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], how = { kind: "session", agent: answer.agent, repo: foreign, note: answer.note, why, judge };
+    const local = level === "local" ? await this.local(step) : null, [model, effort] = this.config.profiles[level === "local" ? "light" : level][answer.agent];
+    return this.start(step, rec, local ? { ...how, ...local } : { ...how, model, effort, ...step.decl.agent });
+  }
+
+  // The level "local": Pi with a model of this machine. It costs nothing, so a step that such a model is
+  // likely to finish goes there first (the person, 2026-12-28). null: the step runs at "light", because
+  // it names its agent or a command of Claude, the settings have no probe, no model is ready, or a lock
+  // holds that route. `level`: where a lock moves the route (limits.mjs, routeFor). `local`: its model,
+  // so that the end of the session knows it (start, and watch.mjs).
+  async local(step) {
+    const probe = this.config.local?.probe;
+    if (!probe || step.decl.agent || bound({ kind: "session", agent: "claude" }, `${step.title}\n${step.details}`)) return null;
+    this.show("running", `Step ${step.label}: looks for a model of this machine`);
+    const { model, why } = await this.host.local(probe), way = { agent: "pi", model, effort: this.config.local.effort, level: "light", local: model };
+    if (model && lockedUntil(this.state.locked, way) <= this.host.now()) return way;
+    this.note(step, "moved", `No model of this machine is ready, so the step runs at the level "light": ${why ?? "a lock holds that route"}`);
+    return null;
   }
 
   // A check that only the person can make: the run says "Needs you", and Decisions shows what to look at.
@@ -392,7 +409,7 @@ export class Runner {
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
-    s.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, why: how.why, started_at: now,
+    s.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, local: how.local === model, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;

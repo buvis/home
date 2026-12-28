@@ -14,7 +14,7 @@ const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, que
 const NONE = { steps: [], why: "all depend on it" };
 
 function world(text, { answers = [], limits = {}, ...more } = {}) {
-  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], report: null, screen: "screen", limit: null,
+  const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], probed: [], report: null, screen: "screen", limit: null,
     session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
   const host = {
     now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
@@ -33,6 +33,8 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     look: async (t) => ({ address: t, ...w.session }), screen: async () => w.screen, stopped: (agent, cwd, session) => { if (!session) return null; w.read = [agent, cwd, session]; return w.limit; },
     // `unready`: the providers of Pi that the person did not log in.
     unready: async (model) => ((w.unready ?? []).includes(model.split("/")[0]) ? "credentials_not_configured" : null),
+    // `local`: what the probe says about the model of this machine. `probed`: each probe that ran.
+    local: async (probe) => { w.probed.push(probe); return w.local ?? { why: "no llama-server responding" }; },
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
     others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
     report: (state) => { w.report = state; }, entry: (e) => { w.entries.push(e); }, status: (status, line) => { w.shown.push([status, line]); },
@@ -819,7 +821,7 @@ test("a model of GitHub Copilot that Pi cannot use locks that model of Pi only: 
   w.unready = ["github-copilot"];
   const s = await w.go();
   assert.deepEqual(Object.keys(s.locked), ["pi github-copilot/claude-opus-5.5"], "the login of Copilot is another one");
-  assert.deepEqual(w.launched[0].argv.slice(0, 5), ["pi", "--model", "openrouter/anthropic/claude-opus-5.6", "--thinking", "xhigh"], "the model that the settings give Pi at that level");
+  assert.equal(claude(w), "claude --model opus --effort xhigh", "the level of the step. The model of OpenRouter that the settings give Pi there is the last route: it costs money");
 });
 
 test("a usage limit is no failed try: the step starts again on the other agent, never below its level", async () => {
@@ -924,4 +926,84 @@ test("resume tries a locked agent again, and a new runner keeps only the locks t
   w.orders.push("resume");
   await w.go((w) => w.launched.length === 2);
   assert.ok(w.clock - 1e12 < HOUR, "long before the reset");
+});
+
+// The person, 2026-12-28: a model of this machine is preferred when it is likely to finish the task
+// without issues, because it costs nothing.
+const LOCAL = "llamacpp8002/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL", SMALL = { ...RUN, profile: "local" }, SONNET = "claude --model sonnet --effort medium";
+const LOST = { ...DONE, outcome: "retry", stronger: true, reply: "the test still fails", why: "no commit" };
+
+test("a step that a model of this machine can do runs in Pi with the model that the probe names", async () => {
+  // The effort is the one of `local`, not the one of the level "light".
+  const w = world("1. [ ] A\n", { answers: [SMALL, DONE], local: { model: LOCAL }, config: { local: { ...CONFIG.local, effort: "high" } } });
+  assert.equal((await w.go()).status, "finished");
+  assert.deepEqual(w.launched[0].argv.slice(0, 5), ["pi", "--model", LOCAL, "--thinking", "high"]);
+  assert.deepEqual(w.probed, [CONFIG.local.probe], "the command of the settings");
+});
+
+test("with no model of this machine ready, such a step runs at the level light, and the log says why", async () => {
+  const w = world("1. [ ] A\n", { answers: [SMALL, DONE] });
+  await w.go();
+  assert.equal(claude(w), SONNET);
+  assert.equal(w.r.state.log.find((e) => e.action === "moved").why, 'No model of this machine is ready, so the step runs at the level "light": no llama-server responding');
+  // The agent that the judge named does the step.
+  const other = world("1. [ ] A\n", { answers: [{ ...SMALL, agent: "codex" }, DONE] });
+  await other.go();
+  assert.deepEqual(other.launched[0].argv.slice(6, 10), ["-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="low"']);
+  // Settings with no probe: nothing is asked, and nothing is said.
+  const off = world("1. [ ] A\n", { answers: [SMALL, DONE], local: { model: LOCAL }, config: { local: undefined } });
+  await off.go();
+  assert.deepEqual([claude(off), off.probed, actions(off).includes("moved")], [SONNET, [], false]);
+});
+
+test("a step that names its agent or a command of Claude never goes to a model of this machine", async () => {
+  const w = world("1. [ ] Run /catchup for the branch\n2. [ ] B\n   run: session\n   agent: codex gpt-6.3-astra high\n", { answers: [SMALL, DONE], local: { model: LOCAL } });
+  await w.go((w) => w.launched.length === 1);
+  assert.equal(claude(w), SONNET, "Pi has no slash command of Claude");
+  assert.equal(await w.r.local(stepsOf(w.text)[1]), null, "the agent line wins, also when the judge is asked about the step");
+  assert.deepEqual(w.probed, []);
+  // Through the judge to the launch: the agent line wins over the level "local".
+  const named = world("1. [ ] B\n   agent: codex gpt-6.3-astra high\n", { answers: [SMALL, DONE], local: { model: LOCAL } });
+  await named.go();
+  assert.deepEqual([named.launched[0].argv.slice(6, 10), named.probed], [["-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="high"'], []]);
+});
+
+test("a second try that must be stronger runs one level above light, also when the judge says local again", async () => {
+  // No model of this machine is ready, so the first try ran at "light".
+  const w = world("1. [ ] A\n", { answers: [SMALL, LOST, SMALL, DONE] });
+  await w.go();
+  assert.deepEqual([claude(w), claude(w, 1)], [SONNET, "claude --model opus --effort medium"]);
+});
+
+test("a model of this machine that does not finish a step is no failed try: the next session runs at light", async () => {
+  // One counted failure would call the person here. `stronger` is the move to "light" itself, not one level more.
+  const w = world("1. [ ] A\n", { answers: [SMALL, LOST, { ...RUN, profile: "light" }, DONE], local: { model: LOCAL }, limits: { tries: 1 } });
+  const s = await w.go();
+  assert.deepEqual([s.status, w.launched[0].argv[0], claude(w, 1)], ["finished", "pi", SONNET]);
+  assert.deepEqual([Object.values(s.steps)[0].tries, w.asked.length, w.ended[0]], [0, 0, "t1"], "no try is counted, the person is not asked, and the session is closed");
+  assert.match(w.launched[1].argv[5], /An earlier session did not finish this step: the test still fails/);
+  assert.deepEqual(actions(w).filter((a) => ["moved", "failed"].includes(a)), ["moved"]);
+  // The judge says "local" again: the step does not go back there, and no probe runs.
+  const again = world("1. [ ] A\n", { answers: [SMALL, LOST, SMALL, DONE], local: { model: LOCAL } });
+  await again.go();
+  assert.deepEqual([claude(again, 1), again.probed.length], [SONNET, 1]);
+  // In a tab only the person can type. A reply that the judge proposes ends the session: the person is not asked.
+  const tab = world("1. [ ] A\n", { answers: [SMALL, { ...DONE, outcome: "reply", reply: "run the tests" }, { ...RUN, profile: "light" }, DONE], local: { model: LOCAL } });
+  inTab(tab);
+  const t = await tab.go();
+  assert.deepEqual([t.status, tab.asked.length, tab.launched[0].argv[0], claude(tab, 1)], ["finished", 0, "pi", SONNET]);
+});
+
+test("a model of this machine whose route is locked gives its step to the level light, not to the highest one", async () => {
+  // Pi shows the error of a provider: that locks the provider of this machine for one hour.
+  const w = world("1. [ ] A\n2. [ ] B\n", { answers: [SMALL, SMALL, DONE, SMALL, DONE], local: { model: LOCAL } });
+  w.on.launch = (w) => { w.screen = w.launched.length === 1 ? PI : "screen"; };
+  const s = await w.go();
+  assert.deepEqual([s.status, w.launched.map((l) => l.argv[0]), claude(w, 1), claude(w, 2), Object.keys(s.locked)], ["finished", ["pi", "claude", "claude"], SONNET, SONNET, ["pi llamacpp8002"]]);
+  assert.match(w.r.state.log.findLast((e) => e.action === "moved").why, /No model of this machine is ready.*a lock holds that route/);
+  // Pi itself cannot use the model: that model is locked, and the session of the step is not one of this machine.
+  const u = world("1. [ ] A\n", { answers: [SMALL, DONE], local: { model: LOCAL }, unready: ["llamacpp8002"] });
+  u.on.launch = (w) => { u.free = w.r.state.active.local; };
+  await u.go();
+  assert.deepEqual([u.launched.length, claude(u), u.free], [1, SONNET, false]);
 });

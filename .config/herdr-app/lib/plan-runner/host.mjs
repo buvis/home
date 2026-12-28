@@ -10,7 +10,7 @@ import { P, exec } from "./plan.mjs";
 import { openTerminal } from "./terminal.mjs";
 
 const HOME = homedir(), APP = join(HOME, ".config/herdr-app"), LAUNCHER = join(HOME, "bin/run-agent"), PM = P.PM;
-const CHECK_MS = 600000, JUDGE_MS = 300000;
+const CHECK_MS = 600000, JUDGE_MS = 300000, LOCAL_MS = 180000;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const files = (dir, end) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(end)) : []);
 const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw new Error(`${path}: ${e.message}`); } };
@@ -115,6 +115,15 @@ const terminals = (space) => ({
   async unready(model) {
     const r = await exec("pi", ["auth", "check", "--model", model, "--json"], { timeout: 30000 });
     return r.code === 0 ? null : /"reason":"([^"]+)"/.exec(r.stdout)?.[1] ?? `exit code ${r.code}`;
+  },
+  // The model of this machine that Pi can use now: { model }, with its provider in front as Pi names
+  // it, or { why }. `probe`: the command of the settings (the use-qwen skill: an approved model on a
+  // server that answers one token). A probe that fails or cannot start is a reason, and no fault.
+  async local([cmd, ...args]) {
+    try {
+      const r = await exec(cmd.replace(/^~(?=\/)/, HOME), args, { timeout: LOCAL_MS }), found = /^preflight: healthy \(provider '([^']+)', model '([^']+)'\)/m.exec(r.stdout);
+      return found ? { model: `${found[1]}/${found[2]}` } : { why: (r.stderr || r.stdout).trim().split("\n").at(-1).slice(0, 300) || `the probe ended with exit code ${r.code}` };
+    } catch (e) { return { why: e.message }; }
   },
   // A message to a session. A question on its screen is closed first (Escape), and the answer goes
   // in as text. hc refuses a blocked session, so a permission prompt never gets an answer here.

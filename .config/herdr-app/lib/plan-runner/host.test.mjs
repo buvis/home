@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { STEP, finishedWork } from "../finished-sessions.mjs";
@@ -142,6 +142,17 @@ test("Pi says for each model whether its provider is ready, and the reason goes 
   for (const model of ["github-copilot/claude-opus-5.5", "openrouter/anthropic/claude-opus-5.6", "nosuch/model", "broken/model"]) said.push(await host.unready(model));
   assert.deepEqual(said, [null, "credentials_not_configured", "invalid_state", "exit code 3"]);
   assert.deepEqual(readFileSync(words, "utf8").trim().split("\n"), ["auth", "check", "--model", "broken/model", "--json"], "it asks for the state only, never for a credential");
+});
+
+test("the probe of the settings names the model of this machine that is ready, or gives the reason", async () => {
+  const bin = temp("plan-bin-"), probe = join(bin, "probe"), { host } = hosted();
+  writeFileSync(probe, `#!/bin/sh\ncase "$1" in\n  up) echo "pi-llama: probing"; echo "preflight: healthy (provider 'llamacpp8002', model 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL')";;\n  down) echo "ERROR: preflight failed (endpoint_unreachable): no llama-server responding" >&2; exit 1;;\n  *) exit 4;;\nesac\n`, { mode: 0o755 });
+  assert.deepEqual(await host.local([probe, "up"]), { model: "llamacpp8002/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL" }, "the provider in front, as Pi names a model");
+  assert.deepEqual(await host.local([probe, "down"]), { why: "ERROR: preflight failed (endpoint_unreachable): no llama-server responding" });
+  assert.deepEqual(await host.local([probe, "odd"]), { why: "the probe ended with exit code 4" });
+  assert.match((await host.local([join(bin, "nosuch")])).why, /ENOENT/, "a probe that is not there is a reason, and no fault of the run");
+  const none = ".no-such-probe-of-the-plan-runner-test";
+  assert.ok((await host.local([`~/${none}`])).why.includes(join(homedir(), none)), "the settings write the path from the home folder");
 });
 
 test("a question that needs no answer any more is closed in the inbox, and an answer that came first is not lost", async (t) => {

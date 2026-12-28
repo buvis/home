@@ -58,10 +58,24 @@ open steps with the same text, because the runner knows a step by its text.
    in another registered repository, in a worktree of its own. Dredd cannot end
    a wait that its check still sees, and it cannot end a manual check.
 3. **Choose the agent.** The `agent:` line wins. For a PRD, the phase decides
-   (`prd` in the settings). Else Dredd picks a profile (light, standard,
+   (`prd` in the settings). Else Dredd picks a profile (local, light, standard,
    deep) and an agent from the settings. It cannot name another model. Dredd
    chooses between Claude and Codex. Copilot, Kiro and Pi do a step that names
    them in its `agent:` line, and a step that a usage limit moves to them.
+   - **A model of this machine goes first** (the person, 2026-12-28: it costs
+     nothing, so it is preferred for a task that it is likely to finish without
+     issues). Dredd picks `local` for a small change in one file with a clear
+     result. The runner asks the probe of the settings (`local`) which approved
+     model answers now, and starts Pi with that model.
+   - The step runs at `light`, and the log says why, when no model is ready (its
+     server does not run: `start_qwen` in a terminal starts it), or when a lock
+     holds that route. A step that names its agent or a slash command never goes
+     to a model of this machine.
+   - A model of this machine that does not finish the step is no failed try. Its
+     session ends, and the next one runs at `light` or above with the reason. The
+     same holds when Dredd has words for that session and only the person can
+     type them into its tab: the time of the person costs more than a session
+     of `light`.
 4. **Supervise.** The runner answers a question of the session through
    Dredd, or gives it to the person. It never answers a permission prompt.
 5. **Check.** `check:` decides when the step has one. A PRD is finished when its
@@ -150,7 +164,11 @@ Then the runner does this:
    at least its effort. A model that the settings do not name counts as `deep`.
    The next session never gets a lower level, also when Dredd picks again.
    - A limit of one model: the model that the settings give the same agent at
-     that level, when that is another model. Else the next agent.
+     that level, when that is another model. Else the next agent. Not for Pi: its
+     models of the settings are of OpenRouter, which costs money for each token.
+     So Pi is the last route also for a step that ran in Pi (the person,
+     2026-12-28: OpenRouter is for a model that a limit stops on each other
+     route).
    - A limit of the account: the next agent that the level names in the settings,
      in their order (today: claude, codex, kiro, copilot, pi), with its
      `[model, effort]` of that level. This also moves a step with an `agent:` line.
@@ -236,10 +254,15 @@ from the sandbox of a project it has no way to Herdr.
   routes at the levels that name them. Kiro refuses the effort `medium` for its
   Claude models (tried 2026-12-27), so its pairs say `high` there. The pairs of Pi
   name models of OpenRouter (the person, 2026-12-27: Pi takes local models or
-  OpenRouter, not the usage of GitHub Copilot). OpenRouter bills each token. A
-  model of this machine is in no level: the `use-qwen` skill measured it as
-  trusted for work in one file, and its server does not always run. A step can
-  name one in its `agent:` line.
+  OpenRouter, not the usage of GitHub Copilot). OpenRouter bills each token, so
+  write no model of OpenRouter in an `agent:` line unless the person asks for it.
+- `local`: the route before `light`, a model of this machine in Pi. `probe` is the
+  command that names the model that is ready, as a list of words: the preflight of
+  the `use-qwen` skill, which takes an approved model on a server that answers one
+  token. It prints `preflight: healthy (provider '<name>', model '<id>')`, and Pi
+  gets `<name>/<id>`. `effort` is the word for `--thinking`. Without `local` no
+  step goes to a model of this machine by itself. A step can still name one in its
+  `agent:` line: that session counts as `deep`, as each model that no level names.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and calls to Dredd (`judge_calls`); for one step, tries, replies
@@ -262,7 +285,7 @@ Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
 field that it does not know. Added 2026-12-27: `locked`, `probe` in a step (its last
 wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a question, `own` and
 `fault` (a failure, not a question: the bar and the tab show it in red), and
-(2026-12-28) `long` (a session works for `session_hours` without a stop), and the log actions `limit`, `moved` and `question closed`.
+(2026-12-28) `long` (a session works for `session_hours` without a stop), `local` in `active` (the session runs a model of this machine), and the log actions `limit`, `moved` and `question closed`.
 
 ## Limits that are known
 
@@ -289,10 +312,17 @@ wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a 
   tool ran with each pair of the settings and gave its answer; the record of the
   `xhigh` turn names the provider, the model and the effort. No step of a run went
   to Pi yet. The error line of Pi was seen with a model of GitHub Copilot; "Error:
-  402" comes from the documentation of OpenRouter. A model of this machine needs
-  its llama.cpp server: the runner does not start it. Without it Pi shows
-  "Connection error" (seen 2026-12-27), which is no limit: Dredd judges that
-  session as each session that did not finish.
+  402" comes from the documentation of OpenRouter.
+- A model of this machine needs its llama.cpp server, and the runner does not start
+  it: `start_qwen` in a terminal does. Without it the probe says so, and a step of
+  the level `local` runs at `light`. A step that names such a model in its `agent:`
+  line starts all the same: Pi shows "Connection error" then (seen 2026-12-27),
+  which is no limit, so Dredd judges that session as each session that did not
+  finish. Tried live 2026-12-28 with the server on: Dredd gave a typo in one file
+  the level `local`, Pi finished it with Qwen4-35B-A3B in 42 seconds, and the
+  runner ticked the step. Not tried live: a model of this machine that does not
+  finish its step. Dredd judges which step is small enough: the `use-qwen` skill
+  measured such models as trusted for work in one file.
 - Copilot: GitHub Copilot had no usage left on 2026-12-27. So the stop itself is
   proven on a real session (its record), and a turn that works is not: the model
   names passed the check of Copilot, their efforts are not tried. The rate-limit

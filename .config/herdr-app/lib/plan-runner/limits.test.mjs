@@ -165,9 +165,16 @@ test("when more agents are locked, the step goes to the next agent that its leve
   assert.deepEqual(next("claude", "codex", "kiro"), ["copilot", "claude-opus-5.6", "xhigh"]);
   assert.deepEqual(next("claude", "codex", "kiro", "copilot"), ["pi", "openrouter/anthropic/claude-opus-5.6", "xhigh"], "Pi has usage of its own (OpenRouter), so a limit of Copilot does not stop it");
   assert.deepEqual(routeFor(profiles, lock("claude", "codex", "kiro", "copilot", "pi openrouter"), how, now, false), { until: now + 2 * HOUR, limit: "claude" });
-  // A step can still name a model of GitHub Copilot in Pi: that one takes the usage of Copilot.
-  const pi = routeFor(profiles, lock("copilot"), { agent: "pi", model: "github-copilot/claude-opus-5.5", effort: "medium" }, now, false);
-  assert.deepEqual([pi.agent, pi.model, pi.effort, pi.limit], ["pi", "openrouter/anthropic/claude-opus-5.6", "xhigh", "copilot"]);
+  // A step can still name a model of GitHub Copilot in Pi: that one takes the usage of Copilot. Its next
+  // route is not the model of OpenRouter that the settings give Pi: that one costs money for each token,
+  // so it is the last route also for a session of Pi (the person, 2026-12-28).
+  const named = { agent: "pi", model: "github-copilot/claude-opus-5.5", effort: "medium" }, pi = routeFor(profiles, lock("copilot"), named, now, false);
+  assert.deepEqual([pi.agent, pi.model, pi.effort, pi.limit], ["claude", "opus", "xhigh", "copilot"]);
+  const last = routeFor(profiles, lock("copilot", "claude", "codex", "kiro"), named, now, false);
+  assert.deepEqual([last.agent, last.model, last.effort], ["pi", "openrouter/anthropic/claude-opus-5.6", "xhigh"], "each other agent is at a limit");
+  // A model of this machine names its level, because the settings do not: a lock moves its step there.
+  const local = routeFor(profiles, { "pi llamacpp8002": { until: now + HOUR, why: "locked" } }, { agent: "pi", model: "llamacpp8002/unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL", effort: "medium", level: "light" }, now, false);
+  assert.deepEqual([local.agent, local.model, local.effort, local.level], ["claude", "sonnet", "medium", "light"]);
 });
 
 test("an agent that a level does not name is no route at that level", () => {

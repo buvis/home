@@ -135,11 +135,15 @@ export const bound = ({ kind, agent }, words) => kind === "prd" || (agent === "c
 // limit of one model), then the other agents of the level in the order of the settings, unless only
 // this agent can do the step (`own`). An agent that the level does not name is no route there, so a
 // step never goes to a weaker model. { until, limit }: each of these routes is locked, and the first
-// one opens then.
+// one opens then. `how.level`: the level of a route that the settings do not name, a model of this
+// machine (engine.mjs, local). Pi is the last route also for a session that ran in Pi: its model of the
+// settings costs money for each token, so it is for the time when each other agent is at a limit (the
+// person, 2026-12-28).
 export function routeFor(profiles, locked, how, now, own) {
   if (lockedUntil(locked, how) <= now) return how;
-  const level = levelOf(profiles, how), named = profiles[level], limit = (locked[account(how)]?.until > now ? locked[account(how)] : locked[`${how.agent} ${how.model}`]).why;
-  const ways = [how.agent, ...(own ? [] : Object.keys(named).filter((a) => a !== how.agent))].filter((agent) => named[agent]).map((agent) => ({ agent, model: named[agent][0], effort: named[agent][1] }));
+  const level = how.level ?? levelOf(profiles, how), named = profiles[level], limit = (locked[account(how)]?.until > now ? locked[account(how)] : locked[`${how.agent} ${how.model}`]).why;
+  const others = own ? [] : Object.keys(named).filter((a) => a !== how.agent), order = how.agent === "pi" ? [...others, "pi"] : [how.agent, ...others];
+  const ways = order.filter((agent) => named[agent]).map((agent) => ({ agent, model: named[agent][0], effort: named[agent][1] }));
   const open = ways.find((w) => lockedUntil(locked, w) <= now);
   return open ? { ...how, ...open, from: `${how.agent} ${how.model} ${how.effort}`, level, limit } : { until: Math.min(lockedUntil(locked, how), ...ways.map((w) => lockedUntil(locked, w))), limit };
 }
