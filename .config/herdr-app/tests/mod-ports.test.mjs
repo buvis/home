@@ -1270,6 +1270,20 @@ test("a kept helper that finished unseen makes its parent need you: since that h
   view.attend();
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h3" }]);
 });
+test("a_blocked_helper_makes_its_finished_parent_need_you", () => {
+  for (const [status, needs] of [["blocked", true], ["done", false]]) {
+    calls.length = 0;
+    const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("h1", "s2", "tb3", status, 30)], kin(["h1", status]));
+    const row = find(root, "needs-t2");
+    assert.equal(Boolean(row), needs, status);
+    if (!needs) continue;
+    assert.equal(text(row.kids[1]), "tb3", "named after the helper");
+    row.on.on_click({}, cx);
+    assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "h1" }]);
+    view.attend();
+    assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h1" }]);
+  }
+});
 test("the walk goes to a finished helper in another pane while you look at its parent", () => {
   const { view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), focused: true }, agent("h1", "s2", "tb3", "done", 30)], kin(["h1", "done"]));
   view.attend();

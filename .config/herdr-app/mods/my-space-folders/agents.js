@@ -91,9 +91,9 @@ export function agentLabel(a, crowded = false) {
 export const needsYou = (a) => !a.waiting && (a.status === "blocked" || a.status === "done" || Boolean(a.stuck));
 
 // The one state the filter sorts an agent by. A helper that needs you counts
-// as blocked for its parent, unless the parent is done itself.
+// as blocked for its parent; a parent that is done stays done unless a helper is blocked (`jammed`).
 export const STATES = ["blocked", "done", "idle", "working", "waiting"];
-export const kind = (a) => a.waiting ? "waiting" : a.status === "done" ? "done" : a.status === "blocked" || a.stuck ? "blocked"
+export const kind = (a) => a.waiting ? "waiting" : a.status === "done" && !a.jammed ? "done" : a.status === "blocked" || a.stuck ? "blocked"
   : a.status === "working" ? "working" : "idle";
 
 // With the filter on, an agent goes when its state is off (`off`: the person

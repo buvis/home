@@ -66,12 +66,16 @@ export const attention = {
     }
     this.was = listed;
     const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
-      const mine = kids.get(a.address), own = a.status === "blocked" || a.status === "done";
+      const mine = kids.get(a.address), jammed = mine.some((h) => helperStatus(h.t, listed) === "blocked");
+      // A finished parent with a blocked helper asks through that helper, not itself.
+      const own = a.status === "blocked" || (a.status === "done" && !jammed);
       // Its helpers with a pane that need you (only such a helper is "done": finished,
       // not looked at). The finished ones first, a look ends that; then the longest wait.
       const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
-      const asker = own ? answerSession(a, all, raw, this.ps) : asks.length && raw.find((x) => x.address === asks[0]);
+      // The finished ones come first in `asks`, but a finished parent asks only through a blocked one.
+      const first = a.status === "done" ? asks.find((k) => listed.get(k) === "blocked") : asks[0];
+      const asker = own ? answerSession(a, all, raw, this.ps) : raw.find((x) => x.address === first);
       const ask = asker?.address ?? null;
       // The plan runner only waits while its session is blocked: it must not look at work.
       const held = a.app === "plan-runner" && a.status === "working" && mine.find((h) => helperStatus(h.t, listed) === "blocked")?.t;
@@ -92,6 +96,7 @@ export const attention = {
         helpers: mine,
         onSession: held ? held.name || held.address : null,
         stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
+        jammed,
         ask,
         // That helper as an agent, for its name in "Needs you": a row says where its click goes.
         asker: asker ? { ...asker, named: tabs.get(asker.tab)?.named ?? true } : null,
