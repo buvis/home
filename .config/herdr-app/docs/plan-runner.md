@@ -285,9 +285,10 @@ wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a 
 - The error of Pi names no period, so it locks its provider for one hour only. A
   step whose only open route is Pi tries Pi again each hour, up to the sessions of
   one run. Credits that are used up do not come back by themselves.
-- Pi: OpenRouter was not logged in on this machine (2026-12-27), so no turn of Pi
-  with a model of the settings ran yet, and the efforts of those models are not
-  tried. The error line of Pi was seen with a model of GitHub Copilot; "Error:
+- Pi: OpenRouter is logged in on this machine (2026-12-28). One short turn with no
+  tool ran with each pair of the settings and gave its answer; the record of the
+  `xhigh` turn names the provider, the model and the effort. No step of a run went
+  to Pi yet. The error line of Pi was seen with a model of GitHub Copilot; "Error:
   402" comes from the documentation of OpenRouter. A model of this machine needs
   its llama.cpp server: the runner does not start it. Without it Pi shows
   "Connection error" (seen 2026-12-27), which is no limit: Dredd judges that
