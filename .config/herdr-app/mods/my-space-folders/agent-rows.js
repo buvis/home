@@ -8,8 +8,9 @@ import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } fr
 import { STEP, agentNames, nameInk, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
 
-const questionMark = (t) => div().size(14).flex_none().rounded(4).bg(t.accent + "26").text_size(10.5)
-  .font_bold().text_color(t.accent).flex().items_center().justify_center().child("?");
+// A state that is a character. It has one look in rows, headings and filters: plain, in its color.
+const letterMark = (char, color) => div().w(14).flex_none().text_center().text_size(12).font_bold().text_color(color).child(char);
+const questionMark = (t) => letterMark("?", t.accent);
 
 export const agentRowViews = {
   hover(address, over, cx) {
@@ -154,17 +155,17 @@ export const agentRowViews = {
   },
 
   countMark(status, t) {
-    if (status === "blocked" || status === "decision") return div().w(14).flex_none().text_center().font_bold()
-      .text_color(status === "blocked" ? t.blocked : t.accent).child(status === "blocked" ? "!" : "?");
+    if (status === "decision") return questionMark(t);
     if (status === "waiting") return svg("mods/my-space-folders/hourglass.svg").size(12).mx(1).flex_none();
     return this.mark({ status }, t);
   },
 
+  // The mark has the color of the state. The number looks as an age does.
   countBadge(id, count, status, t, small = false) {
     return h_flex().id(id).flex_none().items_center().gap(2).h(small ? 18 : 20)
-      .text_size(11.5).text_color(status === "decision" ? t.accent : t[status] ?? t.muted)
+      .text_color(status === "decision" ? t.accent : t[status] ?? t.muted)
       .child(this.countMark(status, t))
-      .child(div().min_w(small ? 0 : 14).text_right().child(String(count)));
+      .child(div().min_w(small ? 0 : 14).text_right().text_size(11).text_color(t.dim).child(String(count)));
   },
 
   helperFold(a, t) {
@@ -191,7 +192,7 @@ export const agentRowViews = {
 
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
 
-    if (a.status === "blocked") return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (a.status === "blocked") return letterMark("!", t.blocked);
 
     if (a.asks) return questionMark(t).id(`asks-${a.address}`).tooltip(`Its step is done. It still asks: ${a.asks}`);
 

@@ -19,7 +19,7 @@ When you jump to a space or session, the sidebar scrolls just enough to show the
 
 - Click a space to show it.
 - Right-click a space for its menu: Rename, Copy path, Copy branch name, Worktrees, Remove worktree, Close.
-- Point at a space to see its buttons: **+** (new tab), branch (worktrees, main checkouts only) and focus.
+- Point at a space to see its buttons: branch (worktrees, main checkouts only), **+** (new tab) and focus.
 - Drag a space to move it. Drop it on a folder header to put it in that folder.
 - Drop it on **Drop here to take it out of its folder** to remove it from a folder.
 - Worktrees show below their main checkout.
@@ -67,7 +67,7 @@ An autopilot loop (`autoclaude`, `autocodex`) has **↻** before its name. Its r
 - Click the folder-plus button in the header to make a folder.
 - Click a folder header to fold or open it. A folded folder counts spaces in the most urgent state. Each space counts once, even with several agents.
 - Drag a folder header onto another folder to change the order.
-- Click **+** on a folder to make a space in it.
+- Point at a folder and click **+** to make a space in it.
 - Point at a folder and click the focus button to show only that folder.
 - Right-click a folder for colors, **New space here**, **Edit folder** and **Delete folder**.
 

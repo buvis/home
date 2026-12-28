@@ -897,14 +897,15 @@ test("pinned headings align their tiles, labels, badges and actions before and d
     head.on.on_hover(true, cx);
     const hovered = find(view.render(), id);
     // On hover the focus button lies over the end of the badge, which keeps its room.
-    const [shown] = head.kids[2].kids, [hidden, focus] = hovered.kids[2].kids;
+    const [shown] = head.kids[2].kids, [hidden, buttons] = hovered.kids[2].kids, focus = buttons.kids.at(-1);
     assert.match(style(focus).tooltip[0], /^Focus /, id);
-    assert.deepEqual([style(focus).size, style(focus).right, style(hidden).opacity, style(shown).opacity], [[16], [0], [0], undefined], id);
+    assert.deepEqual([style(focus).size, style(buttons).right, style(hidden).opacity, style(shown).opacity], [[16], [0], [0], undefined], id);
     assert.equal(text(hidden), text(shown), id);
     for (const row of [head, hovered]) {
-      // The fold (or +) ends the heading, and the badge has its column just before it.
+      // The fold ends every heading, and the badge has its column just before it.
       assert.equal(row.kids.length, 4, id);
       const [tile, title, { kids: [badge] }, action] = row.kids;
+      assert.match(asset(action.kids[0]), /chevron-/, id);
       assert.deepEqual([style(row).px, style(row).pr], [[8], undefined], id);
       assert.deepEqual(style(row).gap, [9], id);
       assert.deepEqual(style(tile).size, [20], id);
@@ -933,7 +934,13 @@ test("sidebar counts align one and two digits without boxes inside headings or f
     const digits = style(count.kids.at(-1));
     assert.ok(digits.text_right);
     assert.deepEqual(digits.min_w, [14]);
+    // The mark says the state in color. The number is gray and as small as an age.
+    assert.deepEqual([digits.text_color, digits.text_size], [[data.theme.muted], [11]]);
   }
+  // One look for a state: the mark of a row is the mark of the counts.
+  const mark = (node) => ["bg", "w", "text_size", "text_color"].map((name) => style(node)[name]);
+  assert.deepEqual(mark(find(blocked, "agent-b0").kids.at(-1).kids[0]), mark(urgent.kids[0]));
+  assert.deepEqual(mark(find(root, "agent-decisions").kids[0]), mark(question.kids[0]));
   const filter = find(blocked, "show-blocked");
   assert.ok(style(filter).border_1);
   for (const count of [urgent, question, filter]) assert.equal(style(count.kids[0]).bg, undefined);
@@ -1339,10 +1346,16 @@ test("the sidebar keeps repo labels and branch search without displaying commit 
 const type = (view, words) => { view.search.set_value(words); view.search.fire("change", cx); return view.render(); };
 test("folder headings keep the add button and omit the space count", () => {
   data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Folder" }], of: { s1: "f1" } } };
-  const { root } = sidebar([]);
+  const { view, root } = sidebar([]);
   const heading = find(root, "folder-f1");
-  assert.equal(text(heading).trim(), "Folder +");
-  assert.ok(find(heading, "folder-add-f1"));
+  assert.equal(text(heading).trim(), "Folder");
+  // As on a space, the button shows under the pointer.
+  assert.equal(find(heading, "folder-add-f1"), undefined);
+  heading.on.on_hover(true, cx);
+  let stopped = false;
+  find(view.render(), "folder-add-f1").on.on_click({}, { ...cx, stop_propagation() { stopped = true; } });
+  assert.ok(stopped, "adding a space must not fold the folder");
+  assert.ok(calls.some(([name, command]) => name === "run" && command === "space.new"));
 });
 const three = () => sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
 
@@ -1689,11 +1702,13 @@ test("the fold ends a folder's heading, and focus shows just before it, in the f
     const row = find(view.render(), "folder-" + id);
     const focus = find(row, "folder-focus-" + id);
     assert.ok(focus);
-    assert.equal(row.kids.at(-2).kids.at(-1), focus);
-    assert.deepEqual(style(focus).right, [0]);
-    // The same width holds the column while the button is away: nothing moves under the pointer.
+    const buttons = row.kids.at(-2).kids.at(-1), add = find(row, "folder-add-" + id);
+    assert.deepEqual(buttons.kids, [add, focus]);
+    assert.deepEqual(style(buttons).right, [0]);
+    // The same width holds the columns while the buttons are away: nothing moves under the pointer.
     assert.equal(head.kids.length, row.kids.length);
-    assert.deepEqual([style(head.kids.at(-2)).min_w, style(row.kids.at(-2)).min_w], [style(focus).size, style(focus).size]);
+    const both = style(add).size[0] + style(buttons).gap[0] + style(focus).size[0];
+    assert.deepEqual([style(head.kids.at(-2)).min_w, style(row.kids.at(-2)).min_w], [[both], [both]]);
     assert.deepEqual([style(head).pr, style(row).pr, style(row).px], [undefined, undefined, [8]]);
     head.on.on_hover(false, cx);
   }
@@ -1703,6 +1718,10 @@ test("the fold ends a folder's heading, and focus shows just before it, in the f
   find(root, "space-s1").on.on_hover(true, cx);
   const heading = find(root, "folder-f1"), space = find(view.render(), "space-s1");
   assert.deepEqual(style(space).pr, [style(heading).px[0] + style(fold).w[0] + style(heading).gap[0]]);
+  // Its + is just before focus too, in a repo that has a worktree button as well.
+  const line = plain(view.row({ w: data.spaces[0], i: 0, g: { name: "repo", linked: false } }, data.theme)).kids[0];
+  assert.deepEqual(line.kids.slice(-3), ["worktree-s1", "tab-s1", "focus-s1"].map((id) => find(line, id)));
+  assert.deepEqual(style(line).gap, [9]);
 });
 
 test("space focus stays in its column while the merge button keeps its position", () => {

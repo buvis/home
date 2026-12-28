@@ -177,19 +177,15 @@ export const treeViews = {
     }), inbox ? "Runs" : "Spaces", t);
 
     const showFocus = inFocus || this.hoveredFolder === f.id;
-    const add = div().id(`folder-add-${f.id}`).flex_none().rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      // Keep the 13 px chevron column with a wider click target.
-      .when(inbox, el => el.w(23).mx(-5).h(24).flex().items_center().justify_center())
-      .when(!inbox, el => el.px(4))
-      .on_click((_e, cx) => { cx.stop_propagation(); newSpaceIn(machine, f.id); }).child("+");
+    const add = this.rowButton(`folder-add-${f.id}`, "plus", `New space in ${f.name}`, t, () => newSpaceIn(machine, f.id));
 
     return head
       .child(tile)
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
-      .when(!inbox, el => el.child(add))
       .child(this.focusSlot(t, `folder-focus-${f.id}`, badge, showFocus, inFocus ? "Show all folders" : `Focus ${f.name}`,
-        (cx) => { this.toggleFolderFocus(machine, f.id); cx.notify(); }, inFocus))
-      .child(inbox ? add : this.foldMark(f.folded, t));
+        (cx) => { this.toggleFolderFocus(machine, f.id); cx.notify(); }, inFocus, add))
+      // The runs of Automations are always folded away: a click shows them in a popup.
+      .child(this.foldMark(inbox || f.folded, t));
   },
 
   // The automations' runs: each space the scheduler made, with its agent.
@@ -621,9 +617,10 @@ export const treeViews = {
             .when(!repo, (el) => el.flex_1())
             .when(Boolean(automation) || label !== w.name, (el) => el.tooltip(w.name)).child(label))
           .when(Boolean(repo), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(repo)))
+          // + is next to focus, in the column of the headings' +.
           .when(this.hoveredSpace === w.id, (el) => el
-            .child(this.rowButton(`tab-${w.id}`, "plus", "New tab", t, () => run("tab.new", { space: w.id })))
-            .when(Boolean(g && !g.linked), (el) => el.child(this.rowButton(`worktree-${w.id}`, "branch", "Open or create a worktree", t, () => this.worktrees(w)))))
+            .when(Boolean(g && !g.linked), (el) => el.child(this.rowButton(`worktree-${w.id}`, "branch", "Open or create a worktree", t, () => this.worktrees(w))))
+            .child(this.rowButton(`tab-${w.id}`, "plus", "New tab", t, () => run("tab.new", { space: w.id }))))
           .when(showMerge, el => el.child(this.mergeButton(w, twin, t)))
           .when(showFocus, (el) => el.child(div().id(`focus-${w.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(inFocus ? t.accent : t.dim)

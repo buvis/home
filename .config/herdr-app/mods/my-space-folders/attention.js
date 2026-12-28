@@ -229,15 +229,18 @@ export const attention = {
 
   // A heading ends in the columns of an agent's row. The badge ends where the ages end. On hover the focus
   // button takes its place, as the wait button does with an age: the badge keeps its room, so nothing moves.
+  // A folder has a + before it (`add`), in the columns that the buttons of a space have: 16 + the 9 gap + 16.
   // The press on the focus button must not fold the heading.
-  focusSlot(t, id, badge, show, tip, press, lit = false) {
-    return h_flex().relative().min_w(16).h(20).flex_none().justify_end()
+  focusSlot(t, id, badge, show, tip, press, lit = false, add = null) {
+    return h_flex().relative().min_w(add ? 41 : 16).h(20).flex_none().justify_end()
       .when(Boolean(badge), el => el.child(show ? badge.opacity(0) : badge))
-      .when(show, el => el.child(div().id(id).absolute().right(0).top(2).size(16).flex().items_center().justify_center().rounded(4).cursor_pointer()
-        .text_color(lit ? t.accent : t.dim).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); press(cx); })
-        .child(svg("mods/my-space-folders/focus.svg").size(14))));
+      .when(show, el => el.child(h_flex().absolute().right(0).top(2).gap(9)
+        .when(Boolean(add), row => row.child(add))
+        .child(div().id(id).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+          .text_color(lit ? t.accent : t.dim).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); press(cx); })
+          .child(svg("mods/my-space-folders/focus.svg").size(14)))));
   },
 
   // The fold chevron, in the column of the agents' states: 13 + the 9 gap of a heading = 14 + the 8 gap of a row.
