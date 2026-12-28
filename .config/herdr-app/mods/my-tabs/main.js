@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -125,7 +125,11 @@ export default class Tabs extends View {
     // Keep a readable active tab before spending width on the two panel captions.
     const labels = available >= 145 + 205;
     const tabRoom = Math.max(0, available - (focusMode ? 0 : labels ? 205 : 66));
+    // A plan runner whose session is blocked only waits: it must not look at work.
+    const held = p => p.app === "plan-runner" && terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error"));
     const item = (c, i) => {
+      const busy = c.status === "working" ? allPanes.filter(p => p.tab === c.id && p.status === "working") : [];
+      const waits = busy.length > 0 && busy.every(held);
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id && p.program);
       const program = lead?.program;
       const modIcon = MOD_ICONS[allPanes.find(p => p.tab === c.id && p.mod)?.mod];
@@ -152,7 +156,9 @@ export default class Tabs extends View {
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(tabInk ?? t.muted) : image(program.icon).size(14)))
         .when(!program?.icon && Boolean(modIcon), el => el.child(image(modIcon).size(14)))
         .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(tabInk ?? t.working).spin(900)))
+        .when(c.status === "working" && !waits, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(tabInk ?? t.working).spin(900)))
+        .when(waits, el => el.child(div().id(`tab-waits-${c.id}`).flex_none().tooltip("Waits for its session, which is blocked")
+          .child(svg("mods/my-space-folders/hourglass.svg").size(13).text_color(tabInk ?? t.muted))))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(tabInk ?? t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(ink ?? t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };

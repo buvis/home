@@ -790,6 +790,28 @@ test("each split pane shows its own full working directory on hover", async () =
   }
 });
 
+test("a_plan_runner_with_a_blocked_session_shows_the_hourglass_not_the_ring", async () => {
+  world({...LOCAL, agents: AGENTS});
+  const {default: Pane} = await import("../my-pane/main.js");
+  const {default: Tabs} = await import("../my-tabs/main.js");
+  const runner = {pane: "r", terminal: "run", tab: "t1", app: "plan-runner", status: "working"};
+  globalThis.__herdr.panes = () => [runner];
+  globalThis.__herdr.props = () => ({pane: "r"});
+  globalThis.__herdr.layout = () => ({});
+  globalThis.__herdr.spaces = () => [{id: "s1", active: true, tabs: [{id: "t1", name: "plan-runner", named: true, active: true, status: "working"}]}];
+  const tabs = new Tabs();
+  tabs.init();
+  Object.assign(tabs, {panels: {s1: null}, space: "s1"});
+  for (const [status, held] of [["blocked", true], ["working", false]]) {
+    globalThis.__herdr.terminals = () => [{address: "step", parent: "run", state: "live", status}];
+    for (const view of [new Pane(), tabs]) {
+      const nodes = walk(expand(view.render(makeCx())));
+      assert.equal(nodes.some(n => n.path === "mods/my-space-folders/hourglass.svg"), held);
+      assert.equal(nodes.some(n => n.path === "mods/workspace-chrome/spinner.svg"), !held);
+    }
+  }
+});
+
 test("long worktree and PR names leave room for repository actions", async () => {
   world({...LOCAL, agents: AGENTS});
   const {default: Strip} = await import("../ship-it/main.js");
