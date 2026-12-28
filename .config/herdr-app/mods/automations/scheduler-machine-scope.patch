@@ -1,0 +1,1180 @@
+diff --git a/internal/api/api.go b/internal/api/api.go
+index 7a7b634..654c0f2 100644
+--- a/internal/api/api.go
++++ b/internal/api/api.go
+@@ -13,8 +13,10 @@ import (
+ 
+ // Listing is `ls --json`.
+ type Listing struct {
+-	Backend config.Backend `json:"backend"`
+-	Paused  bool           `json:"paused"`
++	MachineScopeSupported  bool           `json:"machine_scope_supported"`
++	TargetActionsSupported bool           `json:"target_actions_supported"`
++	Backend                config.Backend `json:"backend"`
++	Paused                 bool           `json:"paused"`
+ 	// Scheduler is the daemon's pid, 0 when none is running.
+ 	Scheduler int    `json:"scheduler"`
+ 	Config    string `json:"config"`
+@@ -29,6 +31,8 @@ type Automation struct {
+ 	Name           string                `json:"name"`
+ 	Cron           string                `json:"cron"`
+ 	Repo           string                `json:"repo"`
++	MachineScope   config.MachineScope   `json:"machine_scope,omitempty"`
++	RemoteRepos    map[string]string     `json:"remote_repos,omitempty"`
+ 	Workspace      config.Workspace      `json:"workspace"`
+ 	WorkspaceID    string                `json:"workspace_id,omitempty"`
+ 	Agent          string                `json:"agent,omitempty"`
+@@ -58,6 +62,9 @@ type Invalid struct {
+ type Run struct {
+ 	RunID      string         `json:"run_id"`
+ 	Automation string         `json:"automation"`
++	Machine    string         `json:"machine,omitempty"`
++	Occurrence string         `json:"occurrence,omitempty"`
++	RetryOf    string         `json:"retry_of,omitempty"`
+ 	Status     history.Status `json:"status"`
+ 	Trigger    string         `json:"trigger,omitempty"`
+ 	Started    time.Time      `json:"started"`
+@@ -77,12 +84,15 @@ func List() (Listing, error) {
+ 	}
+ 	pid, _ := daemon.Running()
+ 	out := Listing{
+-		Backend: cfg.Backend.Effective(), Paused: cfg.Paused, Scheduler: pid, Config: config.Path(), State: config.StateDir(),
++		MachineScopeSupported:  cfg.Backend.Effective() == config.BackendHC,
++		TargetActionsSupported: cfg.Backend.Effective() == config.BackendHC,
++		Backend:                cfg.Backend.Effective(), Paused: cfg.Paused, Scheduler: pid, Config: config.Path(), State: config.StateDir(),
+ 		Automations: []Automation{}, Invalid: []Invalid{},
+ 	}
+ 	now := time.Now()
+ 	for _, a := range cfg.Automations {
+ 		entry := Automation{
++			MachineScope: a.MachineScope, RemoteRepos: a.RemoteRepos,
+ 			Name: a.Name, Cron: a.Cron, Repo: a.Repo, Workspace: a.Workspace, WorkspaceID: a.WorkspaceID,
+ 			Agent: a.Agent, Model: a.Model, Template: a.Template, Prompt: a.Prompt, Workflow: a.Workflow,
+ 			MCPConfig: a.MCPConfig, AgentArgs: a.AgentArgs, CloseWorkspace: a.CloseWorkspace, TimeoutMinutes: a.TimeoutMinutes,
+@@ -121,7 +131,8 @@ func History(name string, limit int) ([]Run, error) {
+ 
+ func toRun(r history.Record) Run {
+ 	return Run{
+-		RunID: r.RunID, Automation: r.Automation, Status: r.Status, Trigger: string(r.Trigger),
++		RunID: r.RunID, Automation: r.Automation, Machine: r.Machine, Occurrence: r.Occurrence, RetryOf: r.RetryOf,
++		Status: r.Status, Trigger: string(r.Trigger),
+ 		Started: r.Started, At: r.At, Seconds: int(r.At.Sub(r.Started).Seconds()),
+ 		Space: r.WorkspaceID, Terminal: r.PaneID, Error: r.Error, Seen: r.Seen,
+ 	}
+diff --git a/internal/api/targets.go b/internal/api/targets.go
+new file mode 100644
+index 0000000..c628ca6
+--- /dev/null
++++ b/internal/api/targets.go
+@@ -0,0 +1,136 @@
++package api
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++	"os/exec"
++	"slices"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++	"github.com/DnzzL/herdr-automations/internal/hostpath"
++)
++
++type TargetCheck struct {
++	Machine string `json:"machine"`
++	Repo    string `json:"repo,omitempty"`
++	Problem string `json:"problem,omitempty"`
++}
++
++func CheckTargets(a config.Automation) ([]TargetCheck, error) {
++	if a.Repo == "" {
++		return nil, fmt.Errorf("enter the local working directory")
++	}
++	if a.MachineScope != "" && a.MachineScope != config.MachineLocal && a.MachineScope != config.MachineAll {
++		return nil, fmt.Errorf("invalid machine scope")
++	}
++	client := hc.Client{}
++	var inventory []hc.Machine
++	if a.MachineScope == config.MachineAll {
++		var err error
++		inventory, err = client.Machines()
++		if err != nil {
++			return nil, fmt.Errorf("list target machines: %w", err)
++		}
++	}
++	names := hc.TargetNames(inventory)
++	checks := make([]TargetCheck, len(names))
++	var group sync.WaitGroup
++	for i, machine := range names {
++		group.Go(func() {
++			check := TargetCheck{Machine: machine}
++			repo, err := a.TargetRepo(machine)
++			check.Repo = repo
++			if err == nil {
++				if machine == "" {
++					err = checkLocal(a, repo)
++				} else {
++					err = checkRemote(client, a, machine, repo)
++				}
++			}
++			if err != nil {
++				check.Problem = err.Error()
++			}
++			checks[i] = check
++		})
++	}
++	group.Wait()
++	return checks, nil
++}
++
++func checkLocal(a config.Automation, repo string) error {
++	info, err := os.Stat(repo)
++	if err != nil {
++		return err
++	}
++	if !info.IsDir() {
++		return fmt.Errorf("working directory is not a folder")
++	}
++	if a.Workspace == config.WorkspaceWorktree {
++		out, err := exec.Command("git", "-C", repo, "rev-parse", "--is-inside-work-tree").Output()
++		if err != nil || strings.TrimSpace(string(out)) != "true" {
++			return fmt.Errorf("working directory needs a Git checkout")
++		}
++	}
++	if a.Template != "" {
++		out, err := exec.Command(hostpath.HCBin(), "templates", "--json").Output()
++		if err != nil {
++			return fmt.Errorf("read local templates: %w", err)
++		}
++		var templates struct {
++			Templates []struct {
++				Name string `json:"name"`
++			} `json:"templates"`
++		}
++		if err := json.Unmarshal(out, &templates); err != nil {
++			return err
++		}
++		if !slices.ContainsFunc(templates.Templates, func(t struct {
++			Name string `json:"name"`
++		}) bool { return t.Name == a.Template }) {
++			return fmt.Errorf("template %q is unavailable", a.Template)
++		}
++		return nil
++	}
++	if a.Agent == "" {
++		a.Agent = "claude"
++	}
++	if _, err := exec.LookPath(a.Agent); err != nil {
++		return fmt.Errorf("agent %q is unavailable", a.Agent)
++	}
++	return nil
++}
++
++func checkRemote(client hc.Client, a config.Automation, machine, repo string) error {
++	if a.Template != "" && (strings.ContainsAny(a.Template, "/\\") || a.Template == "." || a.Template == "..") {
++		return fmt.Errorf("invalid template name")
++	}
++	if a.Agent == "" {
++		a.Agent = "claude"
++	}
++	result, err := client.ExecOn(machine, repo, 8*time.Second, "/bin/sh", "-c", `if [ "$3" = worktree ]; then
++  [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || { echo 'Working directory needs a Git checkout.' >&2; exit 1; }
++fi
++if [ -n "$1" ]; then
++  test -r "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core/templates/$1.md" || { printf 'Template %s is unavailable.\n' "$1" >&2; exit 1; }
++else
++  command -v -- "$2" >/dev/null || { printf 'Agent %s is unavailable.\n' "$2" >&2; exit 1; }
++fi`, "target-check", a.Template, a.Agent, string(a.Workspace))
++	if err != nil {
++		return err
++	}
++	if result.TimedOut {
++		return fmt.Errorf("target check timed out")
++	}
++	if result.Code == nil || *result.Code != 0 {
++		if message := strings.TrimSpace(string(result.Stderr)); message != "" {
++			return fmt.Errorf("%s", message)
++		}
++		return fmt.Errorf("target check could not run")
++	}
++	return nil
++}
+diff --git a/internal/api/targets_test.go b/internal/api/targets_test.go
+new file mode 100644
+index 0000000..9e850c2
+--- /dev/null
++++ b/internal/api/targets_test.go
+@@ -0,0 +1,21 @@
++package api
++
++import (
++	"testing"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++)
++
++func TestTargetCheckReportsMissingFolderWithoutLaunchingAgent(t *testing.T) {
++	result, err := CheckTargets(config.Automation{Repo: t.TempDir() + "/missing", Agent: "does-not-exist"})
++	if err != nil || len(result) != 1 || result[0].Machine != "" || result[0].Problem == "" {
++		t.Fatalf("unexpected result %v, %v", result, err)
++	}
++}
++
++func TestTargetCheckReportsAgentThatIsNotOnPath(t *testing.T) {
++	result, err := CheckTargets(config.Automation{Repo: t.TempDir(), Agent: "nonexistent-herdr-test-agent"})
++	if err != nil || len(result) != 1 || result[0].Problem != "agent \"nonexistent-herdr-test-agent\" is unavailable" {
++		t.Fatalf("unexpected result %v, %v", result, err)
++	}
++}
+diff --git a/internal/config/config.go b/internal/config/config.go
+index 4ad7079..2386817 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -38,6 +38,13 @@ const (
+ 	WorkspaceRoot     Workspace = "root"     // workspace on the repo root
+ )
+ 
++type MachineScope string
++
++const (
++	MachineLocal MachineScope = "local"
++	MachineAll   MachineScope = "all"
++)
++
+ // CloseWorkspace says whether a run closes its workspace once it is done
+ // (ADR 0012). The open workspace is otherwise the sign nobody read the run.
+ type CloseWorkspace string
+@@ -78,7 +85,13 @@ type Automation struct {
+ 	Name string `yaml:"name"`
+ 	Cron string `yaml:"cron"`
+ 	// Repo the automation operates on (absolute path, ~ expanded).
+-	Repo string `yaml:"repo"`
++	Repo         string       `yaml:"repo"`
++	MachineScope MachineScope `yaml:"machine_scope,omitempty"`
++	// RemoteRepos maps permanent hc machine names to their own checkout paths.
++	RemoteRepos map[string]string `yaml:"remote_repos,omitempty"`
++	Machine     string            `yaml:"-"` // destination of an individual run, set by the runner
++	Occurrence  string            `yaml:"-"`
++	RetryOf     string            `yaml:"-"`
+ 	// Workspace provisioning mode; defaults to worktree.
+ 	Workspace Workspace `yaml:"workspace,omitempty"`
+ 	// WorkspaceID is required for existing mode. Each run gets a fresh tab at Repo.
+@@ -161,6 +174,9 @@ func (d Diagnostic) String() string {
+ }
+ 
+ func (a *Automation) applyDefaults() {
++	if a.MachineScope == "" {
++		a.MachineScope = MachineLocal
++	}
+ 	if a.Workspace == "" {
+ 		a.Workspace = WorkspaceWorktree
+ 	}
+@@ -212,6 +228,23 @@ func (a *Automation) validate(backend Backend) error {
+ 	if a.Workspace != WorkspaceExisting && a.WorkspaceID != "" {
+ 		return fmt.Errorf("%s: workspace_id requires existing mode", a.Name)
+ 	}
++	switch a.MachineScope {
++	case "", MachineLocal:
++	case MachineAll:
++		if backend != BackendHC {
++			return fmt.Errorf("%s: machine_scope: all requires backend: hc", a.Name)
++		}
++		if a.Workspace == WorkspaceExisting {
++			return fmt.Errorf("%s: all machines requires repo root or a new worktree", a.Name)
++		}
++	default:
++		return fmt.Errorf("%s: machine_scope must be local or all", a.Name)
++	}
++	for machine, repo := range a.RemoteRepos {
++		if strings.TrimSpace(machine) == "" || strings.TrimSpace(repo) == "" {
++			return fmt.Errorf("%s: remote_repos requires a machine name and working directory", a.Name)
++		}
++	}
+ 	if a.CloseWorkspace != "" && a.CloseWorkspace != CloseNever && a.CloseWorkspace != CloseOnSuccess {
+ 		return fmt.Errorf("%s: close_workspace must be never or on-success, got %q", a.Name, a.CloseWorkspace)
+ 	}
+diff --git a/internal/config/machines_test.go b/internal/config/machines_test.go
+new file mode 100644
+index 0000000..0e03210
+--- /dev/null
++++ b/internal/config/machines_test.go
+@@ -0,0 +1,23 @@
++package config
++
++import "testing"
++
++func TestMachineScopeDefaultsLocallyAndRequiresHCForAllMachines(t *testing.T) {
++	entry := "automations:\n  - name: probe\n    cron: '@daily'\n    repo: /repo\n    workspace: root\n    prompt: check\n"
++	local, err := parse([]byte("backend: hc\n" + entry))
++	if err != nil || len(local.Automations) != 1 || local.Automations[0].MachineScope != MachineLocal {
++		t.Fatalf("expected default local scope: %+v, %v", local, err)
++	}
++	remote := entry + "    machine_scope: all\n    remote_repos:\n      hall: ~/src\n"
++	all, err := parse([]byte("backend: hc\n" + remote))
++	if err != nil || len(all.Automations) != 1 || all.Automations[0].MachineScope != MachineAll || all.Automations[0].RemoteRepos["hall"] != "~/src" {
++		t.Fatalf("expected remote path to keep the target home: %+v, %v", all, err)
++	}
++	if goos == "windows" {
++		return // Windows always selects the hc backend.
++	}
++	tui, err := parse([]byte("backend: herdr\n" + remote))
++	if err != nil || len(tui.Invalid) != 1 || len(tui.Automations) != 0 {
++		t.Fatalf("expected all machines to be refused under the TUI backend: %+v, %v", tui, err)
++	}
++}
+diff --git a/internal/config/targets.go b/internal/config/targets.go
+new file mode 100644
+index 0000000..5d6b7f9
+--- /dev/null
++++ b/internal/config/targets.go
+@@ -0,0 +1,21 @@
++package config
++
++import (
++	"fmt"
++	"strings"
++)
++
++func (a Automation) TargetRepo(machine string) (string, error) {
++	if machine == "" {
++		return expandHome(a.Repo), nil
++	}
++	repo := a.RemoteRepos[machine]
++	if strings.TrimSpace(repo) == "" {
++		return "", fmt.Errorf("set remote_repos.%s to this machine's working directory", machine)
++	}
++	repo = strings.TrimPrefix(repo, "~/")
++	if repo == "~" || repo == "" {
++		repo = "."
++	}
++	return repo, nil
++}
+diff --git a/internal/daemon/lock.go b/internal/daemon/lock.go
+index 50a664f..3f6259a 100644
+--- a/internal/daemon/lock.go
++++ b/internal/daemon/lock.go
+@@ -105,3 +105,21 @@ func Running() (int, bool) {
+ 	pid, _ := strconv.Atoi(holderPID(f.Name()))
+ 	return pid, true
+ }
++
++// WithRetryLock serializes retries of one automation across CLI processes.
++func WithRetryLock(key string, retry func() error) error {
++	dir := filepath.Join(config.StateDir(), "retry-locks")
++	if err := os.MkdirAll(dir, 0o755); err != nil {
++		return err
++	}
++	f, err := os.OpenFile(filepath.Join(dir, key), os.O_RDWR|os.O_CREATE, 0o644)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	if err := lockFile(f, true); err != nil {
++		return fmt.Errorf("cannot start retry: %w", err)
++	}
++	defer unlockFile(f)
++	return retry()
++}
+diff --git a/internal/hc/hc.go b/internal/hc/hc.go
+index 91403f8..02cd163 100644
+--- a/internal/hc/hc.go
++++ b/internal/hc/hc.go
+@@ -79,7 +79,14 @@ func run(out any, args ...string) error {
+ // Run starts argv in a new kept terminal at cwd and returns its address. The
+ // terminal has no parent: the daemon is not one, and a run must outlive it.
+ func (Client) Run(cwd string, labels map[string]string, argv []string) (string, error) {
++	return Client{}.RunOn("", cwd, labels, argv)
++}
++
++func (Client) RunOn(machine, cwd string, labels map[string]string, argv []string) (string, error) {
+ 	args := []string{"run", "--bg", "--keep", "--no-parent", "--json", "--cwd", cwd}
++	if machine != "" {
++		args = append(args, "--on", machine)
++	}
+ 	keys := make([]string, 0, len(labels))
+ 	for k := range labels {
+ 		keys = append(keys, k)
+diff --git a/internal/hc/machines.go b/internal/hc/machines.go
+new file mode 100644
+index 0000000..2c06caf
+--- /dev/null
++++ b/internal/hc/machines.go
+@@ -0,0 +1,53 @@
++package hc
++
++import (
++	"strconv"
++	"time"
++)
++
++type Machine struct {
++	ID        string `json:"id"`
++	Name      string `json:"name"`
++	Temporary bool   `json:"temporary"`
++}
++
++func (Client) Machines() ([]Machine, error) {
++	var inventory struct {
++		Machines []Machine `json:"machines"`
++	}
++	err := run(&inventory, "machine", "ls", "--json")
++	return inventory.Machines, err
++}
++
++type ExecResult struct {
++	Code     *int   `json:"code"`
++	Stdout   []byte `json:"stdout"`
++	Stderr   []byte `json:"stderr"`
++	TimedOut bool   `json:"timed_out"`
++}
++
++func (Client) ExecOn(machine, cwd string, timeout time.Duration, argv ...string) (ExecResult, error) {
++	args := []string{"exec", "--json", "--on", machine, "--timeout", strconv.Itoa(int(timeout / time.Second))}
++	if cwd != "" {
++		args = append(args, "--cwd", cwd)
++	}
++	var result ExecResult
++	err := run(&result, append(append(args, "--"), argv...)...)
++	return result, err
++}
++
++func TargetNames(machines []Machine) []string {
++	targets := []string{""}
++	seen := map[string]bool{}
++	for _, machine := range machines {
++		id := machine.ID
++		if id == "" {
++			id = machine.Name
++		}
++		if machine.Name != "" && !machine.Temporary && !seen[id] {
++			targets = append(targets, machine.Name)
++			seen[id] = true
++		}
++	}
++	return targets
++}
+diff --git a/internal/history/history.go b/internal/history/history.go
+index 27b04c3..8ae1512 100644
+--- a/internal/history/history.go
++++ b/internal/history/history.go
+@@ -77,6 +77,9 @@ func NewID(automation, kind string) string {
+ type Record struct {
+ 	RunID      string    `json:"run_id"`
+ 	Automation string    `json:"automation"`
++	Machine    string    `json:"machine,omitempty"`
++	Occurrence string    `json:"occurrence,omitempty"`
++	RetryOf    string    `json:"retry_of,omitempty"`
+ 	Status     Status    `json:"status"`
+ 	At         time.Time `json:"at"`
+ 	Trigger    Trigger   `json:"trigger,omitempty"`
+diff --git a/internal/host/hc.go b/internal/host/hc.go
+index f6f802a..7d339ae 100644
+--- a/internal/host/hc.go
++++ b/internal/host/hc.go
+@@ -34,13 +34,14 @@ type hcOps interface {
+ // desktop app shows them (ADR 0011).
+ func NewHC() Host {
+ 	home, _ := os.UserHomeDir()
+-	return &hcHost{ops: hcLive{}, home: home, knobs: defaultKnobs()}
++	return &hcHost{ops: hcLive{}, remote: hc.Client{}, home: home, knobs: defaultKnobs()}
+ }
+ 
+ type hcHost struct {
+-	ops   hcOps
+-	home  string
+-	knobs knobs
++	ops    hcOps
++	remote remoteOps
++	home   string
++	knobs  knobs
+ }
+ 
+ // Provision makes the place and starts the agent there with its prompt.
+@@ -56,7 +57,11 @@ func (h *hcHost) Provision(a config.Automation) (Session, error) {
+ 	space, cwd := newID("sp"), a.Repo
+ 	switch a.Workspace {
+ 	case config.WorkspaceWorktree:
+-		cwd, err = h.worktree(a)
++		if a.Machine == "" {
++			cwd, err = h.worktree(a)
++		} else {
++			cwd, err = h.remoteWorktree(a)
++		}
+ 		if err != nil {
+ 			return Session{}, err
+ 		}
+@@ -69,7 +74,12 @@ func (h *hcHost) Provision(a config.Automation) (Session, error) {
+ 	// An id the app does not know becomes a new space or tab, unnamed, so it
+ 	// is called after its folder and nests under its repo.
+ 	labels := map[string]string{"herdr.space": space, "herdr.tab": newID("tb"), "automation": a.Name}
+-	address, err := h.ops.Run(cwd, labels, argv)
++	var address string
++	if a.Machine == "" {
++		address, err = h.ops.Run(cwd, labels, argv)
++	} else {
++		address, err = h.remote.RunOn(a.Machine, cwd, labels, argv)
++	}
+ 	if err != nil {
+ 		return Session{WorkspaceID: space}, fmt.Errorf("start %s: %w", argv[0], err)
+ 	}
+diff --git a/internal/host/hc_remote.go b/internal/host/hc_remote.go
+new file mode 100644
+index 0000000..83d1b96
+--- /dev/null
++++ b/internal/host/hc_remote.go
+@@ -0,0 +1,61 @@
++package host
++
++import (
++	"fmt"
++	"path"
++	"strings"
++	"time"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++)
++
++// MachineHost is the hc backend's remote inventory and process interface.
++type MachineHost interface {
++	Machines() ([]hc.Machine, error)
++	RemoteExec(machine, cwd string, timeout time.Duration, argv ...string) (hc.ExecResult, error)
++}
++
++type remoteOps interface {
++	Machines() ([]hc.Machine, error)
++	ExecOn(machine, cwd string, timeout time.Duration, argv ...string) (hc.ExecResult, error)
++	RunOn(machine, cwd string, labels map[string]string, argv []string) (string, error)
++}
++
++func (h *hcHost) Machines() ([]hc.Machine, error) { return h.remote.Machines() }
++
++func (h *hcHost) RemoteExec(machine, cwd string, timeout time.Duration, argv ...string) (hc.ExecResult, error) {
++	return h.remote.ExecOn(machine, cwd, timeout, argv...)
++}
++
++func (h *hcHost) remoteWorktree(a config.Automation) (string, error) {
++	exec := func(cwd string, args ...string) (string, error) {
++		result, err := h.RemoteExec(a.Machine, cwd, time.Minute, args...)
++		if err != nil {
++			return "", err
++		}
++		if result.Code == nil || *result.Code != 0 {
++			return "", fmt.Errorf("%s failed: %s", args[0], strings.TrimSpace(string(result.Stderr)))
++		}
++		return strings.TrimSpace(string(result.Stdout)), nil
++	}
++	gitDir, err := exec(a.Repo, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
++	if err != nil {
++		return "", fmt.Errorf("find repository: %w", err)
++	}
++	home, err := exec("", "pwd")
++	if err != nil {
++		return "", fmt.Errorf("find machine home: %w", err)
++	}
++	branch := fmt.Sprintf("auto/%s-%s", slug(a.Name), time.Now().Format("20060102-1504"))
++	destination := path.Join(home, "git", "src", "worktrees", path.Base(path.Dir(gitDir)), appSlug(branch))
++	if _, err := exec(a.Repo, "git", "worktree", "add", "-b", branch, destination, "HEAD"); err != nil {
++		return "", fmt.Errorf("git worktree add: %w", err)
++	}
++	return destination, nil
++}
++
++func (h *hcHost) TerminalActive(address string) bool {
++	terminal, err := h.ops.Get(address)
++	return err == nil && terminal.State == "live" && (terminal.Status == nil || terminal.Status.State == "working" || terminal.Status.State == "blocked")
++}
+diff --git a/internal/host/hc_remote_test.go b/internal/host/hc_remote_test.go
+new file mode 100644
+index 0000000..c0ca667
+--- /dev/null
++++ b/internal/host/hc_remote_test.go
+@@ -0,0 +1,70 @@
++package host
++
++import (
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++)
++
++type remoteProbe struct {
++	machine, folder string
++	argv            []string
++	worktrees       []string
++}
++
++func (*remoteProbe) Machines() ([]hc.Machine, error) { return nil, nil }
++
++func (p *remoteProbe) ExecOn(machine, cwd string, _ time.Duration, argv ...string) (hc.ExecResult, error) {
++	code := 0
++	result := hc.ExecResult{Code: &code}
++	switch argv[0] {
++	case "pwd":
++		result.Stdout = []byte("/home/remote\n")
++	case "git":
++		if argv[1] == "rev-parse" {
++			result.Stdout = []byte("/srv/apps/target/.git\n")
++		} else {
++			p.worktrees = append([]string{machine, cwd}, argv...)
++		}
++	}
++	return result, nil
++}
++
++func (p *remoteProbe) RunOn(machine, cwd string, _ map[string]string, argv []string) (string, error) {
++	p.machine, p.folder, p.argv = machine, cwd, argv
++	return machine + "/t7", nil
++}
++
++func TestRemoteLaunchUsesTheTargetRepositoryAndTemplate(t *testing.T) {
++	local, remote := &fakeHC{}, &remoteProbe{}
++	h := newHCTest(local)
++	h.remote = remote
++	a := hcAutomation()
++	a.Machine, a.Repo, a.Workspace, a.Template = "hall", "project with spaces", config.WorkspaceRoot, "remote-task"
++	s, err := h.Provision(a)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if local.cwd != "" || s.PaneID != "hall/t7" || remote.folder != a.Repo || !reflect.DeepEqual(remote.argv, []string{a.Template, a.Prompt}) {
++		t.Fatalf("wrong remote launch: local=%+v remote=%+v run=%+v", local, remote, s)
++	}
++}
++
++func TestRemoteWorktreeIsCreatedOnTheTarget(t *testing.T) {
++	local, remote := &fakeHC{}, &remoteProbe{}
++	h := newHCTest(local)
++	h.remote = remote
++	a := hcAutomation()
++	a.Machine, a.Repo = "hall", "/srv/apps/target"
++	if _, err := h.Provision(a); err != nil {
++		t.Fatal(err)
++	}
++	if local.worktree[0] != "" || !strings.HasPrefix(remote.folder, "/home/remote/git/src/worktrees/target/") ||
++		len(remote.worktrees) != 9 || remote.worktrees[0] != "hall" || remote.worktrees[1] != a.Repo || remote.worktrees[7] != remote.folder {
++		t.Fatalf("wrong remote worktree launch: local=%+v remote=%+v", local, remote)
++	}
++}
+diff --git a/internal/host/host.go b/internal/host/host.go
+index c5e7503..510b0a9 100644
+--- a/internal/host/host.go
++++ b/internal/host/host.go
+@@ -27,6 +27,9 @@ import (
+ type Session struct {
+ 	WorkspaceID string
+ 	PaneID      string
++	Machine     string
++	Occurrence  string
++	RetryOf     string
+ 	// HerdrSession is the Herdr session both IDs belong to. Not to be confused
+ 	// with Session itself, which predates Herdr having sessions.
+ 	HerdrSession string
+diff --git a/internal/runner/machines.go b/internal/runner/machines.go
+new file mode 100644
+index 0000000..72a0f22
+--- /dev/null
++++ b/internal/runner/machines.go
+@@ -0,0 +1,84 @@
++package runner
++
++import (
++	"errors"
++	"fmt"
++	"sync"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++	"github.com/DnzzL/herdr-automations/internal/history"
++	"github.com/DnzzL/herdr-automations/internal/host"
++)
++
++func (r *Runner) runOnAllMachines(a config.Automation, trigger history.Trigger) error {
++	h, ok := r.host.(host.MachineHost)
++	if !ok {
++		return fmt.Errorf("%s: all machines requires backend: hc", a.Name)
++	}
++	machines, inventoryErr := h.Machines()
++	a.Occurrence = history.NewID(a.Name, "occurrence")
++	if inventoryErr != nil {
++		inventoryErr = fmt.Errorf("list target machines: %w", inventoryErr)
++		r.record(history.NewID(a.Name, ""), a.Name, trigger, history.StatusFailed, host.Session{}, inventoryErr.Error())
++	}
++	targets := hc.TargetNames(machines)
++	results := make([]error, len(targets))
++	var wg sync.WaitGroup
++	for i, machine := range targets {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			target := a
++			target.Machine = machine
++			results[i] = r.runOnMachine(target, trigger)
++		}()
++	}
++	wg.Wait()
++	var failures []error
++	if inventoryErr != nil {
++		failures = append(failures, inventoryErr)
++	}
++	skipped := 0
++	for i, err := range results {
++		if errors.Is(err, ErrGateSkipped) {
++			skipped++
++		} else if err != nil {
++			machine := targets[i]
++			if machine == "" {
++				machine = "this machine"
++			}
++			failures = append(failures, fmt.Errorf("%s: %w", machine, err))
++		}
++	}
++	if len(failures) == 0 && skipped == len(targets) {
++		return ErrGateSkipped
++	}
++	return errors.Join(failures...)
++}
++
++func (r *Runner) runGateOnMachine(a config.Automation) error {
++	if a.Machine == "" {
++		return runGate(a)
++	}
++	result, err := r.host.(host.MachineHost).RemoteExec(a.Machine, a.Repo, gateTimeout, a.Gate...)
++	if err != nil {
++		return fmt.Errorf("gate could not run: %w", err)
++	}
++	var stderr tailBuffer
++	_, _ = stderr.Write(result.Stderr)
++	if result.TimedOut {
++		return fmt.Errorf("gate timed out after %s%s", gateTimeout, stderr.tail())
++	}
++	if result.Code == nil {
++		return fmt.Errorf("gate did not exit normally%s", stderr.tail())
++	}
++	switch *result.Code {
++	case 0:
++		return nil
++	case gateSkipCode:
++		return errGateSkip
++	default:
++		return fmt.Errorf("gate exited %d%s", *result.Code, stderr.tail())
++	}
++}
+diff --git a/internal/runner/machines_test.go b/internal/runner/machines_test.go
+new file mode 100644
+index 0000000..b176b39
+--- /dev/null
++++ b/internal/runner/machines_test.go
+@@ -0,0 +1,110 @@
++package runner
++
++import (
++	"errors"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++	"github.com/DnzzL/herdr-automations/internal/history"
++	"github.com/DnzzL/herdr-automations/internal/host"
++)
++
++type inventoryHost struct {
++	*fakeHost
++	machines []hc.Machine
++	listErr  error
++	gateCode int
++}
++
++func (h *inventoryHost) Machines() ([]hc.Machine, error) { return h.machines, h.listErr }
++
++func (h *inventoryHost) RemoteExec(string, string, time.Duration, ...string) (hc.ExecResult, error) {
++	return hc.ExecResult{Code: &h.gateCode}, nil
++}
++
++func TestAllMachinesRunsLocallyAndOncePerPermanentMachine(t *testing.T) {
++	t.Setenv("HERDR_PLUGIN_STATE_DIR", t.TempDir())
++	a := automation()
++	a.MachineScope = config.MachineAll
++	a.RemoteRepos = map[string]string{"hall": "~/src", "away": "/srv/repo"}
++	var mu sync.Mutex
++	starts := map[string][]string{}
++	h := &inventoryHost{
++		machines: []hc.Machine{
++			{ID: "1", Name: "hall"}, {ID: "1", Name: "hall-alias"}, {Name: "away"},
++			{Name: "new"}, {Name: "sandbox", Temporary: true},
++		},
++		fakeHost: &fakeHost{provision: func(a config.Automation) (host.Session, error) {
++			mu.Lock()
++			starts[a.Machine] = append(starts[a.Machine], a.Repo)
++			mu.Unlock()
++			if a.Machine == "away" {
++				return host.Session{}, errors.New("unavailable")
++			}
++			return host.Session{}, nil
++		}},
++	}
++	err := New(h).Run(a, history.TriggerCron)
++	if err == nil || !strings.Contains(err.Error(), "away: unavailable") || !strings.Contains(err.Error(), "remote_repos.new") {
++		t.Fatalf("expected both target failures, got %v", err)
++	}
++	for machine, want := range map[string]string{"": "/repo", "hall": "src", "away": "/srv/repo"} {
++		if got := starts[machine]; len(got) != 1 || got[0] != want {
++			t.Errorf("%q starts = %v, want one in %q", machine, got, want)
++		}
++	}
++	if len(starts) != 3 {
++		t.Fatalf("unexpected target launches: %v", starts)
++	}
++	results := runs(t)
++	if len(results) != 4 {
++		t.Fatalf("expected four separate run results, got %+v", results)
++	}
++	for _, r := range results {
++		want := history.StatusDone
++		if r.Machine == "new" || r.Machine == "away" {
++			want = history.StatusFailed
++		}
++		if r.Status != want || r.Automation != a.Name {
++			t.Errorf("unexpected run record: %+v", r)
++		}
++	}
++}
++
++func TestLocalDefaultIgnoresRemoteInventory(t *testing.T) {
++	t.Setenv("HERDR_PLUGIN_STATE_DIR", t.TempDir())
++	h := &inventoryHost{fakeHost: &fakeHost{}, listErr: errors.New("inventory unavailable")}
++	if err := New(h).Run(automation(), history.TriggerCron); err != nil {
++		t.Fatal(err)
++	}
++	if got := runs(t); len(got) != 1 || got[0].Machine != "" || got[0].Status != history.StatusDone {
++		t.Fatalf("expected a single successful local run, got %+v", got)
++	}
++}
++
++func TestAllMachinesRunsLocallyWhenInventoryFails(t *testing.T) {
++	t.Setenv("HERDR_PLUGIN_STATE_DIR", t.TempDir())
++	h := &inventoryHost{fakeHost: &fakeHost{}, listErr: errors.New("inventory unavailable")}
++	a := automation()
++	a.MachineScope = config.MachineAll
++	if err := New(h).Run(a, history.TriggerCron); !errors.Is(err, h.listErr) {
++		t.Fatalf("expected inventory error, got %v", err)
++	}
++	if got := runs(t); len(got) != 2 || got[0].Status != history.StatusDone || got[1].Status != history.StatusFailed {
++		t.Fatalf("expected local result and inventory failure, got %+v", got)
++	}
++}
++
++func TestRemoteGateSkipUsesTheRemoteExitStatus(t *testing.T) {
++	h := &inventoryHost{fakeHost: &fakeHost{}, gateCode: 75}
++	a := automation()
++	a.Machine = "hall"
++	a.Gate = []string{"gate"}
++	if err := New(h).runGateOnMachine(a); !errors.Is(err, errGateSkip) {
++		t.Fatalf("expected remote gate to skip, got %v", err)
++	}
++}
+diff --git a/internal/runner/retry.go b/internal/runner/retry.go
+new file mode 100644
+index 0000000..8718ad2
+--- /dev/null
++++ b/internal/runner/retry.go
+@@ -0,0 +1,49 @@
++package runner
++
++import (
++	"fmt"
++	"slices"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++	"github.com/DnzzL/herdr-automations/internal/history"
++	"github.com/DnzzL/herdr-automations/internal/host"
++)
++
++func (r *Runner) Retry(a config.Automation, original history.Record, records []history.Record) error {
++	if original.Status != history.StatusFailed || original.Automation != a.Name || (original.Occurrence == "" && original.Machine == "") {
++		return fmt.Errorf("select a failed run of this automation")
++	}
++	for _, record := range records {
++		sameTarget := record.Occurrence != "" && record.Occurrence == original.Occurrence && record.Machine == original.Machine
++		if record.RunID == original.RunID {
++			break
++		}
++		if (record.RetryOf == original.RunID || sameTarget) && record.Status != history.StatusSkipped {
++			return fmt.Errorf("a newer attempt already exists; use the latest result")
++		}
++	}
++	if original.Machine != "" {
++		h, ok := r.host.(host.MachineHost)
++		if !ok || a.MachineScope != config.MachineAll {
++			return fmt.Errorf("the job no longer runs on all machines")
++		}
++		inventory, err := h.Machines()
++		if err != nil {
++			return err
++		}
++		if !slices.Contains(hc.TargetNames(inventory), original.Machine) {
++			return fmt.Errorf("machine %q is no longer a registered target", original.Machine)
++		}
++	}
++	if original.PaneID != "" {
++		if h, ok := r.host.(interface{ TerminalActive(string) bool }); ok && h.TerminalActive(original.PaneID) {
++			return fmt.Errorf("the failed attempt still has an active agent")
++		}
++	}
++	a.Machine, a.Occurrence, a.RetryOf = original.Machine, original.Occurrence, original.RunID
++	if a.Occurrence == "" {
++		a.Occurrence = original.RunID
++	}
++	return r.runOnMachine(a, history.TriggerManual)
++}
+diff --git a/internal/runner/retry_test.go b/internal/runner/retry_test.go
+new file mode 100644
+index 0000000..ef40efc
+--- /dev/null
++++ b/internal/runner/retry_test.go
+@@ -0,0 +1,37 @@
++package runner
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/DnzzL/herdr-automations/internal/config"
++	"github.com/DnzzL/herdr-automations/internal/hc"
++	"github.com/DnzzL/herdr-automations/internal/history"
++	"github.com/DnzzL/herdr-automations/internal/host"
++)
++
++func TestRetryLaunchesOnlyTheFailedTargetInTheSameOccurrence(t *testing.T) {
++	t.Setenv("HERDR_PLUGIN_STATE_DIR", t.TempDir())
++	a := automation()
++	a.MachineScope, a.RemoteRepos = config.MachineAll, map[string]string{"hall": "/repo"}
++	original := history.Record{RunID: "old-failure", Automation: a.Name, Machine: "hall", Occurrence: "original-tick", Status: history.StatusFailed}
++	var launches []string
++	h := &inventoryHost{machines: []hc.Machine{{Name: "hall"}}, fakeHost: &fakeHost{provision: func(a config.Automation) (host.Session, error) {
++		launches = append(launches, a.Machine)
++		if a.Machine != "hall" {
++			return host.Session{}, errors.New("wrong machine")
++		}
++		return host.Session{PaneID: "hall/t1"}, nil
++	}}}
++	runner := New(h)
++	if err := runner.Retry(a, original, []history.Record{original}); err != nil {
++		t.Fatal(err)
++	}
++	results := runs(t)
++	if len(launches) != 1 || launches[0] != "hall" || len(results) != 1 || results[0].Occurrence != original.Occurrence || results[0].RetryOf != original.RunID || results[0].Status != history.StatusDone {
++		t.Fatalf("launches=%v results=%+v", launches, results)
++	}
++	if err := runner.Retry(a, original, append(results, original)); err == nil || len(launches) != 1 {
++		t.Fatalf("old failure retried again: %v", err)
++	}
++}
+diff --git a/internal/runner/runner.go b/internal/runner/runner.go
+index 67dc94e..ae81865 100644
+--- a/internal/runner/runner.go
++++ b/internal/runner/runner.go
+@@ -67,26 +67,41 @@ func (r *Runner) Run(a config.Automation, trigger history.Trigger) error {
+ 		return fmt.Errorf("%s: previous run still in flight, skipped", a.Name)
+ 	}
+ 	defer r.inFlight.Delete(a.Name)
++	if a.MachineScope == config.MachineAll {
++		return r.runOnAllMachines(a, trigger)
++	}
++	return r.runOnMachine(a, trigger)
++}
+ 
++func (r *Runner) runOnMachine(a config.Automation, trigger history.Trigger) error {
+ 	id := history.NewID(a.Name, "")
++	target := host.Session{Machine: a.Machine, Occurrence: a.Occurrence, RetryOf: a.RetryOf}
++	if a.Machine != "" {
++		repo, err := a.TargetRepo(a.Machine)
++		if err != nil {
++			r.record(id, a.Name, trigger, history.StatusFailed, target, err.Error())
++			return err
++		}
++		a.Repo = repo
++	}
+ 	if len(a.Gate) > 0 {
+-		switch err := runGate(a); {
++		switch err := r.runGateOnMachine(a); {
+ 		case errors.Is(err, errGateSkip):
+-			r.record(id, a.Name, trigger, history.StatusSkipped, host.Session{}, "gate: nothing to do (exit 75)")
++			r.record(id, a.Name, trigger, history.StatusSkipped, target, "gate: nothing to do (exit 75)")
+ 			// An error, like the in-flight skip: a person who asked for the run
+ 			// must not be told it finished.
+ 			return fmt.Errorf("%s: gate: nothing to do, skipped: %w", a.Name, ErrGateSkipped)
+ 		case err != nil:
+-			r.record(id, a.Name, trigger, history.StatusFailed, host.Session{}, err.Error())
++			r.record(id, a.Name, trigger, history.StatusFailed, target, err.Error())
+ 			return err
+ 		}
+ 	}
+-	r.record(id, a.Name, trigger, history.StatusScheduled, host.Session{}, "")
++	r.record(id, a.Name, trigger, history.StatusScheduled, target, "")
+ 
+ 	session, err := r.host.Provision(a)
++	session.Machine, session.Occurrence, session.RetryOf = target.Machine, target.Occurrence, target.RetryOf
+ 	if err != nil {
+-		r.record(id, a.Name, trigger, history.StatusFailed,
+-			host.Session{WorkspaceID: session.WorkspaceID, HerdrSession: session.HerdrSession}, err.Error())
++		r.record(id, a.Name, trigger, history.StatusFailed, session, err.Error())
+ 		return err
+ 	}
+ 	r.record(id, a.Name, trigger, history.StatusRunning, session, "")
+@@ -195,10 +210,14 @@ func statusFor(err error) history.Status {
+ func (r *Runner) record(id, name string, trigger history.Trigger, st history.Status, s host.Session, errMsg string) {
+ 	err := history.Append(history.Record{
+ 		RunID: id, Automation: name, Trigger: trigger, Status: st, At: time.Now(),
++		Machine: s.Machine, Occurrence: s.Occurrence, RetryOf: s.RetryOf,
+ 		Session: s.HerdrSession, WorkspaceID: s.WorkspaceID, PaneID: s.PaneID, Error: errMsg,
+ 	})
+ 	if err != nil {
+ 		log.Printf("history append failed: %v", err)
+ 	}
++	if s.Machine != "" && errMsg != "" {
++		errMsg = s.Machine + ": " + errMsg
++	}
+ 	r.notifier.Outcome(name, st, errMsg)
+ }
+diff --git a/main.go b/main.go
+index fbd7456..952eee4 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@
+ package main
+ 
+ import (
++	"crypto/sha256"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+@@ -39,6 +40,10 @@ Usage:
+                                      Run the scheduler as a login service (launchd, systemd, Windows Run key)
+   herdr-automations add              Interactive wizard: create an automation
+   herdr-automations list [--json]    List automations with schedule and last run
++  herdr-automations check-targets --entry <json>
++                                     Check working directories and agent availability
++  herdr-automations retry <run-id> [--bg]
++                                     Retry one failed machine
+   herdr-automations run <name> [--bg]
+                                      Trigger an automation now (--bg: detach, return at once)
+   herdr-automations pause <name|--all>
+@@ -100,6 +105,18 @@ func main() {
+ 		} else {
+ 			err = runCmd(args)
+ 		}
++	case "check-targets":
++		if len(args) != 2 || args[0] != "--entry" {
++			err = fmt.Errorf("usage: herdr-automations check-targets --entry <json>")
++		} else {
++			err = checkTargetsCmd(args[1])
++		}
++	case "retry":
++		if rest, bg := withoutFlag(args, "--bg"); bg {
++			err = actionDetached("retry", rest)
++		} else {
++			err = retryCmd(args)
++		}
+ 	case "pause":
+ 		err = pauseCmd(args, true)
+ 	case "resume":
+@@ -409,6 +426,7 @@ func putCmd(args []string) error {
+ 	}
+ 	a := config.Automation{
+ 		Name: in.Name, Cron: in.Cron, Repo: in.Repo, Workspace: in.Workspace, WorkspaceID: in.WorkspaceID,
++		MachineScope: in.MachineScope, RemoteRepos: in.RemoteRepos,
+ 		Agent: in.Agent, Model: in.Model, Template: in.Template, Prompt: in.Prompt, Workflow: in.Workflow,
+ 		MCPConfig: in.MCPConfig, AgentArgs: in.AgentArgs, CloseWorkspace: in.CloseWorkspace, TimeoutMinutes: in.TimeoutMinutes,
+ 		CatchUpMinutes: in.CatchUpMinutes, Disabled: in.Disabled,
+@@ -416,17 +434,65 @@ func putCmd(args []string) error {
+ 	return printJSON(config.Put(original, a, given, dryRun))
+ }
+ 
++func checkTargetsCmd(raw string) error {
++	var in api.Automation
++	if err := json.Unmarshal([]byte(raw), &in); err != nil {
++		return err
++	}
++	return printJSON(api.CheckTargets(config.Automation{
++		Repo: in.Repo, RemoteRepos: in.RemoteRepos, MachineScope: in.MachineScope,
++		Agent: in.Agent, Template: in.Template, Workspace: in.Workspace,
++	}))
++}
++
++func retryCmd(args []string) error {
++	if len(args) != 1 {
++		return fmt.Errorf("usage: herdr-automations retry <run-id> [--bg]")
++	}
++	cfg, err := config.Load()
++	if err != nil {
++		return err
++	}
++	if cfg.Backend.Effective() != config.BackendHC {
++		return fmt.Errorf("retry requires backend: hc")
++	}
++	records, err := history.Runs("", 0)
++	if err != nil {
++		return err
++	}
++	for _, record := range records {
++		if record.RunID != args[0] {
++			continue
++		}
++		a := cfg.Find(record.Automation)
++		if a == nil {
++			return fmt.Errorf("automation %q is no longer configured", record.Automation)
++		}
++		key := fmt.Sprintf("%x", sha256.Sum256([]byte(a.Name)))
++		return daemon.WithRetryLock(key, func() error {
++			latest, err := history.Runs(a.Name, 0)
++			if err != nil {
++				return err
++			}
++			return runner.Default().Retry(*a, record, latest)
++		})
++	}
++	return fmt.Errorf("run %q was not found", args[0])
++}
++
+ // runDetached starts `run <name>` detached and returns at once. The
+ // panel cannot wait an hour on exec, and the run must outlive the app.
+-func runDetached(args []string) error {
++func runDetached(args []string) error { return actionDetached("run", args) }
++
++func actionDetached(action string, args []string) error {
+ 	if len(args) != 1 {
+-		return fmt.Errorf("usage: herdr-automations run <name> --bg")
++		return fmt.Errorf("usage: herdr-automations %s <name-or-run-id> --bg", action)
+ 	}
+ 	exe, err := os.Executable()
+ 	if err != nil {
+ 		return err
+ 	}
+-	return detach.Start(filepath.Join(config.StateDir(), "manual-runs.log"), exe, []string{"run", args[0]}, nil)
++	return detach.Start(filepath.Join(config.StateDir(), "manual-runs.log"), exe, []string{action, args[0]}, nil)
+ }
+ 
+ // relaunchDetached is what the Windows login entry runs: the scheduler again,
+@@ -475,6 +541,9 @@ func showHistory(name string) error {
+ 		if detail == "" {
+ 			detail = r.WorkspaceID
+ 		}
++		if r.Machine != "" {
++			detail = r.Machine + ": " + detail
++		}
+ 		fmt.Printf("%-20s %-24s %-9s %-7s %s\n",
+ 			r.At.Format(time.DateTime), r.Automation, r.Status, r.Trigger, detail)
+ 	}

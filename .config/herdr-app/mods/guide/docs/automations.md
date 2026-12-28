@@ -3,6 +3,17 @@
 
 Automations are agent prompts that run on a schedule. You manage them in a panel or with the `herdr-automations` command.
 
+## Filter the list
+
+Herdr remembers the filter you select below the header.
+
+- **All** shows the inbox, open sessions and plans together. This is the initial view.
+- **Inbox** shows runs that need you and other unread runs.
+- **Sessions** expands the list of open sessions.
+- **Plans** shows scheduled jobs by group, including paused jobs and any schedule errors.
+
+Changing the filter leaves all jobs and runs unchanged.
+
 ## Open the panel
 
 1. Press `Ctrl-Q F` to show the right panel.

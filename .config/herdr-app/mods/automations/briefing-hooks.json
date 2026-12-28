@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{
+      "hooks": [{
+        "type": "command",
+        "command": "\"$HOME/.local/share/mise/shims/node\" \"$HOME/.config/herdr-app/mods/automations/briefing-hook.mjs\"",
+        "timeout": 10
+      }]
+    }],
+    "PostToolUse": [{
+      "matcher": "Write|Edit",
+      "hooks": [{
+        "type": "command",
+        "command": "\"$HOME/.local/share/mise/shims/node\" \"$HOME/.config/herdr-app/mods/automations/briefing-hook.mjs\"",
+        "timeout": 10
+      }]
+    }]
+  }
+}

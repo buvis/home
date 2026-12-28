@@ -198,6 +198,8 @@ window model, so `terminal.keep` can no longer find them.
 
 ## Custom mod fixes (2026-11-24)
 
+2026-12-28: `automations` remembers the selected list filter. All shows the full list. Inbox, Sessions and Plans each show one section.
+
 2026-11-24: selectively ported 0.1.17 fixes into my-agents (kept-child Done
 status and parent priority), my-tabs/my-agents/my-space-folders/my-spaces
 (saved-state recovery), and my-toast (full text with scrolling). Herdr only
