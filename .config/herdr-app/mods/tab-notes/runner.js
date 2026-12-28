@@ -94,7 +94,7 @@ export class PlanRunner {
     const { s, live } = this.shown(plan), died = Boolean(s) && !live && LIVE.includes(s.status);
     if (!plan || plan.on || !s || (!open && !live) || !(live || died || this.open)) return null;
     // An element takes no child after it got a parent, so the parts are collected first.
-    const parts = live ? this.running(s, t, free, ui, (id, label, tip, command, busy) => ui.button(id, label, t.accent, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))))
+    const parts = live ? this.running(s, t, free, ui, (id, label, tip, command, busy, first) => ui.button(id, label, t.accent, tip, (cx) => { first?.(); act(busy, cx, (cx) => this.order(plan, command, cx)); }))
       : [div().text_color(died ? t.blocked : t.dim).child(died ? "The last run ended without a word" : `Last run: ${s.line}`)];
     if (this.open && s.log.length) parts.push(this.history(s, t));
     return v_flex().flex_none().gap(4).px(14).py(6).text_size(11).border_b(1).border_color(t.border).children(parts);
@@ -111,7 +111,8 @@ export class PlanRunner {
     if (s.status === "running") row.push(ui.ring(t));
     // `in_session`: what the run waits for is on the screen of the session, so the button to its tab says that.
     const who = s.active && `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, tab = () => run("pane.focus", { terminal: s.active.terminal });
-    if (s.active?.terminal) row.push(s.in_session ? ui.button("notes-runner-session", "Answer in its tab", t.accent, `Go to the session and answer there. ${who}. ${s.active.why}`, tab)
+    // `long`: the look of the person is what the run waits for, so this click tells the run about it.
+    if (s.active?.terminal) row.push(s.long && free ? click("notes-runner-session", "Look at its tab", `Go to its tab, and tell the run that you looked. ${who}. ${s.active.why}`, "looked", "Telling the runner", tab) : s.in_session ? ui.button("notes-runner-session", "Answer in its tab", t.accent, `Go to the session and answer there. ${who}. ${s.active.why}`, tab)
       : ui.button("notes-runner-session", who, t.accent, `Go to its tab. ${s.active.why}`, tab));
     // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
     // The runner drops an answered question only when it comes to that step again: the inbox knows sooner.

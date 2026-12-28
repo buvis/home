@@ -166,6 +166,15 @@ test("when a session waits for the person, the bar names the session and not the
   assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
 });
 
+test("when a session works for long, one click goes to its tab and tells the run that the person looked", async () => {
+  const b = await bar(state({ status: "person", long: true, active: ACTIVE, line: "Step 2, claude sonnet: works for more than 4 hours. Look at its tab." }));
+  b.look();
+  assert.ok(said.includes("Look at its tab"));
+  await b.click("session");
+  assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }]]);
+  assert.deepEqual(orders(), [["node", "/app/bin/plan-run.mjs", "looked", "/repo"]]);
+});
+
 // The person, 2026-12-27, on a red and then on a filled button here: the controls of a panel have one look.
 test("each button of the bar looks as the other buttons of the panel, and a run that waits is not red", async () => {
   const steps = { a: { title: "Ship it", question: { id: "q1", why: "w" } } };

@@ -93,7 +93,7 @@ const terminals = (space) => ({
     if (r.code === 3) return { alive: false, state: null };
     if (r.code !== 0) throw new Error(`hc get: ${r.stderr.trim().slice(0, 300)}`);
     const t = JSON.parse(r.stdout);
-    return { address: t.address, alive: t.state === "live", state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "" };
+    return { address: t.address, alive: t.state === "live", state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "", turn: t.turn ?? null };
   },
   screen: async (terminal, count = 150) => (await quiet(run("hc", ["read", terminal, "--lines", String(count)]))).slice(-14000),
   // The usage limit that stopped a session, from the record that its agent keeps: { line, model, until },

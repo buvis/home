@@ -658,6 +658,39 @@ test("when the run itself asks about a session, the run is the one that waits, a
   assert.match((await w.go((w, s) => s.status === "paused", 5)).line, /^You dismissed the question about the check of step 1\. Resume runs the check again\.$/);
 });
 
+// 2026-12-28, seen live: a session waited for its answer over the night, the person gave it, and the run
+// still said "works for more than 4 hours. Look at its tab."
+const MINUTES = 60000, busyWorld = async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "person", question: "Which one?" }] });
+  w.on.launch = (w) => { Object.assign(w.session, { state: "working", turn: 0 }); };
+  await w.go((w, s) => s.active?.terminal);
+  return w;
+};
+test("the time that a session waited for the person is no work: after the answer the run does not call the person", async () => {
+  const w = await busyWorld();
+  w.session.state = "idle";
+  await w.go((w) => w.asked.length === 1);
+  const from = w.clock;
+  await w.go((w) => w.clock - from > 14 * 60 * MINUTES, 6000);
+  Object.assign(w.session, { state: "working", turn: 1 });
+  const s = await w.go(undefined, 5);
+  assert.deepEqual([s.status, w.report], ["running", "working"], s.line);
+});
+
+test("a session that works for 4 hours without a stop calls the person, and a look at its tab or a new message ends that", async () => {
+  for (const act of [(w) => w.orders.push("looked"), (w) => { w.session.turn = 1; }]) {
+    const w = await busyWorld(), from = w.clock;
+    let s = await w.go((w, s) => s.status === "person", 4000);
+    assert.deepEqual([s.status, s.long, w.report], ["person", true, "blocked"]);
+    assert.ok(w.clock - from >= 4 * 60 * MINUTES);
+    act(w);
+    s = await w.go(undefined, 2);
+    assert.deepEqual([s.status, s.long, w.report], ["running", false, "working"]);
+    s = await w.go((w, s) => s.status === "person", 4000);
+    assert.equal(s.long, true, "it calls again after 4 more hours");
+  }
+});
+
 test("a plan with a format fault or a wrong declaration starts nothing", async () => {
   assert.equal(faultsOf("1. [ ] A\n   run: loop\n").length, 1);
   assert.match(faultsOf("1. [x] A\n2. [ ] A\n").join(), /line 2: step 2 has the same text as another step/);

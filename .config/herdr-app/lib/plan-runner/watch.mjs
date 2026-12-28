@@ -18,6 +18,9 @@ export async function supervise(r) {
     a.terminal = seen.address;
   }
   const step = { label: a.label, title: a.title, id: hash(a.title) }, rec = r.rec(step), here = `Step ${a.label}, ${a.agent} ${a.model}`, asks = seen.alive && seen.state === "blocked";
+  // Since when it works without a stop. The time that it waited for the person is no work, and a new
+  // message (`turn`) or a look of the person (engine.mjs, obey) starts the time again.
+  if (!a.busy_since || seen.state !== "working" || seen.turn !== a.turn) Object.assign(a, { busy_since: now, turn: seen.turn });
   if (a.question) return answered(r, a, step, rec, seen);
   // The record of a session has the usage limit that stopped it. Herdr can go on showing a Claude session
   // as working then, and Copilot can ask to change the model: the turn ended all the same.
@@ -25,8 +28,8 @@ export async function supervise(r) {
   if (limit) return ended(r, a, rec, seen, limit);
   if (seen.alive && seen.state === "working") {
     Object.assign(a, { quiet: 0, sleep_until: 0 });
-    const long = now - a.started_at > limits.session_hours * 60 * MIN;
-    return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL);
+    const long = now - a.busy_since > limits.session_hours * 60 * MIN;
+    return r.rest(long ? "person" : "running", long ? `${here}: works for more than ${limits.session_hours} hours without a stop. Look at its tab.` : `${here}: ${seen.msg || "works"}`, POLL, { long });
   }
   // A permission is the person's to give: nobody else answers such a prompt.
   if (asks && seen.kind !== "question") return r.rest("person", `The session of step ${a.label} (${a.terminal}) asks you for a permission. Answer in its tab: ${seen.msg}`, POLL, { session: seen.state });

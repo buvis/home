@@ -54,8 +54,9 @@ export class Runner {
   // has the mark of Herdr itself. The runner is not blocked then, so that a click on "Needs you" goes
   // to the prompt and not to the terminal of the runner. `own`: the run asks there, not its session.
   // `fault`: something is broken, so this line is red. A wait or a question is not.
-  show(status, line, { session = null, own = false, fault = false } = {}) {
-    Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null, own, fault });
+  // `long`: a session works for long, and a look at its tab is all that the person must do.
+  show(status, line, { session = null, own = false, fault = false, long = false } = {}) {
+    Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null, own, fault, long });
     this.save();
     this.host.report(session === "blocked" ? "working" : REPORT[status], `Plan runner: ${short(line, 80)}`);
     // The last lines in the terminal of the runner: what happens now, or what the person must do. They
@@ -96,6 +97,8 @@ export class Runner {
   async obey(order) {
     const s = this.state;
     if (order === "pause") this.halt("You paused the run. The play icon in the Plan panel goes on.");
+    // The person looked at a session that works for long (watch.mjs, supervise).
+    if (order === "looked" && s.active) s.active.busy_since = this.host.now();
     if (order === "accept") {
       // Only what the panel showed: a step that came after that is held now.
       const text = this.host.readPlan(), shown = s.held;

@@ -16,12 +16,13 @@ const USAGE = `plan-run start [--space ID]  start the runner for this checkout, 
 plan-run status [--json]     what the runner does now, and its last decisions
 plan-run pause | resume      start no new session | go on, with new limits
 plan-run accept              accept the steps that are new or changed since the run started
+plan-run looked              you looked at the session that works for long: count its hours again
 plan-run stop                end the runner; the session of the current step runs on
 plan-run stop-session        end the runner and that session
 plan-run run                 the runner itself (in the agent sandbox only; "start" runs it)`;
 const fail = (msg) => { console.error(msg); process.exit(1); };
 const [cmd, ...options] = process.argv.slice(2);
-const ORDERS = ["pause", "resume", "accept", "stop", "stop-session"];
+const ORDERS = ["pause", "resume", "accept", "looked","stop", "stop-session"];
 if (!["start", "status", "run", ...ORDERS].includes(cmd)) fail(USAGE);
 const spaceAt = options.indexOf("--space");
 let space = spaceAt < 0 ? null : options[spaceAt + 1] ?? fail(USAGE);

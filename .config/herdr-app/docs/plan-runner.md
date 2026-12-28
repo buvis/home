@@ -210,7 +210,7 @@ The runner starts nothing while another agent works in the same checkout.
 ## Commands
 
 `node ~/.config/herdr-app/bin/plan-run.mjs <command>`, in the checkout: `start`,
-`status [--json]`, `pause`, `resume`, `accept`, `stop` (the session of
+`status [--json]`, `pause`, `resume`, `accept`, `looked`, `stop` (the session of
 the step works on, and the next run takes it over), `stop-session`.
 
 The tab of the runner closes when the runner ends. Herdr closes a space with its
@@ -239,8 +239,11 @@ from the sandbox of a project it has no way to Herdr.
 - `prd`: the `[model, effort]` of each phase of autopilot. `build_hard`: the build
   of a PRD with `session_model: opus` or `fable`.
 - `limits`: for one run, sessions, hours and calls to Dredd (`judge_calls`); for one step, tries, replies
-  and PRD sessions; hours of one session before the person is told. At a limit the
-  run pauses. A resume starts the counts again.
+  and PRD sessions. At a limit the run pauses. A resume starts the counts again.
+  `session_hours` pauses nothing: when a session works that long without a stop, the
+  run says "Needs you". The time that it waited for an answer does not count. A new
+  message to the session, or the button **Look at its tab** in the Plan panel, starts the
+  time again (the runner cannot see a look that comes another way).
 - `refuse_repos`: repositories where no session starts. `worktrees`: where a new
   worktree goes. `close_finished`: end the terminal of a finished session.
 
@@ -255,7 +258,7 @@ Other tools read the state through `status --json` (waypoint of buvis/gems, PRD
 field that it does not know. Added 2026-12-27: `locked`, `probe` in a step (its last
 wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a question, `own` and
 `fault` (a failure, not a question: the bar and the tab show it in red), and
-the log actions `limit`, `moved` and `question closed`.
+(2026-12-28) `long` (a session works for `session_hours` without a stop), and the log actions `limit`, `moved` and `question closed`.
 
 ## Limits that are known
 
