@@ -103,8 +103,8 @@ export const filterRow = {
         .tooltip(`${state[0].toUpperCase()}${state.slice(1)}: ${on ? "shown. Click to hide." : "hidden. Click to show."} Right-click: only this.`)
         .on_click((_e, cx) => { this.toggleState(state); cx.notify(); })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.soloState(state); cx.notify(); })
-        .child(state === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12).flex_none() : state === "working" && !count ? svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working) // none at work: it stands still
-          : this.mark({ status: state }, t))
+        .child(state === "working" && !count ? svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working) // none at work: it stands still
+          : this.countMark(state, t))
         .child(String(count));
     }))
       .child(clock)

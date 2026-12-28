@@ -116,6 +116,9 @@ they change it. The rest is an agent's note: change it when it is wrong.
   name: there it would move the name or hide the tile. Each part
   has the same column in all sections. Code: `blockHeading` in
   `mods/my-space-folders/attention.js`, `folderHead` in `mods/my-space-folders/tree.js`.
+- Keep heading counts light (2026-12-27: "look at the badges mass"). Use a plain
+  state mark and a right-aligned number with room for two digits. Only the filter
+  buttons above them have outlines. Keep the marks inside those buttons plain too.
 - The badge counts the most urgent state only. Its tooltip has all counts. "Needs you"
   adds one for open Decisions.
 - Nothing moves under the pointer. A control that shows on hover has its room reserved

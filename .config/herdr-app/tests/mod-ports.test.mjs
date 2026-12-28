@@ -917,6 +917,28 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   }
 });
 
+test("sidebar counts align one and two digits without boxes inside headings or filters", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "done", 1)], scheduled());
+  view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
+  data.shared["decisions.pending"] = 1;
+  const root = view.render();
+  const question = find(root, "needs-status");
+  assert.equal(text(question).trim(), "? 1");
+  const blocked = sidebar(Array.from({ length: 10 }, (_, i) => agent("b" + i, "s1", "tb1", "blocked", 1))).root;
+  const urgent = find(blocked, "needs-status");
+  assert.equal(text(urgent).trim(), "! 11");
+  for (const count of [urgent, question, find(root, "loops-status"), find(root, "folder-status-automations")]) {
+    assert.equal(style(count).bg, undefined);
+    assert.equal(style(count).px, undefined);
+    const digits = style(count.kids.at(-1));
+    assert.ok(digits.text_right);
+    assert.deepEqual(digits.min_w, [14]);
+  }
+  const filter = find(blocked, "show-blocked");
+  assert.ok(style(filter).border_1);
+  for (const count of [urgent, question, filter]) assert.equal(style(count.kids[0]).bg, undefined);
+});
+
 test("Needs you keeps the count while folded and restores the fold after a reload", () => {
   data.shared["decisions.pending"] = 2;
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);

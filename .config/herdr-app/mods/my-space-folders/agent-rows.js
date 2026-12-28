@@ -111,8 +111,8 @@ export const agentRowViews = {
           .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
             .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
           .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you")),
-        this.countBadge("needs-status", count, list.length ? this.mark({ status: "blocked" }, t) : questionMark(t),
-          list.length ? t.blocked : t.accent, t).tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`), folded)));
+        this.countBadge("needs-status", count, list.length ? "blocked" : "decision", t)
+          .tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`), folded)));
 
     if (folded) return block;
     return block
@@ -150,13 +150,21 @@ export const agentRowViews = {
     const [status, count] = counts[0];
     const summary = counts.map(([s, n]) => `${n} ${s === "working" ? "at work" : s}`).join(", ");
 
-    const mark = status === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12) : this.mark({ status }, t);
-    return this.countBadge(id, count, mark, t[status] ?? t.muted, t, small).tooltip(`${label}: ${summary}`);
+    return this.countBadge(id, count, status, t, small).tooltip(`${label}: ${summary}`);
   },
 
-  countBadge(id, count, mark, color, t, small = false) {
-    return h_flex().id(id).flex_none().items_center().gap(4).px(small ? 3 : 6).h(small ? 18 : 20).rounded(6).bg(t.hover)
-      .text_size(11.5).text_color(color).child(mark).child(String(count));
+  countMark(status, t) {
+    if (status === "blocked" || status === "decision") return div().w(14).flex_none().text_center().font_bold()
+      .text_color(status === "blocked" ? t.blocked : t.accent).child(status === "blocked" ? "!" : "?");
+    if (status === "waiting") return svg("mods/my-space-folders/hourglass.svg").size(12).mx(1).flex_none();
+    return this.mark({ status }, t);
+  },
+
+  countBadge(id, count, status, t, small = false) {
+    return h_flex().id(id).flex_none().items_center().gap(2).h(small ? 18 : 20)
+      .text_size(11.5).text_color(status === "decision" ? t.accent : t[status] ?? t.muted)
+      .child(this.countMark(status, t))
+      .child(div().min_w(small ? 0 : 14).text_right().child(String(count)));
   },
 
   helperFold(a, t) {

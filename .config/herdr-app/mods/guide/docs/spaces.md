@@ -80,7 +80,7 @@ In **Edit folder**:
 
 **Automations** stays above the list as you scroll. Its badge counts runs in the most urgent state. Click the heading to see the runs. Click a run to go to it, or **×** to close it.
 
-Point at a badge for the counts by state. Blocked comes first, then done, working, idle and waiting.
+The outlined counts at the top filter the list. Point at a plain count beside a heading to see the totals by state. Blocked comes first, then done, working, idle and waiting.
 
 ## Machines
 

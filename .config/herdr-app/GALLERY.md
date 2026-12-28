@@ -211,6 +211,8 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-27: `my-space-folders` aligns the headings, badges and controls for Needs you, Loops and Automations. The Needs you badge replaces the red frame.
 
+2026-12-27: `my-space-folders` shows plain state marks and right-aligned counts in headings. Only the filter buttons have outlines.
+
 2026-12-13: `my-space-folders` adds an emoji icon field to the folder editor.
 It replaces the folder glyph in both sidebar views. Clear it to restore the
 standard glyph.

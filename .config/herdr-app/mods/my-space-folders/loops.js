@@ -3,7 +3,7 @@
 // looked at it. The loops block lists them all together. Methods of the
 // sidebar (main.js).
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, focused, window, notify, terminals, agents, panes, run, checking, watchFolder } from "herdr";
@@ -309,10 +309,7 @@ export const loopViews = {
       .on_click((_e, cx) => { localStorage.setItem(FOLDED, folded ? "0" : "1"); cx.notify(); })
       .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim).child(div().text_size(12).text_color("#ffffff").child("↻")))
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Loops"));
-    const badge = h_flex().id("loops-status").flex_none().items_center().gap(4).px(6).h(20).rounded(6).bg(t.hover)
-        .text_size(11.5).text_color(t[status] ?? t.muted)
-        .child(status === "waiting" ? svg("mods/my-space-folders/hourglass.svg").size(12) : this.mark({ status }, t))
-        .child(String(counts.get(status)));
+    const badge = this.countBadge("loops-status", counts.get(status), status, t);
     const line = (x) => h_flex().id(`loops-${x.key}`).h(28 + size().row).flex_none().mx(8).pl(inset).pr(8).gap(9).items_center().rounded(8)
       // The loop you are on: a lit line under its bright name, as its row in the tree.
       .when(Boolean(x.a?.focused), (el) => el.bg(t.selected))
