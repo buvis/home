@@ -17,6 +17,9 @@ export const slugOf = (root) => root.replace(/[^A-Za-z0-9]+/g, "-");
 export const stateFile = (root) => `${home()}/.local/state/herdr-plan-runner/${slugOf(root)}/state.json`;
 
 export class PlanRunner {
+  // Sending Accept only writes an order. Keep the clicked batch hidden across polls and checkout switches.
+  accepting = new Map();
+
   constructor() { Object.assign(this, { root: null, raw: null, state: null, live: false, open: false, reading: false }); }
 
   // Reads the state of the runner of this checkout. A plan on another machine has no runner here.
@@ -35,6 +38,11 @@ export class PlanRunner {
     }
     // A runner that died writes no more: its last look gets old.
     const live = Boolean(this.state && LIVE.includes(this.state.status) && Date.now() - this.state.beat < STALE);
+    const pending = this.accepting.get(plan.root), s = this.state;
+    if (pending && (!live || s.started_at !== pending.run || JSON.stringify(s.held) !== pending.held
+      || s.log.some((e) => e.at >= pending.at && (e.action === "accepted" || e.action === "error")))) {
+      this.accepting.delete(plan.root);
+    }
     if (!same || live !== this.live) { this.live = live; cx.notify(); }
   }
 
@@ -44,8 +52,11 @@ export class PlanRunner {
   // Sends an order, or starts the runner. The tabs of the sessions go to the space that is shown.
   async order(plan, command, cx) {
     const space = spaces().find((s) => s.active)?.id;
+    const batch = command === "accept" && { run: this.state.started_at, held: JSON.stringify(this.state.held), at: Date.now() };
     const r = await exec("node", [`${appHome()}/bin/plan-run.mjs`, command, ...(command === "start" && space ? ["--space", space] : [])], { cwd: plan.root, timeout: 60000 });
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+    if (batch) this.accepting.set(plan.root, batch);
+    else this.accepting.delete(plan.root); // A later order replaces the one in control.json.
     await this.read(plan, cx);
   }
 
@@ -119,7 +130,7 @@ export class PlanRunner {
     const waiting = shared("decisions.waiting"), asked = Object.values(s.steps ?? {}).filter((r) => r.question && (!waiting || waiting.includes(r.question.id)));
     if (asked.length) row.push(ui.button("notes-runner-answer", asked.length === 1 ? "Answer" : `Answer ${asked.length} questions`, t.accent, `Read and answer:\n${asked.map((r) => r.title).join("\n")}`,
       () => openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true, request: asked[0].question.id } })));
-    if (free && s.held.length) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
+    if (free && s.held.length && !this.accepting.has(s.root)) row.push(click("notes-runner-accept", `Accept ${s.held.length} new ${s.held.length === 1 ? "step" : "steps"}`, `New or changed since the run started:\n${s.held.join("\n")}`, "accept", "Accepting the steps"));
     return [h_flex().flex_wrap().gap(6).items_center().children(row), div().id("notes-runner-line").text_color(s.fault ? t.blocked : calm ? t.muted : t.foreground).child(s.line)];
   }
 

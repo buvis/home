@@ -114,6 +114,54 @@ test("steps on hold wait for a click that accepts them", async () => {
   assert.ok(said.includes("Accept 2 new steps") && said.includes("Needs you"));
   await b.click("accept");
   assert.equal(orders()[0][2], "accept");
+  assert.ok(!b.look().includes("accept"), "sending the order finishes before the runner reads it");
+});
+
+test("Accept stays hidden through old polls and returns for a later edit of the same step", async () => {
+  const saved = state({ held: ["Review"], started_at: 1 }), b = await bar(saved);
+  b.look();
+  await b.click("accept");
+  const poll = async (change) => {
+    files[stateFile(PLAN.root)] = JSON.stringify({ ...saved, ...change });
+    b.r.poll(PLAN, b.cx);
+    await b.settle();
+    return b.look().includes("accept");
+  };
+  assert.equal(await poll({ beat: saved.beat + 1 }), false, "a heartbeat is no reply");
+  assert.equal(await poll({ held: [] }), false);
+  assert.equal(await poll({}), true, "the same title can need acceptance again");
+  await b.click("accept");
+  assert.equal(await poll({ log: [{ action: "accepted", at: Date.now() }] }), true, "the polls can miss the empty list");
+});
+
+test("returning to the checkout keeps Accept hidden until the runner reports a failure", async () => {
+  const saved = state({ held: ["Review"] }), b = await bar(saved);
+  b.look();
+  await b.click("accept");
+  await b.r.read({ root: "/other" }, b.cx);
+  await b.r.read(PLAN, b.cx);
+  assert.ok(!b.look().includes("accept"));
+  files[stateFile(PLAN.root)] = JSON.stringify({ ...saved, log: [{ action: "error", at: Date.now() }] });
+  await b.r.read(PLAN, b.cx);
+  assert.ok(b.look().includes("accept"), "the person can retry");
+});
+
+test("a new batch, a new run and a refused order each leave Accept available", async () => {
+  const saved = state({ held: ["Review"], started_at: 1 });
+  for (const change of [{ held: ["Ship"] }, { started_at: 2 }]) {
+    const b = await bar(saved);
+    b.look();
+    meanwhile = () => { files[stateFile(PLAN.root)] = JSON.stringify({ ...saved, ...change }); };
+    await b.click("accept");
+    assert.ok(b.look().includes("accept"));
+  }
+  meanwhile = null;
+  const b = await bar(saved);
+  b.look();
+  answer = { code: 1, stderr: "Order refused" };
+  await b.click("accept");
+  assert.deepEqual(b.failed, ["Order refused"]);
+  assert.ok(b.look().includes("accept"));
 });
 
 test("a question of the runner has a button that opens it, also while its line speaks of something else", async () => {
