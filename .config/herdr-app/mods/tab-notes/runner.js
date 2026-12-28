@@ -106,6 +106,8 @@ export class PlanRunner {
   running(s, t, free, ui, click) {
     const calm = s.status === "running" || s.status === "waiting", word = s.in_session && !s.own ? "Its session waits for you" : calm && s.paused && s.active ? "Paused after this step" : WORDS[s.status];
     const row = [ui.chip(word, s.fault ? t.blocked : t[TONES[s.status]])];
+    // A call for the person does not hide that the pause was taken.
+    if (s.paused && s.status === "person") row.push(ui.chip(s.active ? "Paused after this step" : WORDS.paused, t[TONES.paused]));
     if (s.status === "running") row.push(ui.ring(t));
     // `in_session`: what the run waits for is on the screen of the session, so the button to its tab says that.
     const who = s.active && `Step ${s.active.label}: ${s.active.agent} ${s.active.model} ${s.active.effort}`, tab = () => run("pane.focus", { terminal: s.active.terminal });

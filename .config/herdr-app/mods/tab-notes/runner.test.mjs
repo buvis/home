@@ -197,7 +197,12 @@ test("the chip says Needs you when the run itself asks, also in the tab of a ses
   (await bar(state({ status: "person", in_session: true, own: true, active: ACTIVE }))).look();
   assert.ok(said.includes("Needs you") && said.includes("Answer in its tab") && !said.includes("Its session waits for you"));
   (await bar(state({ status: "person", paused: "You paused it.", active: ACTIVE }))).look();
-  assert.ok(said.includes("Needs you") && !said.includes("Paused after this step"));
+  // The person, 2026-12-28: "pause request not well shown in UI". Only the icon had changed.
+  assert.ok(said.includes("Needs you") && said.includes("Paused after this step"), "the pause shows next to it");
+  (await bar(state({ status: "person", in_session: true, paused: "You paused it.", active: ACTIVE }))).look();
+  assert.ok(said.includes("Its session waits for you") && said.includes("Paused after this step"));
+  (await bar(state({ status: "person", paused: "You paused it.", line: "The plan file is gone." }))).look();
+  assert.ok(said.includes("Needs you") && said.includes("Paused"));
   (await bar(state({ status: "paused", paused: "You dismissed the question.", active: ACTIVE }))).look();
   assert.ok(said.includes("Paused") && !said.includes("Paused after this step"), "the run stands still already");
 });
