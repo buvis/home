@@ -918,7 +918,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   }
 });
 
-test("sidebar counts align one and two digits without boxes inside headings or filters", () => {
+test("each sidebar count stands close to its mark, with one gap in headings and filters, and no boxes", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "done", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
   data.shared["decisions.pending"] = 1;
@@ -932,8 +932,8 @@ test("sidebar counts align one and two digits without boxes inside headings or f
     assert.equal(style(count).bg, undefined);
     assert.equal(style(count).px, undefined);
     const digits = style(count.kids.at(-1));
-    assert.ok(digits.text_right);
-    assert.deepEqual(digits.min_w, [14]);
+    // No room kept for a second digit: it would part one digit from its mark (the person, 2026-12-28: "bring them closer").
+    assert.equal(digits.min_w, undefined);
     // The mark says the state in color. The number is gray and as small as an age.
     assert.deepEqual([digits.text_color, digits.text_size], [[data.theme.muted], [11]]);
   }
@@ -943,7 +943,10 @@ test("sidebar counts align one and two digits without boxes inside headings or f
   assert.deepEqual(mark(find(root, "agent-decisions").kids[0]), mark(question.kids[0]));
   const filter = find(blocked, "show-blocked");
   assert.ok(style(filter).border_1);
-  for (const count of [urgent, question, filter]) assert.equal(style(count.kids[0]).bg, undefined);
+  for (const count of [urgent, question, filter]) {
+    assert.equal(style(count.kids[0]).bg, undefined);
+    assert.deepEqual(style(count).gap, [2]);
+  }
 });
 
 test("Needs you keeps the count while folded and restores the fold after a reload", () => {

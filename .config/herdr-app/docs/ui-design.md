@@ -120,8 +120,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
   has the same column in all sections. Code: `blockHeading` in
   `mods/my-space-folders/attention.js`, `folderHead` in `mods/my-space-folders/tree.js`.
 - Keep heading counts light (2026-12-27: "look at the badges mass"). Use a plain
-  state mark and a right-aligned number with room for two digits. Only the filter
-  buttons above them have outlines. Keep the marks inside those buttons plain too.
+  state mark and a number close to it (2026-12-28: "bring them closer"), with the same
+  gap in headings and filters. The number ends where the ages end. Keep no room for a
+  second digit. Only the filter buttons above them have outlines. Keep the marks inside
+  those buttons plain too.
   A state has one mark in rows, headings and filters: `!` and `?` have no tile. The mark
   has the color, and the number has the gray and the size of an age.
 - The badge counts the most urgent state only. Its tooltip has all counts. "Needs you"

@@ -8,6 +8,11 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
 
 - **Before you draw or change anything that the person sees, read
   `docs/ui-design.md`.** The person corrected the looks of new parts many times.
+- **Visual consistency comes first** (the person, 2026-12-28: "Remember: visual
+  consistency!"). Things with the same job have one look everywhere: the same mark,
+  size, color, gap and column, at rest and under the pointer. Before you report a
+  look as done, take a picture (`herdr-app shot`), compare the part with each
+  neighbour, and fix each difference in it. Report a fault that you see elsewhere.
 - **After any change here, update the in-app help** (`mods/guide/docs/`). The
   rule is in "Guide".
 - The shown layout is `layouts/buvis.json`, not `main`.

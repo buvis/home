@@ -95,7 +95,7 @@ export const filterRow = {
       // Lit like the clock when it is the only one shown.
       const solo = on && this.off.length === STATES.length - 1;
 
-      return h_flex().id(`show-${state}`).flex_1().h(22).gap(4).items_center().justify_center().rounded(6).cursor_pointer()
+      return h_flex().id(`show-${state}`).flex_1().h(22).gap(2).items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(11).border_1().border_color(solo ? t.accent : t.border).text_color(solo ? t.accent : on ? t.foreground : t.dim)
         .when(solo, (el) => el.bg(t.accent + "26"))
         .when(!on, (el) => el.opacity(0.5))

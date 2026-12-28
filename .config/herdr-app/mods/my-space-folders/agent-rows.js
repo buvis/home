@@ -160,12 +160,12 @@ export const agentRowViews = {
     return this.mark({ status }, t);
   },
 
-  // The mark has the color of the state. The number looks as an age does.
+  // The mark has the color of the state. The number looks as an age does, close to its mark: the gap of the filters.
   countBadge(id, count, status, t, small = false) {
     return h_flex().id(id).flex_none().items_center().gap(2).h(small ? 18 : 20)
       .text_color(status === "decision" ? t.accent : t[status] ?? t.muted)
       .child(this.countMark(status, t))
-      .child(div().min_w(small ? 0 : 14).text_right().text_size(11).text_color(t.dim).child(String(count)));
+      .child(div().text_size(11).text_color(t.dim).child(String(count)));
   },
 
   helperFold(a, t) {
