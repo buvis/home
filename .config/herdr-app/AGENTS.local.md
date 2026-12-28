@@ -225,8 +225,8 @@ led to agents that were still at work.
 - The filter row has no loops button. A ↻ button after the clock kept only
   autopilot loops (2026-12-24). The person had it removed on 2026-12-25, when
   the Loops block came ("what is the point of filter loop button now that we
-  have loop folder", then "remove it"). Do not add a loops filter again: the
-  block lists every loop. The search word `loop` finds the rows of loops, but
+  have loop folder", then "remove it"). Do not add a loops filter again.
+  The search word `loop` finds the rows of loops, but
   only those that the state toggles and the clock leave in the list.
   A loop is a terminal with the label `buvis.loop`, set by `autoclaude` and
   `autocodex` in `~/.config/bash/plugins/development.plugin.bash`. Its row
@@ -237,13 +237,15 @@ led to agents that were still at work.
   one row. A loop with no row of its own is a line in the Loops block: no tab
   shows its terminal ("no tab"), or another program has that row ("shares a
   tab").
-- The Loops block (`loopBlock` in `loops.js`, under "Needs you") lists every
+- The Loops block (`loopBlock` in `loops.js`, under "Needs you") lists each matching
   loop on one line, in each view but the rail (asked 2026-12-25: "loops deserve
   a special treatment like automations or needs you", all together). Its lines
   are the agent rows with a loop (`a.loop`; a helper's too, `tucked`) and the
-  loops with no row (`unlisted`). The filters and the focus do not apply to
-  it. Blocked first, then done, then at work. A click goes to the pane; on a
-  stopped loop with no tab it removes the line (`dropMark`). The heading folds
+  loops with no row (`unlisted`). The state toggles filter all lines by their
+  displayed state before counting, even in focus (asked 2026-12-28). The clock,
+  search and space focus do not apply. Blocked first, then done, then at work.
+  A click goes to the pane. For a stopped loop with no tab, a click removes
+  the line (`dropMark`). The heading folds
   the block (localStorage `loops.folded`). The block shows 8 lines and counts
   the rest ("+N more"). A click on the count shows all lines, and "Show fewer"
   goes back (localStorage `loops.all`).

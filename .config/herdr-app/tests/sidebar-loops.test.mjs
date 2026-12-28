@@ -1,6 +1,6 @@
 // Rule: a loop that stops with no shell to say so keeps a row, done or blocked,
 // until you have looked at it; one with no row keeps a line of its own. The
-// loops block lists all, whatever the filters of the list say.
+// loops block filters both kinds of lines by their displayed state.
 // Run: node --test tests/sidebar-loops.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -918,20 +918,20 @@ test("the ninth loop is counted: the count is the one way to it", () => {
   assert.deepEqual([bareLines(block).length, norm(part(block, "loops-rest"))], [8, "+1 more"]);
 });
 
-test("with no loop there is no block, and the filters of the list take no line of the block", async () => {
+test("the loops block disappears when no loop matches the state toggles", async () => {
   startLoop();
   const sidebar = drawing();
-  const draw = (out = []) => {
-    const ag = sidebar.agentState([], []);
-    sidebar.ag = { ...ag, scoped: ag.list, out: new Set(out), missed: new Set() };
-
+  const draw = () => {
+    sidebar.ag = sidebar.agentState([], []);
     return expand(sidebar.loopBlock({}));
   };
   assert.equal(draw(), null);
   await sidebar.pollLoops();
   tab();
-  // The state filter takes the loop's row out of the list (`out`). The block keeps its line, and adds no words about a filter.
-  assert.match(norm(draw(["t1"])), /^↻ Loops 1 repo step \d+d$/);
+  sidebar.setOff(["working", "waiting"]);
+  assert.equal(draw(), null);
+  sidebar.toggleState("working");
+  assert.match(norm(draw()), /^↻ Loops 1 repo step \d+d$/);
 });
 
 // ---- when the registry is read ----

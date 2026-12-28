@@ -271,7 +271,9 @@ export const loopViews = {
         : l.state ? "No tab shows its terminal. Click to take this line away." : "No tab shows its terminal: its pane was closed, or the loop began outside Herdr."}`,
     }));
 
-    return [...rows, ...bare].sort((x, y) => ORDER[x.status] - ORDER[y.status] || (x.since ?? 0) - (y.since ?? 0));
+    // Filter the displayed state, including waits and loops with no tab.
+    return [...rows, ...bare].filter((x) => !this.off?.includes(x.status))
+      .sort((x, y) => ORDER[x.status] - ORDER[y.status] || (x.since ?? 0) - (y.since ?? 0));
   },
 
   // A click on a line: to its pane, or, for a stopped loop that no tab shows, the line goes.
@@ -287,9 +289,9 @@ export const loopViews = {
   // folderHead), a row for each loop in the measures of a run's row
   // (agent-rows.js runRows), and a thin line under it, as between two
   // folders. The first line sets the badge, even when folded. The tooltip
-  // lists all states. A loop that you put to wait comes last and has the
-  // hourglass as its state, after its age. No filter of the list hides a
-  // line. Past eight lines the block counts the rest: a click on the count
+  // lists the visible states. A loop that you put to wait comes last and
+  // has the hourglass as its state, after its age.
+  // Past eight lines the block counts the rest: a click on the count
   // shows them all, and "Show fewer" puts them away again.
   loopBlock(t) {
     const full = this.focusBlock === "Loops";

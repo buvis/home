@@ -56,6 +56,7 @@ Hover over a space and click the button to show only that space
 and its open Git worktrees. The × in the sidebar header restores the full list.
 Focus **Needs you**, **Loops** or **Automations** from the heading to see that section alone.
 **Needs you** and **Loops** expand in focus and return to the list when empty.
+The sidebar state toggles filter **Loops** and its counts, including loops without tabs.
 
 Installed by another session the same evening, not through this ledger:
 ship-it, ship-it-changes, ship-it-file, ship-it-prs, ship-it-review

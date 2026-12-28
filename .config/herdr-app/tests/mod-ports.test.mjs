@@ -1373,7 +1373,7 @@ test("the reset button shows only while a state is off, and turns every state on
   assert.equal(stored["hide.states"], "");
   assert.ok(find(view.render(), "agent-t2"));
 });
-// The loops button went when the loops block came (2026-12-25): the block lists every loop, with no filter.
+// The loops button went when the loops block came (2026-12-25).
 test("the filter row has no loops button, and the loops-only choice that the old button saved filters nothing", () => {
   stored["agents.loops"] = "only";
   const { root } = sidebar([agent("t1", "s1", "tb1", "idle", 1), agent("t2", "s2", "tb2", "idle", 2)],
@@ -1435,7 +1435,30 @@ test("Automations focus hides the other two sections until Show all", () => {
   assert.ok(find(view.render(), "loops-all"));
 });
 
-test("Loops focus shows every loop across filters and restores the list when the last loop goes", () => {
+test("Loops filters working and waiting rows before counting, folding or focusing them", () => {
+  stored["hide.states"] = "working,waiting";
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 1), agent("t3", "s2", "tb3", "blocked", 2)], {
+    terminals: [
+      { address: "t2", labels: { "buvis.loop": "autocodex" } },
+      { address: "t3", labels: { "buvis.loop": "autoclaude", "buvis.waiting": "a release" } },
+    ],
+  });
+  view.running = Array.from({ length: 8 }, (_, i) => ({ pid: i + 1, root: "/r/" + i, terminal: null }));
+  assert.equal(find(view.render(), "loops-all"), undefined);
+  find(view.render(), "show-waiting").on.on_click({}, cx);
+  const root = view.render();
+  assert.ok(find(root, "loops-t3"));
+  assert.equal(style(find(root, "loops-fold")).tooltip[0], "Loops: 1 waiting. Click to fold them.");
+  assert.equal(find(root, "loops-rest"), undefined);
+  const focused = focusSection(view, "loops");
+  assert.ok(find(focused, "loops-t3"));
+  assert.equal(find(focused, "loops-t2"), undefined);
+  find(focused, "focus-exit").on.on_click({}, cx);
+  find(view.render(), "states-reset").on.on_click({}, cx);
+  assert.equal(text(find(view.render(), "loops-rest")).trim(), "+2 more");
+});
+
+test("Loops focus shows every matching loop despite a search and restores the list when the last loop goes", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
   view.running = Array.from({ length: 10 }, (_, i) => ({ pid: i + 1, root: "/r/" + i, terminal: "x" + i }));
   type(view, "no match");

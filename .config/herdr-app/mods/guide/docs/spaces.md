@@ -112,14 +112,14 @@ The flat list groups agents by state. Click a row to go to the agent. Right-clic
 - Type words. The list keeps only items that have all words.
 - Search by space name, repo, branch, machine, folder or agent title.
 - Search by state: `idle`, `working`, `blocked`, `done`, `waiting`, `pinned`.
-- Search for `loop` to find the rows of autopilot loops. The states and the clock still apply: to find loops at work, show the working state first. The **Loops** block shows all loops without a search.
+- Search for `loop` to find autopilot loops in the list. The states and the clock still apply. To find loops at work, show the working state first.
 - Press Enter to go to the first result. Press Esc or click **×** to clear.
 
 ## Focus and move through the list
 
 - Point at a heading or space to show the focus button near the right edge, just left of the fold arrow. In a heading it takes the place of the badge. On a space, click it to show only that space and its worktrees.
 - Point at **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
-- **Needs you** and **Loops** show all their rows in focus. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
+- Focus expands **Needs you** or **Loops** beyond the usual row limit. The state toggles still apply to **Loops**. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
 - Click the **Focusing** bar or its **×** to show all again.
 - Press Alt-Up or Alt-Down to go to the previous or next space in the list.
 - Ctrl-Shift-PageUp and Ctrl-Shift-PageDown do the same.
@@ -140,7 +140,7 @@ The list keys need a visible sidebar.
 
 ## Loops
 
-The **Loops** block below **Needs you** shows all loops together, one line for each loop. It looks like a folder of the list: a heading with the ↻ sign, then the lines. The filters and the focus do not hide its lines. The rail does not show the block.
+The **Loops** block below **Needs you** shows one line per loop in the states you select. Hide **Working** and **Waiting** to remove those lines, including loops with no tab. If no lines match, the block disappears. Search, the clock and space focus do not change this block. The rail does not show it.
 
 - The badge counts only loops in the most urgent state. Blocked comes first, then done, working, idle and waiting. One finished loop and four working loops give a blue dot and **1**. Point at the heading for all counts.
 - A line shows the space, age and state. A custom tab name also appears. Point at the line to see the launcher name when available.
