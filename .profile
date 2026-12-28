@@ -102,3 +102,8 @@ if [[ $IS_MAC ]]; then
   }
 
 fi
+
+# Keep churn-heavy caches out of project trees (fseventsd/Backblaze load)
+export PYTHONDONTWRITEBYTECODE=1
+export RUFF_CACHE_DIR="${HOME}/.cache/ruff"
+export PYTEST_ADDOPTS="-o cache_dir=${HOME}/.cache/pytest"
