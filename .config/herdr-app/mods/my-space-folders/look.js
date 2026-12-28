@@ -14,7 +14,7 @@ export const MARK = { red: "#dc322f", ansi3: "#e3814f", yellow: "#b58900", olive
   ansi6: "#22a99a", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi1: "#d9649a" };
 // An agent's name says its state: red asks for you, yellow runs, bright is freshly finished.
 export const nameInk = (a, t) => a.focused ? t.foreground
-  : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
+  : a.onSession ? t.muted : a.status === "blocked" ? t.blocked : a.status === "working" ? t.working
     : a.status === "done" && !stale(a, Date.now()) ? t.foreground : t.muted;
 export const size = () => SIZES[layoutOptions().sidebar_size] ?? SIZES.normal;
 

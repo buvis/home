@@ -194,6 +194,10 @@ export const agentRowViews = {
   // it finished, a ring when idle, "?" when its step is done but it still asks.
   mark(a, t) {
 
+    if (a.onSession) return div().id(`on-session-${a.address}`).flex_none().text_color(t.muted)
+      .tooltip(`Waits for its session ${a.onSession}, which is blocked`)
+      .child(svg("mods/my-space-folders/hourglass.svg").size(13));
+
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
 
     if (a.status === "blocked") return letterMark("!", t.blocked);

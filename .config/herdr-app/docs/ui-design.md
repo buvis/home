@@ -184,6 +184,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   No "Working..." without the ring, no braille frames, no other speeds.
 - **Say who waits** (2026-12-27: "it isn't the plan runner that is waiting, but the
   session it started"). A program that supervises a session names that session.
+  While that session is blocked, the plan runner's row has the gray hourglass and a gray name, not
+  the yellow ring (2026-12-28: "showing the plan-runner as working at that moment is also confusing").
 - **Errors go to the log**, not in a banner. How: `AGENTS.local.md`, "Rules and
   decisions of the person".
 

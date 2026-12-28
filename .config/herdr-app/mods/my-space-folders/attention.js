@@ -70,6 +70,8 @@ export const attention = {
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
       const asker = own ? answerSession(a, all, raw, this.ps) : asks.length && raw.find((x) => x.address === asks[0]);
       const ask = asker?.address ?? null;
+      // The plan runner only waits while its session is blocked: it must not look at work.
+      const held = a.app === "plan-runner" && a.status === "working" && mine.find((h) => helperStatus(h.t, listed) === "blocked")?.t;
 
       return {
         ...a,
@@ -85,6 +87,7 @@ export const attention = {
         at: !own && ask ? since.get(ask) : a.since ?? 0,
         project: project.get(a.space) ?? a.space,
         helpers: mine,
+        onSession: held ? held.name || held.address : null,
         stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
         ask,
         // That helper as an agent, for its name in "Needs you": a row says where its click goes.
