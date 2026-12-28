@@ -131,7 +131,7 @@ The list keys need a visible sidebar.
 
 ## Needs you
 
-- Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
+- The red frame stays visible even when the list is folded. Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
 - **Needs you** at the top lists blocked agents. Click one to go to it. When an agent needs you only through a helper with a tab, the row has the name of the helper, and the click goes there.
 - Read each row from left to right. The **colored name** is the space. The `monospace name` is the session that opens when you click. The time on the right is the wait. Point at the row to see both full names.
 - Look for the **?** beside **Decisions (n)** in the first row. The number in parentheses counts pending questions. Click the row to open the inbox. The header counts the inbox as one item. On the rail, click **! n**.

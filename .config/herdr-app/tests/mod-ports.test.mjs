@@ -1111,7 +1111,10 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
   const root = view.render();
-  assert.equal(style(find(root, "needs-you")).border_1, undefined);
+  const frame = style(find(root, "needs-you"));
+  assert.ok(frame.border_1);
+  assert.deepEqual(frame.border_color, [data.theme.blocked]);
+  assert.equal(frame.mx[0] + 1 + (style(find(root, "needs-fold")).mx?.[0] ?? 0), style(find(root, "loops-fold")).mx[0]);
   const dividers = node => walk(node).filter(n => style(n).h?.[0] === 9);
   assert.equal(dividers(root).length, 3);
   assert.equal(dividers(find(root, "space-list")).length, 0);
@@ -1174,10 +1177,14 @@ test("each sidebar count stands close to its mark, with one gap in headings and 
 });
 
 test("Needs you keeps the count while folded and restores the fold after a reload", () => {
+  data.layout = { id: "sidebar", size: { px: 160 } };
   data.shared["decisions.pending"] = 2;
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
   find(root, "needs-fold").on.on_click({}, cx);
   for (const folded of [view.render(), start(Folders).render()]) {
+    const frame = style(find(folded, "needs-you"));
+    assert.ok(frame.border_1);
+    assert.deepEqual(frame.border_color, [data.theme.blocked]);
     assert.equal(text(find(folded, "needs-status")).trim(), "! 2");
     assert.equal(find(folded, "needs-t2"), undefined);
     assert.equal(find(folded, "agent-decisions"), undefined);

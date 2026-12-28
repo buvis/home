@@ -104,8 +104,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
 ## The sidebar
 
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
-  "styling should correspond to automations"). A framed card is wrong, also for
-  "Needs you" (2026-12-27: "I don't find this ... visually consistent").
+  "styling should correspond to automations").
+- Keep a thin red frame (`t.blocked`) around "Needs you", open or folded
+  (2026-12-28: "I liked the red frame on needs you, without it, I'm not paying attention").
+  Keep its icon, name, count and chevron in the same columns as the other headings.
 - The heading of each section, left to right: a 20 px tile with an icon, the bold name,
   one badge, the fold chevron. The chevron ends every heading, also Automations, whose
   click opens a popup. The two right columns are those of an agent row: the badge ends where the
@@ -123,7 +125,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - Keep heading counts light (2026-12-27: "look at the badges mass"). Use a plain
   state mark and a number close to it (2026-12-28: "bring them closer"), with the same
   gap in headings and filters. The number ends where the ages end. Keep no room for a
-  second digit. Only the filter buttons above them have outlines. Keep the marks inside
+  second digit. Outline the filter buttons, but keep the counts plain. Keep the marks inside
   those buttons plain too.
   A state has one mark in rows, headings and filters: `!` and `?` have no tile. The mark
   has the color, and the number has the gray and the size of an age.

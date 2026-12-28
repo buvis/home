@@ -98,14 +98,16 @@ export const agentRowViews = {
     const count = list.length + (pending > 0 ? 1 : 0);
     if (!count) return null;
     if (full) this.ag.scoped = list;
-    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().mx(8).px(8).gap(6).items_center().rounded(5)
+    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
       .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
     const inbox = `Decisions (${pending})`;
 
     const folded = !full && localStorage.getItem("needs.folded") === "1";
-    const block = v_flex().id("needs-you").flex_none()
+    // The frame and its margin share the same 8 px as the other headings.
+    const block = v_flex().id("needs-you").flex_none().mx(7).mt(4).pb(folded ? 0 : 4)
+      .rounded(8).border_1().border_color(t.blocked)
       .when(!full, el => el.child(this.blockHeading(t, "needs-focus", "Needs you",
-        h_flex().id("needs-fold").h(31).flex_none().mx(8).px(8).gap(9).items_center().rounded(8).text_color(t.foreground)
+        h_flex().id("needs-fold").h(31).flex_none().px(8).gap(9).items_center().rounded(8).text_color(t.foreground)
           .cursor_pointer().hover(s => s.bg(t.hover))
           .tooltip(folded ? "Show Needs you" : "Fold Needs you")
           .on_click((_e, cx) => { localStorage.setItem("needs.folded", folded ? "0" : "1"); cx.notify(); })

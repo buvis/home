@@ -209,6 +209,8 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-27: `my-space-folders` pins Automations above the scroll area and lets you fold Needs you. Badges count runs, spaces in folded folders and folded helpers in the most urgent state.
 
+2026-12-28: `my-space-folders` restores the red frame around Needs you, open or folded, and keeps the heading aligned with Loops and Automations.
+
 2026-12-27: `my-space-folders` aligns the headings, badges and controls for Needs you, Loops and Automations. The Needs you badge replaces the red frame.
 
 2026-12-27: `my-space-folders` shows plain state marks and right-aligned counts in headings. Only the filter buttons have outlines.
