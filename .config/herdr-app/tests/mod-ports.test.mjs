@@ -1542,6 +1542,17 @@ test("a runner keeps its own target for a closed step or a request to accept pla
     assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
   }
 });
+test("a_helper_row_has_its_tab_name_and_is_lit_while_you_are_on_it", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "working", 3)], {
+    terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2", name: "plan-00011" }],
+    panes: [{ terminal: "t3", tab: "tb3", pane: "p-t3" }],
+    focused: { terminal: "t3", tab: "tb3" },
+  });
+  data.spaces = data.spaces.map((s) => ({ ...s, active: s.id === "s2", tabs: s.tabs.map((b) => ({ ...b, name: `step ${b.id}` })) }));
+  const root = view.render();
+  assert.match(text(find(root, "sub-t3")), /step tb3/);
+  assert.equal(view.highlighted?.id, "t3", "the helper's row is lit, not the space");
+});
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);
   assert.equal(spins([agent("t3", "s2", "tb3", "idle", 3)]), false);

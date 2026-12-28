@@ -562,7 +562,7 @@ export const treeViews = {
 
   row({ w, i, g, tree, folder, nested, automation, twin }, t, mine = []) {
     // A lit agent row carries the highlight. A shell tab with no agent lights its space.
-    const on = w.active && !this.showing(mine).some((a) => this.lit(a));
+    const on = w.active && !this.showing(mine).some((a) => this.lit(a) || a.held);
     const inFocus = this.focusSpace === w.id;
     const showFocus = inFocus || this.hoveredSpace === w.id;
     const showMerge = Boolean(twin || this.merging?.has(w.id));

@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
-import { spaces, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
+import { spaces, panes, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
@@ -305,7 +305,8 @@ export const agentRowViews = {
 
   // The agent you are on. From a shell pane, the agents of that shell's tab.
   lit(a) {
-    return a.focused || (a.tab === focused()?.tab && !this.ag.scoped.some((b) => b.focused));
+    // `held`: a helper of it is in front. That helper's row is the lit one, unless folded away.
+    return a.focused || (a.held && this.tucked(a)) || (a.tab === focused()?.tab && !this.ag.scoped.some((b) => b.focused || b.held));
   },
 
   // Dimmed: the filter would take this agent, but you are on it.
@@ -337,14 +338,20 @@ export const agentRowViews = {
   // A helper: a click goes to its pane when it has one, else peeks at it.
   helperRow({ t: k, lines }, inset, t) {
     const status = helperStatus(k, this.ag.listed);
+    // Alone in a named tab, it has the name that the tab bar shows.
+    const pane = panes().find((p) => p.terminal === k.address);
+    const tab = pane && panes().filter((p) => p.tab === pane.tab).length === 1
+      ? spaces().flatMap((s) => s.tabs ?? []).find((b) => b.id === pane.tab) : null;
+    const own = k.name || k.template || k.program?.name || k.address;
 
     return h_flex().id(`sub-${k.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(0).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+      .when(focused()?.terminal === k.address, (el) => this.highlight(el, t.hover, k.address))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run(this.ag.listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(div().id(`sub-name-${k.address}`).flex_1().min_w(0).truncate().text_color(t.muted).tooltip(own).child(tab?.named ? tab.name : own))
       .child(this.stateSlot({ status }, t));
   },
 };
