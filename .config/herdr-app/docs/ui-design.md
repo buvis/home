@@ -155,9 +155,17 @@ they change it. The rest is an agent's note: change it when it is wrong.
   text and a reply) or `mods/ship-confirm/main.js` (a question). A mod cannot import
   from another folder. `tests/mod-ports.test.mjs` compares the buttons of the decision
   dialog with `dialogButton`. Compare the other parts yourself.
-- Measures: `t.popover` ground, 18 padding, a 15 px semibold title with `Esc` at its
-  right, a footer with the buttons of `dialogButton`
-  (`mods/my-space-folders/model.js`: 32 high, 8 radius, a border).
+- Measures: `t.popover` ground, 18 padding, a 15 px semibold title, a footer with the
+  buttons of `dialogButton` (`mods/my-space-folders/model.js`: 32 high, 8 radius, a border).
+- No `Esc` label (2026-12-28: "yes, I know I can dismiss with ESC, it is very common").
+  Name a key only where it does something that is not usual.
+- **A dialog that asks has two ways out** (2026-12-28: "To ask me to decide or put it back
+  to inbox"): the answer, and a quiet button that leaves it for later. The person runs 65
+  agents at the same time, so each more button is work. A rare action (delete) is an icon at
+  the left, and its tooltip says what is lost. A button says the whole action: "remove what?"
+- **Options are rows to click**, not text to answer with a number. A click chooses, and the
+  main button sends: an answer can allow what cannot be undone. Never ask the person to copy
+  or to paste words from one place of Herdr to another.
 - The main action is filled and last, at the right. Cancel is quiet. A small form in a
   panel obeys the same order (2026-12-27).
 - Text to read gets room (the person): 900 px wide or more, 0.8 of the window high, 14 px text with

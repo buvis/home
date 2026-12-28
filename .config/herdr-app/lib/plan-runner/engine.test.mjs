@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { byTitle, changedSteps, declare, faultsOf, snapshot, stepsOf } from "./plan.mjs";
 import { SCHEMAS, ask, fits } from "./judge.mjs";
 import { Runner } from "./engine.mjs";
+import { choices, origin } from "../../mods/my-agents/question.js";
 
 const CONFIG = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
 const RUN = { action: "run", kind: "session", prd: null, repo: null, profile: "standard", agent: "claude", note: null, minutes: null, question: null, irreversible: false, direction_change: false, why: "ready" };
@@ -495,7 +496,7 @@ test("a prompt on the screen of a session marks that session alone, so that Need
   await w.go((w) => w.asked.length === 1);
   s = await w.go(undefined, 2);
   assert.deepEqual([w.report, s.status, s.in_session], ["working", "person", true]);
-  assert.match(s.line, /^The session of step 1 \(t1\) waits for your answer in its tab: /);
+  assert.match(s.line, /^The session of step 1 \(t1\) waits for your answer, in Decisions or in its tab: /);
   // It only ended its turn: nothing marks the session once the person saw it, so the runner stays marked.
   w.session = { alive: true, state: "idle", kind: null, msg: "" };
   s = await w.go(undefined, 1);
@@ -530,16 +531,51 @@ test("a decision shows as whole sentences, and the log file keeps all its words"
   assert.equal(w.entries.find((e) => e.action === "set aside").why, "Can go first: step 2 (B). B is free");
 });
 
-// 2026-12-27, seen live: three refused replies, and the runner ended a session that the person worked with.
-test("a reply that the sandbox refuses goes to the person, and never ends the session", async () => {
-  const tell = { ...DONE, outcome: "reply", reply: "Take B" };
-  const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, tell, DONE] });
+// A session that shows as a tab gets no text from the sandbox: Herdr types the answer there, on the
+// click of the person (mods/my-agents/decisions.js, deliver).
+const inTab = (w) => {
+  w.on.launch = (w) => { w.session.kept = true; };
   w.r.host.reply = async () => { throw new Error("hc send: hc-relay: t1 is a kept terminal, and those get no text from the sandbox"); };
+};
+
+// 2026-12-27, seen live: the person answered "option 1", and the next question told them to paste that answer.
+test("an answer about a session in a tab is not asked for a second time", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "person", question: "Which one?" }, DONE] });
+  inTab(w);
+  await w.go((w) => w.asked.length === 1);
+  const { terminal, step, messages } = origin({ title: w.asked[0].title, messages: [w.asked[0].question] });
+  assert.deepEqual([terminal, step, messages], ["t1", "1", ["Which one?"]], "Decisions can read whose answer it is");
+  Object.assign(w.asked[0], { state: "answered", reply: "1" });
+  w.session.state = "working";
+  await w.go(undefined, 3);
+  w.session.state = "done";
+  assert.equal((await w.go()).status, "finished");
+  assert.equal(w.asked.length, 1);
+  assert.match(w.judged.at(-1).prompt, /- 1 \(the answer to this question of the runner: Which one\?\)/);
+});
+
+test("a question closes when its session goes on without the answer", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "person", question: "Which one?" }, DONE] });
+  inTab(w);
+  await w.go((w) => w.asked.length === 1);
+  w.session.state = "working";
+  const s = await w.go(undefined, 2);
+  assert.deepEqual([w.asked[0].state, s.status], ["dismissed", "running"]);
+});
+
+// 2026-12-27, seen live: three refused replies, and the runner ended a session that the person worked with.
+test("words of the judge for a session in a tab are a choice for the person, and never end the session", async () => {
+  const tell = { ...DONE, outcome: "reply", reply: "Take B:\n1. first\n2. second" };
+  const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, tell, DONE] });
+  inTab(w);
   for (let i = 1; i <= 4; i++) {
     const s = await w.go((w, s) => w.asked.length === i && s.status === "person");
-    assert.match(w.asked[i - 1].question, /Paste the words below[^]*Take B/);
+    const { before, options } = choices(origin({ title: w.asked[i - 1].title, messages: [w.asked[i - 1].question] }).messages[0]);
+    assert.match(before, /Tell the session[^]*Take B:[^]*second/);
+    assert.doesNotMatch(before, /paste/i);
+    assert.deepEqual(options.map((o) => o.text.slice(0, 7)), ["**Yes**", "**No.**"], "the numbers of the words are no options");
     assert.deepEqual([s.in_session, w.ended], [true, []]);
-    // The person pastes the words, and the session works for a time.
+    Object.assign(w.asked[i - 1], { state: "answered", reply: "1" });
     w.session.state = "working";
     await w.go(undefined, 2);
     w.session.state = "idle";

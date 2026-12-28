@@ -190,6 +190,11 @@ with what was measured here.
   The question comes to **Decisions** in the sidebar, and **Answer** in the
   Plan panel opens it. The answer goes to the
   session, or to Dredd when no session runs.
+  The relay (hc-relay) refuses text from the runner for a terminal that shows as a tab. So Decisions
+  types the answer there itself, on the click of the person (`deliver` in `mods/my-agents/decisions.js`):
+  their words and the id of the question, never the text of an agent. The last line of a question,
+  `Session: <terminal>. Plan: <file>`, tells Decisions where. A session that goes on without the
+  answer closes its question.
 - A step that is new, or whose text, run, check or agent line changed after the
   start. It is held until **Accept**. An agent can add steps, so this is the
   gate that keeps an agent from giving itself work. The start of a run accepts
@@ -199,10 +204,9 @@ with what was measured here.
   the bar says "Its session waits for you" and the tab `plan-runner` "session waits", because the run
   itself needs nothing. The sidebar finds the session of a question by the first words of the title.
   Only a question of the run about a check that fails keeps "Needs you" (`own`), with the same button.
-- A question of a session that is open: in its tab too, because the relay (hc-relay) refuses text from
-  the runner for a terminal that shows as a tab (intake 00021).
-- Words that the relay refused: Decisions shows them, and the person pastes them in the tab of the
-  session. A refused reply is no failed try, so it never ends the session.
+- Words of Dredd for a session that shows as a tab (intake 00021): a question with the words, Yes and
+  No. The answer goes into the tab, and the session reads the words there. That is no failed try, so it
+  never ends the session.
 - A limit of the run.
 
 The runner starts nothing while another agent works in the same checkout.

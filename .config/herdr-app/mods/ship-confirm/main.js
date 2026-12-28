@@ -48,7 +48,7 @@ export default class ShipConfirm extends View {
       .rounded(8)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Ship?")).child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Ship?"))
       .child(v_flex().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(div().text_color(t.muted).child(p.detail ?? ""))
         .children(p.folder ? [div().text_color(t.foreground).child("Recommended: read the walkthrough first. Then click Ship again.")] : []))

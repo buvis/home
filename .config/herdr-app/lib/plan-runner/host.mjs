@@ -87,13 +87,14 @@ const terminals = (space) => ({
     }
     return made.address;
   },
-  // A terminal: { address, alive, state, kind, msg }. `state` is null until its program reports one.
+  // A terminal: { address, alive, kept, state, kind, msg }. `state` is null until its program reports one.
+  // `kept`: it shows as a tab, and the relay of the sandbox (hc-relay) refuses text for it.
   async look(terminal) {
     const r = await exec("hc", ["get", terminal, "--json"]);
     if (r.code === 3) return { alive: false, state: null };
     if (r.code !== 0) throw new Error(`hc get: ${r.stderr.trim().slice(0, 300)}`);
     const t = JSON.parse(r.stdout);
-    return { address: t.address, alive: t.state === "live", state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "", turn: t.turn ?? null };
+    return { address: t.address, alive: t.state === "live", kept: t.keep === true, state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "", turn: t.turn ?? null };
   },
   screen: async (terminal, count = 150) => (await quiet(run("hc", ["read", terminal, "--lines", String(count)]))).slice(-14000),
   // The usage limit that stopped a session, from the record that its agent keeps: { line, model, until },

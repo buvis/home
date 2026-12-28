@@ -204,7 +204,7 @@ export default class Prefix extends View {
       .child(h_flex().justify_between().mb(10)
         .child(div().font_semibold().text_color(t.foreground).child(
           this.sub === RESIZE ? "Resize pane" : this.sub === MODS ? "ctrl-q  m …" : "ctrl-q …"))
-        .child(div().text_size(11).text_color(t.dim).child(this.sub === RESIZE ? "Enter or Esc to exit" : "Esc")))
+        .child(div().text_size(11).text_color(t.dim).child(this.sub === RESIZE ? "Enter or Esc to exit" : "")))
       .child(body);
   }
 }

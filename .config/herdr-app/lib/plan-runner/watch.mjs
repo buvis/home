@@ -42,22 +42,24 @@ export async function supervise(r) {
 
 // A question of a session is with the person.
 async function answered(r, a, step, rec, seen) {
-  const question = a.question, { state, reply } = await r.host.answer(question.id);
+  const question = a.question, { state, reply, revision } = await r.host.answer(question.id);
   if (state === "pending") {
-    // In its tab, not in Decisions: the relay of the sandbox (hc-relay) refuses text from the runner for a
-    // terminal that shows as a tab, so an answer in Decisions does not reach an open session.
     // The sidebar reads the start of these words in the title (mods/my-space-folders/attention.js, answerSession).
-    const own = Boolean(question.own) && seen.state !== "blocked", who = own ? `Step ${a.label} needs your answer in the tab of its session (${a.terminal})` : `The session of step ${a.label} (${a.terminal}) waits for your answer in its tab`;
+    const own = Boolean(question.own) && seen.state !== "blocked", who = own ? `Step ${a.label} needs your answer in the tab of its session (${a.terminal})` : `The session of step ${a.label} (${a.terminal}) waits for your answer, in Decisions or in its tab`;
     if (seen.alive && seen.state !== "working") return r.rest("person", `${who}: ${question.why}`, 10000, { session: seen.state ?? "idle", own });
     if (!seen.alive) return r.rest("person", `Step ${a.label} needs your answer. Its session ended: click Decisions in the sidebar. ${a.question.why}`, 10000);
+    // An answer that came at this moment makes this fail, and the next look reads it.
+    await r.host.withdraw(question.id, revision);
     Object.assign(a, { question: null, quiet: 0, replies: 0 });
-    return r.note(step, "you answered", "In the tab of the session, so it goes on. You can dismiss the question in Decisions.");
+    return r.note(step, "you answered", "In the tab of the session, so it goes on. The question is closed.");
   }
   a.question = null;
   if (state === "dismissed") { a.on_hold = true; return r.halt(question.own ? `You dismissed the question about the check of step ${a.label}. Resume runs the check again.` : "You dismissed the question of a session. Answer it in its tab, then resume."); }
   r.note(step, "you answered", reply);
   rec.answers = [...rec.answers, answerTo(question, reply)];
   Object.assign(a, { quiet: 0, replies: 0 });
+  // Decisions typed the answer into the tab itself, on the click of the person.
+  if (seen.alive && seen.kept) return;
   // The message comes from the terminal of the runner, so it says whose words these are.
   if (seen.alive) return say(r, a, step, seen, `The person answered your question in the decision inbox: ${reply}`);
   await reopen(r, a);
@@ -125,18 +127,21 @@ async function review(r, a, step, rec, seen, text, fault = null) {
 }
 
 // Puts a question to the person. The session stays open for the answer. `own`: the run asks it, and the
-// session waits for nothing.
+// session waits for nothing. Decisions reads the last line (mods/my-agents/question.js, origin): it shows
+// the project, and types the answer into the tab of that session. The inbox takes 8000 characters, and a
+// question that is longer must not lose that line.
 async function put(r, a, step, question, why, judge = null, own = false) {
-  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question}\n\nWhile its session (${a.terminal}) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: ${r.plan.file}`), why: short(why), text: question, own };
+  a.question = { id: await r.host.ask(`Plan step ${a.label}: ${a.title}`, `${question.slice(0, 7500)}\n\nSession: ${a.terminal}. Plan: ${r.plan.file}`), why: short(why), text: question, own };
   r.note(step, "asked you", question, judge);
 }
 
 // Types words into an open session. The relay of the sandbox refuses that for a terminal that shows as
-// a tab. That is no failed try: the session stays, and the person gets the words to paste.
+// a tab. That is no failed try: the session stays, and the person decides. Their answer goes into the tab
+// with the id of this question, where the session reads the words.
 async function say(r, a, step, seen, words, judge = null) {
-  try { await r.host.reply(a.terminal, words, seen.state === "blocked"); return true; }
-  catch (e) { if (!/hc-relay: .*kept terminal/.test(e.message)) throw e; }
-  await put(r, a, step, `**Paste the words below in the tab of the session: the sandbox refuses text from the runner.**\n\n${words}`, `Paste there what Decisions in the sidebar shows: ${words}`, judge);
+  if (!seen.kept) { await r.host.reply(a.terminal, words, seen.state === "blocked"); return true; }
+  const quoted = words.split("\n").map((line) => `> ${line}`).join("\n");
+  await put(r, a, step, `**Tell the session what Dredd proposes?** Dredd cannot type into its tab. Your answer goes there.\n\n${quoted}\n\n1. **Yes** (recommended). The session does this.\n2. **No.** The session does not do this, and waits.`, `Dredd proposes: ${words}`, judge);
   return false;
 }
 

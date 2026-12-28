@@ -280,26 +280,31 @@ test("the decision dialog has the buttons of the other dialogs, and one size whe
   }
   assert.match(text(alone), /Which day\? {2}\nTuesday/, "a line break of the agent stays one");
   assert.equal(find(alone, "decision-list"), undefined, "one question needs no list");
-  assert.equal(find(alone, "decision-session"), undefined, "its terminal is gone");
+  assert.equal(find(alone, "decision-source").on.on_click, undefined, "its terminal is gone");
   waiting = [ask("one"), ask("two")];
-  data.terminals = [{ address: "t1", state: "live" }];
+  data.panes = [{ terminal: "t1", tab: "tb1" }];
+  data.spaces = [{ name: "ferry", tabs: [{ id: "tb1" }] }];
   const two = await open();
   assert.equal(find(two, "decision-list"), undefined, "a second question never takes width from the first");
-  assert.ok(find(two, "decision-next") && find(two, "decision-session"));
+  assert.ok(find(two, "decision-next") && find(two, "decision-source").on.on_click);
+  assert.equal(text(find(two, "decision-source")), "ferry");
   const sizes = ["my-agents/decisions.js", "my-space-folders/model.js", "tab-notes/runner.js"].map((file) =>
     /mod: "my-agents", kind: "dialog", (.*?), props: \{ decisions: true/.exec(readFileSync(new URL(`../mods/${file}`, import.meta.url), "utf8"))?.[1]);
   assert.deepEqual(sizes, Array(3).fill("width: 920, height: 0.8"));
 });
 
 async function openQuestions(ids, selected) {
-  const tasks = [], commands = [];
+  const tasks = [], commands = [], copied = [];
+  // What `hc get` says of the session of a plan step.
+  const session = { state: "live", status: { state: "done", kind: null } };
   let poll;
-  const context = { ...cx, spawn: task => tasks.push(task), timer: { every: (_ms, task) => { poll = task; } } };
+  const context = { ...cx, spawn: task => tasks.push(task), write_to_clipboard: value => copied.push(value),
+    timer: { every: (_ms, task) => { poll = task; }, after: (_ms, task) => task(context) } };
   const questions = ids.map(id => ({ id, title: "Same long title", messages: [`Question ${id}`], revision: 1 }));
   data.props = { decisions: true, request: selected, overlay: "questions" };
-  data.exec = (_program, args) => {
-    commands.push(args.slice(2));
-    return { code: 0, stdout: JSON.stringify(args[2] === "pending" ? questions : {}), stderr: "" };
+  data.exec = (program, args) => {
+    commands.push(program === "hc" ? ["hc", ...args] : args.slice(2));
+    return { code: 0, stdout: JSON.stringify(program === "hc" ? session : args[2] === "pending" ? questions : {}), stderr: "" };
   };
   const start = calls.length;
   const view = new Agents();
@@ -308,9 +313,9 @@ async function openQuestions(ids, selected) {
   assert.ok(!calls.slice(start).some(([name]) => name === "closeOverlay"), "wait for the initial read");
   await flush();
   const root = () => view.render();
-  const click = id => find(root(), id).on.on_click({}, context);
+  const click = id => find(root(), id).on.on_click({}, { ...context, stop_propagation() {} });
   const type = value => { view.decisions.input.set_value(value); view.decisions.input.fire("change", context); };
-  return { root, click, type, input: view.decisions.input, commands, flush, questions, refresh: () => { poll(context); return flush(); } };
+  return { root, click, type, input: view.decisions.input, commands, copied, session, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
 
 test("an empty inbox closes on open and when another client resolves the last question", async () => {
@@ -349,25 +354,112 @@ test("only a successful removal of the final question closes the inbox", async (
   assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
 });
 
-test("only a verified live plan step replaces runner directions and the reply field with its tab", async () => {
-  const { root, click, refresh, questions, commands } = await openQuestions(["step"]);
-  questions[0] = { ...questions[0], title: "Plan step 4: Fix CI", terminal: "t1", revision: 2,
-    messages: ['Restart CI?\n\nWhile its session (t2) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there. Plan: /project/plan.md'] };
-  data.agents = [{ address: "t1", app: "plan-runner" }];
-  data.terminals = [{ address: "t2", parent: "t1", state: "live", labels: { "buvis.step": "step-3" } }];
-  data.panes = [{ terminal: "t2" }];
+// The person, 2026-12-28: "Ask me to decide, or put it back to inbox." Two ways out, and an icon that deletes.
+test("a question offers two ways out, and says what its icon deletes", async () => {
+  const { root } = await openQuestions(["one"]);
+  const words = ["dismiss-decision", "close-decisions", "reply-decision"].map(id => find(root(), id));
+  assert.deepEqual(words.map(node => text(node).trim()), ["", "Back to inbox", "Answer"]);
+  assert.match(style(words[0]).tooltip[0], /Delete this question/);
+});
+
+test("a click on an option chooses it, and only Answer sends it, with the words of the person", async () => {
+  const { root, click, type, commands, copied, flush, refresh, questions } = await openQuestions(["one", "two"]);
+  const ask = "Restart CI?\n\n1. **Recommended.** Retry.\n   `gh run rerun 1`\n2. Wait.";
+  Object.assign(questions[0], { messages: [ask], revision: 2 });
+  questions.splice(0, 1, { ...questions[0] });
   await refresh();
-  assert.match(text(root()), /While its session/);
-  assert.ok(find(root(), "reply-input"));
-  data.terminals[0].labels["buvis.step"] = "step-4";
-  assert.match(text(root()), /Restart CI\?/);
-  assert.doesNotMatch(text(root()), /While its session|plan.md/);
-  assert.equal(find(root(), "reply-input"), undefined);
-  assert.equal(find(root(), "reply-decision"), undefined);
-  root().on.on_key_down({ key: "enter", modifiers: { platform: true } }, { stop_propagation() {} });
-  click("answer-in-tab");
+  commands.length = 0;
+  assert.equal(find(root(), "reply-decision").on.on_click, undefined, "nothing is chosen yet");
+  click("option-2");
+  click("option-1");
+  click("copy-1");
+  assert.deepEqual([copied, commands], [["gh run rerun 1"], []]);
+  assert.equal(find(root(), "copy-2"), undefined, "it names no command");
+  click("option-1");
+  assert.equal(find(root(), "reply-decision").on.on_click, undefined, "a second click takes the choice back");
+  click("option-1");
+  click("decision-next");
+  assert.equal(find(root(), "option-1"), undefined);
+  click("decision-prev");
+  type("but only macOS");
+  questions.splice(0, 1, { ...questions[0], messages: [ask, "Or this?\n\n1. Stop.\n2. Go on."], revision: 3 });
+  await refresh();
+  assert.match(text(root()), /Retry[^]*Follow-up[^]*Stop/);
+  commands.length = 0;
+  click("reply-decision");
+  await flush();
+  assert.deepEqual(commands, [["reply", "one", "3", "but only macOS"]], "option 1 is another one now, so it does not count");
+});
+
+const STEP = "c2a7f441-cff7-405d-b0b5-575baa3d0615";
+// A question of the plan runner in t1 about step 4, whose session is open in t2.
+async function openStep() {
+  const opened = await openQuestions([STEP]);
+  opened.questions[0] = { ...opened.questions[0], title: "Plan step 4: Fix CI", terminal: "t1", revision: 2,
+    messages: ["Restart CI?\n\n1. Yes\n2. No\n\nSession: t2. Plan: /git/ferry/docs/dev/project-management/plans/next.md"] };
+  data.terminals = [{ address: "t1", state: "live" }, { address: "t2", parent: "t1", state: "live", labels: { "buvis.step": "step-4" } }];
+  data.panes = [{ terminal: "t2", tab: "tb2" }];
+  await opened.refresh();
+  opened.commands.length = 0;
+  // A choice that could not be sent is still there at the next open.
+  const answer = () => { if (!find(opened.root(), "reply-decision").on.on_click) opened.click("option-1"); opened.click("reply-decision"); return opened.flush(); };
+  return { ...opened, answer, sent: () => opened.commands.map(([program, verb]) => (program === "hc" ? verb : program)) };
+}
+
+test("the answer about an open plan step goes into its session, and then into the inbox", async () => {
+  const { root, click, commands, answer } = await openStep();
+  assert.match(text(root()), /ferry · step 4 Fix CI/);
+  assert.doesNotMatch(text(root()), /Session:|next\.md/);
+  click("decision-source");
   assert.deepEqual(calls.slice(-2), [["closeOverlay", "questions"], ["run", "pane.focus", { terminal: "t2" }]]);
-  assert.deepEqual(commands, [["pending"], ["pending"]]);
+  await answer();
+  assert.deepEqual([commands[0], commands[1].slice(0, 3), commands[2]], [["hc", "get", "t2", "--json"], ["hc", "send", "t2"], ["reply", STEP, "2", "1"]]);
+  assert.match(commands[1][3], new RegExp(`read ${STEP} The answer: 1$`));
+  assert.doesNotMatch(commands[1][3], /Restart CI/, "no text of an agent goes into a tab");
+});
+
+test("no answer goes into a terminal that is not the open session of that step", async () => {
+  for (const change of [
+    () => { data.terminals[1].labels["buvis.step"] = "step-3"; },
+    () => { data.terminals[1].parent = "t9"; data.terminals.push({ address: "t9", state: "live" }); },
+    () => { data.terminals[1].state = "finished"; },
+    () => { data.panes = []; },
+  ]) {
+    const { answer, sent } = await openStep();
+    change();
+    await answer();
+    assert.deepEqual(sent(), ["reply"], String(change));
+  }
+  const { answer, sent } = await openStep();
+  data.terminals[1].parent = "t0";
+  await answer();
+  assert.deepEqual(sent(), ["get", "send", "reply"], "its runner ended, and the next one asks");
+});
+
+test("an answer that cannot reach the session stays with the person", async () => {
+  for (const status of [null, { state: "blocked", kind: "permission" }]) {
+    const { answer, sent, session, root } = await openStep();
+    session.status = status;
+    await answer();
+    assert.deepEqual(sent(), ["get"], "a shell and a permission prompt get no text");
+    assert.equal(calls.findLast(([name]) => name === "notify")[1].level, "error");
+    assert.ok(find(root(), "reply-decision").on.on_click, "the question and the choice are still there");
+  }
+  const { answer, sent, session } = await openStep();
+  session.status = { state: "blocked", kind: "question" };
+  await answer();
+  assert.deepEqual(sent(), ["get", "keys", "send", "reply"], "a question on its screen is closed first");
+});
+
+test("an answer that reached the session counts, also when the runner closed the question first", async () => {
+  for (const [state, closes] of [["dismissed", 1], ["pending", 0]]) {
+    const { answer } = await openStep(), exec = data.exec;
+    data.exec = (program, args) => args[2] === "reply" ? { code: 1, stderr: "The request changed." }
+      : args[2] === "read" ? { code: 0, stdout: JSON.stringify({ state }), stderr: "" } : exec(program, args);
+    calls.length = 0;
+    await answer();
+    assert.equal(calls.filter(([name]) => name === "closeOverlay").length, closes, state);
+  }
 });
 
 test("the inbox pages through identical titles and keeps each draft with its question", async () => {
@@ -397,11 +489,11 @@ test("the inbox pages through identical titles and keeps each draft with its que
 
 test("glancing, closing and cancelling removal all leave the decision pending", async () => {
   const { root, click, commands, type } = await openQuestions(["glance"]);
-  assert.match(text(root()), /Esc/);
-  assert.match(text(find(root(), "close-decisions")), /Close for now/);
+  assert.doesNotMatch(text(root()), /Esc/, "everybody knows that key");
+  assert.match(text(find(root(), "close-decisions")), /Back to inbox/);
   type("draft");
   click("dismiss-decision");
-  assert.match(text(root()), /without reply/i);
+  assert.match(text(root()), /Delete this question\? The agent gets no answer/);
   root().on.on_key_down({ key: "enter", modifiers: { platform: true } }, { stop_propagation() {} });
   click("keep-decision");
   assert.equal(find(root(), "confirm-remove"), undefined);

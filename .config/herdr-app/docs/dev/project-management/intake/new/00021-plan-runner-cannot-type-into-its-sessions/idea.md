@@ -13,8 +13,10 @@ starts each session as a tab. So no text of the runner arrives.
 Seen live 2026-12-27 in the run of `~/.claude`: from 16:09 on, 3 replies to step
 11 were refused, and at 16:12 the runner ended that session.
 
-Since then option 3 is built: the person pastes the words, and a refused reply
-never ends a session. What is left: at night such a session waits for the person.
+Since 2026-12-28 the person pastes nothing: Decisions types their answer into the
+tab, on their click, and the words of the judge are a question with Yes and No. A
+refused reply never ends a session. What is left: at night such a session waits for
+the person.
 
 What stopped working:
 

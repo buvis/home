@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { agents, appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, terminals, theme, window } from "herdr";
+import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, spaces, terminals, theme, window } from "herdr";
+import { answerOf, choices, commandOf, origin, wordsFor } from "./question.js";
 
 async function inbox(...args) {
   const result = await exec("node", ["--disable-warning=ExperimentalWarning", `${appHome()}/bin/decision-inbox.mjs`, ...args], { timeout: 8000 });
@@ -74,23 +75,50 @@ export function decisionsButton(t, count, compact) {
     .child(compact ? `! ${count}` : label);
 }
 
-// Dialogs get a different localStorage per overlay. Keep drafts private to this mod across opens.
+// Dialogs get a different localStorage per overlay. Keep drafts private to this mod across opens:
+// { text, pick } for each question.
 const drafts = new Map();
+const TRASH = "mods/tab-notes/trash.svg", COPY = "mods/tab-notes/copy.svg", CHECK = "mods/workspace-chrome/check.svg";
 const ring = () => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(theme().working).spin(900);
 
 // Agents write Markdown or plain lines: each line break stays one.
 const lines = (message) => message.replace(/([^\n])\n(?!\n)/g, "$1  \n");
+const markdown = (id, message) => TextView.markdown(id, lines(message)).raw_html(false).scrollable(false).w_full();
 
-// Only replace watch.mjs's directions when the runner's own step still has a live tab.
-function answerTab(request) {
-  const step = /^Plan step (\S+): /.exec(request.title)?.[1];
-  if (!step || !agents().some(a => a.address === request.terminal && a.app === "plan-runner")) return null;
-  const directions = /\n\nWhile its session \(([^)]+)\) is open, answer in the tab of that session: the button "Answer in its tab" in the Plan panel goes there\. Plan: (.+)$/.exec(request.messages[0]);
-  if (!directions) return null;
-  const [, terminal, plan] = directions;
-  const live = terminals().some(x => x.address === terminal && x.state === "live" &&
-    x.parent === request.terminal && x.labels?.["buvis.step"] === `step-${step}`);
-  return live && panes().some(p => p.terminal === terminal) ? { terminal, plan, end: directions.index } : null;
+// The open session of a plan step that waits for this answer, when it stands in a tab. The plan runner
+// cannot type there (see deliver), so the dialog does it. In all other cases the asker reads the inbox.
+// An agent wrote the question, so its words alone do not name a session: the asker must have started it,
+// or the runner that did must be gone (the next runner takes its session over).
+function sessionOf({ step, terminal }, asker) {
+  const live = (address) => terminals().find((x) => x.address === address && x.state === "live");
+  const session = terminal && live(terminal);
+  if (session?.labels?.["buvis.step"] !== `step-${step}` || !panes().some((p) => p.terminal === terminal)) return null;
+  return session.parent === asker || !live(session.parent) ? terminal : null;
+}
+
+// Types the answer of the person into the session of a step. The sandbox lets no agent type into a tab
+// (~/bin/hc-relay), because a shell of the person can take the place of a program that ended. So:
+// - only from the click of the person on Answer, never from a poll: an agent can write in the inbox;
+// - only their answer and the id of the question (wordsFor), never text that an agent wrote;
+// - only while a program reports a status there, which a shell does not.
+async function deliver(cx, terminal, id, answer) {
+  const words = wordsFor(id, answer);
+  const hc = async (...args) => {
+    const r = await exec("hc", args, { timeout: 70000 }); // hc waits up to 60 seconds for a draft in that tab.
+    if (r.code === 0) return r.stdout;
+    let said = (r.stderr || r.stdout).trim();
+    try { said = JSON.parse(said).error.message; } catch { /* plain text */ }
+    throw new Error(`Your answer did not reach the session: ${said || `hc ${args[0]} failed`}`);
+  };
+  const { state, status } = JSON.parse(await hc("get", terminal, "--json"));
+  if (state !== "live" || !status?.state) throw new Error("Your answer did not reach the session: no agent works in its tab now.");
+  if (status.state === "blocked") {
+    if (status.kind !== "question") throw new Error("The session asks for a permission first. Give that in its tab, then answer here.");
+    // Its own question is on the screen: close that one, and the answer goes in as text.
+    await hc("keys", terminal, "esc");
+    await new Promise((done) => cx.timer.after(2000, done));
+  }
+  await hc("send", terminal, words);
 }
 
 // The button of the dialogs here, as dialogButton() of my-space-folders/model.js.
@@ -105,11 +133,13 @@ export class DecisionDialog {
     this.overlay = props().overlay;
     this.confirming = null;
     this.busy = false;
-    this.input = TextareaState.new({ placeholder: "Type a reply…", rows: 2 });
+    this.pick = null; // The option that is chosen: { n, revision } of its question.
+    this.copied = null; // The option whose command went to the clipboard a moment ago.
+    this.input = TextareaState.new({ placeholder: "In your own words…", rows: 2 });
     this.input.set_auto_grow(2, 8);
     this.input.focus();
     this.input.on("change", (_e, cx) => {
-      if (this.selected) drafts.set(this.selected, this.input.value());
+      this.keep();
       cx.notify();
     });
     if (checking) return;
@@ -122,25 +152,47 @@ export class DecisionDialog {
     });
   }
 
+  keep() {
+    if (this.selected) drafts.set(this.selected, { text: this.input.value(), pick: this.pick });
+  }
+
   select(id) {
     this.confirming = null;
     this.selected = id;
     if (!this.inbox.requests.length) return closeOverlay(this.overlay);
     this.threadScroll = ScrollHandle.new(); // each question starts at its top
-    this.input.set_value(drafts.get(id) ?? "");
+    const draft = drafts.get(id);
+    this.pick = draft?.pick ?? null;
+    this.input.set_value(draft?.text ?? "");
   }
 
+  // A follow-up can change what the numbers mean: then the person chooses again.
+  picked(request) { return this.pick?.revision === request.revision ? this.pick.n : null; }
+  choose(request, n, cx) {
+    this.pick = this.picked(request) === n ? null : { n, revision: request.revision };
+    this.keep();
+    this.input.focus();
+    cx.notify();
+  }
+  answer(request) { return answerOf(this.picked(request), this.input.value().trim()); }
+
   finish(cx, request, dismiss) {
-    const answer = this.input.value().trim();
+    const answer = this.answer(request);
     const index = this.inbox.requests.indexOf(request);
     if (this.busy || request.id !== this.selected || index < 0) return;
     if (dismiss ? this.confirming !== request : this.confirming || !answer) return;
     this.busy = true;
     cx.notify();
-    const { id, revision, terminal } = request;
+    const { id, revision } = request, session = dismiss ? null : sessionOf(origin(request), request.terminal), terminal = session ?? request.terminal;
     cx.spawn(async (cx) => {
       try {
-        await inbox(dismiss ? "dismiss" : "reply", id, String(revision), ...(dismiss ? [] : [answer]));
+        if (session) await deliver(cx, session, id, answer);
+        try {
+          await inbox(dismiss ? "dismiss" : "reply", id, String(revision), ...(dismiss ? [] : [answer]));
+        } catch (error) {
+          // The runner closes a question as soon as its session goes on, and the session has the answer now.
+          if (!session || (await inbox("read", id)).state === "pending") throw error;
+        }
         drafts.delete(id);
         this.inbox.remove(id);
         publish(this.inbox.requests); // at once: the poll comes seconds later
@@ -169,73 +221,105 @@ export class DecisionDialog {
         }))
         .child(svg(`mods/workspace-chrome/chevron-${icon}.svg`).size(15).text_color(t.foreground));
     };
-    return h_flex().items_center().gap(10)
+    return h_flex().flex_none().items_center().gap(10)
       .child(arrow("decision-prev", "left", "Previous question", requests[index - 1]))
       .child(div().text_size(12.5).font_semibold().text_color(t.accent).child(`${index + 1} of ${requests.length}`))
       .child(arrow("decision-next", "right", "Next question", requests[index + 1]));
   }
 
-  thread(t, request, tab) {
-    return v_flex().id(`decision-thread-${request.id}`).flex_1().min_h(0).gap(12).pr(14).overflow_y_scrollbar().track_scroll(this.threadScroll)
-      .child(div().flex_none().text_size(15).line_height(1.4).font_semibold().text_color(t.ansi6).whitespace_normal().child(request.title))
-      .children(request.messages.map((message, i) => v_flex().flex_none().gap(6).text_size(14).line_height(1.6)
-        .when(i > 0, item => item.pt(12).border_t(1).border_color(t.border)
-          .child(div().text_size(12).font_semibold().text_color(t.ansi3).child("Follow-up")))
-        .child(TextView.markdown(`decision-${request.id}-${i}`, lines(tab && i === 0 ? message.slice(0, tab.end) : message))
-          .raw_html(false).selectable(true).scrollable(false).w_full().text_color(t.foreground))));
+  // Who asks: the project and the step, or the space of the terminal. A click shows that session.
+  source(t, request, from, close) {
+    const pane = [from.terminal, request.terminal].map((x) => x && panes().find((p) => p.terminal === x)).find(Boolean);
+    const space = pane && spaces().find((s) => s.tabs?.some((tab) => tab.id === pane.tab));
+    const tip = [pane && "Show the session that asks. The question stays in the inbox.", from.plan].filter(Boolean).join("\n");
+    return div().id("decision-source").min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(tip), (el) => el.tooltip(tip))
+      .when(Boolean(pane), (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click(() => { close(); run("pane.focus", { terminal: pane.terminal }); }))
+      .child(from.step ? `${from.project} · step ${from.step}` : space?.name ?? "Decisions");
   }
 
-  actions(t, request, tab, close) {
+  // One option: a click chooses it, Answer sends it. The two are apart, because an answer can allow
+  // what cannot be undone, and because its command can be copied first.
+  option(t, request, { n, text }) {
+    const on = this.picked(request) === n, command = commandOf(text), key = `${request.id}-${n}`, copied = this.copied === key;
+    return h_flex().id(`option-${n}`).flex_none().items_start().gap(10).px(12).py(9).rounded(8).border_1()
+      .border_color(on ? t.accent : t.input).bg(on ? t.selected : t.raised).accessibility_label(`Option ${n}`)
+      .when(!this.busy, (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent)).on_click((_e, cx) => this.choose(request, n, cx)))
+      .child(h_flex().size(22).flex_none().items_center().justify_center().rounded(11).border_1().border_color(on ? t.accent : t.input)
+        .bg(on ? t.accent : t.popover).text_size(12).font_semibold().text_color(on ? t.accent_foreground : t.foreground).child(n))
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(markdown(`option-${key}`, text)))
+      .when(Boolean(command), (el) => el.child(h_flex().id(`copy-${n}`).size(22).flex_none().items_center().justify_center().rounded(4).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).tooltip(`Copy: ${command}`).on_click((_e, cx) => {
+          cx.stop_propagation();
+          cx.write_to_clipboard(command);
+          this.copied = key;
+          cx.notify();
+          cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
+        }).child(svg(copied ? CHECK : COPY).size(14).flex_none().text_color(copied ? t.done : t.accent))));
+  }
+
+  // The messages, each as it was written. The last one with options has them as rows to click.
+  thread(t, request, messages) {
+    const parts = messages.map(choices), at = parts.findLastIndex((part) => part.options.length > 0);
+    const words = (id, message) => markdown(id, message).selectable(true).text_color(t.foreground);
+    return v_flex().id(`decision-thread-${request.id}`).flex_1().min_h(0).gap(12).pr(14).overflow_y_scrollbar().track_scroll(this.threadScroll)
+      .children(messages.map((message, i) => {
+        const { before, options, after } = i === at ? parts[i] : { before: message, options: [], after: "" }, id = `decision-${request.id}-${i}`;
+        return v_flex().flex_none().gap(8).text_size(14).line_height(1.6)
+          .when(i > 0, item => item.pt(12).border_t(1).border_color(t.border)
+            .child(div().text_size(12).font_semibold().text_color(t.ansi3).child("Follow-up")))
+          .when(Boolean(before), item => item.child(words(id, before)))
+          .children(options.map((option) => this.option(t, request, option)))
+          .when(Boolean(after), item => item.child(words(`${id}-after`, after)));
+      }));
+  }
+
+  // Two ways out, and no more: answer, or leave it in the inbox. To delete a question is rare, so that is an icon.
+  actions(t, request, close) {
     const row = h_flex().flex_none().items_center().gap(8);
     if (this.confirming === request) return row
-      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.ansi3)
-        .child("The agent will see this question as dismissed. Any draft will be lost."))
+      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.ansi3).child("Delete this question? The agent gets no answer."))
       .when(this.busy, el => el.child(ring()))
-      .child(button(t, "keep-decision", "Keep pending", false, (_e, cx) => {
+      .child(button(t, "keep-decision", "Keep it", false, (_e, cx) => {
         this.confirming = null;
         this.input.focus();
         cx.notify();
       }, { disabled: this.busy }))
-      .child(button(t, "confirm-remove", "Remove without reply", false, (_e, cx) => this.finish(cx, request, true),
+      .child(button(t, "confirm-remove", "Delete question", false, (_e, cx) => this.finish(cx, request, true),
         { disabled: this.busy }).text_color(t.blocked).border_color(t.blocked));
     return row
-      .when(!tab && terminals().some(x => x.address === request.terminal), el => el
-        .child(button(t, "decision-session", "Go to session", false, () => { close(); run("pane.focus", { terminal: request.terminal }); },
-          { tip: "Show the terminal that asked. The question stays pending." })))
-      .child(button(t, "dismiss-decision", "Remove…", false, (_e, cx) => { this.confirming = request; cx.notify(); },
-        { disabled: this.busy, tip: "Remove this question without replying. You will be asked to confirm." }))
+      .child(button(t, "dismiss-decision", svg(TRASH).size(14).flex_none().text_color(t.blocked), false, (_e, cx) => { this.confirming = request; cx.notify(); },
+        { disabled: this.busy, tip: "Delete this question. The agent gets no answer." }))
       .child(div().flex_1())
       .when(this.busy, el => el.child(ring()))
-      .child(button(t, "close-decisions", "Close for now", false, close, { tip: "Keep the question pending and save your draft." }))
-      .child(tab ? button(t, "answer-in-tab", "Answer in its tab", true, () => {
-        close();
-        run("pane.focus", { terminal: tab.terminal });
-      }, { tip: `${tab.terminal} · ${tab.plan}` }) : button(t, "reply-decision", "Reply", true, (_e, cx) => this.finish(cx, request, false),
-        { disabled: this.busy || !this.input.value().trim(), tip: "Send your reply (Cmd-Enter or Ctrl-Enter)" }));
+      .child(button(t, "close-decisions", "Back to inbox", false, close, { tip: "Answer later (Esc). What you chose and typed stays." }))
+      .child(button(t, "reply-decision", "Answer", true, (_e, cx) => this.finish(cx, request, false),
+        { disabled: this.busy || !this.answer(request), tip: "Send your answer (Cmd-Enter or Ctrl-Enter)" }));
   }
 
   render() {
     const t = theme(), requests = this.inbox.requests, index = requests.findIndex(r => r.id === this.selected);
-    const request = requests[index], tab = request && answerTab(request), close = () => closeOverlay(this.overlay);
+    const request = requests[index], from = request && origin(request), close = () => closeOverlay(this.overlay);
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
-        if (!request || tab || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
+        if (!request || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
         this.finish(cx, request, false);
         cx.stop_propagation();
       })
       .size_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground).text_size(13)
-      .child(h_flex().flex_none().items_center().gap(8)
-        .child(div().flex_1().text_size(15).font_semibold().text_color(t.accent).child("Decisions"))
-        .when(requests.length > 1, el => el.child(this.pager(t, index)))
-        .child(h_flex().flex_1().justify_end().text_size(11.5).text_color(t.muted).child("Esc")))
       .when(!request, el => el
+        .child(div().flex_none().text_size(15).font_semibold().child("Decisions"))
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
           .children(this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"]))
         .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
       .when(Boolean(request), el => el
-        .child(this.thread(t, request, tab))
-        .when(!tab, body => body.child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Textarea.new(this.input).w_full().text_size(14))))
-        .child(this.actions(t, request, tab, close)));
+        .child(h_flex().flex_none().items_center().gap(12)
+          .child(v_flex().flex_1().min_w(0).gap(3)
+            .child(h_flex().child(this.source(t, request, from, close)))
+            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title)))
+          .when(requests.length > 1, row => row.child(this.pager(t, index))))
+        .child(this.thread(t, request, from.messages))
+        .child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
+          .child(Textarea.new(this.input).w_full().text_size(14)))
+        .child(this.actions(t, request, close)));
   }
 }

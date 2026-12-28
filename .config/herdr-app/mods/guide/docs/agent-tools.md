@@ -37,11 +37,12 @@ Agents can send you questions that need judgment. They do not block a terminal.
 - A notice says **Decision requested**.
 - Click the **Decisions** row under **Needs you**, or run **Decisions** from the command palette.
 - When several questions wait, use the arrows to change pages. The dialog closes when no questions remain.
-- Press **Esc** or click **Close for now** to leave the question pending. Each page keeps its draft until Herdr restarts or the mod reloads.
-- Type a reply and click **Reply**, or press Cmd-Enter (Ctrl-Enter). The agent reads it later.
-- When a plan step needs your answer in its session, click **Answer in its tab**. Type your answer there.
-- **Go to session** closes the dialog and shows the terminal that asks. You see it only while that terminal is open.
-- To decline a question, click **Remove…**, then **Remove without reply**. The agent sees that you dismissed it. Click **Keep pending** to cancel.
+- To answer, click an option, or type your own words, or do both. Then click **Answer** or press Cmd-Enter (Ctrl-Enter). A click on an option sends nothing yet.
+- To decide later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.
+- When the question belongs to an open session of a plan, Herdr types your answer in the tab of that session. When the session asks for a permission, give that first in its tab.
+- The **copy icon** of an option copies its command.
+- The line above the title says who asks. Click it to show that session. The question stays in the inbox.
+- To delete a question, click the red **trash icon**, then **Delete question**. The agent gets no answer. Click **Keep it** to cancel.
 
 Use each tool's own prompt for permissions, not this inbox.
 
