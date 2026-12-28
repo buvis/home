@@ -244,6 +244,8 @@ ID to herdr-core for the agent list. Jira workstream queues are in project intak
 
 2026-12-01: adapted the decision inbox from [Super Agent](https://github.com/ergunozyurt/herdr-super-agent). `my-agents` shows pending questions and follow-ups. Agents retrieve replies by request ID. See [Decisions in Herdr](mods/my-agents/DECISIONS.md).
 
+2026-12-27: Decisions shows one question per page. Esc and Close for now keep it pending. Removing a question without a reply requires confirmation.
+
 2026-12-27: `my-space-folders` lists Decisions (n) first under Needs you, with a question mark and the theme's accent color. The count stays beside the label so the right column shows only wait times. When the plan runner needs an answer in a session, the step row opens that tab directly.
 
 2026-12-27: The Loops badge in `my-space-folders` counts loops in the most urgent state. Launcher names moved to the tooltip to leave more room for space names.

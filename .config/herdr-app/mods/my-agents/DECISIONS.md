@@ -1,6 +1,8 @@
 # Decisions in Herdr
 
-Ask your agent to use the Herdr decision inbox when a question needs your judgment. Open **Decisions** in the Agents sidebar or command palette. Choose the request and write a reply. Follow-ups appear in the same thread. **Dismiss** closes a request and records that choice for the agent.
+Open **Decisions** under **Needs you** or from the command palette. Use the arrows to read one question at a time. Follow-ups appear on the same page. Press **Esc** or click **Close for now** to leave the question pending.
+
+Click **Reply** to send your answer. To decline, click **Remove…**, then **Remove without reply**. The agent sees that you dismissed the question. **Keep pending** cancels removal.
 
 From an agent session on this machine, run these commands. Keep the ID returned by `ask`.
 

@@ -36,11 +36,11 @@ Agents can send you questions that need judgment. They do not block a terminal.
 - Ask an agent to "use the decision inbox".
 - A notice says **Decision requested**.
 - Click the **Decisions** row under **Needs you**, or run **Decisions** from the command palette.
-- When more than one request waits, choose one on the left. Read the text.
+- Read one question at a time. Use the arrows beside the page count to move between questions.
+- Press **Esc** or click **Close for now** to leave the question pending. Each page keeps its draft until Herdr restarts or the mod reloads.
 - Type a reply and click **Reply**, or press Cmd-Enter (Ctrl-Enter). The agent reads it later.
 - **Go to session** closes the dialog and shows the terminal that asks. You see it only while that terminal is open.
-- Click **Dismiss** to close a request. The agent sees that you dismissed it.
-- Click **Close** to leave. Your draft stays.
+- To decline a question, click **Remove…**, then **Remove without reply**. The agent sees that you dismissed it. Click **Keep pending** to cancel.
 
 Use each tool's own prompt for permissions, not this inbox.
 

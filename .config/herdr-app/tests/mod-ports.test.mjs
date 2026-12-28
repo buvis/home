@@ -38,10 +38,7 @@ const kit = {
   Input: { new: () => element("input") },
   InputState,
   Textarea: { new: () => element("v_flex").id("reply-input") },
-  TextareaState: { new() {
-    let text = "";
-    return { value: () => text, set_value: value => { text = value; }, on() {}, focus() {}, set_auto_grow() {} };
-  } },
+  TextareaState: { new: () => ({ ...InputState.new(), set_auto_grow() {} }) },
 };
 const host = installHost({ kit, herdr });
 const [Agents, Tabs, Folders, Toast, Status, NewMenu, Pane] = await Promise.all(
@@ -287,10 +284,84 @@ test("the decision dialog has the buttons of the other dialogs, and one size whe
   waiting = [ask("one"), ask("two")];
   data.terminals = [{ address: "t1", state: "live" }];
   const two = await open();
-  assert.ok(find(two, "decision-list") && find(two, "decision-session"));
+  assert.equal(find(two, "decision-list"), undefined, "a second question never takes width from the first");
+  assert.ok(find(two, "decision-next") && find(two, "decision-session"));
   const sizes = ["my-agents/decisions.js", "my-space-folders/model.js", "tab-notes/runner.js"].map((file) =>
     /mod: "my-agents", kind: "dialog", (.*?), props: \{ decisions: true/.exec(readFileSync(new URL(`../mods/${file}`, import.meta.url), "utf8"))?.[1]);
   assert.deepEqual(sizes, Array(3).fill("width: 920, height: 0.8"));
+});
+
+async function openQuestions(ids, selected) {
+  const tasks = [], commands = [];
+  let poll;
+  const context = { ...cx, spawn: task => tasks.push(task), timer: { every: (_ms, task) => { poll = task; } } };
+  const questions = ids.map(id => ({ id, title: "Same long title", messages: [`Question ${id}`], revision: 1 }));
+  data.props = { decisions: true, request: selected, overlay: "questions" };
+  data.exec = (_program, args) => {
+    commands.push(args.slice(2));
+    return { code: 0, stdout: JSON.stringify(args[2] === "pending" ? questions : {}), stderr: "" };
+  };
+  const view = new Agents();
+  view.init({}, context);
+  const flush = () => tasks.shift()(context);
+  await flush();
+  const root = () => view.render();
+  const click = id => find(root(), id).on.on_click({}, context);
+  const type = value => { view.decisions.input.set_value(value); view.decisions.input.fire("change", context); };
+  return { root, click, type, input: view.decisions.input, commands, flush, questions, refresh: () => { poll(context); return flush(); } };
+}
+
+test("the inbox pages through identical titles and keeps each draft with its question", async () => {
+  const { root, click, type, input, commands, flush, refresh, questions } = await openQuestions(["one", "two", "three"], "two");
+  assert.match(text(root()), /2 of 3/);
+  assert.match(text(root()), /Question two/);
+  assert.doesNotMatch(text(root()), /Question one|Question three/);
+  type("Tuesday");
+  click("decision-next");
+  assert.equal(input.value(), "");
+  assert.equal(find(root(), "decision-next").on.on_click, undefined);
+  type("Wednesday");
+  click("decision-prev");
+  assert.equal(input.value(), "Tuesday");
+  questions.shift();
+  await refresh();
+  assert.match(text(root()), /1 of 2/);
+  assert.equal(find(root(), "decision-prev").on.on_click, undefined);
+  click("reply-decision");
+  await flush();
+  assert.deepEqual(commands.at(-1), ["reply", "two", "1", "Tuesday"]);
+  assert.match(text(root()), /1 of 1/);
+  assert.equal(input.value(), "Wednesday");
+});
+
+test("glancing, closing and cancelling removal all leave the decision pending", async () => {
+  const { root, click, commands, type } = await openQuestions(["glance"]);
+  assert.match(text(root()), /Esc to close/);
+  assert.match(text(find(root(), "close-decisions")), /Close for now/);
+  type("draft");
+  click("dismiss-decision");
+  assert.match(text(root()), /without reply/i);
+  root().on.on_key_down({ key: "enter", modifiers: { platform: true } }, { stop_propagation() {} });
+  click("keep-decision");
+  assert.equal(find(root(), "confirm-remove"), undefined);
+  click("close-decisions");
+  assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
+  assert.deepEqual(commands, [["pending"]]);
+  assert.equal((await openQuestions(["glance"])).input.value(), "draft");
+});
+
+test("removal requires a separate confirmation of the question's current revision", async () => {
+  const { root, click, commands, flush, refresh, questions } = await openQuestions(["a", "b"]);
+  click("dismiss-decision");
+  questions[0] = { ...questions[0], messages: ["New question"], revision: 2 };
+  await refresh();
+  assert.equal(find(root(), "confirm-remove"), undefined);
+  click("dismiss-decision");
+  click("confirm-remove");
+  await flush();
+  assert.deepEqual(commands, [["pending"], ["pending"], ["dismiss", "a", "2"]]);
+  assert.match(text(root()), /Question b/);
+  assert.equal(find(root(), "confirm-remove"), undefined);
 });
 
 test("the decision count opens the inbox and polls only while visible", async () => {
