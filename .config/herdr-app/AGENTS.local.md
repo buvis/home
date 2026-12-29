@@ -80,6 +80,13 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   gate outside the sandbox, so a gate must start with `~/bin/run-agent`.
   The job files and their install script are in
   `docs/dev/project-management/discovery/maintenance-automations/`.
+- `herdr-automations put` takes the name of a job that exists only with
+  `--original <name>`. Without it, the answer is `{"problem": "... already
+  exists"}` with exit 0, and nothing is written. Read the answer of each `put`:
+  on 2026-12-29 an install threw it away and printed "ok" for six jobs that the
+  scheduler had refused. `install.sh` does both now
+  (`tests/maintenance-install.test.mjs`). After an install, compare
+  `herdr-automations list --json` with the job files.
 - A run has nobody to answer. Try each new job once with `trial.sh <job>` in
   that folder before the install. Four traps stopped trials on 2026-12-28:
   - warden asks about a command that it does not know (`postup`), and the run

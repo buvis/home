@@ -198,6 +198,13 @@ The five jobs on Haiku cost about 8 USD in a month before (estimate for `repos-d
 about 0.5 USD now. Install: `install.sh herdr-maintenance-light.md jobs/<the five>.json
 jobs/repos-hygiene-all.json`.
 
+The first install of this change (14:04) wrote the template and no job. It was the first
+install that changed jobs that existed: `put` takes such a name only with `--original`, and
+reports the refusal as a JSON `problem` with exit 0. `install.sh` threw the answer away and
+printed "ok". It now names the job that it replaces, checks each job before it writes, and
+stops on a `problem` (`tests/maintenance-install.test.mjs`). The earlier installs added new
+jobs only: a comparison of the 17 job files with the scheduler showed no other difference.
+
 `repos-hygiene-all` got three additions in its prompt, which Sonnet had filled in by itself and
 Haiku had not: the command for a worktree with no branch, "a branch with no remote branch
 counts as commits that are not pushed", and how to count the repos that need nothing.
