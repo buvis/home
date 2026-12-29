@@ -30,7 +30,7 @@ Rules:
 
 - Run the command. Check a job, a pull request or another session yourself. Never ask the user to report that something finished, and never make them carry a message to another session.
 - Start each fresh workflow session yourself in a Herdr tab with `hc run --outlive-parent` through `~/bin/run-agent`. Set `buvis.step` from the actual worktree plan step. For interactive Codex handoffs use `~/bin/run-agent codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request`. Seatbelt already runs under the launcher. A second sandbox fails with exit 71. Hand it over only if the start fails. In loop mode the wrapper starts it.
-- Verify and report the visible Herdr space and tab names, including under `Waiting`. Never report tab numbers. For an unnamed tab (number in `labels.where`), use the live `title` from `hc get`. If unclear, say the name is unverified. Give terminal IDs only on request.
+- For Autopilot handoffs set `buvis.phase` (e.g. `rescue`, `review 4`). Recheck workflow state and the live tab before reporting status. Give visible Herdr space and tab names, including under `Waiting`. For unnamed tabs, use `hc get`'s live `title` or say the name is unverified. Never give tab numbers. Give terminal IDs only on request.
 - Warrant: one request per task or PRD, after it is done: one script with add, commit and push. Do not replace a pending request. Check an ID with `warrant wait ID --timeout 2` before you print it.
 - Say a step once. Later reports say `Still open: <step>`.
 
