@@ -1,7 +1,9 @@
 // The maintenance jobs of the scheduler: docs/dev/project-management/discovery/maintenance-automations/jobs.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { test } from "node:test";
 
 const JOBS = new URL("../docs/dev/project-management/discovery/maintenance-automations/jobs/", import.meta.url);
@@ -46,10 +48,31 @@ test("the two templates give the same instructions and differ in the model only"
   assert.equal(light.command, full.command.replace("--model sonnet", "--model haiku"));
 });
 
-// A run on the costlier model filled these gaps by itself; a cheaper one reported "not checked".
-test("the hygiene job names the command for a worktree with no branch and how to count", () => {
-  const { prompt } = jobs.find((job) => job.name === "repos-hygiene-all");
-  assert.ok(prompt.includes("git -C <folder> log -1 --format=%cs"));
-  assert.ok(prompt.includes("a branch with no remote branch counts as commits that are not pushed"));
-  assert.ok(prompt.includes("the number of lines of the first command minus the number of repos that you listed"));
+// The scanner now tests detached HEADs and counts repos directly (test_check_repos.py).
+test("the weekly hygiene job delegates cleanup only to the checked program", () => {
+  const { prompt, cron } = jobs.find((job) => job.name === "repos-hygiene-all");
+  assert.equal(cron, "30 7 * * 2");
+  assert.equal(prompt.match(/^\/Users\/bob\/\.config\/herdr-app\/bin\/check-repos --apply$/gm)?.length, 1);
+  assert.match(prompt, /Never change repos yourself/);
+  assert.match(prompt, /Labels never decide cleanup/);
+  assert.match(prompt, /every removal with recovery path/);
+  assert.match(prompt, /briefings\/repos-hygiene-all\.md/);
+});
+
+test("Warden allows only the weekly check's exact invocation from the job folder", () => {
+  const { prompt, repo } = jobs.find((job) => job.name === "repos-hygiene-all");
+  const command = prompt.split("\n").find((line) => line.endsWith("/check-repos --apply"));
+  const { plugins } = JSON.parse(readFileSync(`${homedir()}/.claude/plugins/installed_plugins.json`, "utf8"));
+  const warden = plugins["warden@buvis-plugins"].find((plugin) => plugin.scope === "user");
+  function decide(cwd, invocation) {
+    const result = spawnSync(process.execPath, [
+      `${warden.installPath}/dist/cli.cjs`, "eval", "--json", "--cwd", cwd, invocation,
+    ], { encoding: "utf8" });
+    return JSON.parse(result.stdout).decision;
+  }
+  assert.equal(decide(repo, command), "allow");
+  assert.equal(decide(`${repo}/hooks`, command), "ask");
+  assert.equal(decide(homedir(), command), "ask");
+  assert.equal(decide(repo, "check-repos --apply"), "ask");
+  assert.equal(decide(repo, `${command} extra`), "ask");
 });

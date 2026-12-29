@@ -126,6 +126,16 @@ The sidebar has one Automations line. It lists no runs: this panel does.
 - Click the line to open this panel.
 - A run that waits for your answer also shows in the sidebar, as an agent.
 
+## Weekly repo check
+
+On Tuesday at 07:30, `repos-hygiene-all` scans `github.com`, `gitlab.com` and `.local` under `~/git/src`. A new repo needs no registration. The job compares Git's list with the folders in `~/git/src/worktrees`. It reports dotfiles separately and skips the frozen Autopilot repo.
+
+After 14 days the job checks a worktree for cleanup. Only a clean, inactive checkout in a managed GitHub project (`buvis` or `doogat`) can go. Its branch must be in both local and live remote `master`. A lock, local files (including ignored files), a plan, work in progress, an open PR, a session or an inconclusive check keeps it. The agent explains retained work. Its labels cannot authorize removal.
+
+The job keeps each branch. Before removal it verifies a copy under `~/.local/state/herdr-automations/worktree-recovery/`. The report gives the folder. Read `record.json` there for the repo, path, branch and commit. To restore, run `git worktree add <path> <branch>` in the repo if the branch still points to that commit. Otherwise use `git worktree add --detach <path> <commit>`. The backup's `files` folder holds the original contents.
+
+Run `~/.config/herdr-app/bin/check-repos` to preview the checks. Running the scheduled job with **Run now** also applies cleanup.
+
 ## Command line
 
 - `herdr-automations list`: jobs and next run times.

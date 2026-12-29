@@ -1,0 +1,6 @@
+#!/bin/sh
+# Use the installed Postup environment, including its discovery library.
+set -eu
+postup=$(mise which postup)
+python=$(dirname "$(realpath "$postup")")/python
+exec "$python" -I "$(dirname "$0")/check_repos.py" "$@"

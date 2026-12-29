@@ -115,6 +115,18 @@ alwaysAllow:
   # Shell no-op builtin (guards, `while :` loops); native perms still prompt for it
   - ":"
 
+# Weekly Herdr hygiene job. Only this executable and invocation from its start folder.
+trustedProjects:
+  - path: /Users/bob/.claude
+    rules:
+      - command: /Users/bob/.config/herdr-app/bin/check-repos
+        default: ask
+        argPatterns:
+          - match:
+              argsMatch: ['^--apply$']
+            decision: allow
+            description: Run the guarded weekly worktree check
+
 rules:
   # Autopilot entry chain: sourcing the dev plugin is how autoclaude loads
   - command: source
