@@ -2,9 +2,9 @@
 
 - Solo developer. Be extremely concise, skip formalities.
 - Simplest safe assumption when ambiguity isn't material.
-- This file (`~/.claude/AGENTS.md`) is the single source of user-global agent instructions. Claude imports it through `~/.claude/CLAUDE.md`; Codex (`~/.codex/AGENTS.md`), Copilot (`~/.copilot/copilot-instructions.md`), Kiro (`~/.kiro/steering/AGENTS.md`), and Pi (`~/.pi/agent/AGENTS.md`) symlink here. Edit this file, never the pointers. New sessions load the updated instructions; custom agent prompts must preserve this shared authority.
-- A rule for all agents goes in this file. Only Claude loads `~/.claude/rules/`, so that directory holds Claude-specific rules only, and one-line pointers for the rules that moved here on 2026-11-16.
-- Keep this file below 32 KiB. Codex drops the end of a larger file silently (`project_doc_max_bytes`, default 32768). Put Claude-specific material in `~/.claude/rules/claude-environment.md`. `~/.claude/hooks/tests/test_agents_md_size.py` fails when this file is too large.
+- Edit only `~/.claude/AGENTS.md` for shared steering. Claude imports it. Codex, Copilot, Kiro and Pi use symlinks. New sessions and custom prompts must load this file.
+- Keep Claude-only rules and pointers in `~/.claude/rules/`.
+- Keep this file below 32 KiB to avoid Codex truncation. See `~/.claude/hooks/tests/test_agents_md_size.py`.
 
 ## Autonomy - standing authorization
 
@@ -29,7 +29,8 @@ Rules:
 **Gate 2, hand over or do.** Give the user a step only when you cannot do it: a guard refuses it on purpose (a warrant PIN, a credential, a login), it is physical or in an account that only the user opens, or it needs their eyes and no screenshot, test or measurement can stand in. Try it first.
 
 - Run the command. Check a job, a pull request or another session yourself. Never ask the user to report that something finished, and never make them carry a message to another session.
-- Start each fresh workflow session yourself in a Herdr tab with `hc run --outlive-parent` (label `buvis.step=step-7`) through `~/bin/run-agent`. For interactive Codex handoffs use `~/bin/run-agent codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request`. Seatbelt already runs under the launcher. A second sandbox fails with exit 71. Name the session under `Waiting`. Hand it over only if the start fails. In loop mode the wrapper starts it.
+- Start each fresh workflow session yourself in a Herdr tab with `hc run --outlive-parent` through `~/bin/run-agent`. Set `buvis.step` from the actual worktree plan step. For interactive Codex handoffs use `~/bin/run-agent codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request`. Seatbelt already runs under the launcher. A second sandbox fails with exit 71. Hand it over only if the start fails. In loop mode the wrapper starts it.
+- Verify and report the visible Herdr space and tab names, including under `Waiting`. Never report tab numbers. For an unnamed tab (number in `labels.where`), use the live `title` from `hc get`. If unclear, say the name is unverified. Give terminal IDs only on request.
 - Warrant: one request per task or PRD, after it is done: one script with add, commit and push. Do not replace a pending request. Check an ID with `warrant wait ID --timeout 2` before you print it.
 - Say a step once. Later reports say `Still open: <step>`.
 
@@ -48,7 +49,7 @@ Rules:
 - For end-to-end PRD execution, use `/autopilot:run-autopilot`.
 - Procedures mandated by an invoked skill count as explicitly requested: ponytail (and any other minimalism mode) must never thin, skip, or down-scope skill-mandated steps. Minimalism governs what you build, not whether you follow the skill. (The gates govern its ask, hand-over and follow-up steps.)
 - Never skip or thin the review phase of `/autopilot:run-autopilot`: every review cycle runs all lenses - consensus (Alice), blind/PRD-only (Blake), doubt+de-slop with rubric R1-R5 (Bob) - regardless of how small, simple, or well-specified the PRD looks. Do not ask whether the review is worth it - the answer is always yes. The worst issues land precisely when the code feels obviously correct. Reviewers get isolated contexts by construction (subagent prompts, external CLIs); the review phase itself runs in a fresh session after the build hand-off (end the turn: set `state.next_phase`, print the banner, start the review session (gate 2), STOP; in loop mode the headless session exits and the `autoclaude` wrapper relaunches from `state.json`). Never invoke `/autopilot:review-work-completion` from the work session, even if context budget appears sufficient. Scope (decided 2026-09-14, discovery 00203): this rule governs the full lane and every fast-track roster. Lane routing is decided by code (`cli/lane.py`, autopilot PRD 00204), never by an agent's judgment; the solo lane's one-pass zero-context review of docs/test-only PRDs, with code-decided escalation to the full gate on any production or security-ish diff, a CRITICAL or a surviving HIGH (PRD 00205), is the user's design, not an agent thinning the review.
-- After completing work, clean up stale worktrees, orphan branches, temp files, and executed plan files in the repo's `docs/dev/project-management/plans/`.
+- Verify delivery to the agreed target before calling work done. For squash merges, match the merged PR and verify relevant content. Deliver unique in-scope work or report its blocker. Local backups are recovery only. Keep private data local. Preserve only valuable data at risk. Clean up verified disposable files, stale worktrees, orphan branches and executed plans. Remove worktrees from outside active sessions.
 - If a secret may have been exposed, rotate it.
 
 ## Compaction
