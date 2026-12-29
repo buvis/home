@@ -117,6 +117,15 @@
       {
         "hooks": [
           {
+            "type": "command",
+            "command": "\"$HOME/bin/message-agent\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
             "command": "python3 \"$HOME/.codex/hooks/moshi_hook.py\"",
             "type": "command"
           }

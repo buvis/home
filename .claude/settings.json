@@ -325,6 +325,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "\"$HOME/bin/message-agent\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "'/Users/bob/.local/bin/moshi-hook' claude-hook",
             "async": true
           }

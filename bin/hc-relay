@@ -4,7 +4,7 @@
 The core starts programs and types into terminals outside the agent sandbox, so
 ai-agents.sb denies agents its socket. run-agent points HC_SOCKET at this relay
 instead. It finds out itself who asks (from the process, never from the request),
-allows a short list of methods on the caller's own helpers, and starts a helper
+keeps agent mail inside the relay, limits terminal input to helpers, and starts a helper
 only through run-agent, in a folder that the caller can write. It builds each
 request again from the parameters it knows. What it cannot judge, it refuses.
 Runs as the launchd agent com.buvis.hc-relay.
@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import resource
 import select
 import socket
@@ -22,6 +23,7 @@ import socketserver
 import struct
 import sys
 import threading
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
@@ -303,6 +305,121 @@ def folders(cwd: object, pid: int) -> tuple[str, str]:
     return real, project
 
 
+# --- agent mail: data only, never terminal input ---
+
+MAIL_METHODS = {
+    "agent.address": (set(), {"terminal"}),
+    "agent.send": ({"to", "text"},),
+    "agent.read": ({"address"},),
+    "agent.pending": ({"session"},),
+}
+MAIL_TTL = 1800
+MAIL_LIMIT = 256
+INBOX_LIMIT = 16
+APPS = {"claude": "claude-code", "codex": "codex"}
+
+
+def agent_executable(pid: int, agent: str) -> bool:
+    """Check the kernel path under the read-only installation roots, not argv or a label."""
+    buf = ctypes.create_string_buffer(4096)
+    if _system.proc_pidpath(pid, buf, len(buf)) <= 0:
+        return False
+    path = Path(os.fsdecode(buf.value))
+    root = Path.home() / ".local/share"
+    if agent == "claude":
+        versions = root / "claude/versions"
+        return (
+            path.parent == versions
+            and bool(re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}", path.name))
+        ) or (
+            path.is_relative_to(versions / "bundles")
+            and path.parts[-4:] == ("claude.app", "Contents", "MacOS", "claude")
+        )
+    return path.is_relative_to(root / "mise/installs/aqua-openai-codex") and path.parts[
+        -2:
+    ] == ("bin", "codex")
+
+
+def agent_address(t: dict, peer: Peer | None = None) -> str:
+    """Bind the session to its real foreground process and this particular start of it."""
+    labels = t.get("labels") or {}
+    agent, session = labels.get("revive.agent"), labels.get("revive.session")
+    status = t.get("status") or {}
+    pid = (t.get("foreground") or {}).get("pid")
+    if (
+        t.get("state") != "live"
+        or agent not in APPS
+        or status.get("app") != APPS[agent]
+        or status.get("state") not in ("idle", "working", "done")
+        or status.get("kind") == "permission"
+        or not pid
+        or not t.get("pid")
+        or not isinstance(session, str)
+        or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", session)
+    ):
+        raise Refused(
+            "a live agent with a known session and no open dialog is required"
+        )
+    before = process(pid)
+    if (
+        before is None
+        or not is_sandboxed(pid)
+        or not agent_executable(pid, agent)
+        or not caller_of(pid, [t])
+    ):
+        raise Refused("the foreground process is not a verified sandboxed agent")
+    if peer and (
+        not is_sandboxed(peer.pid) or not caller_of(peer.pid, [t | {"pid": pid}])
+    ):
+        raise Refused("only a process of the foreground agent can use its inbox")
+    if process(pid) != before:
+        raise Refused("the agent process changed")
+    return f"{t['address']}:{session}:{pid}:{before.start[0]}:{before.start[1]}"
+
+
+class Note(NamedTuple):
+    sender: str
+    recipient: str
+    text: str
+    expires: float
+
+
+class Mailbox:
+    """One bounded, volatile queue. Only the matching agent can collect its own notes."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.notes: list[Note] = []
+
+    def exchange(self, method: str, sender: str, recipient: str, text: str) -> dict:
+        with self.lock:
+            now = time.monotonic()
+            for n in self.notes:
+                if n.expires <= now:
+                    log("agent.mail", n.sender, "to", n.recipient, "expired")
+            self.notes = [n for n in self.notes if n.expires > now]
+            inbox = [n for n in self.notes if n.recipient == recipient]
+            if method == "agent.send":
+                if sender == recipient or not isinstance(text, str) or not text.strip():
+                    raise Refused("name another agent and give nonempty text")
+                if len(text.encode("utf-8")) > 4096 or any(
+                    ord(c) < 32 and c not in "\n\t" for c in text
+                ):
+                    raise Refused("send plain text of at most 4096 bytes")
+                if len(self.notes) >= MAIL_LIMIT or len(inbox) >= INBOX_LIMIT:
+                    raise Refused("the inbox is full")
+                self.notes.append(Note(sender, recipient, text, now + MAIL_TTL))
+                return {"queued": True, "expires_in_seconds": MAIL_TTL}
+            if method == "agent.pending":
+                return {"pending": len(inbox)}
+            if method != "agent.read" or recipient != sender:
+                raise Refused("only the recipient can read agent mail")
+            self.notes = [n for n in self.notes if n.recipient != recipient]
+            for note in inbox:
+                log("agent.mail", note.sender, "to", recipient, "collected")
+            return {"messages": [{"from": n.sender, "text": n.text} for n in inbox]}
+
+
 # --- the two sockets ---
 
 
@@ -320,7 +437,7 @@ def parse(line: bytes) -> dict:
 def known(request: dict) -> dict:
     """The request with a method that is on the list and named parameters, and nothing else."""
     method, params = request.get("method"), request.get("params") or {}
-    if not isinstance(method, str) or method not in RULES:
+    if not isinstance(method, str) or (method not in RULES and method not in MAIL_METHODS):
         raise Refused("this command is closed to the sandbox")
     if not isinstance(params, dict):
         raise Refused("the parameters have no names", kind="invalid_request")
@@ -399,6 +516,8 @@ class Handler(socketserver.StreamRequestHandler):
         peer = self.client_address
         if peer is None:
             raise Refused("the relay cannot see which process asks")
+        if request["method"] in MAIL_METHODS:
+            return self.mail(request, peer)
         needs_list = RULES[request["method"]].target != "none"
         clean = judge(request, peer.pid, self.terminals() if needs_list else [])
         # The same process all the time: its pid did not come to name another one
@@ -409,6 +528,82 @@ class Handler(socketserver.StreamRequestHandler):
             if client_left(self.connection, core):
                 return b""
             return self.reply_line(core)
+
+    def agent(self, address: str, peer: Peer | None = None) -> str:
+        if not isinstance(address, str) or not re.fullmatch(
+            r"t[a-z0-9]{1,24}", address
+        ):
+            raise Refused("use a local terminal address")
+        query = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "terminal.get",
+            "params": {"terminal": address},
+        }
+        with self.core(query) as core:
+            terminal = json.loads(self.reply_line(core)).get("result") or {}
+        if terminal.get("address") != address:
+            raise Refused("the terminal is gone")
+        return agent_address(terminal, peer)
+
+    def mail(self, request: dict, peer: Peer) -> bytes:
+        method, params = request["method"], request["params"]
+        source = target = "-"
+        try:
+            caller = caller_of(peer.pid, self.terminals())
+            if not caller:
+                raise Refused("agent mail requires a local Herdr terminal")
+            source = caller["address"]
+            sender = self.agent(source, peer)
+            target = source
+            if set(params) not in MAIL_METHODS[method]:
+                raise Refused("unexpected agent mail parameters")
+            if method == "agent.address":
+                target = params.get("terminal", source)
+                recipient = self.agent(target) if target != source else sender
+            elif method == "agent.send":
+                token = params.get("to")
+                if not isinstance(token, str):
+                    raise Refused("supply the agent address")
+                target = token.partition(":")[0]
+                recipient = self.agent(target)
+                if token != recipient:
+                    raise Refused("the recipient changed; check the session again")
+            else:
+                recipient = sender
+                expected = (
+                    {"address": sender}
+                    if method == "agent.read"
+                    else {"session": sender.split(":")[1]}
+                )
+                if params != expected:
+                    raise Refused("the receiving session changed")
+            if peer_of(self.connection) != peer:
+                raise Refused("the process that asked is gone")
+            if method == "agent.address":
+                result = {"address": recipient}
+            else:
+                result = self.server.mailbox.exchange(
+                    method, sender, recipient, params.get("text")
+                )
+            if method == "agent.send":
+                log(method, sender, "to", recipient, "queued")
+            return (
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": request["id"], "result": result}
+                ).encode()
+                + b"\n"
+            )
+        except (Refused, OSError):
+            if method == "agent.send":
+                safe = (
+                    target
+                    if isinstance(target, str)
+                    and re.fullmatch(r"t[a-z0-9]{1,24}", target)
+                    else "-"
+                )
+                log(method, source, "to", safe, "refused")
+            raise
 
     def terminals(self) -> list[dict]:
         listing = {"jsonrpc": "2.0", "id": 1, "method": "terminal.list", "params": {"all": True}}
@@ -445,6 +640,7 @@ class Relay(socketserver.ThreadingUnixStreamServer):
         listen.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         listen.unlink(missing_ok=True)
         self.upstream = upstream
+        self.mailbox = Mailbox()
         self.slots = threading.BoundedSemaphore(connections)
         super().__init__(str(listen), Handler)
 

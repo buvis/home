@@ -116,6 +116,10 @@ class FakeCore(socketserver.ThreadingUnixStreamServer):
                 }:
                     self.reply(request, {"terminals": core.terminals})
                     return
+                if request["method"] == "terminal.get" and "caller" not in request["params"]:
+                    address = request["params"]["terminal"]
+                    self.reply(request, next((t for t in core.terminals if t["address"] == address), {}))
+                    return
                 core.seen.append(request)
                 if core.answers:
                     self.reply(request, {})
