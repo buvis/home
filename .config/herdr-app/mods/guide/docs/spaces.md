@@ -103,7 +103,8 @@ In the filter row:
 - Right-click a state to show only that state. Right-click again, or click **Back**, to return.
 - Click the clock to hide agents older than 4 hours. Right-click it to show only those.
 - A third row has one chip for each agent program (Claude, Codex, Kiro and so on), with its count. Click a chip to hide or show that program. Right-click it to show only that program. Middle-click it to mark the agent unavailable: its chip gets a red border, and the plan runner and drive-autopilot start no session on it. Middle-click again to clear the mark. `node ~/.config/herdr-app/bin/agent-off.mjs list|off <agent> [hours]|on <agent>` does the same from a terminal.
-- Click **×** to show all states and ages.
+- Program buttons wrap onto another line when space is short. If a mark cannot be saved, Herdr logs the error and reads the marks again.
+- Click **×** to show all states, ages and programs. This leaves availability marks unchanged.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
 

@@ -1,9 +1,9 @@
 // The filter row under the header: the state chips, the clock and the reset. Methods of the sidebar (main.js).
 
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { terminals } from "herdr";
-import { QUIET, STATES, automationNames, kind, outsideAutomations } from "./agents.js";
+import { QUIET, STATES, automationNames, exempt, hiddenApp, kind, outsideAutomations, stays } from "./agents.js";
 import { isOld, outByAge } from "./comfort.js";
 
 export const filterRow = {
@@ -25,6 +25,7 @@ export const filterRow = {
 
   resetStates() {
     this.setOff([]);
+    this.setApps([]);
     this.setOld("");
   },
 
@@ -63,7 +64,7 @@ export const filterRow = {
 
   // With every state and age on, nothing is filtered: all spaces and folders show.
   get filtering() {
-    return this.off.length > 0 || this.old !== "";
+    return this.off.length > 0 || this.old !== "" || this.hideApps.length > 0;
   },
 
   // Under the header: a toggle for each state, with its
@@ -76,7 +77,11 @@ export const filterRow = {
     const counted = outsideAutomations(from, automationNames(terminals()))
       .filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
 
-    const olds = counted.filter((a) => isOld(a, Date.now())).length;
+    // Programs left out by the chips below do not count in the state chips or the clock.
+    // Like the list (attention.js), an agent you are on, hold or pinned is exempt from every filter.
+    const now = Date.now(), inAge = (a) => exempt(a) || !outByAge(a, this.old, now);
+    const byApp = counted.filter((a) => !hiddenApp(a, this.hideApps));
+    const olds = byApp.filter((a) => isOld(a, Date.now())).length;
     // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
     const only = this.old === "only", hidden = this.old === "hide";
     const clock = div().id("agents-old").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
@@ -89,8 +94,11 @@ export const filterRow = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
-    return h_flex().id("agents-states").flex_none().flex_wrap().px(10).pb(4).gap(4).children(STATES.map((state) => {
-      const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state && !outByAge(a, this.old, Date.now())).length;
+    // The program chips count what the state and age toggles leave in view; they still list every program.
+    const inView = counted.filter((a) => stays(a, this.off) && inAge(a));
+    const apps = this.appChips(t, counted, inView);
+    const states = h_flex().id("agents-states").flex_none().flex_wrap().px(10).pb(4).gap(4).children(STATES.map((state) => {
+      const on = !this.off.includes(state), count = byApp.filter((a) => kind(a) === state && inAge(a)).length;
 
       // Lit like the clock when it is the only one shown.
       const solo = on && this.off.length === STATES.length - 1;
@@ -112,5 +120,7 @@ export const filterRow = {
       .when(this.filtering, (el) => el.child(div().id("states-reset").flex_none().w(18).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(13).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Show all states")
         .on_click((_e, cx) => { this.resetStates(); cx.notify(); }).child("×")));
+
+    return apps ? v_flex().flex_none().child(states).child(apps) : states;
   },
 };

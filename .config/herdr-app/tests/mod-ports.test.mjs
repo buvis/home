@@ -901,6 +901,57 @@ test("the narrowest open sidebar wraps controls before search, counts or reset d
   assert.ok(style(find(states, "show-done")).min_w[0] >= 32, "room for the mark and two digits");
 });
 
+test("program filters wrap at 160 px and reset brings hidden agents back", () => {
+  data.layout = { id: "sidebar", size: { px: 160 } };
+  const list = ["claude", "codex", "kiro", "copilot", "pi"].map((key, i) => ({
+    ...agent(`t${i}`, "s2", "tb2", "done", Date.now()), program: { agent: true, key, icon: `${key}.svg` },
+  }));
+  const { root, view } = sidebar(list);
+  const apps = find(root, "agents-apps");
+  assert.ok(style(apps).flex_wrap);
+  assert.ok(style(find(apps, "app-codex")).min_w[0] >= 34);
+  find(apps, "app-codex").on.on_click({}, cx);
+  const filtered = view.render();
+  assert.ok(!find(filtered, "agent-t1") && find(filtered, "agent-t0"));
+  find(filtered, "states-reset").on.on_click({}, cx);
+  assert.ok(find(view.render(), "agent-t1"));
+});
+
+test("marking an agent with an expired mark makes it unavailable until cleared", async () => {
+  const { view } = sidebar([]);
+  const saved = globalThis.__herdr;
+  let text = JSON.stringify({ codex: { since: 1, until: 2 }, pi: { since: 1, until: null } });
+  try {
+    globalThis.__herdr = {
+      home: () => "/home", readTextFile: async () => text,
+      writeTextFile: async (_path, next, expected) => { assert.equal(expected, text); text = next; },
+    };
+    await view.markApp("codex", cx);
+    assert.deepEqual(view.marked, ["codex", "pi"]);
+    assert.equal(JSON.parse(text).codex.until, null);
+    await view.markApp("codex", cx);
+    assert.deepEqual(view.marked, ["pi"]);
+  } finally { globalThis.__herdr = saved; }
+});
+
+test("an unreadable availability file or a refused write never repeats a toggle", async () => {
+  const { view } = sidebar([]);
+  const saved = globalThis.__herdr;
+  try {
+    for (const text of ["{", "[]", "{}"]) {
+      const errors = [];
+      let writes = 0;
+      globalThis.__herdr = {
+        home: () => "/home", readTextFile: async () => text, notify: (e) => errors.push(e),
+        writeTextFile: async () => { if (++writes === 1) throw new Error("file changed"); },
+      };
+      await view.markApp("codex", cx);
+      assert.equal(writes, text === "{}" ? 1 : 0, text);
+      assert.deepEqual(errors.map((e) => e.level), ["error"]);
+    }
+  } finally { globalThis.__herdr = saved; }
+});
+
 test("every agent gets a row of its own under its space, in the order agent.next walks", () => {
   const { root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
   assert.ok(find(root, "agent-t1"));

@@ -243,11 +243,16 @@ they change it. The rest is an agent's note: change it when it is wrong.
   color and effect. An import check alone cannot catch a gray play icon.
 - Run `bin/sync-lib status` and `herdr-app check` for each changed mod. Inspect the live window.
   Run the affected mod's tests and these checks from the app home.
+- Check the files that will ship too. Export the proposed Git tree to a clean folder.
+  Supply Herdr's own `gpui-kit.d.ts`, `herdr.d.ts`, `installed.json` and
+  `mods/workspace-chrome` from the same app version. Run the tests there before
+  syncing anything. A local file can hide a missing import or a stale copy.
 
 ```sh
 node --test tests/{red-controls,mod-ports,ui-design,lib,lib-local,guide}.test.mjs \
   tests/{automations,ship-it-issues,ship-it-prs}-local.test.mjs \
-  mods/tab-notes/{render,run,runner}.test.mjs mods/runway/ui.test.mjs
+  mods/tab-notes/{render,run,runner}.test.mjs mods/runway/ui.test.mjs \
+  tests/sidebar-*.test.mjs tests/comfort.test.mjs tests/sync-lib.test.mjs
 ```
 
 - The guide (`mods/guide/docs/`) says what changed for the person.

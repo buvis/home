@@ -362,3 +362,17 @@ test("an automation run stays out of the tree unless it is blocked, pinned or in
   for (const a of [{ status: "blocked" }, { status: "idle", stuck: true }, { status: "done", pinned: true },
     { status: "done", focused: true }, { status: "done", held: true }]) assert.equal(tucksAway(a), false);
 });
+
+import { appOf, appsOf, hiddenApp } from "../mods/my-space-folders/agents.js";
+
+test("the agent program filter hides an agent by its program, but keeps the one you are on, and a program that is no agent has no chip", () => {
+  const ag = (key, more = {}) => ({ program: { key, agent: true }, ...more });
+  assert.equal(appOf(ag("codex")), "codex");
+  assert.equal(appOf({ program: { key: "agent", agent: true } }), null, "an agent that the table does not list");
+  assert.equal(appOf({ program: { key: "nvim", agent: false } }), null);
+  assert.deepEqual(appsOf(["pi", "zed", "claude", "kiro", "claude"]), ["claude", "kiro", "pi", "zed"]);
+  assert.equal(hiddenApp(ag("claude"), ["claude"]), true);
+  assert.equal(hiddenApp(ag("codex"), ["claude"]), false);
+  for (const own of [{ focused: true }, { held: true }, { pinned: true }]) assert.equal(hiddenApp(ag("claude", own), ["claude"]), false);
+  assert.equal(guest(ag("claude", { focused: true }), [], false, ["claude"]), true, "in view only because you are on it: dimmed");
+});

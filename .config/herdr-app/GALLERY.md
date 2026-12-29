@@ -210,7 +210,7 @@ window model, so `terminal.keep` can no longer find them.
 
 2026-12-29: `automations` shares the green play icon and header controls with Plan through `lib/panel-icons.js`. The frame, buttons, filters and busy ring use `lib/buvis-lib.js`. Sync both with `bin/sync-lib`.
 
-2026-12-29: `my-space-folders` wraps search and filters at small widths. A folded folder counts each space once. Automations counts failures and reviews first, then working runs. Plan and Automations give shared icon buttons an accessible name. Automations uses stronger contrast for section names and counts.
+2026-12-29: `my-space-folders` wraps search, state and program filters at small widths. A failed availability change logs once and reloads the marks. A folded folder counts each space once. Automations counts failures and reviews first, then working runs. Plan and Automations give shared icon buttons an accessible name. Automations uses stronger contrast for section names and counts.
 
 2026-12-28: `automations` remembers the selected list filter. All shows the full list. Inbox, Sessions and Plans each show one section.
 
