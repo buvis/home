@@ -116,6 +116,10 @@ Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi)
 
 ## Finished sessions (automatic)
 
+A workflow handoff gets its own tab. If a plan agent starts without a tab or space, Reaper checks whether it can run after its parent exits. It restores the tab only when one local space has a pane in the same folder. **Send back** parks a restored session again.
+
+Ordinary helpers open in a floating preview. **Finished** means the agent completed a turn. Closing the preview leaves the terminal running.
+
 Every 5 minutes, while the window shows, Herdr closes the agent sessions that are left over from finished work. It closes a tab only when all of this is true:
 
 - The tab name starts with ☰. Herdr puts ☰ on a session that works on a step of a plan.

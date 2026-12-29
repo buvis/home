@@ -8,14 +8,15 @@
 // that a sandboxed agent started for a plan step (step-names.js).
 // Lives in an empty floating block, draws nothing.
 import { View, div } from "gpui-kit";
-import { exec, home, appHome, notify, panes, run, setShared, spaces, terminals, window } from "herdr";
-import { stepNames } from "./step-names.js";
+import { checking, exec, hc, home, appHome, notify, panes, run, setShared, spaces, terminals, window } from "herdr";
+import { checkoutSpace, needsTab, stepNames } from "./step-names.js";
 import { detachedAttachIds } from "./sweep.js";
 
 export default class Reaper extends View {
   init(_props, cx) {
     this.osewa = `${home()}/.local/bin/osewa`;
     this.namedTabs = new Set();
+    this.checked = new Set();
     cx.timer.every(5 * 60_000, (cx) => cx.spawn(async () => this.sweep()));
     cx.timer.every(5 * 60_000, (cx) => { if (window()?.visible !== false) cx.spawn(async () => this.closeFinished()); });
   }
@@ -56,9 +57,34 @@ export default class Reaper extends View {
     }
   }
 
+  async placeHandoff(address, space) {
+    try {
+      // Only hc get confirms that the session survives its parent.
+      const r = await hc(["get", address, "--json"]);
+      if (r.code !== 0) throw new Error(r.stderr);
+      const t = JSON.parse(r.stdout);
+      if (t.die_with_parent !== false || !needsTab(t) || checkoutSpace(t, panes(), spaces()) !== space) return;
+      const tab = `tb-handoff-${address}-${t.created_ms}`;
+      const result = await hc(["label", address, `herdr.space=${space}`, `herdr.tab=${tab}`, "buvis.handoff-tab=1"]);
+      if (result.code !== 0) throw new Error(result.stderr);
+    } catch (e) {
+      notify({ title: "Could not open a handoff tab", body: String(e.message ?? e), level: "error" });
+    }
+  }
+
   render(cx) {
+    const all = terminals();
+    for (const t of all) {
+      if (this.checked.has(t.address) || !t.labels?.["buvis.step"]) continue;
+      if (t.labels["herdr.tab"]) this.checked.add(t.address);
+      if (!needsTab(t) || checking()) continue;
+      const space = checkoutSpace(t, panes(), spaces());
+      if (!space) continue;
+      this.checked.add(t.address);
+      cx.spawn(async () => this.placeHandoff(t.address, space));
+    }
     // Once for each tab: a name that the person changes or takes away later is theirs.
-    for (const tab of stepNames(terminals(), panes, spaces)) {
+    for (const tab of stepNames(all, panes, spaces)) {
       if (this.namedTabs.has(tab.id)) continue;
       this.namedTabs.add(tab.id);
       cx.spawn(async () => run("tab.rename", tab));

@@ -4,7 +4,13 @@ In the sandbox, `hc` goes through `~/bin/hc-relay` (PRD 00187): you can start he
 
 For a note to another agent, use `message-agent` below. Refused: control of other terminals, `hc exec`, `hc file`, other machines, `--keep`, `env`, and `hc send` to your parent (leave your result on the screen or in a file). `hc ls` and `hc get` show every terminal of this machine. Templates do not work: the name is started as a program.
 
-`herdr-app do|ls|status|shot`, and writing in that folder, works only for a session that starts in `~/.config/herdr-app` itself, not in a folder below it. To open a tab, use `hc run --bg --label herdr.space=<id> --label herdr.tab=<id>`. For a session that works on a step or a PRD of a plan, add `--label buvis.step=step-7` (or the PRD: `00183-review`): Herdr then names the tab `☰ step-7`, and closes it when the work is finished. Never put that label, or ☰, on a session that the user started or asked for outside a plan.
+`herdr-app do|ls|status|shot`, and writing in that folder, works only for a session that starts in `~/.config/herdr-app` itself, not in a folder below it.
+
+## Start a workflow session
+
+Use the handoff command in `~/.claude/AGENTS.md`, Gate 2. Find a live pane in the checkout with `hc ls`. Read its `labels["herdr.space"]` with `hc get`. Give the new tab its own ID. The displayed `where` can belong to a parent. Check both placement labels on the new session.
+
+For a plan, set `buvis.step` to the actual step or PRD from that worktree. Herdr names the tab with ☰ and checks it for automatic closure. Leave that label and ☰ off ordinary helpers and sessions outside a plan.
 
 ## Message another agent
 

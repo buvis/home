@@ -16,3 +16,20 @@ export function stepNames(terminals, panes, spaces) {
   return spaces().flatMap((s) => s.tabs).filter((tab) => !tab.named && step.has(tab.id))
     .map((tab) => ({ id: tab.id, name: `☰ ${step.get(tab.id).replace(/\s+/g, " ").trim().slice(0, 40)}` }));
 }
+
+// Only plan sessions launched without a destination. Remember a repair so that
+// Send back can park the session again, even over an app restart.
+export function needsTab(t) {
+  const l = t.labels;
+  return t.state === "live" && t.parent && !t.address.includes("/") && !t.keep
+    && l?.["buvis.step"] && l["revive.agent"] && !l["buvis.loop"]
+    && !l["herdr.space"] && !l["herdr.tab"] && !l["buvis.handoff-tab"];
+}
+
+// Use live folders. A space's creation folder can belong to another checkout.
+export function checkoutSpace(t, panes, spaces) {
+  if (!t.cwd || panes.some(p => p.terminal === t.address)) return null;
+  const tabs = new Set(panes.filter(p => p.cwd === t.cwd).map(p => p.tab));
+  const matches = spaces.filter(s => !s.machine && s.tabs.some(tab => tabs.has(tab.id)));
+  return matches.length === 1 ? matches[0].id : null;
+}
