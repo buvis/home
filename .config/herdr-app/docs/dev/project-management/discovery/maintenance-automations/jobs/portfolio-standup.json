@@ -4,7 +4,7 @@
   "repo": "/Users/bob/.claude",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance-light",
+  "template": "herdr-local",
   "prompt": "Read /Users/bob/.local/state/herdr-automations/briefings/portfolio-standup.md first, if it exists: it is the previous report. Then run these two commands once each, as they stand. The first collects the state of all repos (it reads GitHub and writes only its own data folder). The second prints the standup.\n\nenv BUVIS_POSTUP_OUT_DIR=/Users/bob/.local/state/postup postup collect --no-fetch\n\nenv BUVIS_POSTUP_OUT_DIR=/Users/bob/.local/state/postup postup brief\n\nDo not run postup enrich. Save as the new report to the same file: first each line that the Attention block marks [now], in full; then the lines of the block Since last; then the Meta budget line; then the [soon] lines and the [later] lines as one count for each kind, with the three largest of each kind; then the mechanical todos as one line for each kind (fix failing CI, cut a release, run the brush audit, purge the trash dir, prune merged branches) with its count and its repos. Do not copy the Repos block. The status is action needed when a [now] line is there that the previous report does not have, or when the Meta budget line does not say ok. When action is needed, name what handles each [now] line: the git-ferry:watch-ci skill in that repo for failing CI.",
   "close_workspace": "on-success",
   "timeout_minutes": 20,

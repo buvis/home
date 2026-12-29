@@ -228,6 +228,34 @@ away again, `trial.sh <job>`, then read both reports against the real state. Mov
 `herdr-maintenance-light` only after that, and add it to the list in
 `tests/maintenance-jobs.test.mjs`.
 
+## Kiro CLI trials (2026-12-29, evening)
+
+The six replacements remove 15 of 33 weekly Claude Code starts and one of two monthly starts.
+The Saturday 09:30 review adds one Kiro start. The old and new schedules have the same times
+for all existing jobs. These are counts of scheduled starts, not prices or a quota forecast.
+
+| Job | Choice | Evidence from the sandbox |
+|---|---|---|
+| agents-warden-decisions | Kiro Sonnet 5.5 medium | 0.378 to 0.434 credits. Found both remote deletions and the 14 asks. One trial invented a rule key. The collector now supplies the supported git pattern. It withholds unfamiliar command arguments for local inspection. |
+| agents-guards | Kiro Haiku 5.5 medium | 0.029 credits. Same three native entries and healthy Loupe and braid checks. |
+| weekly-gems-commit-digest | Kiro Haiku 5.5 medium | 0.029 credits. Covered all 23 hashes. The low effort probe actually used medium. |
+| agents-model-review | Kiro Haiku 5.5 medium | 0.046 credits in the last trial. The first summaries miscounted failures. Code now supplies totals and each job's figures. |
+| portfolio-standup | Local | Five urgent items, one new. Trial reused collected data to preserve the previous sample. |
+| repos-devtmp | Local | Dry run counted 6708 paths across 40 stores. |
+| agents-qwen | Local | Verbatim script card, verdict WIDEN. |
+
+Kiro CLI 3.14.0 reported the model, effort and credits in its JSON stream. The weekly review
+compares the current catalog and jobs with the last successful snapshot in
+`~/.local/state/herdr-automations/model-baseline.json`. Its Kiro samples come from
+`kiro-usage.jsonl` there. They exclude unmetered calls and failed responses. History by job
+can span a change of launcher. No subscription price or credit purchase changes.
+
+Keep the remaining jobs on their existing route until a trial preserves their inputs, tool
+permissions and output. The Kiro web trial lacked search and received HTTP 403 from Cricut.
+The report agent has no shell or file tools. It cannot replace a vault writer, a plugin
+or a cleanup procedure. Test with `sh trial.sh <job>` from the maintenance folder under
+`run-agent`. Kiro and local trials leave saved reports alone.
+
 ## All skills, one pass (2026-12-28)
 
 Scheduled (wave one and two):

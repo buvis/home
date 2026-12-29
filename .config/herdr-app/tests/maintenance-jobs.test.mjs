@@ -24,16 +24,19 @@ const template = (name) => {
 
 // The person asked on 2026-12-29 whether each job needs its model. One run of each job on the
 // cheaper model was compared with the report of the costlier one and with the real state.
-// These five gave the same report. On five others the cheaper model was worse: it left out
+// Five gave the same report. On five others the cheaper model was worse: it left out
 // the four oldest pull requests (upstream-deps-prs), raised a blocking finding that the PRD
 // already answers (repos-backlog-review), mixed accepted findings with the open one
 // (agents-checkup), called a routine cleanup dangerous (agents-warden-decisions), and lost
 // one of 36 items (repos-hygiene-all). A job moves to the cheaper model only after such a
 // comparison: `trial.sh <job> haiku`, then read both reports against the real state.
 test("only the jobs with a proven equal report run on the cheaper model", () => {
-  const light = jobs.filter((job) => job.template === "herdr-maintenance-light").map((job) => job.name).sort();
-  assert.deepEqual(light, ["agents-guards", "backup-cricut", "portfolio-standup", "repos-devtmp", "upstream-warden-fork"]);
-  for (const job of jobs) assert.match(job.template, /^herdr-maintenance(-light)?$/, job.name);
+  const using = name => jobs.filter(job => job.template === name).map(job => job.name).sort();
+  assert.deepEqual(using("herdr-maintenance-light"), ["backup-cricut", "upstream-warden-fork"]);
+  assert.deepEqual(using("herdr-local"), ["agents-qwen", "portfolio-standup", "repos-devtmp"]);
+  assert.deepEqual(using("herdr-kiro-light"), ["agents-guards", "agents-model-review", "weekly-gems-commit-digest"]);
+  assert.deepEqual(using("herdr-kiro"), ["agents-warden-decisions"]);
+  for (const job of jobs) assert.match(job.template, /^herdr-((maintenance|kiro)(-light)?|local)$/, job.name);
 });
 
 test("the two templates give the same instructions and differ in the model only", () => {

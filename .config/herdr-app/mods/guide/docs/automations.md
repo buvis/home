@@ -104,7 +104,17 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 - Herdr keeps a copy of each report by run.
 - Your feedback goes to the next run of that job.
 - The first lines of a report can say `Status: nothing to do` and `Summary: <one line>`. The first one stops the review request. The second one shows in the list.
-- The templates `herdr-maintenance` (Claude Sonnet) and `herdr-maintenance-light` (Claude Haiku, about one twentieth of the cost) tell the agent to write these lines. Use the light one for a job that runs named commands and copies their result into its report.
+- The Claude Code maintenance templates request these lines. The local and Kiro report jobs supply them too.
+
+## Model choices
+
+`agents-model-review` reviews enabled jobs each Saturday at 09:30 local time. It compares current templates, the Kiro catalog, available job history from the last 28 days and measured credits per Kiro report. A dash means no sample. History can include runs with a previous model. The review recommends trials and changes no settings.
+
+- `herdr-local` runs the standup, temporary file scan and Qwen card without a model. These fixed reports display feedback verbatim.
+- `herdr-kiro-light` uses Haiku 5.5 at medium effort for guard checks, the Gems digest and the model review.
+- `herdr-kiro` uses Sonnet 5.5 at medium effort for Warden decisions. Look up withheld operations locally by timestamp.
+
+These templates work only with their named jobs. The launcher collects the inputs. Kiro has no shell or file tools. A rejected or incomplete response leaves the last report in place. There is no automatic switch to Claude Code.
 
 ## The sidebar line
 

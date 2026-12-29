@@ -4,7 +4,7 @@
   "repo": "/Users/bob/.claude",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance",
+  "template": "herdr-kiro",
   "prompt": "Use the warden:review-decisions skill for the last day: give its warden suggest command the flags --json --since 1d --top 15. The log is large: search it with rg and a pattern, never read it whole, and never copy a line that holds a secret into the report. Change no config. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/agents-warden-decisions.md: first each allowed command that was dangerous, with the rule that the skill suggests; then each command that warden asked about or denied 10 times or more, with its count and the rule from the snippet; then the period that the log covers. The status is action needed when a dangerous command was allowed, or when the snippet allows a command that was asked 10 times or more. When action is needed, name the warden:allow skill as the next step.",
   "close_workspace": "on-success",
   "timeout_minutes": 20,

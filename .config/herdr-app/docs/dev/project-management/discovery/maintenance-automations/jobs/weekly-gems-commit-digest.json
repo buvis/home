@@ -1,0 +1,12 @@
+{
+  "name": "weekly-gems-commit-digest",
+  "cron": "0 9 * * 1",
+  "repo": "/Users/bob/git/src/github.com/buvis/gems",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-kiro-light",
+  "prompt": "Summarize commits on master from the last seven days. Group related changes and include short commit hashes. Call out any changes I should review. If there are no commits, say so. Use local Git only.",
+  "close_workspace": "never",
+  "timeout_minutes": 10,
+  "catch_up_minutes": 120
+}

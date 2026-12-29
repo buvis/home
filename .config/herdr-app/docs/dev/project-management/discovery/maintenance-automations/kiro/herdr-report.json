@@ -1,0 +1,27 @@
+{
+  "name": "herdr-report",
+  "description": "Summarize supplied evidence for Herdr. No local tools.",
+  "tools": [
+    "thinking"
+  ],
+  "allowedTools": [],
+  "resources": [],
+  "includeMcpJson": false,
+  "mcpServers": {},
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_read",
+        "match": [
+          "./**"
+        ],
+        "effect": "allow"
+      }
+    ]
+  },
+  "kiroUpgrade": {
+    "revision": 5,
+    "fingerprint": "sha256:75a6ea3bc3fe2a53d62cc9cd917f74ae7bdc01dbef4fea92da71b96ebd4f81a2",
+    "source": "sha256:b2a91099d9c7f445a9d6c8363cb3bc99c1b8ae5742f555e75bb8b94103716ec3"
+  }
+}

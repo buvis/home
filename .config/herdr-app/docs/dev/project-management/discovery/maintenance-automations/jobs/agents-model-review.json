@@ -1,0 +1,12 @@
+{
+  "name": "agents-model-review",
+  "cron": "30 9 * * 6",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-kiro-light",
+  "prompt": "Review model and effort choices across all enabled Herdr jobs, including yourself. Save the report to /Users/bob/.local/state/herdr-automations/briefings/agents-model-review.md. Prioritize recurring Claude Code use, missing pins, failures, unavailable models, high measured credits per successful run and changes to the Kiro catalog. Compare with the previous review and feedback. Recommend a specific Kiro CLI model and effort or a model-free step only where the task and evidence support it. State the trial needed before switching. Preserve the quality and permission constraints. Never infer dollar savings from credit multipliers, failures from missing samples, or quota exhaustion from a generic error. Report meaningful changes or new decisions as action needed. If nothing new warrants action, say nothing to do. Change no settings, run no trials and spend no extra credits on comparisons.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 10,
+  "catch_up_minutes": 720
+}
