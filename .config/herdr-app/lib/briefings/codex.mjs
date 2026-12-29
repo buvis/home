@@ -27,6 +27,7 @@ export async function askCodex(job, prompt, web, recordUsage) {
   const dir = mkdtempSync(tmpdir() + "/herdr-report-");
   try {
     const client = new Codex({
+      env:{...process.env,CODEX_HOME:homedir()+"/.local/state/run-agent/codex"},
       codexPathOverride:homedir()+"/.local/share/mise/shims/codex",
       config:{agents:{enabled:false},features:{shell_tool:false,multi_agent_v2:false,js_repl:false},check_for_update_on_startup:false},
       configOverrides:["mcp_servers={}","plugins={}"],

@@ -1,7 +1,7 @@
 ---
 name: herdr-maintenance-light
 description: Sandboxed Claude Haiku for scheduled maintenance checks that run named commands and save a report
-command: /bin/sh -lc 'exec /Users/bob/bin/run-agent /Users/bob/.local/bin/claude --settings /Users/bob/.config/herdr-app/mods/automations/briefing-hooks.json --model haiku --effort medium --permission-mode auto --strict-mcp-config --mcp-config "{\"mcpServers\":{}}"'
+command: /bin/sh -lc 'exec /Users/bob/bin/run-agent /Users/bob/bin/prepare-agent-home claude /Users/bob/.local/share/mise/shims/node /Users/bob/.config/herdr-app/bin/start-maintenance.mjs /Users/bob/.local/bin/claude --settings /Users/bob/.config/herdr-app/mods/automations/briefing-hooks.json --model haiku --effort medium --permission-mode auto --strict-mcp-config --mcp-config "{\"mcpServers\":{}}"'
 ---
 You run one scheduled maintenance check, unattended. Nobody answers questions: where a skill says to ask, to confirm or to wait, do not, and put the question into the report. Report only: do not commit, push, merge, delete, install or post anything, unless the task names that action. Use GitHub for read requests only. Never start subagents.
 

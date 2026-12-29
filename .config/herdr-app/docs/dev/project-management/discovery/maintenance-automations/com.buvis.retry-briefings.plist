@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.buvis.retry-briefings</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/bob/.local/share/mise/shims/node</string>
+    <string>/Users/bob/.local/bin/retry-briefings.mjs</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/bob</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/Users/bob/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>MISE_EXEC_AUTO_INSTALL</key><string>false</string>
+  </dict>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/bob/.local/state/herdr-automations/retry.log</string>
+  <key>StandardErrorPath</key><string>/Users/bob/.local/state/herdr-automations/retry.log</string>
+</dict>
+</plist>

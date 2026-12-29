@@ -153,7 +153,7 @@ export function inventory(jobs, history, usage, models, template, codexModels=[]
     const model = command.match(/--model (\S+)/)?.[1] || j.model;
     const effort = command.match(/--effort (\w+)/)?.[1] || [].concat(j.agent_args ?? []).join(" ").match(/--effort (\w+)/)?.[1];
     const runs = history.filter(r => r.automation === j.name && r.status !== "running");
-    const records = usage.filter(r => backend === (r.backend ?? "kiro") && r.name === j.name && r.model === model && r.effort === effort);
+    const records = usage.filter(r => !r.fallback && backend === (r.backend ?? "kiro") && r.name === j.name && r.model === model && r.effort === effort);
     const tokens = records.flatMap(r=>r.usage ?? []).filter(Boolean);
     const sum = key => tokens.reduce((n,r)=>n+(r[key] ?? 0),0);
     const checked = records.filter(r => Array.isArray(r.issues));
@@ -187,7 +187,9 @@ function modelReview() {
   const prior = JSON.parse(optional(state + "/model-baseline.json") || "null");
   const changed = prior ? [...new Set([...Object.keys(catalog),...Object.keys(prior.catalog)])]
     .filter(id => catalog[id] !== prior.catalog[id]) : null;
-  return { jobs: rows, catalog, codexModels, changed, previousJobs:prior?.jobs,
+  const fallbacks=usage.filter(r=>r.fallback);
+  const limitsSeen=optional(state+"/quota.jsonl").split("\n").filter(Boolean).map(line=>JSON.parse(line)).filter(recent);
+  return { jobs: rows, catalog, codexModels, changed, previousJobs:prior?.jobs, fallbacks, limitsSeen,
     coverage: "28 days of available history by job, NOT attributed to current backend. Missed schedules are not failed runs. Samples are metered Kiro reports only. Catalog values are relative multipliers. Local jobs need no pins.",
     limits: "No trust-all. Keep Claude where a plug-in, vault write, cleanup, cursor, or search requires it until proven equivalent. Kiro web trial lacked search. Haiku lost details on Warden decisions, hygiene, dependency PRs, backlog and checkup. Never lower those without a better comparison." };
 }

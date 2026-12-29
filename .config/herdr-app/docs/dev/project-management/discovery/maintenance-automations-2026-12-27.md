@@ -298,7 +298,25 @@ starts and the monthly Echo start. Nine weekly jobs still use Claude Code.
   Keep the backlog review and checkup for their full review procedures. The
   hygiene job runs a guarded cleanup. ECC and gallery advance persistent records.
   The fork review needs full diffs and local overlap evidence. Prioritize these
-  nine jobs in later comparisons. No automatic fallback or downgrade.
+  nine jobs in later comparisons.
+
+### Recovery at a usage limit (2026-12-29, 22:18 Prague)
+
+Two small synthetic comparisons used the same inputs on all three models, each at
+medium effort with tools disabled. The first had a guard failure, drift and a home
+removal. The second had clean checks. Both included three related commits, a trial
+proposal, two repository names and proposed versus merged changes. All three passed
+the four report validators. Haiku substituted `unknown/unknown` for both repository
+names on the second pass. Sonnet and Sol kept the names, classifications and change
+states on both passes. This tests selected facts only. It does not show equal quality
+on full reports. Keep checking rejected results and omissions in the Saturday review.
+
+Kiro used 0.06695 credits on Haiku and 0.73695 on Sonnet. Codex used 39,580 input
+tokens (16,896 cached) and 823 output tokens. These units do not establish dollar savings.
+Use Sonnet 5.5 for a blocked Sol digest and GPT-6.2 Sol for a blocked Kiro summary.
+Keep web search and native maintenance pinned. No tested equivalent covers their
+tools and controls. The scheduler's retry command requires a machine or occurrence
+ID. The local service uses one manual run of the same job after a safe quota stop.
 
 ## All skills, one pass (2026-12-28)
 

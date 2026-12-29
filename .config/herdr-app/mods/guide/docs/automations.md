@@ -121,6 +121,19 @@ Keep the current model until repeated trials on the same inputs match its accura
 
 These templates work only with their named jobs. The launcher collects the inputs. Kiro has no shell or file tools. A rejected or incomplete response leaves the last report in place. There is no automatic switch to Claude Code.
 
+## Usage limits
+
+The launcher skips agents marked unavailable and respects account and model limits from automation runs and the plan runner. Only a usage limit or an existing hold can select another route. A permission denial, login error, search failure or bad report stops the job.
+
+- The four Kiro reports can use Codex GPT-6.2 Sol at medium effort.
+- The four Codex GitHub digests can use Kiro Sonnet 5.5 at medium effort. Only the current request changes routes. The same code verifies the result before it writes a note or changes a date.
+- The three web reports wait for Codex live search. The nine Claude maintenance jobs keep their tools and permissions. If Claude stops after work starts, inspect the run before you retry it.
+- The six local jobs need no quota. Trials stay on the selected model.
+
+The first run still shows **Failed**. A local login service checks every five minutes. It can start one new run after reset if the original scheduled run failed before any write or Claude tool call. A pause, a changed job, a newer run or the next scheduled time cancels the retry. Manual runs cannot add another retry.
+
+The Saturday review lists fallback models, checks and usage separately. Look under `~/.local/state/herdr-automations/` for `quota.jsonl`, `pending/` and `retry.log`. A null reset holds that route until you confirm availability and remove that specific entry. Sidebar holds remain separate.
+
 ## The sidebar folder
 
 Click **Automations** in the sidebar to fold or show the items that need you and the open sessions. Click an item marked **Failed**, **Missed** or **Review** to open the inbox.
