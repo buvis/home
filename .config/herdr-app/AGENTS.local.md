@@ -50,6 +50,22 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   `herdr-automations pause <name>` or `herdr-automations resume <name>` to
   change its schedule state.
 - Check the login service with `launchctl print gui/$(id -u)/dev.dnzzl.herdr-automations`.
+- A job saves a report when its prompt names its own report file, as a full
+  path: `~/.local/state/herdr-automations/briefings/<job>.md`, and no report
+  file of another job (`savesReport` in `mods/automations/briefing-reviews.mjs`).
+  Such a job gets the run copy, the review and the feedback. No list of job
+  names decides this.
+- The first 12 lines of a report can hold `Status: nothing to do` and
+  `Summary: <one line>`. The first stops the review request, the second shows
+  in the panel. The hc template `herdr-maintenance` tells the agent to write them.
+- The panel's groups are in `~/.local/state/herdr-automations/groups.json`
+  (`order`: groups top to bottom, `jobs`: job to group). The scheduler's YAML
+  has no group field and drops unknown keys when it saves, so do not put
+  groups there. A new job with no entry shows under "Other".
+- A maintenance job is report-only and uses no `gate:`. The scheduler runs a
+  gate outside the sandbox, so a gate must start with `~/bin/run-agent`.
+  The job files and their install script are in
+  `docs/dev/project-management/discovery/maintenance-automations/`.
 
 ## Clones of shipped mods
 

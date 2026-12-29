@@ -21,21 +21,37 @@ Changing the filter leaves all jobs and runs unchanged.
 
 The header shows Active, All paused or Scheduler stopped. The switch pauses or resumes all automations. Press `+` to make a new one.
 
-## Inbox
+## Needs you
 
-The inbox lists finished runs that you did not read, and briefings that you did not review.
+The top of the list shows only the runs that need you. A job has at most two rows there:
+
+- its newest run, if that run failed or was missed and you did not open it;
+- its newest report, if you did not review it.
+
+A newer good run removes an old failure. A newer report replaces an older one. A report that says "nothing to do" does not ask for a review.
 
 - Click a run to open it.
-- A run that needs review opens the report.
+- A run that needs review opens the report. Its summary line shows below the name.
 - A run with a live terminal takes you to that terminal.
-- "Mark all read" marks the runs as read.
 - Failed and missed runs also send a notification.
 
-## Automation list
+## Unread
 
-- A row shows the name, the schedule and the next run.
-- `▶` runs it now.
-- Click a row for details.
+UNREAD holds all other finished runs that you did not read. It is folded.
+
+- Click the UNREAD line to show or hide the runs.
+- "Mark all read" marks these runs as read. A failure under NEEDS YOU stays.
+
+## Groups
+
+The jobs show in groups, one line for each job.
+
+- Click a group line to fold or open it. Herdr remembers the fold.
+- The group line shows the number of jobs. At its right it shows a ring while a job runs, the number of failed jobs, or the next run.
+- A job line shows the name and the next run. Hold the pointer on it for the schedule, the agent and the workspace.
+- `▶` runs the job now.
+- Click a job line for details.
+- A job with no group is in "Other".
 
 Details page:
 
@@ -44,7 +60,7 @@ Details page:
 - HISTORY lists past runs. A failed run can have a Retry button.
 - The back button returns to the list.
 
-## Review a briefing
+## Review a report
 
 1. Click the run that shows "Needs review".
 2. Read the report.
@@ -58,6 +74,7 @@ Details page:
 Fill in these fields:
 
 - Name.
+- Group: click a group, or type a new name. Leave it empty for "Other".
 - Schedule: pick a preset, or type a cron line.
 - Repo: type the folder or click "Choose…".
 - Runs in: New worktree, Repo root or Existing space.
@@ -68,6 +85,15 @@ Fill in these fields:
 - MCP config file. This is optional.
 
 The form shows the next run times, or the problem to fix. Click Save. "Check targets", if shown, tests where the run can start.
+
+## Jobs that save a report
+
+A job gets a report to review when its prompt names its own report file: `~/.local/state/herdr-automations/briefings/<job name>.md`, written as a full path. The prompt must name no report file of another job.
+
+- Herdr keeps a copy of each report by run.
+- Your feedback goes to the next run of that job.
+- The first lines of a report can say `Status: nothing to do` and `Summary: <one line>`. The first one stops the review request. The second one shows in the list.
+- The template `herdr-maintenance` tells the agent to write these lines.
 
 ## Runs in the sidebar
 
@@ -84,11 +110,13 @@ The sidebar has one Automations line. It shows how many runs are new.
 - `herdr-automations run <name>`: run now.
 - `herdr-automations pause <name>` and `resume <name>`.
 
-The job file is `~/.local/.config/herdr-automations/automations.yaml`.
+The job file is `~/.local/.config/herdr-automations/automations.yaml`. The groups are in `~/.local/state/herdr-automations/groups.json`: `order` lists the groups from top to bottom, and `jobs` gives each job its group.
 
 ## Quick reference
 
 - `Ctrl-Q F`, then the Automations button: panel
 - `▶`: run now
 - `+`: new automation
+- Group line: fold or open
+- UNREAD line: show the other unread runs
 - Sidebar line "Automations": open runs
