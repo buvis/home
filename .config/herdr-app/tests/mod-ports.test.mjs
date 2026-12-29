@@ -1059,7 +1059,7 @@ test("the list shows an automation's run only in a search or with Automations fo
   press(view.render());
 });
 
-test("Automations stays above the scroll area and opens its panel at any scroll position", () => {
+test("Automations stays above the scroll area, and a click folds or opens its runs", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   for (const y of [0, 40, 1000]) {
     view.scroll = { ...view.scroll, offset: () => ({ y }) };
@@ -1067,11 +1067,9 @@ test("Automations stays above the scroll area and opens its panel at any scroll 
     assert.equal(find(find(root, "space-list"), "folder-automations"), undefined);
     assert.equal(walk(root).filter(n => style(n).id?.[0] === "folder-automations").length, 1);
     assert.ok(!text(find(root, "sticky-head")).includes("Automations"));
-    find(root, "folder-automations").on.on_click({}, cx);
   }
-  assert.deepEqual(calls.filter(([name]) => name === "run").slice(-2).map(([, command, args]) => [command, args]),
-    [["layout.select", { stack: "panel-body", child: "automations" }], ["layout.show", { id: "panel" }]]);
-  assert.equal(calls.some(([name]) => name === "openOverlay"), false, "the panel lists the runs: no popup of them here");
+  find(view.render(), "folder-automations").on.on_click({}, cx);
+  assert.equal(calls.some(([name]) => name === "openOverlay"), false, "no popup of the runs here");
   view.toggleView();
   assert.ok(find(view.render(), "folder-automations"));
 });
@@ -1216,7 +1214,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   assert.deepEqual(frame.border_color, [data.theme.blocked]);
   assert.equal(frame.mx[0] + 1 + (style(find(root, "needs-fold")).mx?.[0] ?? 0), style(find(root, "loops-fold")).mx[0]);
   const dividers = node => walk(node).filter(n => style(n).h?.[0] === 9);
-  assert.equal(dividers(root).length, 3);
+  assert.equal(dividers(root).length, 2);
   assert.equal(dividers(find(root, "space-list")).length, 0);
   for (const id of ["needs-fold", "loops-fold", "folder-automations"]) {
     const head = find(root, id);
@@ -1378,7 +1376,7 @@ test("a_blocked_helper_makes_its_finished_parent_need_you", () => {
     const row = find(root, "needs-t2");
     assert.equal(Boolean(row), needs, status);
     if (!needs) continue;
-    assert.equal(text(row.kids[1]), "tb3", "named after the helper");
+    assert.equal(text(row.kids[2]), "tb3", "named after the helper");
     row.on.on_click({}, cx);
     assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "h1" }]);
     view.attend();
@@ -1603,7 +1601,7 @@ test("Needs you shows the space in its color and the session in monospace, with 
   const tab = "prd-00004-certificates-and-renewal";
   const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta", tab_name: tab }]);
   const row = find(root, "needs-t2");
-  const [space, session] = row.kids;
+  const [, space, session] = row.kids;
   assert.equal(text(space), "beta");
   assert.ok(style(space).font_semibold);
   assert.deepEqual(style(space).text_color, ["#5b8def"]);
@@ -1628,7 +1626,7 @@ test("a row under Needs you is named after the pane that its click goes to: the 
   const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "blocked", 3)],
     { terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2" }] });
   const row = find(root, "needs-t2");
-  assert.equal(text(row.kids[1]), "tb3");
+  assert.equal(text(row.kids[2]), "tb3");
   row.on.on_click({}, cx);
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
 });
@@ -1649,7 +1647,7 @@ test(`Needs you and Alt-Shift-Down go straight to the step that needs an answer 
   const { root, view } = sidebar([runner, step], { terminals: [{ address: "t2", state: "live" },
     { address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }] });
   const row = find(root, "needs-t2");
-  assert.equal(text(row.kids[1]), "step-4");
+  assert.equal(text(row.kids[2]), "step-4");
   const focus = ["run", "pane.focus", { terminal: "t3" }];
   row.on.on_click({}, cx);
   assert.deepEqual(calls.pop(), focus);

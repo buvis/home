@@ -78,7 +78,7 @@ In **Edit folder**:
 - **Collect spaces from**: comma separated names or paths, for example `my-project, ~/code/client-*`.
 - Press Enter or click **Save**. Press Esc or click **Cancel** to stop.
 
-**Automations** stays above the list as you scroll. Its count is the number of runs that need you: failed jobs and reports to review. With no count, it shows the runs that work. Click the heading to open the Automations panel, which lists the runs and the open sessions.
+**Automations** stays above the list as you scroll. Every open run shows under it and never in its project. The filter counts leave runs out. Its count is the number of runs that need you: failed jobs and reports to review. With no count, it shows the runs that work. Click the heading to fold or open its runs. Right-click it and choose "Open Automations panel" for the panel.
 
 The outlined counts at the top filter the list. Point at a plain count beside a heading to see the totals by state. Blocked comes first, then done, working, idle and waiting.
 
@@ -100,6 +100,7 @@ In the filter row:
 - Click a state (blocked, done, idle, working, waiting) to hide or show it.
 - Right-click a state to show only that state. Right-click again, or click **Back**, to return.
 - Click the clock to hide agents older than 4 hours. Right-click it to show only those.
+- A third row has one chip for each agent program (Claude, Codex, Kiro and so on), with its count. Click a chip to hide or show that program. Right-click it to show only that program. Middle-click it to mark the agent unavailable: its chip gets a red border, and the plan runner and drive-autopilot start no session on it. Middle-click again to clear the mark. `node ~/.config/herdr-app/bin/agent-off.mjs list|off <agent> [hours]|on <agent>` does the same from a terminal.
 - Click **×** to show all states and ages.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.

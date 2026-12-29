@@ -28,6 +28,7 @@ import { remembered } from "./space-focus.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
 import { filterRow } from "./filters.js";
+import { appFilter } from "./app-filter.js";
 import { loopViews } from "./loops.js";
 import { treeViews } from "./tree.js";
 import { repoState } from "./repos.js";
@@ -130,6 +131,8 @@ export default class Spaces extends View {
     this.clearing = new Set(); // waiting marks on their way off
     const off = localStorage.getItem("hide.states"); // the states it leaves out, "a,b"
     this.off = off === null || off === undefined ? QUIET : off.split(",").filter((s) => STATES.includes(s));
+    this.hideApps = (localStorage.getItem("hide.apps") ?? "").split(",").filter(Boolean); // agent programs left out (app-filter.js)
+    this.marked = []; // agents marked unavailable (the file that lib/agent-availability.mjs reads)
     this.flat = localStorage.getItem("agents.view") === "list"; // else the tree of spaces and tabs
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
     this.needsOldest = localStorage.getItem("needs.age") !== "youngest"; // "Needs you": the longest wait first, until a click on the age button
@@ -161,6 +164,8 @@ export default class Spaces extends View {
     cx.timer.every(60000, (cx) => { if (window()?.visible !== false) cx.notify(); });
     // The loops (loops.js): a read now, then the tick, which polls nothing while the window is hidden.
     this.refreshLoops(cx);
+    this.loadMarks(cx);
+    cx.timer.every(5000, (cx) => this.loadMarks(cx));
     cx.timer.every(10000, cx => this.loopTick(cx));
     this.refreshMachines(cx);
     // No machine or folder reads while the window is hidden (minimized, covered, on another Space).
@@ -407,7 +412,7 @@ export default class Spaces extends View {
       .when(showBlocks, el => { const block = this.needs(t, pending); return block ? el.child(block).child(divider()) : el; })
       // Every loop, together (loops.js).
       .when(showBlocks, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })
-      .when(Boolean(automations), el => el.child(automations.mx(8)).child(divider()))
+      .when(Boolean(automations), el => el.child(automations.mx(8)))
       .child(v_flex().flex_1().min_h(0).relative()
         .child(v_flex().id("space-list").flex_1().min_h(0).px(collapsed ? 4 : 8).gap(collapsed ? 2 : 0).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         .on_size_change((s, cx) => { const width = s.width / (settings()?.zoom ?? 1) - 16; if (width !== this.width || s.height !== this.height) { this.width = width; this.height = s.height; cx.notify(); } })
@@ -436,4 +441,4 @@ export default class Spaces extends View {
 }
 
 // The other view, the filter row and the rest of the sidebar's methods live in files of their own.
-for (const part of [listView, filterRow, loopViews, treeViews, repoState, attention, agentRowViews, folderActions]) Object.defineProperties(Spaces.prototype, Object.getOwnPropertyDescriptors(part));
+for (const part of [listView, filterRow, appFilter, loopViews, treeViews, repoState, attention, agentRowViews, folderActions]) Object.defineProperties(Spaces.prototype, Object.getOwnPropertyDescriptors(part));

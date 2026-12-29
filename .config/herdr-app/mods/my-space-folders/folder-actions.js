@@ -210,6 +210,7 @@ export const folderActions = {
 
     return v_flex().id("folder-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
       .child(h_flex().px(8).pt(6).pb(8).gap(6).items_center().children([null, ...Object.keys(MARK)].map(swatch)))
+      .when(id === AUTOMATIONS.id, (menu) => menu.child(item("folder-panel", "Open Automations panel", () => { run("layout.select", { stack: "panel-body", child: "automations" }); run("layout.show", { id: "panel" }); })))
       .child(item("folder-space", "New space here", () => newSpaceIn(machine, id)))
       .child(item("folder-edit", "Edit folder…", () => openOverlay({ mod: "my-space-folders", kind: "dialog", width: 460, props: { edit: id, machine } })))
       .when(id !== AUTOMATIONS.id, (menu) => menu.child(item("folder-delete", "Delete folder", () => {

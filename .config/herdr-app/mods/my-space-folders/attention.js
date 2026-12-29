@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
-import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, tucksAway, loopAgents } from "./agents.js";
+import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, exempt, hiddenApp, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
@@ -161,7 +161,7 @@ export const attention = {
     }
     // The clock filter works on top of the states, with the same exceptions.
     const now = Date.now();
-    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !(a.held || a.focused || a.pinned)));
+    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !exempt(a)) || hiddenApp(a, this.hideApps));
     this.ag.out = new Set(quiet.map((a) => a.address));
     this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;
@@ -182,12 +182,9 @@ export const attention = {
       const hit = matches(query, words);
       for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) { this.ag.out.add(a.address); this.ag.missed.add(a.address); }
 
-      // Automation runs stay out of the tree (the folder's popup lists them),
-      // but for one that is blocked, pinned or in front, and a search.
-      const away = Boolean(r.automation) && !r.w.active && mine.every(tucksAway) && !query && !this.focusSpace
-        && this.focusFolder?.id !== AUTOMATIONS.id;
+      // Every open automation run shows in the Automations folder, and nowhere else.
 
-      return { ...r, hit, gone: away || (!this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
+      return { ...r, hit, gone: (!this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
     });
     for (const r of out) {
 

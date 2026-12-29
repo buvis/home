@@ -18,7 +18,7 @@ export function folders(machine) {
   const saved = all()[key(machine)] ?? { list: [], of: {} };
   if (machine || saved.list.some((folder) => folder.id === AUTOMATIONS.id)) return saved;
   // Use the previous fold state until the folder is first saved in the list.
-  const automatic = { ...AUTOMATIONS, folded: localStorage.getItem("automations.folded") === "1" };
+  const automatic = { ...AUTOMATIONS, folded: localStorage.getItem("automations.folded") !== "0" };
   return { ...saved, list: [automatic, ...saved.list] };
 }
 export const localId = (s) => (s.machine ? s.id.slice(s.machine.length + 1) : s.id);

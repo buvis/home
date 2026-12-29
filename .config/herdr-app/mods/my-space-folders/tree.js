@@ -97,12 +97,12 @@ export const treeViews = {
         // The count is this computer's scheduler's, so it shows no heading under another machine.
         if (f.id === AUTOMATIONS.id && !counted.length && (machine || !(this.autoNeeds?.failed || this.autoNeeds?.reports))) return [];
         // A search looks into a folded folder.
-        const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || (open.folded && f.id !== AUTOMATIONS.id);
+        const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || open.folded;
 
         const headless = hidden || (f.id === AUTOMATIONS.id ? this.bare(counted) && Boolean(this.query) : this.bare(counted));
-        // The pinned Automations heading carries its own divider outside the list.
         const line = drawn && !collapsed && f.id !== AUTOMATIONS.id;
-        if (!headless && f.id !== AUTOMATIONS.id) drawn = true;
+        // Automations is pinned, so the next folder's line stands under it, as under any folder.
+        if (!headless) drawn = true;
 
         return [
           ...(headless ? [] : [
@@ -157,12 +157,10 @@ export const treeViews = {
       })
       // In a search every folder shows open: a fold would change nothing in view.
       .on_click(() => {
-        // The Automations panel lists the runs: its heading here only goes there.
-        if (f.id === AUTOMATIONS.id) { run("layout.select", { stack: "panel-body", child: "automations" }); run("layout.show", { id: "panel" }); }
-        else if (!this.query) this.toggleFolder(machine, f.id);
+        if (!this.query) this.toggleFolder(machine, f.id);
       })
       .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 280,
-        height: f.id === AUTOMATIONS.id ? 130 : 160, props: { folderMenu: f.id, machine } }));
+        height: f.id === AUTOMATIONS.id ? 190 : 160, props: { folderMenu: f.id, machine } }));
     this.tall(collapsed ? 36 : 31, head);
     this.heads.set(head, { f, machine });
     // Built like a space's avatar, with the folder's emoji or the standard mark.
@@ -172,12 +170,13 @@ export const treeViews = {
         : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
 
     if (collapsed) return head.justify_center().child(tile);
-    // Each run or space contributes once. A waiting agent can still be blocked in Herdr.
+    // Each agent counts once; a space without agents contributes its own status.
+    // A waiting agent can still be blocked in Herdr.
     const inbox = f.id === AUTOMATIONS.id;
-    const states = inside.map(({ w }) => {
+    const states = inside.flatMap(({ w }) => {
       const mine = this.ag.bySpace.get(w.id);
-      const state = mine?.length ? urgent(mine.map(kind)) : w.status;
-      return state === "working" && this.off.includes("working") ? null : state;
+      const own = mine?.length ? mine.map(kind) : [w.status];
+      return own.filter((state) => !(state === "working" && this.off.includes("working")));
     });
     const badge = inbox ? this.automationsBadge(machine ? null : this.autoNeeds, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
 
@@ -189,8 +188,7 @@ export const treeViews = {
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
       .child(this.focusSlot(t, `folder-focus-${f.id}`, badge, showFocus, inFocus ? "Show all folders" : `Focus ${f.name}`,
         (cx) => { this.toggleFolderFocus(machine, f.id); cx.notify(); }, inFocus, add))
-      // The runs of Automations are always folded away: a click goes to the panel that lists them.
-      .child(this.foldMark(inbox || f.folded, t));
+      .child(this.foldMark(f.folded, t));
   },
 
   // The automations' runs: each space the scheduler made, with its agent.
