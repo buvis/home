@@ -168,6 +168,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   get cut off. Check two-digit counts with a filter active.
 - A thin line ends a section, as between two folders.
 - Keep a space separate from its agent. Avoid condensed fonts and a loops filter button.
+  In the flat list, keep the space above the session even when the list scrolls
+  (2026-12-29, on the one-line rows, "so condensed it is illegible").
   Reserve a 14 px icon slot on every session row, including the tree
   (2026-12-29: "show agent icon for sessions", superseding the earlier rejection).
 - The parts have three sizes (`size()` in `mods/my-space-folders/look.js`). Tests compare a new part with the

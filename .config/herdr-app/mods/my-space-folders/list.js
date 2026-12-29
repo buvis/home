@@ -4,8 +4,8 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run } from "herdr";
 import { agentLabel, duration, tucksAway } from "./agents.js";
-import { byState, middle } from "./comfort.js";
-import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
+import { byState } from "./comfort.js";
+import { STEP, agentNames, sessionIcon, size } from "./look.js";
 
 export const listView = {
   toggleView() {
@@ -29,8 +29,6 @@ export const listView = {
     const list = this.listable(seen).filter((a) => !this.ag.out.has(a.address));
 
     const groups = byState(list, this.oldest);
-    // Two lines a row, so no name is cut short, while the whole list fits without scrolling.
-    const two = list.length * (42 + size().row) + groups.length * 40 + 5 <= this.scroll.viewport_size().height;
 
     return groups.flatMap(({ state, agents: group }, i) => {
       const color = t[state] ?? t.muted;
@@ -48,24 +46,22 @@ export const listView = {
           .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(color).child(glyph))
           .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(color).child(`${state[0].toUpperCase()}${state.slice(1)}`))
           .child(div().flex_none().text_size(11).text_color(t.dim).child(String(group.length))),
-        ...group.map((a) => this.flatRow(a, t, two)),
+        ...group.map((a) => this.flatRow(a, t)),
       ];
     });
   },
 
   // A row of the plain list: the agent, its space, its time in this state.
-  flatRow(a, t, two) {
+  flatRow(a, t) {
     this.order.push(a.address);
     const { space, session } = agentNames(a, t);
     // Space first, then the session, as the "Needs you" rows read.
     const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
-    const names = two
-      ? [v_flex().flex_1().min_w(0).child(space.min_w(0).truncate().child(a.space_name ?? ""))
-        .child(session.child(middle(label, Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]
-      : [space.flex_none().max_w(120).truncate().child(a.space_name ?? ""),
-        session.flex_1().child(middle(label, Math.max(8, Math.floor((this.width - 112 - STEP - Math.min(120, (a.space_name?.length ?? 0) * 6.8)) / 6.4))))];
+    const names = v_flex().flex_1().min_w(0)
+      .child(space.min_w(0).truncate().text_ellipsis_middle().child(a.space_name ?? ""))
+      .child(session.text_size(11.5 + size().text).text_ellipsis_middle().child(label));
 
-    return h_flex().id(`agent-${a.address}`).h((two ? 42 : 26) + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
+    return h_flex().id(`agent-${a.address}`).h(44 + size().row).flex_none().pl(8 + STEP).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(this.lit(a), (el) => this.highlight(el, t.hover, a.address))
       .when(this.dim(a), (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
@@ -74,8 +70,9 @@ export const listView = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       // As wide with no icon, so the names stay in one column.
       .child(sessionIcon(a, t))
-      .children(names)
-      .child(this.card(a, t))
-      .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
+      .child(names)
+      .child(v_flex().w(28).flex_none().items_end().gap(2)
+        .child(div().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""))
+        .child(this.card(a, t)));
   },
 };

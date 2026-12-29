@@ -1000,17 +1000,23 @@ test("the filter button puts the filter row away, keeps filtering, and resets on
   assert.ok(find(view.render(), "agents-states"));
 });
 
-test("the agent list takes two lines a row only while all of it fits", () => {
-  const list = (n) => {
-    const { view, root } = sidebar(Array.from({ length: n }, (_, i) => agent(`t${i}`, "s1", "tb1", "done", 1)));
-    find(root, "agents-view").on.on_click({}, { notify() {} });
-    const height = style(find(view.render(), "agent-t0")).h[0];
-    find(view.render(), "agents-view").on.on_click({}, { notify() {} });
-    return height;
-  };
-  // The fake list is 300 high.
-  assert.equal(list(3), 42);
-  assert.equal(list(12), 26);
+test("the flat list keeps space and session on separate lines even when it scrolls", () => {
+  const space = "feature-00029-fix-long-worktree-names";
+  const session = "compare-checkout-with-release-branch";
+  for (const n of [12, 3]) {
+    const { view } = sidebar(Array.from({ length: n }, (_, i) => ({
+      ...agent(`t${i}`, "s1", "tb1", "done", 1), space_name: space, tab_name: session,
+    })));
+    view.flat = true;
+    const row = find(view.render(), "agent-t0");
+    assert.ok(style(row).h[0] >= 42, "room for two lines");
+    const names = row.kids.find((node) => node.kind === "v_flex");
+    assert.deepEqual(names.kids.map(text), [space, session], "fit both names to the actual width");
+    assert.ok(names.kids.every((node) => style(node).text_ellipsis_middle), "keep both ends visible");
+    const details = row.kids.at(-1);
+    assert.equal(details.kind, "v_flex");
+    assert.ok(find(details, "card-press-t0"), "the info button shares the age column");
+  }
 });
 
 test("a finished agent stays done while you are on it, and turns idle when you leave", () => {

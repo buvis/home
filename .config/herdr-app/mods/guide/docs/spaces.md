@@ -108,7 +108,7 @@ In the filter row:
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
 
-The flat list groups agents by state. Click a row to go to the agent. Right-click to pin it.
+The flat list groups agents by state. Each row shows the space above the session name, even when the list scrolls. Long names keep both ends. Point at the row and click **i** below the age to see the full names. Click the row to go to the agent. Right-click to pin it.
 
 ## Search
 
