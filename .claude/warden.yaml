@@ -299,3 +299,8 @@ rules:
   # scheduled job portfolio-standup, where nobody answers warden's question.
   - command: postup
     default: allow
+  # herdr-automations: the scheduler CLI of Herdr, allowed whole by the user
+  # (/warden:allow herdr-automations, 2026-12-29). A write of the job file still
+  # stops at the sandbox and goes through warrant.
+  - command: herdr-automations
+    default: allow
