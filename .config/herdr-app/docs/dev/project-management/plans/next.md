@@ -79,10 +79,13 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
       Build as step 00009.
       Commit with it the 3 shortened lines of `~/.claude/AGENTS.md` (`--outlive-parent`, below 32 KiB).
       Review: `reviews/00012-panel-status-signals-v1-review-01.md`. Fix its "Worth fixing" items first.
->>> - [ ] Run PRD 00013 clone-mods-shared-lib (attended)
+- [x] Run PRD 00013 clone-mods-shared-lib (attended)
       PRD: `prds/hold/00013-clone-mods-shared-lib-v1.md`. Starts when 00012 is in `prds/done`.
       Build as step 00009.
-- [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
+      Built 2026-12-29, all checks pass (`autopilot/reports/00013-acceptance.md`). Open: commit
+      (`~/bin/warrant approve 32fda9f822cece422fc81fa88b1923de`) and the click list in the report;
+      then move the PRD to `prds/done` and tick this step.
+>>> - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
       PRD: `prds/hold/00014-gallery-mods-shared-lib-v1.md`. Starts when 00013 is in `prds/done`.
       Build as step 00009.
 - [x] Commit the finished PRDs and the PRD 00013 fix (waiting for the user)

@@ -47,11 +47,11 @@ The dialog needs a click in the live window (`AGENTS.local.md`, "The live window
 
 | Step | Result |
 |---|---|
-| 1. Spaces sidebar looks as in the before picture | not run |
-| 2. Fold a folder with a working agent: ring on the folded folder | not run |
-| 3. Restart Herdr: the machine row shows the ring while loading; no `-edited` toast | not run |
-| 4. New worktree from `+`: the ring shows while git runs, the space opens | not run |
-| 5. Remove worktree: the ring shows, the space closes | not run |
+| 1. Spaces sidebar looks as in the before picture | ok (user) |
+| 2. Fold a folder with a working agent: ring on the folded folder | no ring; not from this PRD. The folder badge hides `working` by default (`QUIET` in `agents.js`) and its ring code is not edited. Not re-tried with the working chip on |
+| 3. Restart Herdr: the machine row shows the ring while loading; no `-edited` toast | ok (user); no `-edited` folder on disk, `herdr-app status` no errors |
+| 4. New worktree from `+`: the ring shows while git runs, the space opens | ok (user). Path: `+` > Worktrees… > type a new branch > the `+ New worktree` row |
+| 5. Remove worktree: the ring shows, the space closes | ok (user) |
 | 6. `herdr-app status`: no mod error | ok (2026-12-29, by the agent) |
 
 Also look at a working agent in a pane header (`my-pane`, new in this PRD): the ring is the same as before.
