@@ -126,7 +126,7 @@ export const agentRowViews = {
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
       .children((full ? list : list.slice(0, 5)).map((a) => {
         const { space, session } = agentNames(a, t);
-        const label = agentLabel(a.asker ?? a);
+        const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
         const names = `Space: ${a.space_name}\nSession: ${label}`;
         return row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
           .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
@@ -142,7 +142,7 @@ export const agentRowViews = {
   // while one of them needs you (`stuck`).
   tucked(a) {
 
-    if (!a.helpers.length || a.stuck) return false;
+    if (!a.helpers.length || a.shows) return false;
     const saved = helperChoices()[a.address];
 
     return typeof saved === "boolean" ? saved : layoutOptions().helpers === "folded";
@@ -182,7 +182,7 @@ export const agentRowViews = {
       .on_click((_e, cx) => {
         cx.stop_propagation();
 
-        if (a.stuck) return;
+        if (a.shows) return;
         localStorage.setItem("helpers.folded", JSON.stringify({ ...helperChoices(), [a.address]: open }));
         cx.notify();
       })

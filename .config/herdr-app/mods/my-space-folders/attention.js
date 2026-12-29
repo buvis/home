@@ -27,6 +27,8 @@ function answerSession(a, all, raw, ps) {
   return tab ? { address, tab: tab.id, tab_name: tab.name, title: pane.title } : null;
 }
 
+const HELPER_GRACE = 5 * 60000;
+
 export const attention = {
   // ---- agents ----
 
@@ -65,13 +67,21 @@ export const attention = {
       else this.reading.delete(a.address);
     }
     this.was = listed;
+    // Since when each helper is blocked: the core's time, else when this list first saw it.
+    const jams = new Map(), now = Date.now();
+    for (const h of [...kids.values()].flat()) if (helperStatus(h.t, listed) === "blocked")
+      jams.set(h.t.address, since.get(h.t.address) || this.jams?.get(h.t.address) || now);
+    this.jams = jams;
     const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
-      const mine = kids.get(a.address), jammed = mine.some((h) => helperStatus(h.t, listed) === "blocked");
+      // A parent at work gets HELPER_GRACE to deal with its blocked helper. The plan runner can't answer one.
+      const hushed = (h) => a.status === "working" && a.app !== "plan-runner" && now - jams.get(h.t.address) < HELPER_GRACE;
+      const mine = kids.get(a.address), asking = mine.filter((h) => !hushed(h));
+      const jammed = asking.some((h) => helperStatus(h.t, listed) === "blocked");
       // A finished parent with a blocked helper asks through that helper, not itself.
       const own = a.status === "blocked" || (a.status === "done" && !jammed);
       // Its helpers with a pane that need you (only such a helper is "done": finished,
       // not looked at). The finished ones first, a look ends that; then the longest wait.
-      const asks = mine.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
+      const asks = asking.map((h) => h.t.address).filter((k) => ["blocked", "done"].includes(listed.get(k)))
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
       // The finished ones come first in `asks`, but a finished parent asks only through a blocked one.
       const first = a.status === "done" ? asks.find((k) => listed.get(k) === "blocked") : asks[0];
@@ -80,8 +90,14 @@ export const attention = {
       // The plan runner only waits while its session is blocked: it must not look at work.
       const held = a.app === "plan-runner" && a.status === "working" && mine.find((h) => helperStatus(h.t, listed) === "blocked")?.t;
 
+      // The helper the row asks for, to name it beside its parent. A plan runner's sessions go by their tab.
+      // A helper in a tab of its own goes by that tab's name (`asker`), which tells it apart already.
+      const culprit = own || a.app === "plan-runner" || (asker && asker.tab !== a.tab) ? null
+        : asking.find((h) => h.t.address === first) ?? asking.find((h) => helperStatus(h.t, listed) === "blocked");
+
       return {
         ...a,
+        via: culprit ? culprit.t.name || culprit.t.address : null,
         status: this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
         loop: loops.get(a.address) ?? null,
@@ -97,7 +113,9 @@ export const attention = {
         // Why the runner only waits: it reports work then, so every mark here looks at this first.
         rests: held ? `Waits for its session ${held.name || held.address}, which is blocked`
           : a.app === "plan-runner" && a.status === "working" && /^Plan runner waits:/.test(a.title ?? "") ? a.title : null,
-        stuck: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
+        stuck: asking.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
+        // Its helpers unfold for a hushed one too: seeing it is not being called to it.
+        shows: mine.some((h) => ["blocked", "done"].includes(helperStatus(h.t, listed))),
         jammed,
         ask,
         // That helper as an agent, for its name in "Needs you": a row says where its click goes.

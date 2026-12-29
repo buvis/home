@@ -372,6 +372,9 @@ led to agents that were still at work.
   name, repo, branch, machine and folder. An agent matches by its names and
   by its state as a word: `idle`, `working`, `blocked`, `done`, `waiting`,
   `pinned`. Enter goes to the first row. Escape empties the box.
+- A blocked helper of a working agent does not make it "need you" for 5
+  minutes (fewest interruptions, 2026-12-28); its row shows and stays unfolded.
+  Not for the plan runner, which cannot answer its sessions.
 - A kept helper that finished and is not looked at makes its parent "need
   you", as a blocked helper does. The walk then goes to the pane of that
   helper.

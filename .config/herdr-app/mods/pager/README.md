@@ -8,6 +8,9 @@ present, or phone notifications after more than 300 seconds idle, while the
 screensaver runs, or when the lid angle is below 70 degrees. Failed deliveries
 use the existing bounded retries in `main.js`.
 
+A blocked helper of an agent that still works notifies only after 5 minutes.
+The plan runner's sessions notify at once.
+
 `python3 -B mods/pager/sender.py --presence` runs the same probes and prints
 them as JSON without notifying (`"channel": "desktop"` means present). The
 `reaper` mod uses it, so both mods agree on when you are away.

@@ -144,6 +144,16 @@ test("blocked agents still request attention without plan details", async () => 
   assert.deepEqual(pages, ["Claude needs you in gems (t7). Open Herdr to respond."]);
 });
 
+test("a blocked helper of an agent at work pages only after five minutes", async () => {
+  const { pager } = finished();
+  terminals = [{ ...terminals[0], status: "working" }, { address: "t8", parent: "t7", state: "live", status: "blocked", turn: 1 }];
+  await observe(pager);
+  assert.equal(pages.length, 0);
+  pager.episodes["t8:"].updated -= 5 * 60000;
+  await observe(pager);
+  assert.equal(pages.length, 1);
+});
+
 test("failed delivery retries the full notice automatically", async () => {
   const { pager } = finished();
   pageCode = 1;

@@ -75,7 +75,11 @@ export default class Pager extends View {
       const name = agent?.program?.name || terminal.program?.name || agent?.app || terminal.address;
       const place = agent?.space_name || terminal.labels?.where || terminal.address;
       const message = `${name} ${blocked ? "needs you" : "finished"} in ${place} (${terminal.address}).${blocked ? " Open Herdr to respond." : ""}`;
-      if (blocked || done) {
+      // A parent at work gets 5 minutes to deal with its blocked helper, as in the sidebar.
+      const parent = terminal.parent && (listed.get(terminal.parent) ?? all.find(t => t.address === terminal.parent));
+      const hushed = blocked && parent?.status === "working" && (parent.app ?? parent.agent) !== "plan-runner"
+        && now - episode.updated < 5 * 60000;
+      if ((blocked && !hushed) || done) {
         // Preserve successful alerts from the former two-channel implementation.
         episode.delivery ??= { attempts: 0, sent: Boolean(episode.sent || episode.desktop?.sent), next: 0 };
         this.deliver(key, episode.delivery, message, cx, blocked, blocked ? null : terminal);

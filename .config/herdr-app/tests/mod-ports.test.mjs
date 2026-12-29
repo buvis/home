@@ -1942,12 +1942,13 @@ test("with the filter on, a folded folder and the rail do not report work, and a
   data.layout = { id: "sidebar", size: { px: 44 } };
   assert.notEqual(style(find(view.render(), "space-s1").kids.at(-1)).text_color[0], "amber");
 });
-test("the filter keeps an agent at work whose helper is blocked", () => {
+test("the filter keeps an agent at work whose helper has been blocked for long, not one that just blocked", () => {
   delete stored["hide.states"];
-  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "idle", 3)], {
+  const show = (helper) => find(sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "idle", 3), ...helper], {
     terminals: [{ address: "h1", parent: "t2", state: "live", status: "blocked" }],
-  });
-  assert.ok(find(root, "agent-t2"));
+  }).root, "agent-t2");
+  assert.ok(show([agent("h1", "s2", "tb2", "blocked", 1)]));
+  assert.equal(show([]), undefined);
 });
 test("a waiting agent shows its note only on the hourglass and stays out of the walk until it works again", () => {
   const labels = [];

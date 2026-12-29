@@ -58,7 +58,7 @@ export const listView = {
     this.order.push(a.address);
     const { space, session } = agentNames(a, t);
     // Space first, then the session, as the "Needs you" rows read.
-    const label = agentLabel(a.asker ?? a);
+    const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
     const names = two
       ? [v_flex().flex_1().min_w(0).child(space.min_w(0).truncate().child(a.space_name ?? ""))
         .child(session.child(middle(label, Math.max(8, Math.floor((this.width - 112 - STEP) / 6.4)))))]

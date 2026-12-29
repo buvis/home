@@ -637,6 +637,22 @@ test("the plan runner does not look at work while its session is blocked", () =>
   assert.deepEqual(state("working"), [null, "working", false]);
 });
 
+test("a blocked helper of an agent at work asks for you only after five minutes, and by its name", () => {
+  const sidebar = drawing();
+  tab();
+  const state = (status, app) => {
+    host.agents = [{ address: "t1", app, status, space: "s1", tab: "tb", since: 1, focused: false }];
+    const [a] = sidebar.agentState([], [{ address: "t1", state: "live" }, { address: "t2", state: "live", parent: "t1", name: "bg-test", status: "blocked" }]).list;
+
+    return [a.stuck, a.via];
+  };
+  assert.deepEqual(state("working"), [false, null]);
+  assert.deepEqual(state("idle"), [true, "bg-test"]);
+  assert.deepEqual(state("working", "plan-runner"), [true, null]);
+  sidebar.jams.set("t2", Date.now() - 5 * 60000);
+  assert.deepEqual(state("working"), [true, "bg-test"]);
+});
+
 test("the loops block draws one line for each loop: a click goes to its pane, or takes a stopped line away; its header folds it", async () => {
   startLoop();
   const sidebar = drawing();
