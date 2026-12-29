@@ -44,9 +44,7 @@ export default class Spaces extends View {
   init(_props, cx) {
     this.scroll = ScrollHandle.new(); // keeps the list's offset across re-renders (wheel scroll jumped to top without it)
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
-    const { folderMenu, edit, wait, runs, machine = null, fresh = false, overlay } = props() ?? {};
-
-    if (runs) { this.popup = overlay; return; }
+    const { folderMenu, edit, wait, machine = null, fresh = false, overlay } = props() ?? {};
 
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
 
@@ -170,6 +168,17 @@ export default class Spaces extends View {
     // Another screen may have changed them: read every machine's file again now and then.
     this.loadFolders(cx);
     cx.timer.every(15000, cx => { if (window()?.visible !== false) this.loadFolders(cx); });
+    // What the Automations panel lists under Needs you (tree.js automationsBadge): a read now,
+    // then each minute, and at once when the panel says that the list changed.
+    this.autoHeard = shared("automations.needs");
+    this.refreshAutomations(cx);
+    cx.timer.every(60000, cx => { if (window()?.visible !== false) this.refreshAutomations(cx); });
+    cx.timer.every(2000, cx => {
+      const said = shared("automations.needs");
+
+      // While the window is hidden the change waits, and the first look reads it.
+      if (said !== this.autoHeard && window()?.visible !== false) { this.autoHeard = said; this.refreshAutomations(cx); }
+    });
     // `git status` walks the whole tree, on another machine a process there:
     // only when its answer could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -294,8 +303,6 @@ export default class Spaces extends View {
 
     if (this.folderMenu) return this.folderMenuView(t);
 
-    if (this.popup !== undefined) return this.runsView(t);
-
     if (this.editing) return this.editView(t);
 
     if (this.waitFor) return this.waitView(t);
@@ -349,7 +356,7 @@ export default class Spaces extends View {
     const flat = this.flat && !collapsed; // the rail keeps the tree
 
     if (flat) this.order = [];
-    // Pin the runs popup above the scroll area. Only its heading moves, before we measure the rows.
+    // Pin the Automations heading above the scroll area. Only the heading moves, before we measure the rows.
     const automations = !collapsed && tree.find((row) => this.heads.get(row)?.f.id === AUTOMATIONS.id);
     const rows = flat ? this.flatList(t, seen) : automations ? tree.filter((row) => row !== automations) : tree;
     const items = collapsed || flat ? null : rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) }));

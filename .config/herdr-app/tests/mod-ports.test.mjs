@@ -76,6 +76,8 @@ function start(Class, given = cx) {
   if (view.loadFolders) view.loadFolders = () => {};
   // The read of autopilot's registry has tests of its own (sidebar-loops).
   if (view.refreshLoops) view.refreshLoops = () => {};
+  // The count of the Automations panel comes from a script: its test takes this stand-in off.
+  if (view.refreshAutomations) view.refreshAutomations = () => {};
   view.init?.({}, given);
   return view;
 }
@@ -1057,7 +1059,7 @@ test("the list shows an automation's run only in a search or with Automations fo
   press(view.render());
 });
 
-test("Automations stays above the scroll area and opens the runs at any scroll position", () => {
+test("Automations stays above the scroll area and opens its panel at any scroll position", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   for (const y of [0, 40, 1000]) {
     view.scroll = { ...view.scroll, offset: () => ({ y }) };
@@ -1067,25 +1069,112 @@ test("Automations stays above the scroll area and opens the runs at any scroll p
     assert.ok(!text(find(root, "sticky-head")).includes("Automations"));
     find(root, "folder-automations").on.on_click({}, cx);
   }
-  const [, options] = calls.findLast(([name]) => name === "openOverlay");
-  assert.deepEqual(options.props, { runs: true });
+  assert.deepEqual(calls.filter(([name]) => name === "run").slice(-2).map(([, command, args]) => [command, args]),
+    [["layout.select", { stack: "panel-body", child: "automations" }], ["layout.show", { id: "panel" }]]);
+  assert.equal(calls.some(([name]) => name === "openOverlay"), false, "the panel lists the runs: no popup of them here");
   view.toggleView();
   assert.ok(find(view.render(), "folder-automations"));
 });
 
-test("Automations counts runs at the highest priority and shows all states on hover", () => {
+test("the Automations heading counts what its panel lists under Needs you, also with no run open", async () => {
+  const { view } = sidebar([]);
+  assert.equal(find(view.render(), "folder-automations"), undefined, "no run and no count: no heading");
+  // The count comes from the panel's script: the real read, with a cx that runs it.
+  delete view.refreshAutomations;
+  const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
+  const read = async (answer) => { data.exec = async (...ran) => { read.ran = ran; return answer; }; view.refreshAutomations(work); await Promise.all(tasks); };
+  await read({ code: 0, stdout: '{"failed":0,"reports":2}\n', stderr: "" });
+  assert.deepEqual([read.ran[0], ...read.ran[1].map((path) => path.replace(/^.*\/mods\//, "mods/"))], ["node", "mods/automations/needs-you.mjs"]);
+  const reports = find(view.render(), "folder-status-automations");
+  assert.equal(text(reports).trim(), "2");
+  assert.deepEqual(style(reports).text_color, ["green"]);
+  assert.equal(style(reports).tooltip[0], "Automations need you: 2 to review");
+  await read({ code: 0, stdout: '{"failed":1,"reports":2}\n', stderr: "" });
+  const failed = find(view.render(), "folder-status-automations");
+  assert.equal(text(failed).trim(), "! 3", "the count of the panel: failures and reports");
+  assert.deepEqual(style(failed).text_color, ["red"]);
+  assert.equal(style(failed).tooltip[0], "Automations need you: 1 failed, 2 to review");
+  await read({ code: 1, stdout: "", stderr: "Error: no scheduler\n" });
+  await read({ code: 1, stdout: "", stderr: "Error: no scheduler\n" });
+  assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["Error: no scheduler"], "a failed read is said once");
+  assert.equal(text(find(view.render(), "folder-status-automations")).trim(), "! 3", "and the last count stays");
+  await read({ code: 0, stdout: '{"failed":0,"reports":0}\n', stderr: "" });
+  assert.equal(find(view.render(), "folder-automations"), undefined);
+});
+
+test("with nothing to count, the Automations heading shows only the runs at work", () => {
   const runs = ["t1", "t2", "t3"].map((address, i) => ({ address, state: "live", labels: { "herdr.space": "s" + (i + 1), automation: address } }));
-  const list = [agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "blocked", 2), agent("t3", "s3", "tb4", "done", 3)];
+  const list = [agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "blocked", 2), agent("t3", "s3", "tb4", "working", 3)];
   const { view, root } = sidebar(list, { terminals: runs });
   const badge = find(root, "folder-status-automations");
-  assert.equal(text(badge).trim(), "! 1");
-  assert.deepEqual(style(badge).text_color, ["red"]);
-  assert.match(style(badge).tooltip[0], /1 blocked, 2 done/);
-  data.terminals[1].labels["buvis.waiting"] = "reset";
-  const done = find(view.render(), "folder-status-automations");
-  assert.equal(text(done).trim(), "2");
-  assert.deepEqual(style(done).text_color, ["green"]);
-  assert.match(style(done).tooltip[0], /2 done, 1 waiting/);
+  assert.equal(text(badge).trim(), "1");
+  assert.deepEqual(style(badge).text_color, ["amber"]);
+  assert.equal(style(badge).tooltip[0], "Runs: 1 at work", "a session that is done or blocked is no count: the panel lists what needs the person");
+  data.agents = list.slice(0, 2);
+  const quiet = view.render();
+  assert.equal(find(quiet, "folder-status-automations"), undefined);
+  assert.ok(find(quiet, "folder-automations"), "the heading stays while a run is open");
+});
+
+test("the sidebar reads the Automations count again when its panel signals a change, and not while the window is hidden", () => {
+  const timers = [], given = { ...cx, timer: { every: (_ms, fn) => timers.push(fn), after() {} } };
+  const { view } = sidebar([], {}, given);
+  let reads = 0;
+  view.refreshAutomations = () => { reads++; };
+  // The timers of this count only: the other polls have tests of their own.
+  const mine = timers.filter((fn) => String(fn).includes("refreshAutomations"));
+  const tick = () => { reads = 0; for (const fn of mine) fn(given); return reads; };
+  assert.equal(tick(), 1, "the poll");
+  data.shared["automations.needs"] = "ecc-27";
+  assert.equal(tick(), 2, "the panel's list changed: one more read, at once");
+  assert.equal(tick(), 1, "a signal is taken once");
+  data.window = { platform: "macos", visible: false };
+  data.shared["automations.needs"] = "ecc-27 gallery-27";
+  assert.equal(tick(), 0, "hidden: no read");
+  data.window = { platform: "macos", visible: true };
+  assert.equal(tick(), 2, "back: the change that came while the window was hidden is read");
+});
+
+test("a request for the Automations count during a read makes one more read after it", async () => {
+  const { view } = sidebar([]);
+  delete view.refreshAutomations;
+  const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
+  const answers = [], settled = () => new Promise((done) => setImmediate(done));
+  data.exec = () => new Promise((answer) => answers.push(answer));
+  const say = (failed) => answers.shift()({ code: 0, stdout: JSON.stringify({ failed, reports: 0 }), stderr: "" });
+  view.refreshAutomations(work);
+  view.refreshAutomations(work); // the panel signals a change while the first read is out
+  view.refreshAutomations(work);
+  assert.equal(answers.length, 1, "one read at a time");
+  say(0);
+  await settled();
+  assert.equal(answers.length, 1, "one more read for the requests that came meanwhile");
+  say(2);
+  await Promise.all(tasks);
+  assert.deepEqual([view.autoNeeds.failed, answers.length], [2, 0], "the last answer is the count, and no read is left");
+  data.exec = async () => { throw new Error("no answer"); };
+  view.refreshAutomations(work);
+  await Promise.all(tasks);
+  data.exec = async () => ({ code: 3, stdout: "", stderr: "" });
+  view.refreshAutomations(work);
+  await Promise.all(tasks);
+  assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["no answer", "The count script ended with code 3"],
+    "each reason is said, also for a script that ends with no word");
+  data.exec = async () => ({ code: 0, stdout: '{"failed":0,"reports":1}', stderr: "" });
+  view.refreshAutomations(work);
+  await Promise.all(tasks);
+  assert.deepEqual(view.autoNeeds, { failed: 0, reports: 1 }, "a failed read does not block the next one");
+});
+
+test("the count of this computer's scheduler makes no Automations heading under another machine", () => {
+  data.shared["space-folders"] = { vm: { list: [{ id: "automations", name: "Automations" }], of: {} } };
+  const { view } = sidebar([]);
+  data.spaces.push({ id: "vm/s9", name: "delta", machine: "vm", tabs: [{ id: "tb9", named: true }] });
+  view.shown.add("vm/s9");
+  view.autoNeeds = { failed: 1, reports: 0 };
+  const root = view.render();
+  assert.ok(find(root, "machine-vm"), "the other machine has its section");
+  assert.equal(walk(root).filter((node) => style(node).id?.[0] === "folder-automations").length, 1, "one heading: this computer's");
 });
 
 test("a folded folder counts each space once, even with multiple agents, and hides the badge on open", () => {
@@ -1120,6 +1209,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   const ages = style(agentRow).pr[0] + style(agentRow.kids.at(-1)).w[0] + style(agentRow).gap[0];
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
+  view.autoNeeds = { failed: 1, reports: 0 }; // Automations has a badge only with a count of its panel
   const root = view.render();
   const frame = style(find(root, "needs-you"));
   assert.ok(frame.border_1);
@@ -1158,6 +1248,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
 test("each sidebar count stands close to its mark, with one gap in headings and filters, and no boxes", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "done", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
+  view.autoNeeds = { failed: 0, reports: 1 }; // Automations has a badge only with a count of its panel
   data.shared["decisions.pending"] = 1;
   const root = view.render();
   const question = find(root, "needs-status");

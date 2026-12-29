@@ -42,6 +42,16 @@ UNREAD holds all other finished runs that you did not read. It is folded.
 - Click the UNREAD line to show or hide the runs.
 - "Mark all read" marks these runs as read. A failure under NEEDS YOU stays.
 
+## Sessions
+
+SESSIONS lists the runs whose session is still open. It starts folded in **All**. A job keeps its session open when "Close workspace" is off.
+
+- Click the SESSIONS line to show or hide the sessions.
+- Click a session to go to it. This marks a finished run as read.
+- `×` closes one session. Herdr asks first when the space closes with it.
+- "Close 3 read" closes the sessions of the runs that you read. Click it two times.
+- A run that works has no `×`. A run under NEEDS YOU stays open.
+
 ## Groups
 
 The jobs show in groups, one line for each job.
@@ -95,13 +105,15 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 - The first lines of a report can say `Status: nothing to do` and `Summary: <one line>`. The first one stops the review request. The second one shows in the list.
 - The template `herdr-maintenance` tells the agent to write these lines.
 
-## Runs in the sidebar
+## The sidebar line
 
-The sidebar has one Automations line. It shows how many runs are new.
+The sidebar has one Automations line. It lists no runs: this panel does.
 
-- Click the line for the list of open runs.
-- Click a run to go to it.
-- Click `x` to close its session. Herdr asks first.
+- Its count is the number of rows under NEEDS YOU. It is red when a job failed.
+- With no count, it shows the number of runs that work.
+- The line shows when a run is open, or when the count is not zero.
+- Click the line to open this panel.
+- A run that waits for your answer also shows in the sidebar, as an agent.
 
 ## Command line
 
@@ -119,4 +131,5 @@ The job file is `~/.local/.config/herdr-automations/automations.yaml`. The group
 - `+`: new automation
 - Group line: fold or open
 - UNREAD line: show the other unread runs
-- Sidebar line "Automations": open runs
+- SESSIONS line: show the open sessions
+- Sidebar line "Automations": open this panel

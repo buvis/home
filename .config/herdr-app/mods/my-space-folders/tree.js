@@ -2,8 +2,8 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, closeOverlay, shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
-import { automationNames, duration, kind, needsYou, urgent } from "./agents.js";
+import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, shared, setShared, appHome, readTextFile, writeTextFile, exec } from "herdr";
+import { automationNames, kind, urgent } from "./agents.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
@@ -92,7 +92,9 @@ export const treeViews = {
         const inside = placed.filter((r) => r.folder === f.id);
         const visitors = guests.filter((g) => g.folder === f.id);
         const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
-        if (f.id === AUTOMATIONS.id && !counted.length) return [];
+        // Automations shows with a run open, or with a count: a job may close its session and still need the person.
+        // The count is this computer's scheduler's, so it shows no heading under another machine.
+        if (f.id === AUTOMATIONS.id && !counted.length && (machine || !(this.autoNeeds?.failed || this.autoNeeds?.reports))) return [];
         // A search looks into a folded folder.
         const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || (open.folded && f.id !== AUTOMATIONS.id);
 
@@ -154,7 +156,8 @@ export const treeViews = {
       })
       // In a search every folder shows open: a fold would change nothing in view.
       .on_click(() => {
-        if (f.id === AUTOMATIONS.id) this.openRuns();
+        // The Automations panel lists the runs: its heading here only goes there.
+        if (f.id === AUTOMATIONS.id) { run("layout.select", { stack: "panel-body", child: "automations" }); run("layout.show", { id: "panel" }); }
         else if (!this.query) this.toggleFolder(machine, f.id);
       })
       .on_mouse_down("right", () => openOverlay({ mod: "my-space-folders", kind: "popup", width: 280,
@@ -170,11 +173,12 @@ export const treeViews = {
     if (collapsed) return head.justify_center().child(tile);
     // Each run or space contributes once. A waiting agent can still be blocked in Herdr.
     const inbox = f.id === AUTOMATIONS.id;
-    const badge = (inbox || f.folded) && this.statusBadge(`folder-status-${f.id}`, inside.map(({ w }) => {
+    const states = inside.map(({ w }) => {
       const mine = this.ag.bySpace.get(w.id);
       const state = mine?.length ? urgent(mine.map(kind)) : w.status;
       return state === "working" && this.off.includes("working") ? null : state;
-    }), inbox ? "Runs" : "Spaces", t);
+    });
+    const badge = inbox ? this.automationsBadge(machine ? null : this.autoNeeds, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
 
     const showFocus = inFocus || this.hoveredFolder === f.id;
     const add = this.rowButton(`folder-add-${f.id}`, "plus", `New space in ${f.name}`, t, () => newSpaceIn(machine, f.id));
@@ -184,7 +188,7 @@ export const treeViews = {
       .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).text_color(f.color ? (MARK[f.color] ?? f.color) : t.foreground).child(f.name))
       .child(this.focusSlot(t, `folder-focus-${f.id}`, badge, showFocus, inFocus ? "Show all folders" : `Focus ${f.name}`,
         (cx) => { this.toggleFolderFocus(machine, f.id); cx.notify(); }, inFocus, add))
-      // The runs of Automations are always folded away: a click shows them in a popup.
+      // The runs of Automations are always folded away: a click goes to the panel that lists them.
       .child(this.foldMark(inbox || f.folded, t));
   },
 
@@ -196,32 +200,54 @@ export const treeViews = {
       .map((w) => ({ w, name: w.named ? w.name : names.get(w.id), a: list.find((a) => a.space === w.id) ?? null }));
   },
 
-  openRuns() {
-    openOverlay({ mod: "my-space-folders", kind: "popup", width: 340, height: Math.min(480, Math.max(1, this.runs().length) * 30 + 10),
-      props: { runs: true } });
+  // The heading of Automations counts what the panel lists under Needs you: jobs that failed,
+  // and reports to review. With none of them, it shows the runs at work, as a folder does.
+  // `needs`: the panel's count, or null under another machine, which has no count here.
+  automationsBadge(needs, states, t) {
+    const { failed = 0, reports = 0 } = needs ?? {};
+
+    if (!failed && !reports) return this.statusBadge("folder-status-automations", states.filter((s) => s === "working"), "Runs", t);
+    const said = [failed && `${failed} failed`, reports && `${reports} to review`].filter(Boolean).join(", ");
+
+    return this.countBadge("folder-status-automations", failed + reports, failed ? "blocked" : "done", t).tooltip(`Automations need you: ${said}`);
   },
 
-  // The popup: a click goes to the run, the x closes its session (Herdr asks first).
-  runsView(t) {
-    const runs = this.runs();
+  // The count is the panel's: a mod cannot import from another mod, so node runs the panel's
+  // script (mods/automations/needs-you.mjs). One read at a time: a request that comes during
+  // a read makes one more read after it, so a change that the panel signals is not lost.
+  refreshAutomations(cx) {
+    cx.spawn(async (cx) => {
+      if (this.autoBusy) { this.autoAgain = true; return; }
+      this.autoBusy = true;
 
-    return v_flex().id("runs").size_full().p(5).bg(t.popover).text_color(t.foreground).text_size(12.5).overflow_y_scrollbar()
-      .when(!runs.length, (el) => el.child(div().h(30).px(8).flex().items_center().text_color(t.dim).child("No open runs")))
-      .children(runs.map(({ w, name, a }) => h_flex().id(`popup-run-${w.id}`).h(30).flex_none().px(8).gap(9).items_center().rounded(6).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_click(() => {
-          closeOverlay(this.popup);
+      try {
+        do {
+          this.autoAgain = false;
+          await this.readAutomations(cx);
+        } while (this.autoAgain);
+      } finally { this.autoBusy = false; }
+    });
+  },
 
-          if (a) run("pane.focus", { pane: a.pane });
-          else run("space.select", { id: w.id });
-        })
-        .child(div().flex_1().min_w(0).truncate().text_color(a && needsYou(a) ? t.foreground : t.muted).child(name))
-        .when(Boolean(a?.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(Date.now() - a.since))))
-        .when(Boolean(a), (el) => el.child(div().flex_none().w(10).text_color(tone(t, a.status)).child(glyph(a.status))))
-        .child(div().id(`popup-close-${w.id}`).flex_none().px(4).rounded(4).text_color(t.dim).tooltip("Close the session")
-          .hover((s) => s.bg(t.raised).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); closeOverlay(this.popup); run("space.close", { id: w.id }); })
-          .child("\u00d7"))));  },
+  // A failure is said once for each reason, and the last count stays.
+  async readAutomations(cx) {
+    try {
+      const r = await exec("node", [`${appHome()}/mods/automations/needs-you.mjs`], { timeout: 30000 });
+
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || `The count script ended with code ${r.code}`);
+      const { failed, reports } = JSON.parse(r.stdout);
+
+      if (!Number.isInteger(failed) || !Number.isInteger(reports)) throw new Error(`no counts in: ${r.stdout.trim().slice(0, 80)}`);
+      this.autoSaid = null;
+
+      if (failed !== this.autoNeeds?.failed || reports !== this.autoNeeds?.reports) { this.autoNeeds = { failed, reports }; cx.notify(); }
+    } catch (e) {
+      const body = String(e?.message ?? e);
+
+      if (body !== this.autoSaid) notify({ level: "error", title: "The Automations count could not be read", body });
+      this.autoSaid = body;
+    }
+  },
 
   // Spaces in order, each worktree space moved under its main checkout's. `twin`: the
   // earlier space that shows the same name (see twins.js), else null.

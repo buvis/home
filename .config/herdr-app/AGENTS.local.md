@@ -66,6 +66,19 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   gate outside the sandbox, so a gate must start with `~/bin/run-agent`.
   The job files and their install script are in
   `docs/dev/project-management/discovery/maintenance-automations/`.
+- A run has nobody to answer. Try each new job once with `trial.sh <job>` in
+  that folder before the install. Four traps stopped trials on 2026-12-28:
+  - warden asks about a command that it does not know (`postup`), and the run
+    waits at the question. Only the person allows a command.
+  - Claude Code asks "Trust this folder?" in a folder that it never opened.
+    Start the job in `~/.claude` and give the other folder in the prompt.
+  - A nested `claude -p` cannot refresh its login in the sandbox. A job that
+    needs one cannot run (`distil-memory`, `postup enrich`).
+  - `warrant list` is closed to agents. No job can count pending approvals.
+- A job that needs postup data sets `BUVIS_POSTUP_OUT_DIR` to
+  `~/.local/state/postup`: the sandbox refuses the default folder.
+- sysup and `gita pull` already run each day, from
+  `~/.config/shell-hooks/tasks.yaml`. Do not make jobs for them.
 
 ## Clones of shipped mods
 
@@ -430,11 +443,19 @@ led to agents that were still at work.
   Its bell, label, badge and fold arrow line up with Loops and Automations.
   The badge shows ! for blocked agents or ? for Decisions alone.
 - The Automations heading stays above the scrolling list (2026-12-27).
-  Its badge counts runs in the most urgent state. Folded folders count spaces
-  and folded helper groups count helpers by the same rule. Hover for all counts.
-  A click on Automations opens a popup of the runs (click goes there, x closes
-  the session, Herdr asks). In the tree a run shows only while blocked, pinned,
-  in front or found by a search.
+  The sidebar signals and the panel lists (decided 2026-12-28: "I'm still not
+  convinced we should have the automation sessions in the left sidebar... we
+  have a dedicated panel"). The heading lists no runs, and a click opens the
+  Automations tab of the right panel. Its badge is the count of the panel's
+  Needs you (failed jobs and reports to review). The sidebar reads it with
+  node from `mods/automations/needs-you.mjs`, because a mod cannot import from
+  another mod. With no count the badge shows the runs at work. The heading
+  shows with a run open, or with a count. Do not add a list of runs to the
+  sidebar again: the panel's SESSIONS fold lists the open sessions and closes
+  them. In the tree a run shows only while blocked, pinned, in front or found
+  by a search.
+- A folded folder counts its spaces in the most urgent state, and a folded
+  helper group counts its helpers by the same rule. Hover for all counts.
 - On the macOS rail (76 px) the header has the `+` and a button that unfolds
   the sidebar. The rail has no other way back: the toggle of `workspace-chrome`
   is hidden there because the window buttons fill its row.

@@ -123,7 +123,7 @@ export const stays = (a, off = QUIET) => !off.includes(kind(a)) || Boolean(a.hel
 export const guest = (a, off = QUIET, aged = false) => !a.pinned && Boolean(a.held || a.focused) && (aged || off.includes(kind(a)));
 
 // An automation's agent that stays out of the sidebar's tree: all but a
-// blocked one, a pinned one and the one in front. The folder's popup lists all.
+// blocked one, a pinned one and the one in front. The Automations panel lists all.
 export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused || a.pinned);
 
 // The terminal label of an autopilot loop: "autoclaude" or "autocodex", set by
