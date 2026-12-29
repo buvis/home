@@ -295,3 +295,7 @@ rules:
   # deno: allowed whole (2026-11-15), same footing as node, cargo and uv
   - command: deno
     default: allow
+  # postup: allowed whole by the user (/warden:allow postup, 2026-12-29), for the
+  # scheduled job portfolio-standup, where nobody answers warden's question.
+  - command: postup
+    default: allow
