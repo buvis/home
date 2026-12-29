@@ -208,6 +208,8 @@ window model, so `terminal.keep` can no longer find them.
 
 ## Custom mod fixes (2026-11-24)
 
+2026-12-29: `automations` shares the green play icon and header controls with Plan through `lib/panel-icons.js`. The frame, buttons, filters and busy ring use `lib/buvis-lib.js`. Sync both with `bin/sync-lib`.
+
 2026-12-28: `automations` remembers the selected list filter. All shows the full list. Inbox, Sessions and Plans each show one section.
 
 2026-11-24: selectively ported 0.1.17 fixes into my-agents (kept-child Done

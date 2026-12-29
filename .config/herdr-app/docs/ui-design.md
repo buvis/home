@@ -28,7 +28,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 | Color | The click | Examples |
 |---|---|---|
-| `t.ansi2` green | starts work | run a step, run the plan, Build, Ask agent |
+| `t.ansi2` green | starts work | run a step, run the plan, Run now, Resume, Retry, Build, Ask agent |
 | `t.ansi6` cyan | makes a worktree or goes to it | Worktree, Go to worktree |
 | `t.ansi3` yellow | changes the thing | edit, move, Fix, pause, End wait, Un-park |
 | `t.accent` blue | shows, opens, copies, checks, saves, adds, answers | details, copy, refresh, save, Answer |
@@ -49,7 +49,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
   `t.accent` under the pointer.
 - The finished rows of a list fade as a whole (opacity 0.5), with their icons.
 - An icon that opens something in place keeps its color. While that is open, its
-  ground is lit (`on` of `glyph` and `tool` in `mods/tab-notes/main.js`).
+  ground is lit (`on` of `glyph` and `tool` in `lib/panel-icons.js`).
 
 ### A state: the color says how it is
 
@@ -80,8 +80,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 | Where | Look | Builder |
 |---|---|---|
-| End of a row | an 18 px icon with no frame, the ground lit under the pointer | `glyph` in `mods/tab-notes/main.js` |
-| Header of a panel, a row in its edit | a 26 x 22 icon in a frame, tinted | `tool` in `mods/tab-notes/main.js` |
+| End of a row | an 18 px icon with no frame, the ground lit under the pointer | `glyph` in `lib/panel-icons.js` |
+| Header of a panel, a row in its edit | a 26 x 22 icon in a frame, tinted | `tool` in `lib/panel-icons.js` |
 | Bar or row of a panel | a small button with a word, tinted | `button` of the kit |
 | The one main action of a dialog or a form | filled: `t.solid`, `t.solid_foreground` | `primary` of the kit, `dialogButton` |
 
@@ -97,6 +97,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - Use an icon where it is not confusing (2026-12-27). Keep the word where the icon
   alone does not say what the click does. Never a bare word as a button.
 - Each icon has a tooltip that names the action.
+- Use `play` from `createPanelIcons(tint)` for a row that starts work. Plan and Automations
+  share the green icon and its hover color. Run `bin/sync-lib` after a change to `lib/panel-icons.js`.
 - One icon for one action: play = start, pen = edit, page = details, two sheets = copy,
   round arrow = check now, trash = delete, check = save, x = cancel or close, plus =
   add, frame corners = focus, clock or hourglass = waits, arrow out of a box = opens in

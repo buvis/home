@@ -59,13 +59,14 @@ The jobs show in groups, one line for each job.
 - Click a group line to fold or open it. Herdr remembers the fold.
 - The group line shows the number of jobs. At its right it shows a ring while a job runs, the number of failed jobs, or the next run.
 - A job line shows the name and the next run. Hold the pointer on it for the schedule, the agent and the workspace.
-- `▶` runs the job now.
+- Click the green play icon at the end of a row to run the job now.
 - Click a job line for details.
 - A job with no group is in "Other".
 
 Details page:
 
-- Run now, Pause or Resume, Edit.
+- Green actions start work. **Run now** starts one run. **Resume** restarts the schedule.
+- Yellow actions change the job. **Pause** suspends its schedule. **Edit** opens the form.
 - Delete needs a second click on "Confirm delete".
 - HISTORY lists past runs. A failed run can have a Retry button.
 - The back button returns to the list.
@@ -127,7 +128,7 @@ The job file is `~/.local/.config/herdr-automations/automations.yaml`. The group
 ## Quick reference
 
 - `Ctrl-Q F`, then the Automations button: panel
-- `▶`: run now
+- Green play icon: run now
 - `+`: new automation
 - Group line: fold or open
 - UNREAD line: show the other unread runs

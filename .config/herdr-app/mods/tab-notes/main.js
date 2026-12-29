@@ -9,7 +9,8 @@ import { spaces, machines, panes, agents, focused, window, readTextFile, writeTe
 import * as fs from "fs/promises";
 import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
-import { agentArgv, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
+import { agentArgv, button as panelButton, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
+import { createPanelIcons } from "./panel-icons.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
@@ -74,18 +75,10 @@ async function put(at, text, base) {
 
 const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
 const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
-const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play"), REFRESH = own("refresh"), CLOCK = shipped("clock");
+const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), REFRESH = own("refresh"), CLOCK = shipped("clock");
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
-const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
-  .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
-  .tooltip(tip).on_click((_e, cx) => run(cx)).child(label);
-// An icon to click: `tool` has a frame (an edit, the header), `glyph` has none (the end of a row).
-// Its color says what the click does (the table in docs/ui-design.md). `on`: what it shows is open.
-const tool = (id, icon, c, tip, run, on = false) => h_flex().id(id).flex_none().w(26).h(22).justify_center().rounded(4).border_1()
-  .border_color(tint(c, "80")).bg(tint(c, on ? "40" : "1a")).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
-  .tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(13).flex_none().text_color(c));
-const glyph = (id, icon, c, tip, run, on = false) => h_flex().id(id).flex_none().w(18).h(18).justify_center().rounded(3).cursor_pointer()
-  .bg(on ? tint(c, "33") : "#00000000").hover((s) => s.bg(tint(c, "33"))).tooltip(tip).on_click((_e, cx) => run(cx)).child(svg(icon).size(12).flex_none().text_color(c));
+const button = (id, label, color, tip, run) => panelButton(theme(), id, label, { color, tip, onClick: (_e, cx) => run(cx) });
+const { tool, glyph, play } = createPanelIcons(tint);
 // What the panel shows: a file on a machine.
 const place = (at) => (at ? `${at.plan?.on ?? ""}\n${at.file}` : null);
 // The key of the fold of each step, by its line: where it is drawn (`id`), its text, and its
@@ -688,7 +681,7 @@ export default class Notes extends View {
             .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.accent, "Copy this step with its details, for a new session",
               (cx) => this.copy(key, content(text, i), cx))))
             // A row of a plan that cannot run keeps the place of the play icon empty: its icons stay under those of an open step.
-            .when(runs, (e) => e.child(r.step && !r.done ? glyph(`${key}-run`, PLAY, t.ansi2, "Run this step in a new agent session",
+            .when(runs, (e) => e.child(r.step && !r.done ? play(t, `${key}-run`, "Run this step in a new agent session",
               (cx) => this.launch(r, content(text, i), cx)) : div().flex_none().w(18).h(18)))))
         .when(Boolean(wait), (e) => e.child(this.waiting(r, key, t, can)))
         // A pointer on a sub-step is shown by the arrow of its step.

@@ -220,6 +220,42 @@ const shown = (view) => walk(expand(view.renderList({}, cx))).map(idOf).filter((
 const press = (view, id, with_ = cx) => walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === id).on.on_click({}, with_);
 const saving = (n) => `Save the report to ${briefingFile("/home", n)}.`;
 
+test("Run now uses the green Plan play icon and starts only the selected job", () => {
+  const view = panel([job("ecc"), job("digest")]);
+  const t = { ansi2: "#118822", foreground: "#cccccc" };
+  const row = expand(view.row(view.list.automations[1], t));
+  const play = row.kids.at(-1);
+  const prop = (node, name) => node.calls.find(([key]) => key === name)?.[1][0];
+  assert.equal(idOf(play), "run-digest");
+  assert.equal(["mx", "mr", "px", "pr"].reduce((sum, key) => sum + (prop(row, key) ?? 0), 0), 8,
+    "play lines up with the Plan column");
+  assert.equal(play.kids[0].path, "mods/tab-notes/play.svg");
+  assert.equal(prop(play.kids[0], "text_color"), t.ansi2);
+  assert.equal(prop(play.kids[0], "size"), 12);
+  assert.deepEqual(["w", "h", "tooltip"].map((key) => prop(play, key)), [18, 18, "Run now"]);
+  const hover = prop(play, "hover");
+  assert.equal(hover({ bg: (color) => color }), t.ansi2 + "33");
+  const calls = [];
+  view.act = (_, args) => calls.push(args);
+  let stopped = false;
+  play.on.on_click({}, { ...cx, stop_propagation() { stopped = true; } });
+  assert.equal(stopped, true, "the row must not also open");
+  assert.deepEqual(calls, [["run", "digest", "--bg"]]);
+});
+
+test("job actions use green for run, resume and retry, yellow for changes and red for deletion", () => {
+  const t = { ansi2: "green", ansi3: "yellow", blocked: "red" };
+  for (const disabled of [false, true]) {
+    const view = panel([job("ecc", { disabled })], [done("ecc", 27, { status: "failed", machine: "local" })]);
+    view.list.target_actions_supported = true;
+    view.view = { kind: "detail", name: "ecc" };
+    const nodes = walk(expand(view.renderDetail(t, cx)));
+    const ink = (id) => nodes.find((n) => idOf(n) === id).calls.find(([k]) => k === "text_color")[1][0];
+    assert.deepEqual(["d-run", "d-pause", "d-edit", "d-rm", "retry-ecc-27"].map(ink),
+      ["green", disabled ? "green" : "yellow", "yellow", "red", "green"]);
+  }
+});
+
 test("filters separate the inbox, open sessions and plans without changing any runs", () => {
   reset();
   stored.clear();

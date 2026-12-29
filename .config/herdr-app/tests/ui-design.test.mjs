@@ -26,6 +26,15 @@ test("each part of the kit that the design rules name exists", () => {
   assert.deepEqual(parts.filter((name) => !new RegExp(`export (?:const|function) ${name}\\b`).test(kit)), []);
 });
 
+test("Plan and Automations share the row play control and the kit's text buttons", () => {
+  for (const mod of ["tab-notes", "automations"]) {
+    const source = read(`mods/${mod}/main.js`);
+    assert.match(source, /import \{ createPanelIcons \} from "\.\/panel-icons\.js"/, mod);
+    assert.match(source, /\bplay\(t,/, mod);
+    assert.match(source, /import \{[^}]*\bbutton\b[^}]*\} from "\.\/buvis-lib\.js"/, mod);
+  }
+});
+
 test("the color of an action in the Plan panel is one of the table", () => {
   const table = doc.slice(doc.indexOf("### An action"), doc.indexOf("### A state"));
   const allowed = [...table.matchAll(/^\| `t\.(\w+)`/gm)].map(([, name]) => name);

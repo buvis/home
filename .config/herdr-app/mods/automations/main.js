@@ -9,6 +9,10 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } 
 import { exec, hc, home, theme, terminals, machines, spaces, panes, run, notify, pickFolder, watchFolder, knownAgents, window, readTextFile, writeTextFile, shared, setShared } from "herdr";
 import { archiveFile, readReviews, recordReview, reviewLedger, savesReport } from "./briefing-reviews.mjs";
 import { OTHER, assignGroup, failed, finished, groupJobs, groupOf, groupsFile, newestReports, readGroups, readHeader, reviewable, sortInbox } from "./inbox.mjs";
+import { button, chip, panelFrame, ring, tint } from "./buvis-lib.js";
+import { createPanelIcons } from "./panel-icons.js";
+
+const { tool, play } = createPanelIcons(tint);
 
 const PRESETS = [
   ["Hourly", "0 * * * *"],
@@ -24,7 +28,6 @@ const WORKSPACES = [["worktree", "New worktree"], ["root", "Repo root"], ["exist
 const MACHINE_SCOPES = [["local", "This machine"], ["all", "All machines"]];
 const FILTERS = [["all", "All"], ["inbox", "Inbox"], ["sessions", "Sessions"], ["plans", "Plans"]];
 const focusAction = (terminal) => terminal ? { action: { name: "pane.focus", args: { terminal } } } : {};
-const ring = (t) => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
 // The herdr API names no platform; a Windows home starts with a drive letter.
 const windows = () => /^[A-Za-z]:[\\/]/.test(home());
 const WINDOWS_MAX_COMMAND_LINE = 32767; // characters, the terminating NUL included
@@ -425,8 +428,7 @@ export default class Automations extends View {
     const body = this.view.kind === "form" && this.form ? this.renderForm(t, cx)
       : this.view.kind === "review" ? this.renderReview(t)
       : this.view.kind === "detail" ? this.renderDetail(t, cx) : this.renderList(t, cx);
-    return v_flex().id("automations").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
-      .border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return panelFrame(t, "automations").track_focus(this.handle)
       .child(this.header(t, cx))
       .when(this.view.kind === "list", (el) => el.child(
         this.pills("filter", FILTERS, this.filter, t, (filter, cx) => {
@@ -441,19 +443,9 @@ export default class Automations extends View {
         .flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 
-  button(id, label, t, onClick, opts = {}) {
-    return h_flex().id(id).h(opts.h ?? 26).px(opts.px ?? 9).flex_none().items_center().justify_center().rounded(7).text_size(12)
-      .bg(opts.solid ? t.solid : t.raised).text_color(opts.solid ? t.solid_foreground : opts.danger ? t.ansi1 : t.foreground)
-      .border_1().border_color(opts.solid ? t.solid : t.border).cursor_pointer().hover((s) => s.opacity(0.85))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => onClick(cx)).child(label);
-  }
-
   pills(id, options, value, t, pick) {
     return h_flex().flex_wrap().gap(5).children(options.map(([v, label]) =>
-      h_flex().id(`${id}-${v}`).h(24).px(8).items_center().rounded(6).text_size(12).cursor_pointer()
-        .bg(v === value ? t.selected : t.raised).text_color(v === value ? t.foreground : t.muted)
-        .border_1().border_color(v === value ? t.accent : t.border).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => pick(v, cx)).child(label)));
+      chip(t, `${id}-${v}`, label, { selected: v === value, onClick: (_e, cx) => pick(v, cx) })));
   }
 
   switch_(id, on, t, toggle) {
@@ -466,18 +458,18 @@ export default class Automations extends View {
     const paused = Boolean(this.list?.paused);
     const back = this.view.kind !== "list";
     return h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-      .when(back, (el) => el.child(this.button("back", "‹", t, (cx) => {
+      .when(back, (el) => el.child(tool("back", "mods/workspace-chrome/chevron-left.svg", t.muted, "Back", (cx) => {
         this.view = this.view.kind === "review" ? { kind: "detail", name: this.view.run.automation } : { kind: "list" };
         this.form = null;
         cx.notify();
-      }, { px: 7 })))
+      })))
       .child(div().font_semibold().child("Automations"))
       .child(div().flex_1())
       .when(Boolean(this.list), (el) => el
         .child(div().text_size(11).text_color(paused || !this.list.scheduler ? t.blocked : t.dim)
           .child(!this.list.scheduler ? "Scheduler stopped" : paused ? "All paused" : "Active"))
         .child(this.switch_("pause-all", !paused, t, (cx) => this.act(cx, [paused ? "resume" : "pause", "--all"]))))
-      .when(!back, (el) => el.child(this.button("new", "+", t, (cx) => this.edit(null, cx), { px: 8 })));
+      .when(!back, (el) => el.child(tool("new", "mods/workspace-chrome/plus.svg", t.accent, "New automation", (cx) => this.edit(null, cx))));
   }
 
   dot(a, t) {
@@ -610,13 +602,13 @@ export default class Automations extends View {
   row(a, t) {
     const live = this.liveFor(a.name);
     const when = live ? live.status ?? "starting" : a.disabled ? "paused" : this.list.paused ? "held" : a.next ? until(a.next) : "";
-    return h_flex().id(`auto-${a.name}`).mx(8).px(8).h(28).flex_none().gap(7).items_center().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
+    return h_flex().id(`auto-${a.name}`).mx(8).pl(8).h(28).flex_none().gap(6).items_center().rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
       .tooltip(`${human(a.cron)} · ${a.template ? "template " + a.template : a.agent + (a.model ? " · " + a.model : "")} · ${a.workspace}`)
       .on_click((_e, cx) => { this.view = { kind: "detail", name: a.name }; cx.notify(); })
       .child(this.dot(a, t)).child(div().flex_1().min_w(0).truncate().child(a.name))
       .when(Boolean(live), (el) => el.child(ring(t)))
       .child(div().flex_none().text_size(11).text_color(t.muted).child(when))
-      .child(this.button(`run-${a.name}`, "▶", t, (cx) => this.act(cx, ["run", a.name, "--bg"]), { px: 6, h: 22 }).tooltip("Run now"));
+      .child(play(t, `run-${a.name}`, "Run now", (cx) => this.act(cx, ["run", a.name, "--bg"])));
   }
 
   renderDetail(t, cx) {
@@ -628,14 +620,15 @@ export default class Automations extends View {
     return v_flex().p(14).gap(10)
       .child(h_flex().gap(8).items_center().child(this.dot(a, t)).child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(a.name)))
       .child(h_flex().gap(6).flex_wrap()
-        .child(this.button("d-run", "Run now", t, (cx) => this.act(cx, ["run", a.name, "--bg"]), { solid: true }))
-        .child(this.button("d-pause", a.disabled ? "Resume" : "Pause", t, (cx) => this.act(cx, [a.disabled ? "resume" : "pause", a.name])))
-        .child(this.button("d-edit", "Edit", t, (cx) => this.edit(a.name, cx)))
-        .child(this.button("d-rm", deleting ? "Confirm delete" : "Delete", t, (cx) => {
+        .child(button(t, "d-run", "Run now", { color: t.ansi2, onClick: (_e, cx) => this.act(cx, ["run", a.name, "--bg"]) }))
+        .child(button(t, "d-pause", a.disabled ? "Resume" : "Pause", { color: a.disabled ? t.ansi2 : t.ansi3,
+          onClick: (_e, cx) => this.act(cx, [a.disabled ? "resume" : "pause", a.name]) }))
+        .child(button(t, "d-edit", "Edit", { color: t.ansi3, onClick: (_e, cx) => this.edit(a.name, cx) }))
+        .child(button(t, "d-rm", deleting ? "Confirm delete" : "Delete", { color: t.blocked, onClick: (_e, cx) => {
           if (!deleting) { this.deleting = a.name; cx.notify(); return; }
           this.deleting = null;
           this.act(cx, ["rm", a.name], () => { this.view = { kind: "list" }; });
-        }, { danger: true })))
+        } })))
       .child(v_flex().gap(4)
         .child(kv("Group", groupOf(this.groups, a.name)))
         .child(kv("Schedule",`${human(a.cron)}${human(a.cron) !== a.cron ? ` (${a.cron})` : ""}`))
@@ -668,8 +661,8 @@ export default class Automations extends View {
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted)
               .child([this.machineLabel(r), r.retry_of ? "Retry" : "", this.canReview(r) ? (this.reviews[r.run_id] ? "Reviewed" : this.headers[r.run_id]?.quiet ? "Nothing to do" : "Needs review") : r.error || (r.seconds ? duration(r.seconds) : "")].filter(Boolean).join(" · ")))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(r.at))))
-          .when(Boolean(retryable), (el) => el.child(this.button(`retry-${r.run_id}`, "Retry", t,
-            (cx) => this.act(cx, ["retry", r.run_id, "--bg"]))));
+          .when(Boolean(retryable), (el) => el.child(button(t, `retry-${r.run_id}`, "Retry", { color: t.ansi2,
+            onClick: (_e, cx) => this.act(cx, ["retry", r.run_id, "--bg"]) })));
       });
       return v_flex().when(Boolean(group[0].occurrence), (el) => el.p(4).rounded(6).border_1().border_color(t.border)).children(rows);
     });
@@ -682,7 +675,7 @@ export default class Automations extends View {
       .when(Boolean(this.machineLabel(r)), (el) => el.child(div().text_size(11).text_color(t.dim).child(this.machineLabel(r))))
       .child(div().text_size(11).text_color(t.dim).child(review ? `Reviewed · ${ago(review.reviewedAt)}` : this.headers[r.run_id]?.quiet ? "Nothing to do" : "Needs review"))
       .when(Boolean(r.terminal && this.live(r.terminal)), (el) => el.child(h_flex()
-        .child(this.button("review-terminal", "Open terminal", t, () => run("pane.focus", { terminal: r.terminal })))))
+        .child(button(t, "review-terminal", "Open terminal", { color: t.accent, onClick: () => run("pane.focus", { terminal: r.terminal }) }))))
       .when(view.loading, (el) => el.child(h_flex().gap(6).items_center().child(ring(t)).child("Loading briefing…")))
       .when(!view.loading && !view.report, (el) => el.child(div().text_size(12).text_color(t.dim)
         .child(view.failed ? "Saved briefing unavailable." : "No saved copy for this run.")))
@@ -690,7 +683,7 @@ export default class Automations extends View {
         .text_color(t.foreground).selectable(true).scrollable(false).w_full()))
       .child(div().p(8).rounded(7).border_1().border_color(t.input).child(Textarea.new(view.feedback).w_full().text_size(12)))
       .child(h_flex().justify_end().items_center().gap(6).when(view.saving, (el) => el.child(ring(t)))
-        .child(this.button("review-save", review ? "Save feedback" : "Mark reviewed", t, (cx) => this.saveReview(view, cx), { solid: true })));
+        .child(button(t, "review-save", review ? "Save feedback" : "Mark reviewed", { primary: true, onClick: (_e, cx) => this.saveReview(view, cx) })));
   }
 
   renderForm(t, cx) {
@@ -716,11 +709,11 @@ export default class Automations extends View {
       .child(label("SCHEDULE")).child(this.pills("f-preset", presets, preset, t, (v, cx) => { if (v !== "custom") f.cron.set_value(v); this.preview(cx); cx.notify(); }))
       .child(input("f-cron", f.cron))
       .child(label("REPO")).child(h_flex().gap(6).child(div().flex_1().child(input("f-repo", f.repo)))
-        .child(this.button("f-pick", "Choose…", t, (cx) => cx.spawn(async (cx) => {
+        .child(button(t, "f-pick", "Choose…", { color: t.accent, onClick: (_e, cx) => cx.spawn(async (cx) => {
           const dir = await pickFolder({ prompt: "Repository for this automation" });
           if (dir) { f.repo.set_value(tilde(dir)); this.preview(cx); }
           cx.notify();
-        }), { h: 30 })))
+        }) }).h(30)))
       .when(Boolean(this.list?.machine_scope_supported), (el) => el.child(label("MACHINES"))
         .child(this.pills("f-machines", MACHINE_SCOPES, f.machineScope, t, (v, cx) => {
           f.machineScope = v;
@@ -753,12 +746,16 @@ export default class Automations extends View {
           .child(`Next: ${res.next.map((n) => until(n)).join(", ")}`)))
       .when(Boolean(this.list?.target_actions_supported), (el) => el
         .child(h_flex().gap(6).items_center()
-          .child(this.button("f-check-targets", "Check targets", t, (cx) => this.checkTargets(cx)))
+          .child(button(t, "f-check-targets", "Check targets", { color: t.accent, onClick: (_e, cx) => this.checkTargets(cx) }))
           .when(Boolean(f.checkingTargets), (row) => row.child(ring(t)))))
       .children((f.targetChecks ?? []).map((check) => div().text_size(12).text_color(check.problem ? t.ansi1 : t.muted)
         .child(`${check.machine || "This machine"} · ${check.problem || "Ready"}`)))
       .child(h_flex().pt(8).gap(8).justify_end()
-        .child(this.button("f-cancel", "Cancel", t, (cx) => { this.view = f.original ? { kind: "detail", name: f.original } : { kind: "list" }; this.form = null; cx.notify(); }))
-        .child(this.button("f-save", "Save", t, (cx) => this.save(cx), { solid: true })));
+        .child(button(t, "f-cancel", "Cancel", { color: t.muted, onClick: (_e, cx) => {
+          this.view = f.original ? { kind: "detail", name: f.original } : { kind: "list" };
+          this.form = null;
+          cx.notify();
+        } }))
+        .child(button(t, "f-save", "Save", { primary: true, onClick: (_e, cx) => this.save(cx) })));
   }
 }

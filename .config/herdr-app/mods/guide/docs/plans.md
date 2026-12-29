@@ -29,7 +29,7 @@ The header says "Plan" in a project, else "Notes".
 
 ## Run a step
 
-- Click the **play icon** of an open step. The agent picker opens, the same one as in Runway, Issues and Pull requests.
+- Click the **green play icon** at the end of an open step. The agent picker opens, the same one as in Runway, Issues and Pull requests.
 - Choose an agent: click it or press its digit. It starts in a new tab with ☰ in its name, in the space of the checkout. Herdr closes a tab with ☰ by itself when its work is finished (see Finished sessions). With no space there, a new space opens.
 - The agent gets the step and its details as its task. The first line names the plan file and the step.
 - **No sandbox** is a switch in the picker (`s`). It is off each time you open it.
