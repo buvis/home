@@ -143,11 +143,14 @@ function windowOf(tabs, sessions, reports, replies = {}) {
     get: async (t) => sessions[t],
     work: async () => ({ steps: STEPS, prds: PRDS }),
     transcript: (_agent, id) => said[id]?.map((text) => claudeLine(text)).join("\n") ?? null,
+    children: async (t) => Object.keys(sessions).filter((c) => sessions[c].parent === t),
     mark: async (t, key, text) => { did.push([key, t, text]); sessions[t] = { ...sessions[t], labels: { ...sessions[t].labels, [key]: text } }; },
     async ask(t, text) {
       const id = sessions[t].labels["revive.session"];
       did.push(["ask", t]);
-      assert.equal(text, question(finishedWork(tabs.find((x) => x.terminals[0].terminal === t).name, { steps: STEPS, prds: PRDS })));
+      const work = finishedWork(tabs.find((x) => x.terminals[0].terminal === t).name, { steps: STEPS, prds: PRDS });
+      assert.equal(text, work ? question(work) : question(null, "next"));
+      assert.equal(/is finished/.test(text), Boolean(work), "an open step is not called finished");
       if (replies[id]) said[id].push(replies[id]);
     },
     close: async (tab, keep) => { did.push(["close", tab, keep]); open = open.filter((x) => x.id !== tab); },
@@ -210,6 +213,29 @@ test("a successor in a tab of its own that outlives the session does not keep it
   for (const [tabs, lifetime, what] of [[[parent, tabOf(2, "step-8")], false, "closed"], [[parent, tabOf(2, "step-8")], true, "stays"], [[parent], false, "stays"]]) {
     const w = windowOf(tabs, { t1: of("a"), t2: { ...of("b"), die_with_parent: lifetime } }, { a: NONE }, { a: YES });
     assert.deepEqual(await whats(w), [what]);
+  }
+});
+
+test("a session that handed its work to a started successor closes, also with its step open or no Required line", async () => {
+  const next = (more = {}) => ({ ...of("n", {}), name: "next", parent: "t1", die_with_parent: false, turn: 1, ...more });
+  const run = async (step, report, child, reply = YES) => {
+    const w = windowOf([tabOf(1, step)], { t1: of("a"), ...(child && { t2: child }) }, { a: report }, { a: reply });
+    return [await whats(w), w.did.filter(([what]) => what === "ask").length];
+  };
+  const waits = "Waiting: the review runs in the next tab.";
+  for (const step of ["step-7", "step-8"]) assert.deepEqual(await run(step, waits, next()), [["closed"], 1], step);
+  assert.deepEqual(await run("step-8", NONE + "\n" + waits, next()), [["closed"], 1]);
+  assert.deepEqual(await run("step-8", waits, next({ turn: 0, status: { state: "working" } })), [["closed"], 1], "in its first turn");
+  assert.deepEqual(await run("step-8", waits, next({ state: "finished", status: null })), [["closed"], 1], "ended already");
+  assert.deepEqual(await run("step-8", waits, next(), "HERDR-CLOSE: no, its result comes back"), [["stays"], 1]);
+  assert.deepEqual(await run("step-8", NONE, next()), [["stays"], 0], "an open step, and the report passes nothing on");
+  assert.deepEqual(await run("step-8", "Which one?\n" + waits, next()), [["asks"], 0]);
+  const none = { "no successor": undefined, "a helper": next({ die_with_parent: true }), "not started": next({ turn: 0, status: null }),
+    "at an empty prompt": next({ turn: 0, status: { state: "idle" } }), "at a startup dialog": next({ turn: 0, status: { state: "blocked" } }),
+    "no agent": next({ labels: {} }), "another's": next({ parent: "t9" }) };
+  for (const [name, child] of Object.entries(none)) {
+    assert.deepEqual(await run("step-8", waits, child), [[], 0], name);
+    assert.deepEqual(await run("step-7", waits, child), [["stays"], 0], name);
   }
 });
 

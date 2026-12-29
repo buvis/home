@@ -118,9 +118,9 @@ Reaper has no window. Every 5 minutes it ends phone `hc attach` sessions (Moshi)
 
 Every 5 minutes, while the window shows, Herdr closes the agent sessions that are left over from finished work. It closes a tab only when all of this is true:
 
-- The tab name starts with ☰ and has the number of a step or a PRD (`☰ step-7`, `☰ 00183-review`). Herdr puts ☰ on a session that works on a step of a plan.
-- The step is ticked in the plan of that checkout, or the PRD is in `prds/done`.
-- The last report of the session says that nothing is required from you.
+- The tab name starts with ☰. Herdr puts ☰ on a session that works on a step of a plan.
+- The step in the name is ticked in the plan of that checkout, or the PRD is in `prds/done` (`☰ step-7`, `☰ 00183-review`). Or the session handed its work to a later agent session that has started and does not end with it, and its report says under `Waiting:` that the work goes on there.
+- The last report of the session says that nothing is required from you. A report that only waits for that later session is also enough.
 - The session was quiet for 10 minutes, and you do not look at it.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
 - Herdr then asks the session if it is done, and the session answers yes. You do nothing for this.

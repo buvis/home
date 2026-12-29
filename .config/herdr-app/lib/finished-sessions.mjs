@@ -1,5 +1,6 @@
 // Which agent sessions are left over from a finished step or PRD, and what to do with each.
-// The rule (the person, 2026-12-27): a session closes when its step or PRD is done, its last report
+// The rule (the person, 2026-12-27; hand-overs 2026-12-29): a session closes when its step or PRD is
+// done, or it handed its work to a successor that has started; and its last report
 // asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
 // the session itself then answers that it is done. No person takes part in that question. A session
 // that still asks the person something gets a mark. Every doubt keeps the session open. A space
@@ -32,7 +33,8 @@ export function finishedWork(name, { steps, prds }) {
 }
 
 // The question to the session, and its answer: null when an answer of a turn is no reply to it.
-export const question = (work) => `[Automatic check by Herdr. No person reads this.] The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you (a later session that you started to carry the work on, and that sends nothing back to you, is not one of them: that work is handed over), changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
+// `next`: the successor, for a step or PRD that is still open. Then nothing says that the work is finished.
+export const question = (work, next) => `[Automatic check by Herdr. No person reads this.] ${next ? `This session started the session "${next}", and its step or PRD is still open. The session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Say yes only when "${next}" or its successors now have all of the remaining work and you wait for nothing: no job, no approval, no result.` : `The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it?`} Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you (a later session that you started to carry the work on, and that sends nothing back to you, is not one of them: that work is handed over), changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
 export function replyOf(answer = "") {
   const last = [...answer.replace(/[*`]/g, "").matchAll(/^\s*HERDR-CLOSE:\s*(yes|no)\b[\s,.:-]*(.*)$/gim)].at(-1);
   return last ? { done: last[1].toLowerCase() === "yes" && !last[2], left: cut(last[2] || "it gave no reason") } : null;
@@ -101,9 +103,13 @@ export function readReports(answers) {
       return { word: "asks", text: cut((count && lines.slice(required.at + 1).find(Boolean)) || required.text || "see its report") };
     }
     if (session && /^keep/i.test(session.text)) return { word: "open", text: cut(session.text) };
-    if (waiting && !none(waiting)) return required ? { word: "waits" } : { word: "open", text: cut("waits: " + waiting.text) };
-    if (required || lines.some((l) => /^Call to action:\s*none\b/i.test(l))) return { word: "clear" };
     const question = lines.findLast((l) => l.endsWith("?"));
+    if (waiting && !none(waiting)) {
+      if (required) return { word: "waits" };
+      // "handed": the wait can be for a successor, which only the window can show.
+      return question ? { word: "asks", text: cut(question) } : { word: "open", text: cut("waits: " + waiting.text), handed: true };
+    }
+    if (required || lines.some((l) => /^Call to action:\s*none\b/i.test(l))) return { word: "clear" };
     if (question) return { word: "asks", text: cut(question) };
   }
   return { word: "open", text: "no report says that nothing is required" };
@@ -149,15 +155,28 @@ async function held(host, spaces, tab) {
   return { ...tab, terminals: [{ ...first, sub_agents }, ...rest] };
 }
 
+// The agent session that this one started, that outlives it and has started work, or null.
+async function successor(host, terminal) {
+  for (const child of await host.children(terminal)) {
+    const t = await host.get(child);
+    // Not "idle" or "blocked" before the first turn ends: an empty prompt or a startup dialog.
+    const started = t?.turn >= 1 || ["working", "done"].includes(t?.status?.state);
+    if (t?.die_with_parent === false && t.labels?.["revive.agent"] && started) return t.name || child;
+  }
+  return null;
+}
+
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
-async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
+async function handle(host, act, { space, tab, terminal, t, agent, id, work, next, open }) {
   const answers = () => { const text = id ? host.transcript(agent, id) : null; return text === null ? null : finalAnswers(agent, text); };
   let all = answers();
   const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(all.filter((a) => !replyOf(a)));
   const asks = report.word === "asks" ? report.text : null;
   if (act && asks !== (t.labels[ASKS] ?? null)) await host.mark(terminal, ASKS, asks);
   if (asks) return { what: "asks", why: asks };
-  if (report.word === "open") return { what: "stays", why: report.text };
+  if (report.word === "open" && !(report.handed && next)) return { what: "stays", why: report.text };
+  // With the step or PRD open, only a report that waits says that the successor has its work.
+  if (open && report.word !== "waits" && !report.handed) return { what: "stays", why: "its step or PRD is open, and its report waits for no later session" };
 
   // Looks again at everything: the window and the session can change at any time.
   const look = async (answered) => {
@@ -178,7 +197,7 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
   if (!reply) {
     if (t.labels[ASKED] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
     if (!act) return { what: "ready", why: "Herdr asks it at the next run" };
-    await host.ask(terminal, question(work));
+    await host.ask(terminal, question(work, open ? next : null));
     await host.mark(terminal, ASKED, String(all.length));
     for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) { await host.pause(3000); all = answers() ?? all; reply = replyOf(all.at(-1)); }
     if (!reply) return { what: "stays", why: "Herdr asked it, and waits for the answer" };
@@ -203,8 +222,9 @@ export async function sweep(host, { act = false } = {}) {
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];
           if (!["claude", "codex"].includes(agent)) continue;
-          const work = finishedWork(tab.name, await host.work(t.cwd));
-          if (work) out.push({ ...row, work, ...await handle(host, act, { space, tab, terminal, t, agent, id, work }) });
+          const next = await successor(host, terminal);
+          const finished = finishedWork(tab.name, await host.work(t.cwd)), work = finished ?? (next && "handed over to " + next);
+          if (work) out.push({ ...row, work, ...await handle(host, act, { space, tab, terminal, t, agent, id, work, next, open: !finished }) });
           else if (act && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
         } catch (e) { out.push({ ...row, what: "failed", why: e.message }); }
       }

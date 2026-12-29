@@ -47,6 +47,8 @@ const host = {
   spaces: async () => JSON.parse(await run("herdr-app", "ls")).spaces,
   get: async (terminal) => JSON.parse(await run("hc", "get", terminal, "--json")),
   screen: (terminal) => run("hc", "read", terminal, "--lines", "12"),
+  // Also the ended ones: a successor can finish and close before the session that started it.
+  children: async (terminal) => JSON.parse(await run("hc", "ls", "--all", "--json")).terminals.filter((x) => x.parent === terminal).map((x) => x.address),
   work: (cwd) => { if (!works.has(cwd)) works.set(cwd, work(cwd)); return works.get(cwd); },
   transcript,
   // Claude's own record of the session. Its status: "idle", "busy", or "shell" while a background command runs.
