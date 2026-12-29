@@ -37,7 +37,7 @@ The header says "Plan" in a project, else "Notes".
 
 ## Run the whole plan
 
-The plan runner works through the open steps: one agent session for each step, one after the other. It checks the result, ticks the step and goes on. It works on when you close the window.
+The plan runner works through the open steps in order. You can group independent sessions. It checks the results, ticks the steps and goes on even when you close the window.
 
 The icons in the header steer it. Hover over an icon to read what it does.
 
@@ -58,6 +58,22 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - A small step (a change in one file) goes to a model of this computer first, in Pi: that costs nothing. Its server must run: type `start_qwen` in a terminal. Without the server the step runs on a hosted model, and the list of decisions says so. Pi with OpenRouter costs money, so it is always the last agent that the runner tries.
 - To choose the agent of a step yourself, add a line `agent: claude opus high` to its details. The agent is `claude`, `codex`, `copilot`, `kiro` or `pi`. A line `check: <command>` says how to see that the step is finished.
 - Models and limits are in `plan-runner.json`. For all rules, see `docs/plan-runner.md`.
+
+## Run independent steps together
+
+Use the pencil on two adjacent steps in a local Git plan. In the first step's details, put each of these on a separate line.
+
+```text
+run: session
+parallel: panels tests/list.test.mjs
+check: node --test tests/list.test.mjs
+```
+
+In the second step, keep `panels` and replace both file names with `tests/tree.test.mjs`. Give each step all its write paths, separated by spaces. Keep shared files, shared services, PRDs and waits outside the group. Commit the plan and start with a clean branch.
+
+The cyan **Parallel** label shows the group. Use **Play** in the header. Each worker gets its own worktree and space. Two can run at once by default. Click a step button in the bar to visit its tab. Hover for the branch and folder. **Checked** means the worker passed its check. The runner tests the combined work before it updates your branch and ticks all steps. It closes clean worktrees and leaves the result local.
+
+Stop leaves workers running. Play takes them over. If the run pauses, read the reason and the history. The runner keeps the worktrees. See `docs/plan-runner.md` for recovery and `limits.parallel` in `plan-runner.json` for the cap.
 
 ## Steps that wait
 

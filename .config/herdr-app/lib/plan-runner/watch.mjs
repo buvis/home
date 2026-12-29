@@ -11,10 +11,19 @@ import { RECORDED } from "./agents.mjs";
 const SEEN = 20;
 
 export async function supervise(r) {
-  const a = r.state.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
+  const a = r.slot.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
+  if (r.job && seen.alive && seen.name !== a.name) throw new Error(`The terminal of step ${a.label} changed.`);
+  if (!r.job && byTitle(r.host.readPlan() ?? "", a.title)?.decl.parallel) {
+    r.halt(`Step ${a.label} already has a serial session. Restore its original plan before resuming.`);
+    return r.rest("paused", r.state.paused, POLL);
+  }
   if (!a.terminal) {
     // The runner before this one died between its note and the start.
-    if (!seen.alive) { r.state.active = null; return; }
+    if (!seen.alive) {
+      r.slot.active = null;
+      if (r.job) await r.failed(r.job, r.rec({ ...r.job, id: hash(a.title) }), "No terminal after launch.");
+      return;
+    }
     a.terminal = seen.address;
   }
   const step = { label: a.label, title: a.title, id: hash(a.title) }, rec = r.rec(step), here = `Step ${a.label}, ${a.agent} ${a.model}`, asks = seen.alive && seen.state === "blocked";
@@ -61,6 +70,7 @@ async function answered(r, a, step, rec, seen) {
   // A yes to words of Dredd does not give new replies, else its follow-ups have no end.
   Object.assign(a, { quiet: 0, replies: question.proposal && !question.finish ? a.replies : 0 });
   const done = question.finish && /^(1|yes)\.?$/i.test(reply.trim()) && byTitle(r.host.readPlan() ?? "", a.title);
+  if (done && r.job) return; // Check the commit again. A yes cannot skip the group checks.
   if (done) return r.complete(done, "You said that this step is done.");
   // Decisions typed the answer into the tab itself, on the click of the person.
   if (seen.alive && seen.kept) return;
@@ -68,14 +78,15 @@ async function answered(r, a, step, rec, seen) {
   if (seen.alive) return say(r, a, step, seen, `The person answered your question in the decision inbox: ${reply}`);
   await reopen(r, a);
   rec.asked = true;
-  r.state.active = null;
+  r.slot.active = null;
 }
 
 // `limit`: the usage limit that the record of a working session shows. Else it is looked for here.
 async function ended(r, a, rec, seen, limit = null) {
   const text = r.host.readPlan(), step = text !== null && byTitle(text, a.title);
+  if (r.job && (!text || hash(text) !== r.state.batch.digest)) throw new Error("The plan changed during the group.");
   if (!step) {
-    r.state.active = null;
+    r.slot.active = null;
     return r.halt(`The step "${short(a.title, 80)}" is not in the plan any more, or it is there twice. Put the plan right, then resume.`);
   }
   // The runner ticks, not a session: a tick on another step has no evidence.
@@ -98,12 +109,14 @@ async function ended(r, a, rec, seen, limit = null) {
     if (!asks && (prd?.bucket === "hold" || (state && state.stamp !== a.stamp))) {
       r.note(step, "next session", prd?.bucket === "hold" ? `Autopilot put ${a.prd} on hold.` : `Autopilot handed off. Next phase: ${state.phase}.`);
       await close(r, a);
-      r.state.active = null;
+      r.slot.active = null;
       return;
     }
   } else if (step.decl.check && !a.repo && !asks) {
     r.show("running", `Step ${a.label}: its check runs`);
-    const check = await r.host.probe(step.decl.check, { long: true });
+    const tip = r.job && await r.host.workerHead(r.state.batch, r.job);
+    const check = await r.host.probe(step.decl.check, { long: true, cwd: a.cwd });
+    if (r.job && check.over) a.checked = tip;
     if (check.over) return r.complete(step, `Its check passed: ${step.decl.check}`);
     const fault = `The check of this step fails: ${step.decl.check}\nResult: ${check.text.replace(/^still waiting /, "")}`;
     // It fails again after a reply: the session can have a reason (a check that cannot pass), so
@@ -125,6 +138,7 @@ async function review(r, a, step, rec, seen, text, fault = null) {
   }
   if (outcome === "done" && fault) return put(r, a, step, `Dredd finds this step finished: ${why}\nBut its check fails. ${fault}\n\nIs the check wrong? Then correct its "check:" line in the plan, dismiss this question and click Resume. Or answer with what the session must do.`, "The step looks finished, but its check fails.", judge, true);
   // The evidence of a PRD is its folder, so the word of the judge does not finish it.
+  if (outcome === "done" && r.job) return put(r, a, step, seen.msg || why, "The session needs an answer before its check.", judge);
   if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
   if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);
   return drop(r, a, step, rec, answer.reply ?? why, answer.stronger);
@@ -166,6 +180,7 @@ async function tell(r, a, step, rec, seen, words, judge = null) {
   a.replies++;
   a.quiet = 0;
   // The folder of a PRD is its evidence, so no word of the person finishes it here.
+  if (spent && r.job) return put(r, a, step, words, "The session needs your answer. The group still requires a passing check.", judge);
   if (spent && a.kind === "session") return askDone(r, a, step, words, judge);
   if (await say(r, a, step, seen, words, judge)) r.note(step, "replied", words, judge);
 }
@@ -174,7 +189,7 @@ async function tell(r, a, step, rec, seen, words, judge = null) {
 async function drop(r, a, step, rec, why, stronger) {
   await reopen(r, a);
   await close(r, a, true);
-  r.state.active = null;
+  r.slot.active = null;
   // A model of this machine did not finish the step. That cost nothing, so it is no failed try: the next
   // session is one of the level "light" or above, and it gets the reason.
   if (a.local) {
@@ -195,11 +210,11 @@ async function limited(r, a, step, rec, limit) {
   r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);
   await reopen(r, a);
   await close(r, a, true);
-  r.state.active = null;
+  r.slot.active = null;
 }
 
 // A step that its session ticked without evidence is open again.
-const reopen = (r, a) => r.change(a.title, (t, x) => (x.done ? P.toggle(t, x.line, r.host.today()) : t));
+const reopen = (r, a) => !r.job && r.change(a.title, (t, x) => (x.done ? P.toggle(t, x.line, r.host.today()) : t));
 
 // Ends the terminal of a session that the runner started.
 export async function close(r, a, always = false) {

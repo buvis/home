@@ -1,7 +1,7 @@
 # Plan runner
 
 It works through the worktree plan of a checkout: one agent session for each
-step, one step at a time. Asked by the person 2026-12-27. It is an interim
+step, in order unless a group declares independent work. It is an interim
 tool: OVCAQ takes this work over with its PRD 00071, and the `run:` and
 `check:` lines of a step are written for both.
 
@@ -45,9 +45,50 @@ All are optional, in lower case, one for each line, in the details of the step:
 - `check: <command>`: exit code 0 shows that the step is finished. It follows
   the rules of a wait check, but it can take 10 minutes and it can write
   (a test run does).
+- `parallel: <group> <path> ...` opts adjacent sessions into a group. This
+  extension belongs to Herdr. Keep the shared `run:` and `check:` syntax.
 
 A wrong line is a fault: the run waits until the plan is right. So are two
 open steps with the same text, because the runner knows a step by its text.
+
+## Parallel groups
+
+Use the [planning rules and example](worktree-plan.md#plan-independent-sessions).
+Use a clean checkout and a committed plan. Each worker needs write access to
+its own worktree and the source Git directory. On this machine keep repositories
+under `~/git/src`. A repository inside Herdr's config can deny workers access
+to the shared index files. The header play button starts or
+continues the plan. Starting a group includes local integration after checks.
+Existing plans keep their order. Dredd cannot form a group or skip through one.
+
+- The coordinator records the commit and plan, then creates a fresh local
+  `feature/plan-*` branch, worktree and Herdr space for each worker as it starts.
+  The cap is `limits.parallel` (default 2, range 1 to 4). Run limits, agent turns
+  and usage locks apply across the group. A retry stays in its own worktree.
+- Each check runs in its worker's folder. The runner verifies committed changes
+  in every worker commit against the declared paths. Workers cannot merge
+  other branches. The combined checkout starts at the first result.
+  The runner merges the rest in plan order, commits the ticks there and repeats
+  every check there. Only then can it fast-forward the original branch. It never
+  pushes group results. Put a push or pull request in a later step.
+- The runner removes only its own clean, merged worktrees and branches, without
+  force. A live terminal, a lock or extra files (including ignored files) can
+  leave a tree in place. Look for `kept` in the log. Initial trust prompts still
+  require the person. A group can cost more time than it saves for small tasks.
+- Pause holds new starts and integration. Stop leaves workers running. Start
+  recovers them by terminal and name. `stop-session` ends active workers too.
+  `status --json` keeps version 1. Inspect `state.batch.jobs` for each step's
+  `active`, `cwd`, `branch`, `status` and checked commit (`tip`).
+- If the checkout, plan or a checked commit changes, or a combined check fails,
+  inspect `node ~/.config/herdr-app/bin/plan-run.mjs status`. Fix the cause and
+  resume only if the original inputs still hold. To keep the work for manual
+  integration, pause and run `node ~/.config/herdr-app/bin/plan-run.mjs detach-group`.
+  This ends supervision and leaves all sessions, branches and folders in place.
+  Reconcile each commit, rerun checks and update the plan before starting again.
+
+Worktrees separate Git indexes and working files. The path checks guard what
+lands. They cannot prevent a command from changing an external system or
+guarantee that independent edits work together beyond the checks supplied.
 
 ## How a step runs
 
@@ -357,6 +398,5 @@ wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a 
 
 ## Tests
 
-`node --test lib/plan-runner/engine.test.mjs lib/plan-runner/limits.test.mjs lib/plan-runner/terminal.test.mjs lib/plan-runner/host.test.mjs
-lib/plan-runner/settings.test.mjs bin/plan-run.test.mjs mods/tab-notes/runner.test.mjs`. The first has a stand-in for the
-machine with its own clock; add a rule there.
+`node --test lib/plan-runner/*.test.mjs bin/plan-run.test.mjs mods/tab-notes/*.test.mjs`.
+Group tests use real Git repositories and stand-ins for terminals.

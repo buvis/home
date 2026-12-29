@@ -321,14 +321,14 @@ The aegis redirect hook and `enforce_prd_location.py` enforce these paths.
 
 ### Worktree plan
 
-`docs/dev/project-management/plans/next-<branch>.md` (branch `/` as `-`; no branch: `next.md`) is the plan of a worktree: a list of steps. Herdr checks the format. Full rules: `~/.config/herdr-app/docs/worktree-plan.md`.
+`docs/dev/project-management/plans/next-<branch>.md` (replace `/` with `-`, no branch uses `next.md`). Read `~/.config/herdr-app/docs/worktree-plan.md` before planning.
 
 - If it exists, read it before work. Do not create it unasked. Keep it while a step is open.
-- `>>> ` starts the line of the current step, before its marker: `>>> 2. Run it`, never `2. >>> Run it`. One `>>>` only, on an open step; without it, the first open step is current.
-- Lines indented below a step are its details: follow them.
-- A step is one line of at most 100 characters. Put commands, lists and evidence in indented details. Keep execution order. Use `add "text" --before N` before the step that needs it and before the PR step. Then run `check`.
-- Scope check on every plan change that adds a step or PRD: test it against the plan's scope (`Scope:` note or scope-guard step). Outside scope: add nothing, and report it when it passes gate 3. No scope stated: write the `Scope:` line from the purpose of the branch, and report it.
-- Change steps with `node ~/.config/herdr-app/bin/plan.mjs` (`show`, `done [N]`, `point N`, `add "text"`, `wait N`, `waits`, `check`, `fix`), not by hand. Before the final report: tick finished steps, move `>>>`, list PRDs again from `prds/`, add the follow-ups that pass gate 3 as steps, revise waits (`waits`). Commit the plan last.
+- One current open step starts with `>>> 2. Run it`, never `2. >>> Run it`. Without `>>>`, the first open step is current.
+- Limit steps to 100 characters. Indent and follow details (commands, lists, evidence). Use `add "text" --before N` before dependents and the PR, then `check`.
+- Check every new step or PRD against `Scope:` or the scope guard. Outside scope, add nothing and report only what passes gate 3. If missing, write and report `Scope:` from the branch purpose.
+- Look for independent sessions. Group only disjoint, checked steps with `parallel:` per the spec. The runner owns group starts, plan edits, integration and cleanup. Workers commit locally only.
+- Use `node ~/.config/herdr-app/bin/plan.mjs` for step changes. Before reporting, tick finished steps, move `>>>`, list PRDs from `prds/`, add gate 3 follow-ups, revise waits (`waits`). Commit the plan last.
 - Quote the current step and its state in the `Call to action`.
 
 ## AI application design

@@ -1,5 +1,4 @@
-// The runner: it takes the open steps of a plan one after the other, starts a session for each, and
-// ticks a step when evidence shows that it is finished. It never works on two steps at a time.
+// Steps run in order. Only a declared parallel group can have more than one live session.
 // Code decides what code can decide, Dredd (judge.mjs) decides the rest, and the person decides
 // what is irreversible or changes the direction. This file picks and starts; watch.mjs supervises.
 import { randomUUID } from "node:crypto";
@@ -10,6 +9,7 @@ import { decideFacts, freeFacts, task } from "./facts.mjs";
 import { bound, clock, lockKey, lockedUntil, routeFor } from "./limits.mjs";
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
+import * as parallel from "./parallel.mjs";
 import { RECORDED, START } from "./agents.mjs";
 
 export const MIN = 60000, POLL = 5000;
@@ -32,14 +32,19 @@ class Locked extends Error { constructor(until) { super("each model of Dredd is 
 export class Runner {
   constructor({ plan, config, host, store }) { Object.assign(this, { plan, config, host, store, over: false, misses: 0 }); }
 
+  // One supervisor visits sessions in turn. Run limits, decisions and locks stay shared.
+  get slot() { return this.job ?? this.state; }
+
   // Takes over what an earlier runner left: its session, the answers of the person, and the steps
   // that the person did not accept yet. The start itself accepts the rest of the plan as it is.
   begin(me) {
     const old = this.store.read(), text = this.host.readPlan(), now = this.host.now();
     if (text === null) throw new Error(`no plan at ${this.plan.file}`);
+    if (old?.batch && (old.root !== this.plan.root || old.plan !== this.plan.file)) throw new Error(`A parallel group still belongs to ${old.plan}.`);
     const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false, probe: null }]));
     this.state = { version: 1, root: this.plan.root, branch: this.plan.branch, plan: this.plan.file, terminal: null, pid: null, ...me, status: "running", line: "Reading the plan", paused: null,
-      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [], turn: old?.turn ?? null,
+      started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active || old?.batch ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [], turn: old?.turn ?? null,
+      batch: old?.batch ?? null,
       // The agents and models that a usage limit locked, each until its reset (watch.mjs, limited).
       locked: Object.fromEntries(Object.entries(old?.locked ?? {}).filter(([, lock]) => lock.until > now)) };
   }
@@ -58,6 +63,10 @@ export class Runner {
   // `fault`: something is broken, so this line is red. A wait or a question is not.
   // `long`: a session works for long, and a look at its tab is all that the person must do.
   show(status, line, { session = null, own = false, fault = false, long = false } = {}) {
+    if (this.job) {
+      Object.assign(this.job, { status, line: short(line, 400), in_session: session !== null, own, fault, long });
+      return this.save();
+    }
     Object.assign(this.state, { status, line: short(line, 400), in_session: session !== null, own, fault, long });
     this.save();
     // It reports work while it only waits too (Herdr makes "idle" a "done" dot): the title says "waits".
@@ -69,7 +78,7 @@ export class Runner {
     // say which of the two waits for the person: the runner, or the session.
     this.host.status(fault ? "fault" : session !== null && !own ? "session" : status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);
   }
-  rest(status, line, ms, as) { this.show(status, line, as); return this.host.sleep(clamp(ms, 1000, RECHECK)); }
+  rest(status, line, ms, as) { this.show(status, line, as); if (!this.job) return this.host.sleep(clamp(ms, 1000, RECHECK)); }
   finish(status, line) { this.over = true; this.note(null, status, line); this.show(status, line); }
   halt(why) { if (this.state.paused === why) return; this.state.paused = why; this.note(null, "paused", why); }
   rec(step) { return (this.state.steps[step.id] ??= { title: step.title, tries: 0, sessions: 0, answers: [], asked: false, note: null, stronger: false, helper: null, question: null, dismissed: false, retry_at: 0, why: null, seen: null, probe: null, told: null, unanswered: false }); }
@@ -83,7 +92,9 @@ export class Runner {
     try {
       await this.obey(this.store.take());
       if (this.over) return;
-      if (this.state.active) await watch.supervise(this); else await this.pick();
+      if (this.state.batch) await parallel.advance(this);
+      else if (this.state.active) await watch.supervise(this);
+      else await this.pick();
       this.misses = 0;
     } catch (e) {
       if (e instanceof Halt) { this.halt(e.message); return this.rest("paused", e.message, POLL); }
@@ -94,6 +105,7 @@ export class Runner {
         this.waits = e.until;
         return this.rest("waiting", line, e.until - now);
       }
+      if (this.state.batch) return parallel.pause(this, e);
       // A program that did not answer (git, hc, a model): look again later, and call the person when it stays.
       if (++this.misses === 1) this.note(null, "error", e.message);
       await this.rest(this.misses > 4 ? "person" : "waiting", `Trying again: ${e.message}`, 15000 * 2 ** Math.min(this.misses, 5), { fault: this.misses > 4 });
@@ -102,9 +114,18 @@ export class Runner {
 
   async obey(order) {
     const s = this.state;
+    if (order === "detach-group" && s.batch && s.paused) {
+      for (const tree of [...s.batch.jobs, s.batch.integration]) if (tree.gitDir) this.note(tree.title ? tree : null, "kept", tree.cwd);
+      s.batch = null;
+      return this.finish("stopped", "Detached. Sessions and worktrees stay. Reconcile the plan before starting again.");
+    }
     if (order === "pause") this.halt("You paused the run. The play icon in the Plan panel goes on.");
     // The person looked at a session that works for long (watch.mjs, supervise).
     if (order === "looked" && s.active) s.active.busy_since = this.host.now();
+    if (s.batch && order?.startsWith("looked:")) {
+      const job = s.batch.jobs.find((j) => j.active?.terminal === order.slice(7));
+      if (job) job.active.busy_since = this.host.now();
+    }
     if (order === "accept") {
       // Only what the panel showed: a step that came after that is held now.
       const text = this.host.readPlan(), shown = s.held;
@@ -119,9 +140,11 @@ export class Runner {
       Object.assign(s, { paused: null, sessions: 0, judge_calls: 0, started_at: this.host.now(), free: null, locked: {} });
       for (const rec of Object.values(s.steps)) Object.assign(rec, { dismissed: false, retry_at: 0, probe: null });
       if (s.active) Object.assign(s.active, { sleep_until: 0, on_hold: false });
+      for (const j of s.batch?.jobs ?? []) if (j.active) Object.assign(j.active, { sleep_until: 0, on_hold: false });
       this.note(null, "resumed", "You resumed the run.");
     }
     if (order === "stop" || order === "stop-session") {
+      if (s.batch) return parallel.stop(this, order);
       if (order === "stop-session" && s.active?.terminal) { await this.host.end(s.active.terminal); s.active = null; }
       this.finish("stopped", s.active ? "Stopped. The session of the current step runs on." : "Stopped.");
     }
@@ -169,6 +192,7 @@ export class Runner {
     const all = stepsOf(text), at = Math.max(0, all.findIndex((x) => x.here)), open = [...all.slice(at), ...all.slice(0, at)].filter((x) => !x.done);
     if (!open.length) return this.finish("finished", "Every step of the plan is done.");
     if (s.paused) return this.rest("paused", s.paused, POLL);
+    if (open[0].decl.parallel) return parallel.begin(this, all, open[0], text);
     const blocked = [await this.consider(open[0], text)];
     if (!blocked[0]) return;
     // The first step is stuck for longer: a step that does not depend on it can go first.
@@ -186,7 +210,8 @@ export class Runner {
   }
 
   async independent(text, later, first) {
-    const s = this.state, rest = later.filter((x) => !s.held.includes(x.title));
+    const barrier = later.findIndex((x) => x.decl.parallel);
+    const s = this.state, rest = later.slice(0, barrier < 0 ? later.length : barrier).filter((x) => !s.held.includes(x.title));
     if (!rest.length) return [];
     const key = hash(JSON.stringify([first.step.title, rest.map((x) => [x.title, Boolean(x.wait)])]));
     if (s.free?.key !== key) {
@@ -313,6 +338,7 @@ export class Runner {
     const manual = Boolean(step.wait?.hand) && rec.told !== waitMark(step);
     if (manual && (answer.action === "wait" || !foreign || rec.helper)) return this.askCheck(step, rec, judge);
     if (answer.action === "wait") return later(why, answer.minutes);
+    if (this.job && (foreign || answer.kind !== "session")) throw new Error("Parallel steps must stay in their assigned worktree and run as sessions.");
     if (foreign) {
       if (!this.host.repos().has(foreign)) return this.askPerson(step, rec, `This step needs work in ${foreign}, and the runner cannot start a session there (not registered in gita, or refused). ${why}`, why, judge);
       if (rec.helper) return later(`The part in ${rec.helper.repo} is on branch ${rec.helper.branch}. The wait goes on: ${why}`, 60);
@@ -423,14 +449,22 @@ export class Runner {
     if (way.from) this.note(step, "moved", `From ${way.from} to ${way.agent} ${way.model} ${way.effort}, the level "${way.level}" of the settings. ${way.limit}`);
     how = way;
     let place = { cwd: this.plan.root, branch: null };
-    if (how.repo) {
+    if (this.job) {
+      const { cwd, branch } = this.job;
+      if (this.store.ordered()) return null;
+      await this.host.prepare(s.batch, this.job);
+      this.save();
+      if ((await this.host.others(cwd, [], true)).length) throw new Error(`Another terminal uses ${cwd}.`);
+      if (this.store.ordered()) return null;
+      place = { cwd, branch };
+    } else if (how.repo) {
       try { place = await this.host.worktree(how.repo, step.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "") || step.id); }
       catch (e) { return this.askPerson(step, rec, `The runner cannot make a worktree in ${how.repo}: ${e.message}. What should it do?`, e.message); }
     } else if ((await this.host.others(this.plan.root, [s.terminal])).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
-    s.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, local: how.local === model, why: how.why, started_at: now,
+    this.slot.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, local: how.local === model, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;
@@ -438,13 +472,14 @@ export class Runner {
     if (how.turn) s.turn = how.turn;
     // Saved before the start: a runner that dies here finds the session again by its name.
     this.show("running", `Step ${step.label}: starting ${agent} ${model}`);
-    try { s.active.terminal = await this.host.launch({ name, cwd: place.cwd, title: `step-${step.label}`, argv }); }
+    try { this.slot.active.terminal = await this.host.launch({ name, cwd: place.cwd, title: `step-${step.label}`, argv, space: this.job?.space }); }
     catch (e) {
-      s.active = null;
+      if (this.job) throw e; // An ambiguous launch can still be found by name on resume.
+      this.slot.active = null;
       return this.failed(step, rec, `The session did not start: ${e.message}`);
     }
     Object.assign(rec, { asked: false, unanswered: false, told: null });
-    this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}, terminal ${s.active.terminal}. ${how.why}`, how.judge);
+    this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}, terminal ${this.slot.active.terminal}. ${how.why}`, how.judge);
     this.save();
     return null;
   }
@@ -458,6 +493,7 @@ export class Runner {
   }
 
   async complete(step, why, judge = null) {
+    if (this.job) return parallel.ready(this, step, why);
     const a = this.state.active, rec = this.rec(step);
     // The session did the part of another repository, and the step itself waits for it: it stays open.
     const part = Boolean(a?.repo && step.wait);

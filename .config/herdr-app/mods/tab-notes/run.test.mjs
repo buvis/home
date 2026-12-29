@@ -65,6 +65,16 @@ function show(text, plan = PLAN) {
 }
 const runs = (drawn) => [...drawn.keys()].filter((id) => id.endsWith("-run"));
 
+test("a parallel group can only start from the header and a saved batch owns the plan", () => {
+  const { view, draw } = show("1. A\n   parallel: docs a\n   run: session\n   check: test -f a\n2. B\n   parallel: docs b\n   run: session\n   check: test -f b\n3. Review\n");
+  assert.deepEqual(runs(draw()), ["notes-row-8-run"]);
+  Object.assign(view.runner, { root: PLAN.root, state: { status: "stopped", batch: { jobs: [] }, log: [] } });
+  const saved = draw();
+  assert.deepEqual(runs(saved), []);
+  assert.ok(saved.has("notes-runner-start"));
+  assert.ok(!saved.has("notes-edit") && !saved.has("notes-row-0-pen"));
+});
+
 test("an open step of a plan has the run icon, and a finished step, a tab note and the old note of a tab have none", () => {
   assert.deepEqual(runs(show(TEXT).draw()), ["notes-row-1-run", "notes-row-5-run"]);
   assert.deepEqual(runs(show(TEXT, null).draw()), [], "a tab note is in no project: no checkout to start an agent in");

@@ -609,6 +609,13 @@ not in a tab note, so that every tab, every agent and the phone see it.
   the session's own project folder: from any other folder a nested launch
   fails with exit 71 (measured 2026-12-25).
   Rules for agents: `docs/worktree-plan.md`, "A step that waits" and duty 8.
+- Parallel worktree sessions (asked 2026-12-29) are a Herdr extension until
+  migration. Read `docs/worktree-plan.md` before grouping independent steps.
+  Keep the shared `run:` and `check:` syntax. Only the runner opens and
+  retires a group's trees. The plan checkout is the coordinator. A worker
+  commits locally on its own branch and leaves the plan alone. Never group
+  work in this home (no Git branch). Check `state.batch` even after Stop.
+  Recovery and tests are in `docs/plan-runner.md`, "Parallel groups".
 - The plan runner (asked 2026-12-27: runner, judge and panel, "in herdr for
   now and will migrate to ovcaq once it is ready") works through the open steps,
   one agent session for each. It is interim until OVCAQ PRD 00071: keep its

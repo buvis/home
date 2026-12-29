@@ -247,6 +247,62 @@ export function current(text) {
   return row ? (row.step ? `${row.label} ${row.text}` : row.text).trim() : null;
 }
 
+// The panel, pager and runner must agree on which lines declare work. A fenced example is prose.
+export function runnerLines(details) {
+  const found = { run: [], check: [], agent: [], parallel: [] };
+  let fence = null;
+  for (const line of details.split("\n")) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && !fence) { fence = mark; continue; }
+    if (fence) { if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = null; continue; }
+    const [, key, value] = /^(run|check|agent|parallel):[ \t]*(.*)$/.exec(line) ?? [];
+    if (key) found[key].push(value.trim().replace(/^`(.*)`$/, "$1").trim());
+  }
+  return found;
+}
+
+export function parallel(details) {
+  const [line] = runnerLines(details).parallel;
+  if (line === undefined) return null;
+  const [name, ...paths] = line.split(/\s+/);
+  return { name, paths };
+}
+
+// Literal files or directories, including on case-insensitive filesystems. No glob or pathspec.
+export const covers = (path, file) => file === path || file.startsWith(path + "/");
+const overlaps = (a, b) => covers(a, b) || covers(b, a);
+const validPath = (p) => p.split("/").every((s) => /^[\w.-]+$/.test(s) && ![".", "..", ".git"].includes(s))
+  && !overlaps(p, PM + "/plans");
+
+function parallelFaults(text) {
+  const groups = new Map(), faults = [];
+  const all = outline(text).filter((row) => row.step);
+  const here = all.findIndex((row) => row.here);
+  for (const [i, row] of all.entries()) {
+    const group = parallel(row.details);
+    if (!group || row.done) continue;
+    const { name, paths } = group, { run, check, parallel: lines } = runnerLines(row.details);
+    const fault = (why) => faults.push(`line ${row.line + 1}: parallel: ${why}`);
+    if (!groups.size && here > i) fault("keep >>> on or before the first open group member");
+    if (lines.length !== 1 || !/^[a-z][a-z0-9-]{0,31}$/.test(name) || !paths.length || !paths.every((p) => validPath(p.toLowerCase()))) {
+      fault("use one group name and relative file or directory paths outside plans/");
+      continue;
+    }
+    if (row.wait || run.length !== 1 || run[0] !== "session" || check.length !== 1 || !check[0] || unfit(check[0]) || /\/autopilot:run-autopilot\b/.test(row.text)) {
+      fault("use run: session and one check: command, without a PRD or a wait");
+    }
+    const earlier = groups.get(name) ?? [];
+    if (earlier.length && earlier.at(-1).i !== i - 1) fault(`keep the steps of ${name} together`);
+    for (const path of paths) {
+      const other = earlier.find((x) => x.paths.some((p) => overlaps(p.toLowerCase(), path.toLowerCase())));
+      if (other) fault(`${path} overlaps line ${other.line}`);
+    }
+    groups.set(name, [...earlier, { i, paths, line: row.line + 1 }]);
+  }
+  for (const [name, rows] of groups) if (rows.length === 1) faults.push(`line ${rows[0].line}: parallel: ${name} needs at least two open steps`);
+  return faults;
+}
+
 // What breaks the format, one sentence for each fault, [] for a sound plan. The pager counts
 // faults. The Notes panel uses the sentences for its tooltip and the Ask agent button.
 // The lines of a code fence are not judged. ponytail: a list line of the details that starts
@@ -296,7 +352,7 @@ export function lint(text) {
     else if (told(rows[r.checks[0]].check) === "") out.push(`line ${at[0]}: "Wait check: ask:" needs instructions: what the person looks at, and what shows that the wait is over`);
     else if (told(rows[r.checks[0]].check) === null && unfit(rows[r.checks[0]].check)) out.push(`line ${at[0]}: the wait check ${unfit(rows[r.checks[0]].check)}: write one short command in printable ASCII characters (longer work goes in a script that the check calls)`);
   });
-  return out;
+  return text.includes("parallel:") ? out.concat(parallelFaults(text)) : out;
 }
 
 // The lines with a `>>>` behind the marker (`had`), the text without those `>>>` (`clean`), and

@@ -16,21 +16,22 @@ const USAGE = `plan-run start [--space ID]  start the runner for this checkout, 
 plan-run status [--json]     what the runner does now, and its last decisions
 plan-run pause | resume      start no new session | go on, with new limits
 plan-run accept              accept the steps that are new or changed since the run started
-plan-run looked              you looked at the session that works for long: count its hours again
-plan-run stop                end the runner; the session of the current step runs on
-plan-run stop-session        end the runner and that session
+plan-run looked[:tN]         count the session's hours again after looking at its tab
+plan-run stop                end the runner, leaving all sessions running
+plan-run stop-session        end the runner and its active sessions
+plan-run detach-group        stop supervising a paused group, keeping all worktrees and sessions
 plan-run run                 the runner itself (in the agent sandbox only; "start" runs it)`;
 const fail = (msg) => { console.error(msg); process.exit(1); };
 const [cmd, ...options] = process.argv.slice(2);
-const ORDERS = ["pause", "resume", "accept", "looked","stop", "stop-session"];
-if (!["start", "status", "run", ...ORDERS].includes(cmd)) fail(USAGE);
+const ORDERS = ["pause", "resume", "accept", "looked", "stop", "stop-session", "detach-group"];
+if (!["start", "status", "run", ...ORDERS].includes(cmd) && !/^looked:t[0-9a-z]+$/.test(cmd)) fail(USAGE);
 const spaceAt = options.indexOf("--space");
 let space = spaceAt < 0 ? null : options[spaceAt + 1] ?? fail(USAGE);
 
 const plan = await P.locate(process.cwd());
 if (!plan) fail("plan-run: not inside a project checkout");
-if (!existsSync(plan.file)) fail(`plan-run: no plan at ${plan.file}`);
 const store = openStore(plan.root), ago = (at) => `${Math.max(0, Math.round((Date.now() - at) / 1000))} s ago`;
+if (!existsSync(plan.file) && !store.read()?.batch) fail(`plan-run: no plan at ${plan.file}`);
 
 // The settings. A wrong one stops the start, not a run in the night.
 function settings() {
@@ -98,6 +99,8 @@ function status() {
   if (!state) return console.log("no run yet");
   const lines = [`${live(state) ? state.status : `not running (last: ${state.status})`}: ${state.line}`, `sessions: ${state.sessions}, calls to Dredd: ${state.judge_calls}, last look: ${ago(state.beat)}`,
     state.paused && `paused: ${state.paused}`, state.active && `session: ${state.active.terminal}, step ${state.active.label}, ${state.active.agent} ${state.active.model} ${state.active.effort}`,
+    ...(state.batch?.jobs ?? []).map((j) => `${state.batch.name} step ${j.label}: ${j.status} ${j.active?.terminal ?? ""} ${j.branch} ${j.cwd} · ${j.line}`),
+    state.batch?.integration.gitDir && `Combined checks: ${state.batch.integration.cwd}`,
     // A usage limit: no session starts on that agent, or on that model of it, before its reset.
     ...Object.entries(state.locked ?? {}).filter(([, lock]) => lock.until > Date.now()).map(([way, lock]) => `locked: ${way} until ${clock(lock.until, Date.now())} (${lock.why})`),
     ...state.held.map((t) => `held: ${t}`), ...state.log.slice(-12).map((e) => `- ${e.step ? `step ${e.step} ` : ""}${e.action}: ${e.why}`), `log: ${store.dir}/log.jsonl`];
@@ -107,5 +110,6 @@ function status() {
 if (cmd === "status") status();
 else if (cmd === "start") await start();
 else if (cmd === "run") await run();
+else if (cmd === "detach-group" && !(store.read()?.batch && store.read().paused)) fail("plan-run: pause a parallel group before detaching it");
 else if (live(store.read())) { store.order(cmd); console.log(`${cmd}: sent`); }
 else fail("plan-run: no runner works for this checkout");

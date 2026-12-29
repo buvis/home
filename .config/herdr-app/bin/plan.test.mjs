@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { route } from "./sandbox.mjs";
+import { openStore, slugOf } from "../lib/plan-runner/store.mjs";
 
 const CLI = new URL("./plan.mjs", import.meta.url).pathname;
 const today = new Date().toISOString().slice(0, 10);
@@ -36,6 +37,15 @@ function home(launcher) {
 }
 
 const PLAN = "1. [x] One\n>>> 2. [ ] Two\n   detail of two\n3. [ ] Three\n";
+
+test("even after Stop a saved parallel group owns writes but leaves the plan readable", () => {
+  const state = home(false).dir, c = checkout(PLAN, { XDG_STATE_HOME: state });
+  const root = realpathSync(c.dir);
+  openStore(root, join(state, "herdr-plan-runner", slugOf(root))).save({ status: "stopped", batch: { name: "panels" } });
+  assert.equal(c.run("check").status, 0);
+  assert.match(c.run("done").stderr, /parallel group panels/);
+  assert.equal(c.read(), PLAN);
+});
 
 test("show prints the current step with its details and the plan file", () => {
   const r = checkout(PLAN).run("show");

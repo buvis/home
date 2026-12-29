@@ -89,11 +89,11 @@ export class PlanRunner {
     const { s, live } = this.shown(plan), out = [];
     if (!plan || plan.on || (!open && !live)) return out;
     const press = (id, icon, c, tip, command, busy) => out.push(ui.tool(id, icon, c, tip, (cx) => act(busy, cx, (cx) => this.order(plan, command, cx))));
-    if (free && !live) press("notes-runner-start", PLAY, t.ansi2, "Run plan: work through the open steps: one agent session for each step, in tabs of this space. The start accepts the plan as it is now.", "start", "Starting the runner");
+    if (free && !live) press("notes-runner-start", PLAY, t.ansi2, s?.batch ? "Continue the saved parallel group and its sessions" : "Run plan: accept the open steps. Parallel groups use separate worktrees and integrate locally after checks.", "start", "Starting the runner");
     if (free && live) {
       if (s.paused) press("notes-runner-resume", PLAY, t.ansi2, "Resume: go on, with new limits", "resume", "Resuming");
-      else press("notes-runner-pause", PAUSE, t.ansi3, "Pause: start no new session. The session of this step works on.", "pause", "Pausing");
-      press("notes-runner-stop", STOP, t.blocked, "Stop: terminate the runner. The session of this step works on.", "stop", "Stopping the runner");
+      else press("notes-runner-pause", PAUSE, t.ansi3, "Pause: start no new sessions. Current sessions keep working.", "pause", "Pausing");
+      press("notes-runner-stop", STOP, t.blocked, "Stop: terminate the runner. Current sessions keep working.", "stop", "Stopping the runner");
     }
     if (s?.log?.length) out.push(ui.tool("notes-runner-log", LOG, t.accent, this.open ? "Hide the decisions" : `Decisions: what the runner decided, and why${live ? "" : `\nLast run: ${s.line}`}`, (cx) => { this.open = !this.open; cx.notify(); }, this.open));
     return out;
@@ -103,7 +103,7 @@ export class PlanRunner {
   // no row for nothing.
   bar(t, { plan, open, free, ui, act }) {
     const { s, live } = this.shown(plan), died = Boolean(s) && !live && LIVE.includes(s.status);
-    if (!plan || plan.on || !s || (!open && !live) || !(live || died || this.open)) return null;
+    if (!plan || plan.on || !s || (!open && !live) || !(live || died || this.open || s.batch)) return null;
     // An element takes no child after it got a parent, so the parts are collected first.
     const parts = live ? this.running(s, t, free, ui, (id, label, tip, command, busy, first) => ui.button(id, label, t.accent, tip, (cx) => { first?.(); act(busy, cx, (cx) => this.order(plan, command, cx)); }))
       : [div().text_color(died ? t.blocked : t.dim).child(died ? "The last run ended without a word" : `Last run: ${s.line}`)];
@@ -125,6 +125,14 @@ export class PlanRunner {
     // `long`: the look of the person is what the run waits for, so this click tells the run about it.
     if (s.active?.terminal) row.push(s.long && free ? click("notes-runner-session", "Look at its tab", `Go to its tab, and tell the run that you looked. ${who}. ${s.active.why}`, "looked", "Telling the runner", tab) : s.in_session ? ui.button("notes-runner-session", "Answer in its tab", t.accent, `Go to the session and answer there. ${who}. ${s.active.why}`, tab)
       : ui.button("notes-runner-session", who, t.accent, `Go to its tab. ${s.active.why}`, tab));
+    for (const job of s.batch?.jobs ?? []) {
+      const a = job.active;
+      if (!a?.terminal) continue;
+      const focus = () => run("pane.focus", { terminal: a.terminal }), id = `notes-runner-job-${a.terminal}`;
+      const tip = `${job.title}\n${job.branch} · ${job.cwd}\n${a.agent} ${a.model} ${a.effort}\n${job.line}`;
+      row.push(job.long && free ? click(id, `Look at step ${job.label}`, tip, `looked:${a.terminal}`, "Telling the runner", focus)
+        : ui.button(id, job.in_session ? `Answer step ${job.label}` : `Step ${job.label} · ${a.agent}`, job.in_session ? t.accent : t.ansi6, tip, focus));
+    }
     // Its open questions wait in the decision inbox: the dialog of the sidebar's Decisions takes the answer.
     // The runner drops an answered question only when it comes to that step again: the inbox knows sooner.
     const waiting = shared("decisions.waiting"), asked = Object.values(s.steps ?? {}).filter((r) => r.question && (!waiting || waiting.includes(r.question.id)));

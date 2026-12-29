@@ -108,6 +108,17 @@ test("a live run shows its session, its line and its orders", async () => {
   assert.deepEqual(orders().map((o) => o.slice(2)), [["pause", "/repo"], ["stop", "/repo"]]);
 });
 
+test("parallel buttons focus their own session and acknowledge only the selected long step", async () => {
+  const jobs = [{ label: "2", active: ACTIVE, in_session: true }, { label: "3", active: { ...ACTIVE, terminal: "t6" }, long: true }];
+  const b = await bar(state({ batch: { jobs } }));
+  assert.deepEqual(b.look(), ["pause", "stop", "log", "job-t5", "job-t6"]);
+  assert.ok(said.includes("Answer step 2") && said.includes("Look at step 3"));
+  await b.click("job-t5");
+  await b.click("job-t6");
+  assert.deepEqual(commands, [["pane.focus", { terminal: "t5" }], ["pane.focus", { terminal: "t6" }]]);
+  assert.deepEqual(orders().map((o) => o.slice(2)), [["looked:t6", "/repo"]]);
+});
+
 test("steps on hold wait for a click that accepts them", async () => {
   const b = await bar(state({ status: "person", held: ["A new step", "Another"] }));
   assert.ok(b.look().includes("accept"));

@@ -191,13 +191,14 @@ Test the fact that ends the wait, not a sign that is near it:
 
 ## Lines for the plan runner
 
-The plan runner (`docs/plan-runner.md`) starts a session for each open step. Three
+The plan runner (`docs/plan-runner.md`) starts a session for each open step. Four
 optional lines in the details of a step steer it, in lower case, one of each:
 
 ```text
 run: session                 or  run: prd 00231
 agent: claude opus high      agent, model, and low, medium, high or xhigh
 check: npm test              exit code 0 shows that the step is finished
+parallel: panels src/list    group name followed by the paths this step can change
 ```
 
 - Write a `check:` when a command can show the result: it is better evidence than a
@@ -206,6 +207,50 @@ check: npm test              exit code 0 shows that the step is finished
 - Give each open step its own text: the runner knows a step by its text.
 - If the runner started your session, it ticks the step, not you. Your first message
   says so. A step that you add is held until the person accepts it.
+
+### Plan independent sessions
+
+When writing or revising a plan, check which steps can start from the same commit.
+Keep the default order unless the steps have independent results and checks.
+Use a group only in a local Git checkout with a named branch and a committed plan.
+Keep PRDs, waits, decisions, deployment, pushes and work in other repos outside it.
+
+```parallel
+>>> 1. [ ] Test the list filter
+   run: session
+   parallel: panels tests/list.test.mjs
+   check: node --test tests/list.test.mjs
+2. [ ] Test the tree filter
+   run: session
+   parallel: panels tests/tree.test.mjs
+   check: node --test tests/tree.test.mjs
+3. [ ] Review both filters
+```
+
+1. Put two or more open steps together. Use one name per group (a lower-case
+   letter, then lower-case letters, digits or hyphens, at most 32 characters).
+   Put prerequisites before the group. Put steps that need any result after it.
+   Keep one pointer on the first step of the current group.
+2. List every file or directory each session may change after the name. Use
+   space-separated relative paths with letters, digits, dots, hyphens and
+   underscores. No globs, spaces in names, parent paths, Git data or plan paths.
+   Count tests, generated files, lockfiles and changelogs. If two steps need
+   the same path, leave them serial. Do the same for shared ports, databases,
+   writable caches, accounts or services. Worktrees do not isolate those.
+3. Give each step `run: session` and a repeatable `check:` that proves its result
+   in a fresh checkout. The runner repeats it with the other changes present.
+   A check must leave tracked and untracked work clean. Never use a check that
+   publishes or spends money. Keep the existing agent selection rules.
+4. Run `node ~/.config/herdr-app/bin/plan.mjs check`, commit the plan and use
+   the header play button. A group uses the runner. Do not start a member
+   from its row or by hand. Older runners may ignore `parallel:`.
+
+While `node ~/.config/herdr-app/bin/plan-run.mjs status --json` shows
+`state.batch`, leave its plan and worktrees to that runner, even after Stop.
+A worker stays on its assigned branch, signs local commits, and reports tests
+and follow-ups. It never pushes, starts another step, edits the plan or removes
+a tree. The runner alone ticks the group after integration. These rules take
+precedence over the editing duties below. See [recovery](plan-runner.md#parallel-groups).
 
 ## What you do, and when
 

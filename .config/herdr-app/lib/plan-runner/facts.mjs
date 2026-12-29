@@ -30,6 +30,14 @@ export function task(plan, step, rec, how) {
     return joined([`/autopilot:run-autopilot ${how.prd}`, "A plan runner started this session for this PRD only. At a hand-off, write the state and end the turn: the runner starts the next session. When this PRD is done, stop. Do not start another PRD.", extra]);
   }
   const words = joined([step.title, step.details.trim()]);
+  if (step.decl.parallel) return joined([
+    `Do only parallel step ${step.label} in ${how.cwd} on ${how.branch}. The runner owns the plan at ${plan.file}.`,
+    words, extra,
+    `Change only these paths: ${step.decl.parallel.paths.join(", ")}. Use only this worktree. Leave the plan and all other checkouts alone.
+Run the tests and review. Sign and commit locally. Do not push, merge, open a PR, remove worktrees or start another session.
+If you need another path, a shared resource, or a decision, stop and say why. Never act beyond the scope.
+Report your commit, checks and follow-ups. The runner verifies the combined work and ticks the plan.`,
+  ]);
   if (!how.repo) return joined([`Work on step ${step.label} of the worktree plan ${plan.file}:`, words, extra, RULES]);
   return joined([`Work in ${how.repo}, in this new worktree (branch ${how.branch}). The work is for step ${step.label} of the plan of another checkout, ${plan.root}. Do the part of the step that belongs in ${how.repo}:`,
     words, step.wait && `The step waits for: ${step.wait.who}. Your work must make that wait end.`, extra, RULES,
@@ -62,7 +70,7 @@ export const decideFacts = ({ root, text, step, rec, seen, repos, prds, autopilo
 
 export const reviewFacts = ({ text, step, rec, active, seen, screen, evidence, spare }) => joined([
   ...common(text, step, rec),
-  block("session", `${active.agent} ${active.model} ${active.effort}, ${active.repo ? `in ${active.repo} (${active.cwd}), for its part of the step only` : "in the checkout of the plan"}${active.prd ? `, runs autopilot for ${active.prd}` : ""}.
+  block("session", `${active.agent} ${active.model} ${active.effort}, ${active.repo ? `in ${active.repo} (${active.cwd}), for its part of the step only` : `in ${active.cwd}`}${active.prd ? `, runs autopilot for ${active.prd}` : ""}.
 State: ${!seen.alive ? "its terminal has ended, so a reply is not possible" : seen.state === "blocked" ? `it asks a question:\n${seen.msg}` : `its turn has ended (${seen.state ?? "it reports no state"})`}
 Replies that the runner can still send: ${spare}
 It ticked the step itself: ${step.done ? "yes" : "no"}`),

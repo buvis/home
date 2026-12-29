@@ -8,6 +8,7 @@ import { MARK, STEP } from "../finished-sessions.mjs";
 import { copilotLimit, recordLimit } from "./limits.mjs";
 import { P, exec } from "./plan.mjs";
 import { openTerminal } from "./terminal.mjs";
+import { trees } from "./trees.mjs";
 
 const HOME = homedir(), APP = join(HOME, ".config/herdr-app"), LAUNCHER = join(HOME, "bin/run-agent"), PM = P.PM;
 const CHECK_MS = 600000, JUDGE_MS = 300000, LOCAL_MS = 180000;
@@ -72,11 +73,11 @@ const project = (plan) => ({
 });
 
 // The sessions, in terminals of herdr-core.
-const terminals = (space) => ({
+const terminals = (parentSpace) => ({
   // Starts a session in a terminal of its own, which shows as a tab. The relay of the sandbox drops
   // --no-parent and makes the runner its parent: with --outlive-parent the session still lives on
   // when the runner stops. The name lets a new runner find it.
-  async launch({ name, cwd, title, argv }) {
+  async launch({ name, cwd, title, argv, space = parentSpace }) {
     const tab = `tb${name}`, labels = ["--label", `${STEP}=${title}`, ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [])];
     const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
     // Herdr can be closed, so a failure is no fault: the label has the name too (mods/reaper/step-names.js).
@@ -94,7 +95,7 @@ const terminals = (space) => ({
     if (r.code === 3) return { alive: false, state: null };
     if (r.code !== 0) throw new Error(`hc get: ${r.stderr.trim().slice(0, 300)}`);
     const t = JSON.parse(r.stdout);
-    return { address: t.address, alive: t.state === "live", kept: t.keep === true, state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "", turn: t.turn ?? null };
+    return { address: t.address, name: t.name, alive: t.state === "live", kept: t.keep === true, state: t.status?.state ?? null, kind: t.status?.kind ?? null, msg: t.status?.msg ?? "", turn: t.turn ?? null };
   },
   screen: async (terminal, count = 150) => (await quiet(run("hc", ["read", terminal, "--lines", String(count)]))).slice(-14000),
   // The usage limit that stopped a session, from the record that its agent keeps: { line, model, until },
@@ -138,9 +139,9 @@ const terminals = (space) => ({
   },
   end: (terminal) => run("hc", ["kill", terminal]),
   // The other agents that work in the checkout now: two writers in one tree break each other.
-  async others(cwd, mine) {
+  async others(cwd, mine, any = false) {
     const busy = JSON.parse(await run("hc", ["ls", "--json"])).terminals.filter((t) => t.state === "live" && !mine.includes(t.address)
-      && (t.status === "working" || t.status === "blocked") && (t.cwd === cwd || t.cwd?.startsWith(`${cwd}/`)));
+      && (any || t.status === "working" || t.status === "blocked") && (t.cwd === cwd || t.cwd?.startsWith(`${cwd}/`)));
     const dir = join(HOME, ".claude/autopilot-loops"), loops = files(dir, ".json").map((n) => json(join(dir, n)));
     return [...busy.map((t) => t.where ?? t.address), ...loops.filter((l) => l?.root === cwd && Number.isInteger(l.pid) && running(l.pid)).map((l) => `autopilot loop ${l.pid}`)];
   },
@@ -193,7 +194,7 @@ const repositories = (plan, config) => ({
 // `route`: where a check runs (bin/sandbox.mjs). `space`: the Herdr space for the tabs of sessions.
 export function openHost({ plan, config, route, space, store }) {
   return {
-    ...project(plan), ...terminals(space), ...repositories(plan, config), judge,
+    ...project(plan), ...terminals(space), ...repositories(plan, config), ...trees(plan, config, git), judge,
     now: () => Date.now(),
     today() { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; },
     // Sleeps, but wakes for an order of the person and for a change of the plan.
@@ -201,8 +202,8 @@ export function openHost({ plan, config, route, space, store }) {
       const changed = () => (existsSync(plan.file) ? statSync(plan.file).mtimeMs : 0), was = changed();
       for (const end = Date.now() + ms; Date.now() < end && !store.ordered() && changed() === was;) await pause(Math.min(1000, end - Date.now()));
     },
-    probe: (command, { long = false } = {}) => (route.why ? Promise.resolve({ over: false, text: `not run: ${route.why}` })
-      : P.probe(plan, command, { ...route, timeout: long ? CHECK_MS : P.WAIT_MS })),
+    probe: (command, { long = false, cwd = plan.root } = {}) => (route.why ? Promise.resolve({ over: false, text: `not run: ${route.why}` })
+      : P.probe({ ...plan, root: cwd }, command, { ...route, timeout: long ? CHECK_MS : P.WAIT_MS })),
     // A question for the person, in the decision inbox of the sidebar.
     async ask(title, question) {
       const plain = (text) => text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, " ").trim();

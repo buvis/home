@@ -17,7 +17,7 @@
     "review": ["opus", "high"],
     "done": ["sonnet", "medium"]
   },
-  "limits": { "sessions": 20, "hours": 24, "tries": 2, "replies": 3, "prd_sessions": 12, "session_hours": 4, "judge_calls": 120 },
+  "limits": { "parallel": 2, "sessions": 20, "hours": 24, "tries": 2, "replies": 3, "prd_sessions": 12, "session_hours": 4, "judge_calls": 120 },
   "refuse_repos": ["claude-autopilot"],
   "worktrees": "~/git/src/worktrees",
   "close_finished": true

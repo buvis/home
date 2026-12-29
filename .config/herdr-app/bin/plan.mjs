@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { route } from "./sandbox.mjs";
+import { openStore } from "../lib/plan-runner/store.mjs";
 
 // Each command starts in a session of its own (`detached`), so it has no controlling terminal:
 // `/dev/tty` does not open for a wait check that an agent wrote, also in the shell of a person.
@@ -69,6 +70,8 @@ const here = () => rows.findIndex((r) => r.here && r.step);
 // `added`: the line of a new step in `next`, which has no line in the old text.
 const save = (next, added) => {
   if (next === text) return fail("plan: nothing changed");
+  const batch = openStore(where.root).read()?.batch;
+  if (batch) fail(`plan: the runner owns parallel group ${batch.name}. Check plan-run.mjs status before editing.`);
   writeFileSync(where.file, next);
   const now = P.parse(next).filter((_, i) => i !== added);
   const moved = rows.flatMap((r, i) => (r.step && r.label !== now[i]?.label ? [`${r.label} is ${now[i]?.label}`] : []));

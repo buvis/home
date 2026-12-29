@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
+import { locate, state, parse, outline, parallel, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
 import { agentArgv, button as panelButton, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
 import { createPanelIcons } from "./panel-icons.js";
@@ -648,12 +648,16 @@ export default class Notes extends View {
   // below it) stay folded until its icon is clicked. `can`: the person can change the rows.
   // `runs`: the text is the plan of a checkout, so an open step can start an agent there.
   rows(t, can) {
+    const { s, live } = this.runner.shown(this.at.plan);
     const draw = (text, id, can, runs = false, keys = folds(text, id)) => outline(text).map((r) => {
       if (r.blank) return div().h(6).flex_none();
       const i = r.line, key = `${id}-${i}`, edited = can && this.draft?.line === i, fold = keys.get(i);
       const open = Boolean(r.details) && this.open.has(fold), copied = this.copied === key;
       // A step of a plan that waits: the words of the wait leave its text and get a line of their own.
       const wait = runs && !edited ? r.wait : null;
+      const group = runs && r.details && !edited && parallel(r.details);
+      const job = group && s?.batch?.jobs.find((j) => j.title === r.text.trim());
+      const status = job && (job.tip ? "Checked" : !live ? "Saved" : job.status === "person" ? "Needs you" : job.active ? "Active" : "Queued");
       return v_flex().flex_none().pl(5 + r.indent * 6).pr(8).py(3)
         .border_l(3).border_color(r.current ? t.accent : "#00000000")
         .when(Boolean(r.current), (e) => e.bg(tint(t.accent, "1f")))
@@ -681,9 +685,15 @@ export default class Notes extends View {
             .when(r.step, (e) => e.child(glyph(`${key}-copy`, copied ? CHECK : COPY, copied ? t.done : t.accent, "Copy this step with its details, for a new session",
               (cx) => this.copy(key, content(text, i), cx))))
             // A row of a plan that cannot run keeps the place of the play icon empty: its icons stay under those of an open step.
-            .when(runs, (e) => e.child(r.step && !r.done ? play(t, `${key}-run`, "Run this step in a new agent session",
+            .when(runs, (e) => e.child(r.step && !r.done && !group && !s?.batch ? play(t, `${key}-run`, "Run this step in a new agent session",
               (cx) => this.launch(r, content(text, i), cx)) : div().flex_none().w(18).h(18)))))
         .when(Boolean(wait), (e) => e.child(this.waiting(r, key, t, can)))
+        .when(Boolean(group), (e) => e.child(h_flex().ml(16).mt(3).gap(6).text_size(11)
+          .child(chip(`Parallel · ${group.name.slice(0, 20)}`, t.ansi6))
+          .child(div().id(`${key}-parallel`).flex_1().min_w(0).truncate()
+            .text_color(job?.tip ? t.done : job?.status === "person" ? t.accent : t.muted)
+            .tooltip([`Group ${group.name} · Run from the plan header`, group.paths.join("\n"), job?.branch, job?.line].filter(Boolean).join("\n"))
+            .child(status || group.paths.join(", ")))))
         // A pointer on a sub-step is shown by the arrow of its step.
         .when(open && !edited, (e) => e.child(v_flex().ml(16).mt(4).pl(8).border_l(1).border_color(t.border).text_size(12)
           .child(TextView.markdown(`${key}-d`, unpointed(r.details)).raw_html(false).selectable(true).scrollable(false).text_color(t.muted))));
@@ -713,7 +723,8 @@ export default class Notes extends View {
 
     // Ticks and edits stay possible while a write runs: each builds on the text that is shown.
     const at = this.at, shown = at && this.loaded && !this.editor, idle = shown && !this.busy, local = !at?.plan?.on;
-    const facts = shown && at.plan ? this.facts(t, idle) : null;
+    const editable = local && (!this.runner.shown(at?.plan).s?.batch || Boolean(this.draft));
+    const facts = shown && at.plan ? this.facts(t, idle && editable) : null;
     const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
     return panelFrame(t, "notes")
       .child(panelHeader(t, at?.plan ? "Plan" : "Notes", { busy: Boolean(this.busy),
@@ -723,18 +734,18 @@ export default class Notes extends View {
           this.editor && tool("notes-cancel", CROSS, t.muted, "Cancel: drop this edit", (cx) => this.cancel(cx)),
           this.editor && tool("notes-save", CHECK, t.accent, at?.plan?.git ? "Save: write the plan and commit it" : "Save: write the note", (cx) => this.save(cx)),
           ...(run ? this.runner.controls(t, run) : []),
-          shown && local && tool("notes-edit", PEN, t.ansi3, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }),
+          shown && editable && tool("notes-edit", PEN, t.ansi3, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }),
         ].filter(Boolean) }))
       .when(Boolean(facts), (e) => e.child(facts))
       .when(Boolean(runner), (e) => e.child(runner))
       .child(this.editor ? Editor.new(this.editor).flex_1().min_h(0).p(6)
         : !at ? div().p(12).text_color(t.dim).child("No tab")
         : !this.loaded ? h_flex().p(12).gap(8).items_center().text_color(t.dim).child(ring(t)).child("Loading")
-        : this.text || this.old ? this.rows(t, local)
+        : this.text || this.old ? this.rows(t, editable)
         : div().flex_1().p(12).text_color(t.dim).child(at.plan
           ? "No plan for this checkout yet. Add the first step below. Agents keep the plan current."
           : "No note. This folder is not in a project, so the note belongs to this tab."))
-      .when(Boolean(shown && local), (e) => e.child(h_flex().flex_none().gap(6).px(10).py(8).border_t(1).border_color(t.border)
+      .when(Boolean(shown && editable), (e) => e.child(h_flex().flex_none().gap(6).px(10).py(8).border_t(1).border_color(t.border)
         .child(tool("notes-add", PLUS, t.accent, "Add this step to the end (Enter)", (cx) => { if (this.adder.value().trim()) this.append(cx); else this.adder.focus(); }))
         .child(Input.new(this.adder).flex_1().min_w(0).h(26).px(6).rounded(4).border_1().border_color(t.border).bg(t.background).text_color(t.foreground))));
   }

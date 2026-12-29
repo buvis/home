@@ -41,15 +41,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh"];
 // the outer indent. `Check: the PRD is in done/` is prose, so the case counts. Lines of a code
 // fence declare nothing. `run:` and `check:` are the syntax of OVCAQ PRD 00071.
 export function declare(title, details) {
-  const found = { run: [], check: [], agent: [] }, faults = [];
-  let fence = null;
-  for (const line of details.split("\n")) {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && !fence) { fence = mark; continue; }
-    if (fence) { if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = null; continue; }
-    const [, key, value] = /^(run|check|agent):[ \t]*(.*)$/.exec(line) ?? [];
-    if (key) found[key].push(value.trim().replace(/^`(.*)`$/, "$1").trim());
-  }
+  const found = P.runnerLines(details), faults = [];
   for (const [key, list] of Object.entries(found)) if (list.length > 1) faults.push(`has ${list.length} "${key}:" lines: keep one`);
   const [run] = found.run, [check = null] = found.check, [agent] = found.agent, out = { kind: null, prd: null, check, agent: null, faults };
   if (run === "session") out.kind = "session";
@@ -64,6 +56,7 @@ export function declare(title, details) {
     if (AGENTS.includes(name) && /^[\w.[\]/:-]+$/.test(model ?? "") && EFFORTS.includes(effort) && !rest.length) out.agent = { agent: name, model, effort };
     else faults.push(`has an unknown "agent:" value: write "agent: claude opus high" (one of ${AGENTS.join(", ")}; a model; one of ${EFFORTS.join(", ")})`);
   }
+  if (found.parallel.length) out.parallel = P.parallel(details);
   return out;
 }
 
@@ -91,7 +84,7 @@ export function byTitle(text, title) {
 
 // What must not change under the runner without the person: the title, the declarations, and the
 // check of a wait. Details can change: sessions write their progress there.
-const mark = (s) => JSON.stringify([s.title, s.decl.kind, s.decl.prd, s.decl.check, s.decl.agent]);
+const mark = (s) => JSON.stringify([s.title, s.decl.kind, s.decl.prd, s.decl.check, s.decl.agent, ...(s.decl.parallel ? [s.details] : [])]);
 export const waitMark = (s) => (s.wait ? `${s.wait.who}\n${s.wait.check}` : null);
 export const snapshot = (text) => stepsOf(text).map((s) => ({ title: s.title, mark: mark(s), done: s.done, wait: waitMark(s) }));
 

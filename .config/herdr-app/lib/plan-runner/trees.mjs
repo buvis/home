@@ -1,0 +1,145 @@
+// Only the coordinator writes the plan. Test the combined commit in a separate checkout.
+// The only write to the original checkout is a fast-forward to that exact commit.
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import { P, hash } from "./plan.mjs";
+
+const reject = (why) => { throw new Error(why); };
+const branch = async (git, cwd) => (await git(cwd, "branch", "--show-current")).trim();
+const head = async (git, cwd) => (await git(cwd, "rev-parse", "HEAD")).trim();
+const common = async (git, cwd) => realpathSync((await git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")).trim());
+
+async function clean(git, cwd, ignored = false) {
+  const changes = await git(cwd, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none", ...(ignored ? ["--ignored"] : []));
+  if (changes) reject(`Changes in ${cwd}: ${changes.trim().slice(0, 160)}`);
+  const dir = (await git(cwd, "rev-parse", "--absolute-git-dir")).trim();
+  for (const file of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "index.lock"]) {
+    if (existsSync(join(dir, file))) reject(`Git is busy in ${cwd}: ${file}`);
+  }
+}
+
+// A unique checkout per job, including two runs of the same plan from different branches.
+function place(dir, token, id) {
+  const slug = `plan-${token}-${id}`;
+  return { cwd: join(dir, `feature-${slug}`), branch: id === "join" ? "" : `feature/${slug}`, space: `sp-${slug}` };
+}
+
+export function trees(plan, config, git) {
+  const { root, file } = plan, path = relative(root, file);
+  async function original(batch) {
+    if (await branch(git, root) !== plan.branch || await head(git, root) !== batch.base || await common(git, root) !== batch.common) {
+      reject(`The plan branch moved. Expected ${plan.branch} at ${batch.base.slice(0, 10)}.`);
+    }
+    await clean(git, root);
+    if (hash(readFileSync(file, "utf8")) !== batch.digest) reject("The plan changed during the group.");
+  }
+
+  // Never adopt a pre-existing directory, even if its name and branch happen to match.
+  async function owned(batch, tree) {
+    const { cwd } = tree;
+    if (!tree.gitDir || lstatSync(cwd).isSymbolicLink() || await common(git, cwd) !== batch.common ||
+        (await git(cwd, "rev-parse", "--absolute-git-dir")).trim() !== tree.gitDir ||
+        (await git(cwd, "rev-parse", "--show-toplevel")).trim() !== realpathSync(cwd) ||
+        await branch(git, cwd) !== tree.branch) reject(`Worktree ownership changed: ${cwd}`);
+    const tip = await head(git, cwd);
+    await git(cwd, "merge-base", "--is-ancestor", batch.base, tip);
+    return tip;
+  }
+
+  async function create(batch, tree, from) {
+    if (existsSync(tree.cwd)) reject(`Will not reuse ${tree.cwd}`);
+    await git(root, "worktree", "add", "-q", ...(tree.branch ? ["--no-track", "-b", tree.branch] : ["--detach"]), tree.cwd, from);
+    tree.gitDir = (await git(tree.cwd, "rev-parse", "--absolute-git-dir")).trim();
+    if (await owned(batch, tree) !== from) reject(`Unexpected starting commit in ${tree.cwd}`);
+  }
+
+  async function result(batch, job) {
+    const tip = await owned(batch, job);
+    await clean(git, job.cwd);
+    if (job.tip && tip !== job.tip) reject(`Step ${job.label} changed after its check.`);
+    const range = `${batch.base}..${tip}`;
+    if (await git(root, "rev-list", "--merges", "-1", range)) reject(`Step ${job.label} merged another branch.`);
+    if (!await git(root, "diff", "--name-only", batch.base, tip)) reject(`Step ${job.label} has no committed changes in ${job.cwd}.`);
+    const files = (await git(root, "log", "--format=", "--name-only", "--no-renames", "-z", range)).split("\0").filter(Boolean);
+    for (const file of files) if (!job.paths.some((p) => P.covers(p, file))) reject(`Step ${job.label} changed ${file} outside its paths.`);
+    return tip;
+  }
+
+  return {
+    async group(steps, text) {
+      if (!plan.git || !plan.branch || plan.on) reject("Parallel steps need a local Git branch.");
+      const base = await head(git, root), repo = await common(git, root), name = basename(dirname(repo));
+      if (config.refuse_repos.includes(name)) reject(`No sessions allowed in ${name}.`);
+      const dir = join(config.worktrees.replace(/^~(?=\/)/, homedir()), name);
+      if (!dir.startsWith("/") || dir === root || dir.startsWith(root + "/")) reject("Use an absolute worktree folder outside the checkout.");
+      if (lstatSync(file).isSymbolicLink() || await git(root, "show", `${base}:${path}`) !== text) reject("Commit the plan before starting a parallel group.");
+      const token = randomUUID().slice(0, 12).replace("-", "");
+      const jobs = steps.map(({ title, label, id, decl }) => ({ title, label, paths: decl.parallel.paths, check: decl.check,
+        ...place(dir, token, id.slice(0, 8)), active: null, status: "waiting", line: "Queued" }));
+      const batch = { name: steps[0].decl.parallel.name, common: repo, base, digest: hash(text), jobs, integration: place(dir, token, "join") };
+      await original(batch);
+      return batch;
+    },
+    async prepare(batch, job) {
+      await original(batch);
+      if (job.gitDir) await owned(batch, job);
+      else await create(batch, job, batch.base);
+    },
+    result,
+    workerHead: owned,
+    // Preserve the combined worktree on a failed check. Resume checks the same inputs again.
+    async combine(batch, next, save) {
+      const tree = batch.integration, { cwd } = tree;
+      await original(batch);
+      for (const job of batch.jobs) await result(batch, job);
+      if (!tree.gitDir) {
+        await create(batch, tree, batch.jobs[0].tip);
+        Object.assign(tree, { tip: batch.jobs[0].tip, count: 1 });
+        save();
+      }
+      if (await owned(batch, tree) !== tree.tip) reject(`Unexpected commit in ${cwd}`);
+      await clean(git, cwd);
+      for (const job of batch.jobs.slice(tree.count)) {
+        await git(cwd, "merge", "--no-ff", "--no-edit", "--message", `chore(plan): integrate step ${job.label}`, job.tip);
+        Object.assign(tree, { tip: await head(git, cwd), count: tree.count + 1 });
+        save();
+      }
+      if (!tree.ticked) {
+        if (hash(readFileSync(join(cwd, path), "utf8")) !== batch.digest) reject("A worker changed the plan.");
+        writeFileSync(join(cwd, path), next);
+        await git(cwd, "commit", "-q", "--message", "docs(plan): update worktree plan", "--", path);
+        Object.assign(tree, { tip: await head(git, cwd), ticked: true });
+        save();
+      }
+      for (const job of batch.jobs) {
+        const check = await this.probe(job.check, { long: true, cwd });
+        if (!check.over) reject(`Combined check failed for step ${job.label}: ${job.check}. ${check.text}`);
+      }
+      await clean(git, cwd);
+      if (await owned(batch, tree) !== tree.tip || readFileSync(join(cwd, path), "utf8") !== next) reject("The combined work changed during checks.");
+    },
+    async land(batch) {
+      const { tip } = batch.integration;
+      if (await head(git, root) !== tip) {
+        for (const job of batch.jobs) await result(batch, job);
+        await original(batch);
+        await git(root, "merge", "--ff-only", "--no-overwrite-ignore", tip);
+      }
+      if (await branch(git, root) !== plan.branch || await head(git, root) !== tip || await common(git, root) !== batch.common) {
+        reject("The plan branch did not reach the checked commit.");
+      }
+      return git(root, "show", `${tip}:${path}`);
+    },
+    async retire(batch, tree) {
+      if (!tree.gitDir || tree.removed) return;
+      if (await owned(batch, tree) !== tree.tip) reject(`The tip changed in ${tree.cwd}`);
+      await git(root, "merge-base", "--is-ancestor", tree.tip, "HEAD");
+      await clean(git, tree.cwd, true);
+      await git(root, "worktree", "remove", tree.cwd);
+      tree.removed = true;
+      if (tree.branch) await git(root, "branch", "-d", tree.branch);
+    },
+  };
+}

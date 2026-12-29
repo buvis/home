@@ -16,6 +16,7 @@ export function checkSettings(config) {
     config.local !== undefined && !(Array.isArray(config.local?.probe) && config.local.probe.length && pair([config.local.probe[0], config.local.effort]) && config.local.probe.every((x) => typeof x === "string")) && "local: { probe: the command that names the model that is ready, as a list of words; effort }",
     ...["build", "build_hard", "review", "done"].map((k) => !pair(config.prd?.[k]) && `prd.${k}: [model, effort]`),
     ...["sessions", "hours", "tries", "replies", "prd_sessions", "session_hours", "judge_calls"].map((k) => !(config.limits?.[k] > 0) && `limits.${k}: a number above 0`),
+    config.limits?.parallel !== undefined && !(Number.isInteger(config.limits.parallel) && config.limits.parallel >= 1 && config.limits.parallel <= 4) && "limits.parallel: an integer from 1 to 4",
     !Array.isArray(config.refuse_repos) && "refuse_repos: a list of names", typeof config.worktrees !== "string" && "worktrees: a folder",
   ].filter(Boolean);
 }
