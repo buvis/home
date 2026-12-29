@@ -111,7 +111,6 @@ export const MOD_ITEMS = [
   [["o"], "obsidian", open("obsidian")],
   [["O"], "obsidian panel", ["pane.split", { direction: "right", mod: "obsidian", props: { view: "panel" } }]],
   [["m"], "markdown", open("markdown-panel")],
-  [["t"], "ciupaga", open("ciupaga")],
   [["b"], "browse", BROWSE],
   [["p"], "projects", ["tab.new", { name: "projects", mod: "bim-projects" }]],
   [["r"], "revive", open("revive")],

@@ -121,7 +121,7 @@ Mods list (Ctrl-Q m, then a key):
 | Key | Mod |
 |---|---|
 | o / O | Obsidian popup / panel |
-| m / t / b | Markdown / Ciupaga / browse |
+| m / b | Markdown / browse |
 | p | Projects tab |
 | r | Revive |
 | u | Mod updates |

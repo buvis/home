@@ -85,13 +85,12 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
       Built 2026-12-29, all checks pass (`autopilot/reports/00013-acceptance.md`). Open: commit
       (`~/bin/warrant approve 32fda9f822cece422fc81fa88b1923de`) and the click list in the report;
       then move the PRD to `prds/done` and tick this step.
->>> - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
-      PRD: `prds/hold/00014-gallery-mods-shared-lib-v1.md`. Starts when 00013 is in `prds/done`.
-      Build as step 00009.
-      Built 2026-12-29, 7 mods (the PRD's six and on-screen). Report: `autopilot/reports/00014-acceptance.md`.
-      Open: commit (`docs/dev/tmp/prd-00014/commit.sh`) and the click list in the report
-      (steps 1 to 6 and 9); then move the PRD to `prds/done` and tick this step.
-- [ ] Merge revive with upstream by hand (91 commits behind, 5 conflicts)
+- [x] Run PRD 00014 gallery-mods-shared-lib (attended)
+      PRD: `prds/done/00014-gallery-mods-shared-lib-v1.md`. Build `0b60fe01` pushed.
+      Six mods remain after the person removed Ciupaga. Live checks and pictures are in
+      `autopilot/reports/00014-acceptance.md`. The test harness covered Walkthrough's final
+      progress row after Claude hit its weekly limit. The next step covers the Revive conflicts.
+>>> - [ ] Merge revive with upstream by hand (91 commits behind, 5 conflicts)
       Why: `bin/hmod-merge revive` stops on conflicts in `lib/core.js`, `main.js` and `revive.mjs`
       (Codex teardown, buttons, imports). Found by PRD 00014. sysup's `hmod-merge --auto` fails on it.
       Do: resolve in a work folder, keep the local Codex settle edit, run `tests/revive-local.test.mjs`

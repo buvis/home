@@ -429,9 +429,8 @@ led to agents that were still at work.
   a new prompt makes it `working` (asked 2026-12-23). Herdr itself turns it
   `idle` at once, so the tab bar and pane header differ.
 - The flat list groups by state, with headings and lines like the folders.
-  A row is space, then session, with the program icon. It takes two lines (space
-  in its color, session in JetBrains Mono) while the whole list fits without
-  scrolling, else one line.
+  Each row keeps two lines beside the program icon. The space in its color
+  sits above the session in JetBrains Mono. Long names keep both ends.
 - The session card opens only from the `i` on a hovered row (a card on hover
   covered the rows below).
 - Every session row has an icon (`sessionIcon` in `look.js`; asked 2026-12-29), also loops, the plan runner and shells.
@@ -1023,7 +1022,7 @@ A mod cannot import from outside its folder, so shared code is copied
   Kiro has no Revive support.
 
 - Agent's note, 2026-12-29 (PRD 00014). The merge lane is revive, file-picker,
-  filetree, worktreeinclude, ciupaga, file-icons, walkthrough, agent-summary,
+  filetree, worktreeinclude, file-icons, walkthrough, agent-summary,
   jig-keep-awake, obsidian and recall (GALLERY.md). A lib import in a gallery mod
   (`import { ring } from "./buvis-lib.js";`) is a new line after the last import:
   never edit an upstream import line. `revive` was 91 upstream commits behind and

@@ -26,7 +26,6 @@ since 2026-11-24 by name from the command palette (Ctrl-Q `:`).
 | reviewer | vytasgavelis/herdr-reviewer 0.4.0 | Changes slot (`changes` child of `panel-body`); no `mod:reviewer` keys, the panel's buttons do it | Inline diff comments sent to the space's agent with `hc send`. Lost the slot to ship-it-changes on 2026-11-08, got it back on 2026-11-09 (its agent comments are the point; ship-it-changes only fed the strip's file count). hmod can't link it (`cloned_from: changes`). |
 | obsidian | cunderw/herdr-obsidian | Ctrl-Q `m` `o` popup, Ctrl-Q `m` `O` panel | `obsidian.json` sets vault `~/bim`, editor nvim. mod:obsidian: ctrl-j/k, alt-enter send, cmd-s/ctrl-s save. PDF export needs two third-party bundles that are NOT in dotfiles (the repo is public; `.gitignore` lists them). On a new machine: `cd mods/obsidian/pdf && npm install && bun build convert.src.mjs --target node --outfile convert.mjs`, then `npm install --no-save mermaid && cp node_modules/mermaid/dist/mermaid.min.js .` (Mermaid diagrams print as source text without it). |
 | markdown-panel | jlopezlira/herdr-kanso, markdown-panel/mods/markdown-panel | Ctrl-Q `m` `m` | Kanso Markdown `.md` handler app not installed. |
-| ciupaga | rgonek/Ciupaga | Ctrl-Q `m` `t` | No key shipped. |
 | copy-mode | zamonia500/herdr-copy-mode | Ctrl-Q `m` `x` | Runs nvim and hc in a terminal tab. |
 | on-screen | kerembakir/herdr-mods, on-screen/mods/on-screen | Ctrl-Q `y` or `O`, right-click | `terminal_menu: on-screen` on the buvis root (items match shipped `menu` 0.1.13). Local changes: Markdown defaults to Folio preview; Right/Below/Tab placement for previews and terminal editors; other paths use the default app. Editor detection includes mise shims. Inline command extraction matches foreground color spans from a short read-only `hc attach --observe` to visible rows. The picker lists the first three distinct commands in screen order. Backticks and plain text also work. Run prints the selected command before execution. Tests: `node --test tests/on-screen-inline.test.mjs`. hmod can't link it (`cloned_from: path-menu`). |
 | folio | local | Cmd-click a Markdown path in a terminal; on-screen's Markdown actions | Link handler (`link_handlers` on the buvis root) since 0.1.17; reads `link.line`/`link.column` since 0.1.18. Read-only native Markdown preview; Neovim replaces it in place and quitting restores the preview. Watches file changes. `nvim.sh` uses native pane commands and preserves sizing; see `mods/folio/README.md`. |
@@ -50,6 +49,7 @@ under **Automations**. Drag its header among local folders to change its saved
 position. Right-click it to set a color, edit the folder, or open a space there.
 Unnamed scheduler spaces show the automation's name.
 The sidebar scrolls to the highlighted row when you jump to a space or session.
+The flat list keeps the space and session on separate lines at any list length.
 The focus button appears in one column on headings and spaces, left of the fold arrow.
 In a heading it takes the place of the badge, which ends where the ages of the agents end.
 Hover over a space and click the button to show only that space
@@ -208,7 +208,7 @@ window model, so `terminal.keep` can no longer find them.
 
 ## Custom mod fixes (2026-11-24)
 
-2026-12-29: The `my-space-folders` Automations badge counts the attention rows shown above the open sessions. These rows come from the panel's inbox and open it when clicked.
+2026-12-29: The `my-space-folders` Automations badge counts the attention rows shown above the open sessions. These rows come from the panel's inbox and open it when clicked. The sidebar uses the scheduler's space IDs to keep replacement terminals in dedicated run spaces under Automations. Spaces configured as existing project spaces stay in the project tree.
 
 2026-12-29: `automations` shares the green play icon and header controls with Plan through `lib/panel-icons.js`. The frame, buttons, filters and busy ring use `lib/buvis-lib.js`. Sync both with `bin/sync-lib`.
 
@@ -330,8 +330,8 @@ Three lanes; `bin/hmod-merge status` shows all of them.
 - **hmod** (linked, unedited): `hmod update --all` in sysup. A mod's first
   update is never automatic (`first_update_pending`): run `hmod update <mod>`.
 - **merge** (linked, edited: revive, file-picker, filetree, worktreeinclude,
-  ciupaga, file-icons, walkthrough, agent-summary, jig-keep-awake, obsidian,
-  recall):
+  file-icons, walkthrough, agent-summary, jig-keep-awake, obsidian,
+  recall; ciupaga was removed 2026-12-29, its task list never loaded):
   `bin/hmod-merge <mod>` 3-way merges upstream into the
   local files (base = hmod's recorded install commit), checks, backs up, and
   records the new baseline in hmod's sources.json. A conflict changes nothing.
@@ -343,7 +343,7 @@ Three lanes; `bin/hmod-merge status` shows all of them.
 - Ours, nothing upstream: ship-it-issues, tab-notes, folio, runway, and the
   other local mods. my-* clones of Herdr's own mods: gems PRDs 00156/00160.
 - Ring from `buvis-lib.js` (PRD 00014, 2026-12-29), kept by `tests/<mod>-local.test.mjs`:
-  revive, filetree, worktreeinclude, ciupaga, walkthrough, reviewer, on-screen. The
+  revive, filetree, worktreeinclude, walkthrough, reviewer, on-screen. The
   lib import is a new line after the last import; upstream's import lines stay as they are.
   A merge conflict on that line: keep both lines.
 

@@ -1,4 +1,4 @@
-<!-- covers: mod-updater, ciupaga, sudoku -->
+<!-- covers: mod-updater, sudoku -->
 # Mod updates, tasks and games
 
 This page covers mod updates, project tasks and Sudoku. `Ctrl-Q` means: press `Ctrl-Q`, release it, then press the next key.
@@ -29,19 +29,6 @@ Run these commands in the Herdr config folder.
 - A merge conflict changes nothing. The message says where to solve it.
 - `forks.json` lists mods that you merge by hand with the same command.
 - Do not run `hmod update --force` on an edited mod.
-
-## Project tasks (Ciupaga)
-
-Press `Ctrl-Q m t`. It lists the tasks of the current project. It reads files such as `justfile`, `Makefile`, `Taskfile.yml`, `mise.toml`, `package.json`, `composer.json` and `deno.json`.
-
-- Type in "Find a task…" to filter.
-- The source menu picks a task file, if there is more than one.
-- The star pins a task. Unpinned tasks fold under "Others".
-- Run starts the task in the background. While it runs, the button is Cancel.
-- Click the task name or the `…` button for details and arguments. A `*` marks a required value. `Enter` in a field runs the task.
-- The terminal button on a task opens its output: new tab, beside, above or below. You can then hide it and the task keeps running.
-- The arrow menu in the header opens Ciupaga in a tab or a split.
-- The refresh button reads the task files again.
 
 ## Sudoku
 
