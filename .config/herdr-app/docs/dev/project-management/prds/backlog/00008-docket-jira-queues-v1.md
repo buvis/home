@@ -12,6 +12,8 @@ Build in an attended session: this home is not a git repository, so Autopilot ca
 
 ## Overview
 
+Docket's panel draws its frame, header, buttons, chips and rows with the kit in `buvis-lib.js` (PRD 00011).
+
 ### Problem Statement
 The employer's Jira project key spans several workstreams. No Herdr panel shows Jira tickets, so the owner leaves Herdr to find the next ticket and pastes its text into an agent by hand. A project key cannot say which tickets belong to a space. A saved Jira filter can.
 

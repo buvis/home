@@ -20,19 +20,20 @@ Runway shows the planned work of a repository: PRDs, specs and ideas. From a car
 - Ideas and unfinished specs also show.
 - Groups: PRDs, Specs, Ideas, Waiting, Parked. Click a folded group header to open it.
 - A card shows its number, stage, progress ring, title, task count and review cycle.
-- An orange clock shows what the card waits for.
+- A gray clock shows what the card waits for.
 - **checked at Build**: click to run the check now. A failed check stops the card.
 - Click a card to open its file in nvim in a new tab.
 
 ## Chips on a card
 
 - Branch or worktree chip: go to its space. If no worktree exists, a dialog creates one.
+- The worktree of the card itself has no chip: use **Go to worktree**.
 - Issue or PR chip: show it in the Issues or PRs panel. `Cmd-click` or `Ctrl-click` opens the browser.
 - `#number` chip: open the browser.
 
 ## Card buttons
 
-- **Go to worktree**: show the space of the card.
+- **Go to worktree**: show the space of the card. Hover to read its branch.
 - **Worktree**: make a new worktree. Change the branch name if necessary. `Enter` creates, `Esc` cancels.
 - **Move to worktree**: for work started on the main checkout. Read the list, then click Move.
   - It moves **all** uncommitted files and unpushed commits.

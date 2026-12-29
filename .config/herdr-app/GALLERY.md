@@ -98,7 +98,12 @@ starts an agent (as ship-it-issues does for issues). Since 2026-12-25 (PRD
 opens the `roster` popup, reads the choice from `roster.pick.prs` and starts
 the agent in a `#<n> <agent>` tab in the PR's checkout
 (created if missing) with `reviewTask` in main.js as the prompt. The other
-buttons are one word: `Space`, `Open` or `Worktree`, the forge, `Copy`. Both panels
+buttons are one word: `Space`, `Open` or `Worktree`, the forge, `Copy`. Since
+2026-12-27 (PRD 00011) `mods/ship-it-prs/main.js` is drawn with the kit of
+`buvis-lib.js` (frame, header, chips, rows, buttons), so it is far from upstream;
+`forks.json` keeps it out of unattended merges. Its open row is reworked: the
+row's own title wraps and is not repeated, then the branch and worktree, then
+checks, review and labels, then one row of actions. Both panels
 add `-i` before the task for Copilot (`copilot "<prompt>"` is rejected);
 `programs.json` runs Kiro as `kiro-cli chat` for the same reason and retires
 Gemini with `"run": []` (CLI discontinued; ship-it and my-new-menu skip

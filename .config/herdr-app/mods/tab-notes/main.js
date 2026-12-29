@@ -5,17 +5,17 @@
 // failed first read never wipes a machine's notes).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify, knownAgents, openOverlay } from "herdr";
+import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
 import { locate, state, parse, outline, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
+import { agentArgv, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
 
 const dir = () => `${appHome()}/tab-notes`;
 const tabFile = (id) => `${dir()}/${encodeURIComponent(id)}.md`;
 const machineOf = (id) => (id.includes("/") ? id.split("/")[0] : null);
 const alive = (id) => spaces().some((s) => s.tabs.some((t) => t.id === id));
 const ready = (name) => machines().some((m) => m.name === name && m.layout === "ready");
-const tint = (c, alpha = "26") => (/^#[0-9a-f]{6}$/i.test(c) ? c + alpha : c);
 const reason = (e) => String(e?.message || e || "") || "No reason given";
 // A file ends with one newline; blanks alone mean no file.
 const tidy = (text) => (text.trim() ? `${text.trimEnd()}\n` : "");
@@ -72,24 +72,9 @@ async function put(at, text, base) {
   }
 }
 
-// How a new session of an agent starts: through run-agent, the sandbox launcher, so the No sandbox
-// switch of the agent popup applies to it. Under run-agent Codex needs --no-daemon, and Copilot
-// takes its first prompt after -i.
-// strunk: a copy of `agentArgv(agent, { prompt: true })` of lib/buvis-lib.js, because this mod has
-// no copy of the lib yet. When it gets one (PRD 00011), take `agentArgv` and `installedAgents`
-// from the lib and delete this function and the filter in `launch`.
-function argvOf(agent) {
-  const argv = [...agent.run];
-  if (!/(^|[/\\])run-agent$/.test(argv[0])) argv.unshift("run-agent");
-  if (agent.key === "codex" && !argv.includes("--no-daemon")) argv.splice(argv[1] === "--no-sandbox" ? 3 : 2, 0, "--no-daemon");
-  if (agent.key === "copilot" && !argv.includes("-i")) argv.push("-i");
-  return argv;
-}
-
 const shipped = (name) => `mods/workspace-chrome/${name}.svg`, own = (name) => `mods/tab-notes/${name}.svg`;
 const ARROW = shipped("chevron-right"), CHECK = shipped("check"), PEN = shipped("square-pen"), PLUS = shipped("plus"), CROSS = shipped("x"), MORE = shipped("file-text");
 const UP = own("arrow-up"), DOWN = own("arrow-down"), COPY = own("copy"), TRASH = own("trash"), PLAY = own("play"), REFRESH = own("refresh"), CLOCK = shipped("clock");
-const ring = (t) => svg(shipped("spinner")).size(12).flex_none().text_color(t.working).spin(900);
 const chip = (label, c) => div().flex_none().px(5).py(1).rounded(4).bg(tint(c, "1a")).text_color(c).child(label);
 const button = (id, label, c, tip, run) => div().id(id).flex_none().px(7).py(2).rounded(4).text_size(11).border_1()
   .border_color(tint(c, "80")).bg(tint(c, "1a")).text_color(c).cursor_pointer().hover((s) => s.bg(tint(c, "40")))
@@ -556,18 +541,14 @@ export default class Notes extends View {
     this.act("Listing agents", cx, async () => {
       try {
         // The checkouts of the repo: a space in one that is nested below this one is not the space of this plan.
-        const [known, trees] = await Promise.all([knownAgents({ on: plan.on }),
+        const [list, trees] = await Promise.all([installedAgents(plan.on),
           plan.git ? exec("git", ["worktree", "list", "--porcelain"], { cwd: plan.root, on: plan.on }) : null]);
         if (trees && trees.code !== 0) throw new Error(trees.stderr.trim() || "git worktree list failed");
-        const list = known.filter((a) => a.installed && a.run?.length).sort((a, b) => (b.key === "claude") - (a.key === "claude"));
         const paths = [...(trees?.stdout ?? "").matchAll(/^worktree (.+)$/gm)].map((m) => m[1]);
         // The person looks at another plan by now: a popup for a step of this one would start an agent in the wrong project.
         if (place(this.at) !== place(at)) return;
-        // The height is rosterHeight(choices, []) of lib/buvis-lib.js. 78: the title, and the No sandbox switch with its line.
-        // 31: a row for each agent, or the line "No agents available".
-        openOverlay({ mod: "roster", kind: "popup", width: 280, height: 78 + Math.max(1, list.length) * 31,
-          props: { title: `Run step ${n} with`, tips: [], reply: null, folder: plan.root, on: plan.on, paths,
-            choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ Step ${n} ${a.name}`, argv: argvOf(a), task })) } });
+        openRoster({ title: `Run step ${n} with`, folder: plan.root, on: plan.on, paths,
+          choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ Step ${n} ${a.name}`, argv: agentArgv(a, { prompt: true }), task })) });
       } finally { this.listing = false; }
     });
   }
@@ -741,17 +722,16 @@ export default class Notes extends View {
     const at = this.at, shown = at && this.loaded && !this.editor, idle = shown && !this.busy, local = !at?.plan?.on;
     const facts = shown && at.plan ? this.facts(t, idle) : null;
     const run = shown && at.plan && { plan: at.plan, open: Boolean(this.text) && parse(this.text).some((r) => r.step && !r.done), free: idle, ui: { chip, button, tool, ring }, act: (...a) => this.act(...a) }, runner = run ? this.runner.bar(t, run) : null;
-    return v_flex().id("notes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().flex_none().font_semibold().child(at?.plan ? "Plan" : "Notes"))
-        .child(div().id("notes-label").flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).tooltip(at?.file ?? "No tab").child(at?.label ?? ""))
-        .when(Boolean(this.busy), (e) => e.child(ring(t)).child(div().flex_none().text_size(11).text_color(t.muted).child(this.busy)))
-        .when(Boolean(this.editor), (e) => e
-          .child(tool("notes-cancel", CROSS, t.muted, "Cancel: drop this edit", (cx) => this.cancel(cx)))
-          .child(tool("notes-save", CHECK, t.accent, at?.plan?.git ? "Save: write the plan and commit it" : "Save: write the note", (cx) => this.save(cx))))
-        .children(run ? this.runner.controls(t, run) : [])
-        .when(Boolean(shown && local), (e) => e
-          .child(tool("notes-edit", PEN, t.ansi3, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }))))
+    return panelFrame(t, "notes")
+      .child(panelHeader(t, at?.plan ? "Plan" : "Notes", { busy: Boolean(this.busy),
+        middle: div().id("notes-label").flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).tooltip(at?.file ?? "No tab").child(at?.label ?? ""),
+        right: [
+          this.busy && div().flex_none().text_size(11).text_color(t.muted).child(this.busy),
+          this.editor && tool("notes-cancel", CROSS, t.muted, "Cancel: drop this edit", (cx) => this.cancel(cx)),
+          this.editor && tool("notes-save", CHECK, t.accent, at?.plan?.git ? "Save: write the plan and commit it" : "Save: write the note", (cx) => this.save(cx)),
+          ...(run ? this.runner.controls(t, run) : []),
+          shown && local && tool("notes-edit", PEN, t.ansi3, "Edit the whole text: headings, notes, sub-steps", (cx) => { this.settle(cx); this.edit(); this.editor.focus(); cx.notify(); }),
+        ].filter(Boolean) }))
       .when(Boolean(facts), (e) => e.child(facts))
       .when(Boolean(runner), (e) => e.child(runner))
       .child(this.editor ? Editor.new(this.editor).flex_1().min_h(0).p(6)

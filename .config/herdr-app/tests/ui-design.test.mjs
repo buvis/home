@@ -19,6 +19,13 @@ test("each file that the design rules name exists", () => {
   assert.deepEqual(named.filter((path) => !existsSync(new URL(path, HOME))), []);
 });
 
+test("each part of the kit that the design rules name exists", () => {
+  const kit = read("lib/buvis-lib.js"), [, list] = /`lib\/buvis-lib\.js`: ([^)]*)\)/.exec(doc);
+  const parts = [...list.matchAll(/`(\w+)`/g)].map(([, name]) => name);
+  assert.ok(parts.length > 5);
+  assert.deepEqual(parts.filter((name) => !new RegExp(`export (?:const|function) ${name}\\b`).test(kit)), []);
+});
+
 test("the color of an action in the Plan panel is one of the table", () => {
   const table = doc.slice(doc.indexOf("### An action"), doc.indexOf("### A state"));
   const allowed = [...table.matchAll(/^\| `t\.(\w+)`/gm)].map(([, name]) => name);

@@ -38,7 +38,8 @@ function scanNames() {
 export const NODE = Symbol("node");
 
 // A plain element: every builder call is recorded in `calls`, `child` and `children` fill `kids`,
-// `on_*` handlers sit in `on`, and `when(cond, then, otherwise)` runs the matching branch.
+// `on_*` handlers sit in `on`, and `when(cond, then)` runs `then`. The host's `when` drops a third argument
+// without a word, so an else branch here is an error.
 export function element(kind, extra = {}) {
   const node = { kind, ...extra, kids: [], on: {}, calls: [] };
   const proxy = new Proxy(node, {
@@ -48,7 +49,10 @@ export function element(kind, extra = {}) {
       return (...args) => {
         if (name === "child") target.kids.push(args[0]);
         else if (name === "children") target.kids.push(...Array.from(args[0] ?? []));
-        else if (name === "when") return args[0] ? args[1](proxy) : (args[2] ? args[2](proxy) : proxy);
+        else if (name === "when") {
+          if (args.length > 2) throw new Error("when() of the host has no else branch");
+          return args[0] ? args[1](proxy) : proxy;
+        }
         else if (name.startsWith("on_")) target.on[name] = args.at(-1);
         else target.calls.push([name, args]);
         return proxy;

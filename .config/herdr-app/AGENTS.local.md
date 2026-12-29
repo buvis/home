@@ -871,7 +871,7 @@ A mod cannot import from outside its folder, so shared code is copied
 
 - Sources: `lib/buvis-lib.js` (copied to `mods/<mod>/buvis-lib.js` in runway,
   ship-it, ship-it-file, ship-it-prs, ship-it-review, ship-it-issues,
-  bim-projects, folio, sudoku, roster) and `mods/ship-it/data.js` (copied to
+  bim-projects, folio, sudoku, roster, tab-notes) and `mods/ship-it/data.js` (copied to
   ship-it-prs and ship-it-review).
 - Line 1 of a copy is `// sync-lib: copy of <source> sha256:<hash>. ...`.
   **Never edit a copy.** Edit the source, then run `bin/sync-lib`. It updates
@@ -884,6 +884,12 @@ A mod cannot import from outside its folder, so shared code is copied
   header is damaged), `orphan` (source gone or path not inside the home).
   After `hmod-merge` touches a copy it is `edited`: delete that file, then
   `bin/sync-lib add <source> <mod>`.
+- A side panel draws its frame, header, buttons, badges, chips and rows with
+  the kit (PRD 00011, 2026-12-27): `panelFrame`, `panelHeader`, `button`,
+  `badge`, `chip`, `listRow`, `statusDot`, `stepRing`, `tint`. Change a look
+  in `lib/buvis-lib.js`, then sync: Runway, Issues, PRs and Projects all
+  follow. The Notes panel takes only its frame and header from the kit.
+  Which color and which part to take: `docs/ui-design.md`.
 - The agent popup is `mods/roster` (PRD 00010, 2026-12-25). Open it with
   `openRoster` of the lib. With `reply`, the choice goes back in that shared
   key as `{ key, unbound, at }`: give each caller its own key
@@ -895,7 +901,9 @@ A mod cannot import from outside its folder, so shared code is copied
   `tests/sync-lib.test.mjs`, `tests/lib.test.mjs`.
 - Tests load mods through `tests/harness.mjs` (`installHost()`: one loader,
   one fake element tree). Do not add a `registerHooks` call to a test.
-  `tests/harness.test.mjs` tests the harness.
+  `tests/harness.test.mjs` tests the harness. The host's `when(cond, fn)`
+  has no else branch and drops a third argument without a word: the harness
+  throws on one. Write two `when` calls.
 
 ## Gallery mods
 

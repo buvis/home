@@ -46,7 +46,7 @@ Open it with the PRs button.
 
 - **This space** or **All spaces** selects the scope. The arrow button refreshes.
 - Filters in This space: All, Mine, To review. "Load 10 more" shows more.
-- Click a row to show or hide its details.
+- Click a row to show or hide its details. An open row shows its full title.
 - Click the `#number` to copy the link.
 - The worktree icon goes to the space, opens the worktree or creates it.
 
@@ -54,7 +54,7 @@ In the details:
 
 - The **Review** button opens the agent picker. Click a row or press its digit. "No sandbox" is a switch in the picker (`s`).
 - The agent starts an independent review in a new tab. It does not change or post anything.
-- On GitHub, for a branch in the same repository, you can first select **Address comments** or **Fix checks**. The button then says **Fix**.
+- On GitHub, for a branch in the same repository, there are also **Address comments** and **Fix checks**. Each opens the same picker and starts that fix.
 - A fix makes local changes only. It does not push or comment.
 - The same fix with the same agent again goes to the agent that already runs. A fix with "No sandbox" has its own agent and tab.
 - The next button is **Space** (go to the space of the worktree), **Open** (open the worktree as a space) or **Worktree** (create it). The branch that is checked out here has none.
@@ -71,7 +71,7 @@ All spaces:
 Open it with the Issues button. It supports GitHub, GitLab and Bitbucket.
 
 - Filters: All, Assigned to me. "Load 15 more" shows more.
-- Click a row to see the text, labels and worktree. Click `#number` to copy the link.
+- Click a row to see its full title, text, labels and worktree. Click `#number` to copy the link.
 - **Solve** opens the same agent picker.
 - With no worktree, a dialog asks for the branch name. The agent then starts in a new tab.
 - **Worktree** or **Go to worktree** starts no agent.

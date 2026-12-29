@@ -4,7 +4,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { exec, readTextFile, writeTextFile, watchFolder, home, theme, run, nextCommand, notify } from "herdr";
 import * as fs from "fs/promises";
-import { ring } from "./buvis-lib.js";
+import { ring, panelFrame, panelHeader, button, badge, chip, listRow } from "./buvis-lib.js";
 import { parseNote, check, KINDS, SOFT, localDate, completeNote, parkNote, rescheduleNote } from "./check.js";
 
 const VAULT = `${home()}/bim`;
@@ -94,26 +94,17 @@ export default class Projects extends View {
     cx.stop_propagation();
   }
 
-  chip(id, label, on, click, t) {
-    return div().id(id).px(8).py(3).rounded(6).text_size(11).cursor_pointer().border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.raised).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover)).on_click((_e, cx) => { click(); cx.notify(); }).child(label);
-  }
-
-  badge(kind, n, t) {
-    const c = SOFT.has(kind) ? t.ansi3 : t.ansi1;
-    return div().flex_none().px(5).rounded(4).text_size(10).bg(c + "22").text_color(c).child(n > 1 ? `${KINDS[kind]} ×${n}` : KINDS[kind]);
+  // What a check found: its kind, and how often.
+  found(kind, n, t) {
+    return badge(t, n > 1 ? `${KINDS[kind]} ×${n}` : KINDS[kind], SOFT.has(kind) ? t.ansi3 : t.ansi1);
   }
 
   row(p, index, t) {
     const counts = {};
     for (const i of p.issues) counts[i.kind] = (counts[i.kind] || 0) + 1;
-    return v_flex().id(`p-${index}`).h(52).flex_none().px(10).py(6).gap(3).rounded(7).cursor_pointer().when(this.selected === p.path, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => this.select(p.path, cx))
+    return listRow(t, `p-${index}`, { selected: this.selected === p.path, onClick: (_e, cx) => this.select(p.path, cx) }).h(58)
       .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().font_semibold().text_color(p.completed ? t.muted : t.foreground).child((p.completed ? "✓ " : "") + p.title)).child(div().flex_none().text_size(11).text_color(t.dim).child(p.id)))
-      .child(h_flex().gap(5).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(p.tags.join(" "))).children(Object.keys(counts).map((k) => this.badge(k, counts[k], t))));
-  }
-
-  button(id, label, click, t) {
-    return div().id(id).flex_none().px(10).py(4).rounded(6).text_size(11).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => click()).child(label);
+      .child(h_flex().gap(5).items_center().child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(p.tags.join(" "))).children(Object.keys(counts).map((k) => this.found(k, counts[k], t))));
   }
 
   detail(p, t) {
@@ -124,12 +115,12 @@ export default class Projects extends View {
       .child(h_flex().flex_none().px(12).h(42).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(p.title))
         .child(div().flex_none().text_size(11).text_color(t.dim).child("c complete · s park · r re-date"))
-        .child(this.button("open-nvim", "nvim", () => this.openNvim(p), t))
-        .child(this.button("open-obsidian", "Obsidian", () => this.openObsidian(p), t)))
+        .child(button(t, "open-nvim", "nvim", { onClick: () => this.openNvim(p) }))
+        .child(button(t, "open-obsidian", "Obsidian", { onClick: () => this.openObsidian(p) })))
       .child(v_flex().id("detail").flex_1().min_h(0).overflow_y_scrollbar().p(12).gap(12)
         .child(div().text_size(11).text_color(t.dim).whitespace_normal().child(`${this.rel(p)} · ${p.completed ? "completed" : "open"} · ${p.fm.deliverable || "no deliverable"} · ${p.tags.length ? p.tags.join(" ") : "no tags"}`))
         .child(div().font_semibold().child(p.issues.length ? `Issues (${p.issues.length})` : "No issues"))
-        .children(p.issues.map((i, n) => h_flex().id(`issue-${n}`).gap(8).items_start().child(this.badge(i.kind, 1, t)).child(v_flex().flex_1().min_w(0).gap(2).child(div().whitespace_normal().child(i.msg)).when(Boolean(i.task), (e) => e.child(line(i.task))))))
+        .children(p.issues.map((i, n) => h_flex().id(`issue-${n}`).gap(8).items_start().child(this.found(i.kind, 1, t)).child(v_flex().flex_1().min_w(0).gap(2).child(div().whitespace_normal().child(i.msg)).when(Boolean(i.task), (e) => e.child(line(i.task))))))
         .child(div().font_semibold().child(`Open tasks (${open.length})`))
         .children(open.map((x, n) => h_flex().id(`task-${n}`).gap(8).items_start().child(div().flex_none().w(110).text_size(11).text_color(t.muted).child(x.gtd[0] || x.section)).child(div().flex_1().min_w(0).whitespace_normal().child(x.action ?? x.text)))));
   }
@@ -140,26 +131,21 @@ export default class Projects extends View {
     for (const p of this.projects) for (const i of p.issues) totals[i.kind] = (totals[i.kind] || 0) + 1;
     // ponytail: a plain scroll list (a few hundred rows); switch to v_virtual_list if the vault grows past a few thousand projects.
     const list = div().flex_1().min_w(0).min_h(0).relative()
-      .child(v_flex().id("projects").size_full().overflow_y_scroll().p(4).children(rows.map((p, i) => this.row(p, i, t)))
+      .child(v_flex().id("projects").size_full().overflow_y_scroll().p(6).gap(6).children(rows.map((p, i) => this.row(p, i, t)))
         .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? h_flex().gap(6).items_center().child(ring(t)).child("Reading project notes…") : "Nothing matches")))))
       .child(Scrollbar.vertical("projects").absolute().inset_0());
     // h_flex centers its children vertically; stretch them so the two columns fill the body.
     const body = (wide ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0).min_w(0)
       .child(wide ? list.flex_none().w(Math.round(this.width * 0.45)).border_r(1).border_color(t.border) : list.flex_none().h(Math.round(this.height * 0.45)).border_b(1).border_color(t.border))
       .child(this.detail(selected, t));
-    return v_flex().id("root").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return panelFrame(t, "root").track_focus(this.handle)
       .on_size_change((s, cx) => { this.width = s.width; this.height = s.height; cx.notify(); })
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().child("Projects"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${openCount} open · ${this.projects.length} total`))
-        .child(div().flex_1())
-        // The one busy indicator: the same ring as the tab bar, agents list and Ship bar.
-        .when(this.loading, (e) => e.child(ring(t, 13)))
-        .child(div().id("search").flex_1().min_w(100).max_w(220).h(28).px(8).flex().items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground))))
+      .child(panelHeader(t, "Projects", { count: `${openCount} open · ${this.projects.length} total`, busy: Boolean(this.loading), right: [
+        div().id("search").flex_1().min_w(100).max_w(220).h(28).px(8).flex().items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground))] }))
       .child(h_flex().flex_none().px(10).py(8).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
-        .child(this.chip("chip-open", "Open only", this.openOnly, () => { this.openOnly = !this.openOnly; }, t))
-        .children(Object.keys(KINDS).filter((k) => totals[k]).map((k) => this.chip(`chip-${k}`, `${KINDS[k]} ${totals[k]}`, this.kind === k, () => { this.kind = this.kind === k ? null : k; }, t))))
+        .child(chip(t, "chip-open", "Open only", { selected: this.openOnly, onClick: (_e, cx) => { this.openOnly = !this.openOnly; cx.notify(); } }))
+        .children(Object.keys(KINDS).filter((k) => totals[k]).map((k) => chip(t, `chip-${k}`, `${KINDS[k]} ${totals[k]}`, { selected: this.kind === k, onClick: (_e, cx) => { this.kind = this.kind === k ? null : k; cx.notify(); } }))))
       .child(body);
   }
 }

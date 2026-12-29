@@ -30,10 +30,6 @@ test("every badge says on hover what it is, and progress is a ring of four segme
   const panel = await openPanel();
   const side = cardOf(panel.render(), "side quest");
   const tip = (n) => n.calls.find(([m]) => m === "tooltip")?.[1][0];
-  const chip = labelled(side, "Worktree · feature/specflow-00008");
-  assert.ok(chip, "the checked-out branch visibly names its worktree status");
-  assert.match(tip(chip), /^Branch feature\/specflow-00008, checked out in \/wt\/gamma\. Click to go to its space$/);
-  assert.equal(walk(chip).find((n) => n.kind === "svg")?.path, "mods/runway/icons/folder.svg");
   const branch = labelled(side, "Branch only · docs/specflow-00008");
   assert.ok(branch, "the same card identifies a branch without a checkout");
   assert.equal(walk(branch).find((n) => n.kind === "svg")?.path, "mods/runway/icons/git-branch.svg");
@@ -50,18 +46,38 @@ test("every badge says on hover what it is, and progress is a ring of four segme
   clean();
 });
 
-test("long worktree and branch-only chips fit the card and keep their full names on hover", async () => {
+// The person, 2026-12-28: "worktree chip on Runway card feels redundant" (beside Go to worktree).
+test("a card names its own worktree on the button only, and keeps the chip of another worktree", async () => {
+  const [main, gamma] = LOCAL.checkouts;
+  const checkouts = [main, {...gamma, branch: "feature/00012-gamma", texts: {"00012-gamma.md": "# Gamma work\n\nNeeds feature/dependency first.\n"}},
+    {path: "/wt/dep", branch: "feature/dependency"}];
+  world({...LOCAL, checkouts});
+  const card = cardOf((await openPanel()).render(), "Gamma work");
+  const tip = (n) => n.calls.find(([m]) => m === "tooltip")?.[1][0];
+  const ways = walk(card).filter((n) => /worktree/i.test(norm(n)) && n.on?.on_click && n !== card).map(norm);
+  assert.deepEqual(ways, ["Worktree · feature/dependency", "Go to worktree"]);
+  assert.match(tip(labelled(card, "Worktree · feature/dependency")), /^Branch feature\/dependency, checked out in \/wt\/dep\. Click to go to its space$/);
+  assert.equal(walk(labelled(card, "Worktree · feature/dependency")).find((n) => n.kind === "svg")?.path, "mods/runway/icons/folder.svg");
+  assert.ok(tip(labelled(card, "Go to worktree")).startsWith("Branch feature/00012-gamma. "), "the hover note names the branch");
+  world(LOCAL);
+  const plain = cardOf((await openPanel()).render(), "Gamma work");
+  assert.ok(labelled(plain, "Go to worktree"));
+  assert.doesNotMatch(norm(plain), /gamma/, "no gray folder name repeats the button");
+  clean();
+});
+
+test("long worktree and branch-only names fit the card and stay whole on hover", async () => {
   const suffix = "very-long-branch-name-".repeat(6) + "end";
   const worktree = `feature/00012-${suffix}`;
   const branchOnly = `docs/00012-${suffix}`;
   world({...LOCAL, branches: [branchOnly], checkouts: [LOCAL.checkouts[0], {...LOCAL.checkouts[1], branch: worktree}]});
   const card = cardOf((await openPanel()).render(), "Gamma work");
-  for (const [label, branch] of [["Worktree", worktree], ["Branch only", branchOnly]]) {
-    const chip = labelled(card, `${label} · ${branch}`);
-    assert.ok(chip, `${label} chip is rendered`);
-    assert.ok(chip.calls.some(([method]) => method === "max_w_full"), `${label} chip is bounded by the card width`);
-    assert.ok(chip.kids.some((node) => node.calls?.some(([method]) => method === "truncate")), `${label} text truncates`);
-    assert.ok(chip.calls.some(([method, [note]]) => method === "tooltip" && note.includes(branch)), `${label} tooltip shows the full name`);
+  const chip = labelled(card, `Branch only · ${branchOnly}`);
+  assert.ok(chip, "the chip is rendered");
+  assert.ok(chip.calls.some(([method]) => method === "max_w_full"), "the chip is bounded by the card width");
+  assert.ok(chip.kids.some((node) => node.calls?.some(([method]) => method === "truncate")), "its text truncates");
+  for (const [node, branch] of [[chip, branchOnly], [labelled(card, "Go to worktree"), worktree]]) {
+    assert.ok(node.calls.some(([method, [note]]) => method === "tooltip" && note.includes(branch)), "the hover note shows the full name");
   }
   clean();
 });

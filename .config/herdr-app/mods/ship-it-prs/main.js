@@ -10,7 +10,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, shared, setShared, notify, theme, nextCommand, run, checking, spaces, panes, machines } from "herdr";
 import { READ, location, ago, prLook, reviewLook, panelShown, Recent, tilde, forgeOf, backTo } from "./data.js";
-import { installedAgents, openIn, openRoster, agentArgv, ring } from "./buvis-lib.js";
+import { installedAgents, openIn, openRoster, agentArgv, ring, panelFrame, panelHeader, button, chip, listRow } from "./buvis-lib.js";
 import { checkState, checkCounts, localBranch, worktrees, addWorktree, places, spaceAt, showSpace, treeLook } from "./prs.js";
 import { queueTargets, readQueue } from "./pr-queue.js";
 import { FIX_ACTIONS, canFix, loadFixTask, fixCheckoutMatches, findFixAgent } from "./pr-actions.js";
@@ -96,7 +96,7 @@ export default class PullRequests extends View {
           worktrees(root, on),
         ]);
         if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (this.filter !== filter) return;
+        if (this.filter !== filter || this.limit !== limit) return;
         if (list.code !== 0) {
           const err = (list.stderr || "").toLowerCase();
           this.error = err.includes("no git remote") || err.includes("no default remote") ? "No supported remote" : err.includes("auth") ? "gh is not logged in" : (list.stderr || "gh failed").trim().split("\n")[0];
@@ -156,16 +156,10 @@ export default class PullRequests extends View {
     });
   }
 
-  scopeButton(id, label, selected, click, t) {
-    return div().id(id).h(24).px(8).flex().items_center().rounded(6).cursor_pointer().text_size(12)
-      .when(selected, (e) => e.bg(t.selected).text_color(t.foreground)).when(!selected, (e) => e.text_color(t.muted).hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => click(cx)).child(label);
-  }
-
   scopes(t) {
     return h_flex().flex_none().px(10).py(6).gap(4).border_b(1).border_color(t.border)
-      .child(this.scopeButton("prs-this-space", "This space", this.scope === "space", (cx) => this.setScope("space", cx), t))
-      .child(this.scopeButton("prs-all-spaces", "All spaces", this.scope === "all", (cx) => this.setScope("all", cx), t));
+      .child(chip(t, "prs-this-space", "This space", { selected: this.scope === "space", onClick: (_e, cx) => this.setScope("space", cx) }))
+      .child(chip(t, "prs-all-spaces", "All spaces", { selected: this.scope === "all", onClick: (_e, cx) => this.setScope("all", cx) }));
   }
 
   queue(t) {
@@ -174,14 +168,14 @@ export default class PullRequests extends View {
     const filters = [["open", "Open"], ["review", "To review"], ["failed", "Failing checks"]];
     return v_flex().flex_1().min_h(0)
       .child(h_flex().px(10).py(6).gap(4).border_b(1).border_color(t.border).children(filters.map(([filter, label]) =>
-        this.scopeButton(`queue-${filter}`, label, filter === this.queueFilter, (cx) => { this.queueFilter = filter; this.refreshQueue(cx); }, t))))
-      .child(v_flex().id("prs-queue").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(3)
-        .children(this.queueRows.map((pr) => h_flex().id(`queue-${pr.key}`).gap(6).px(8).py(5).rounded(5).items_center().hover((s) => s.bg(t.hover))
+        chip(t, `queue-${filter}`, label, { selected: filter === this.queueFilter, onClick: (_e, cx) => { this.queueFilter = filter; this.refreshQueue(cx); } }))))
+      .child(v_flex().id("prs-queue").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
+        .children(this.queueRows.map((pr) => listRow(t, `queue-${pr.key}`).child(h_flex().gap(6).items_center()
           .child(v_flex().flex_1().min_w(0)
             .child(div().id(`queue-link-${pr.key}`).truncate().cursor_pointer().tooltip("Open pull request").on_click((_e, cx) => cx.open_url(pr.url)).child(`#${pr.number} ${pr.title}`))
             .child(div().truncate().text_size(11).text_color(t.dim).child([pr.repo.name, pr.repo.on, ago(pr.updatedAt)].filter(Boolean).join(" · "))))
           .child(div().id(`queue-space-${pr.key}`).p(3).cursor_pointer().tooltip("Go to repository space").on_click(() => run("space.select", { id: pr.repo.space }))
-            .child(this.icon("folder", t.muted, 14)))))
+            .child(this.icon("folder", t.muted, 14))))))
         .when(!this.queueRows.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty)))
         .when(Boolean(this.queueErrors?.length), (e) => e.child(div().p(8).text_color(t.blocked).child(`Incomplete results for ${this.queueErrors.join(", ")}`)))
         .when(this.gitLabSkipped > 0, (e) => e.child(div().p(8).text_color(t.dim).child("This queue covers GitHub and Bitbucket. GitLab projects are excluded.")))
@@ -204,8 +198,12 @@ export default class PullRequests extends View {
     this.refresh(cx, true);
   }
 
+  // The next page is on its way; a refresh of the rows shown is not that.
+  adding() { return Boolean(this.loading) && this.limit > this.prs.length; }
+
+  // It also works during a refresh: that load has the old limit, so its answer is dropped.
   loadMore(cx) {
-    if (this.loading) return;
+    if (this.adding()) return;
     this.limit = this.prs.length + PAGE;
     this.refresh(cx, true);
   }
@@ -216,7 +214,7 @@ export default class PullRequests extends View {
   askAgent(pr, cx, fix = null) {
     if (this.opening || this.asking || !this.root) return;
     const on = this.on, back = backTo();
-    this.asking = this.pickingFor = pr.number; this.picks = null; cx.notify();
+    this.asking = this.pickingFor = pr.number; this.button = fix ? `fix-${fix}` : "review"; this.picks = null; cx.notify();
     cx.spawn(async (cx) => {
       try {
         const agents = await installedAgents(on);
@@ -253,6 +251,7 @@ export default class PullRequests extends View {
     this.pickingFor = null; // the person chose this: a popup that still comes, or its answer, is out of date
     if (this.opening || !this.root) return;
     const root = this.root, on = this.on, branch = localBranch(pr), here = pr.headRefName === this.branch, back = backTo();
+    if (!agent) this.button = "open-tree";
     this.opening = pr.number; cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -312,15 +311,13 @@ export default class PullRequests extends View {
 
   row(pr, t, where) {
     const look = prLook(pr), review = reviewLook(pr.reviewDecision), check = CHECK[checkState(pr.statusCheckRollup)];
-    const here = pr.headRefName === this.branch;
-    return v_flex().id(`pr-${pr.number}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
-      .when(here, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
-      .when(this.expanded === pr.number, (e) => e.bg(t.hover))
-      .on_click((_e, cx) => { this.expanded = this.expanded === pr.number ? null : pr.number; this.pickingFor = null; cx.notify(); })
-      .child(h_flex().gap(8).items_center().min_w(0)
-        .child(this.icon(look.icon, t[look.color] ?? t.muted, 13))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(pr.title))
-        .when(Boolean(check), (e) => e.child(div().id(`pr-check-${pr.number}`).flex_none().tooltip(check[2]).child(this.icon(check[0], t[check[1]], 13)))))
+    const here = pr.headRefName === this.branch, open = this.expanded === pr.number;
+    return listRow(t, `pr-${pr.number}`, { selected: here, open, onClick: (_e, cx) => { this.expanded = open ? null : pr.number; this.pickingFor = null; cx.notify(); } })
+      // An open row shows its whole title here, so the details do not repeat it.
+      .child(h_flex().gap(8).when(open, (e) => e.items_start()).when(!open, (e) => e.items_center()).min_w(0)
+        .child(this.icon(look.icon, t[look.color] ?? t.muted, 13).when(open, (e) => e.mt(4)))
+        .child(div().flex_1().min_w(0).when(open, (e) => e.whitespace_normal()).when(!open, (e) => e.truncate()).text_color(t.foreground).child(pr.title))
+        .when(Boolean(check), (e) => e.child(div().id(`pr-check-${pr.number}`).flex_none().when(open, (e) => e.mt(4)).tooltip(check[2]).child(this.icon(check[0], t[check[1]], 13)))))
       .child(h_flex().pl(21).gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
         .child(div().id(`pr-n-${pr.number}`).flex_none().text_color(t.muted).rounded(4).px(2).hover((s) => s.bg(t.raised)).tooltip("Copy link")
           .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); })
@@ -338,42 +335,36 @@ export default class PullRequests extends View {
         .when(Boolean(review) && pr.reviewDecision !== "REVIEW_REQUIRED", (e) => e.child(div().flex_none().text_color(t[review.color]).child(review.label)))
         .child(div().flex_none().text_color(t.ansi2).child(`+${pr.additions}`))
         .child(div().flex_none().text_color(t.ansi1).child(`−${pr.deletions}`)))
-      .when(this.expanded === pr.number, (e) => e.child(this.details(pr, here, t, where)));
+      .when(open, (e) => e.child(this.details(pr, here, t, where)));
   }
 
-  // An open row: what the PR is and what it waits on, then its actions.
+  // An open row: where the PR lives, what it waits on, then its actions.
   details(pr, here, t, where) {
     const n = checkCounts(pr.statusCheckRollup), review = reviewLook(pr.reviewDecision);
     const asked = (pr.reviewRequests ?? []).map((r) => r.login ?? r.name ?? r.slug).filter(Boolean);
-    const path = this.trees[localBranch(pr)], space = spaceAt(path, where, Object.values(this.trees)), look = treeLook(path, space), busy = this.opening === pr.number;
-    const fix = canFix(pr) && this.fixMode?.url === pr.url ? this.fixMode.action : null;
+    const path = this.trees[localBranch(pr)], space = spaceAt(path, where, Object.values(this.trees)), look = treeLook(path, space);
+    // The ring is on the button that was clicked, not on each one.
+    const busy = (id) => (this.opening === pr.number || this.asking === pr.number) && this.button === id;
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
     const checks = [[n.fail, "failed", "ansi1"], [n.pending, "running", "ansi3"], [n.pass, "passed", "ansi2"]].filter(([k]) => k)
       .map(([k, what, color], i) => div().flex_none().text_color(t[color]).child(`${i ? "· " : ""}${k} ${what}`));
-    const button = (id, icon, label, primary, click) => h_flex().id(`pr-${id}-${pr.number}`).h(26).px(9).gap(6).items_center().flex_none().rounded(6).cursor_pointer().text_size(12)
-      .when(primary, (e) => e.bg(t.accent).text_color(t.background)).when(!primary, (e) => e.border_1().border_color(t.border).text_color(t.foreground).hover((s) => s.bg(t.raised)))
-      .on_click((_e, cx) => { cx.stop_propagation(); click(cx); })
-      .child(this.icon(icon, primary ? t.background : t.muted, 12)).child(label);
-    return v_flex().pl(21).pt(6).gap(5).text_size(11).text_color(t.muted)
-      .child(div().text_size(12).text_color(t.foreground).child(pr.title))
-      .child(line("git-branch", div().min_w(0).truncate().child(`${pr.headRefName} → ${pr.baseRefName}`)))
-      .child(line("square-check", ...(checks.length ? checks : [div().child("No checks")])))
-      .child(line("message-square", div().flex_none().when(Boolean(review), (e) => e.text_color(t[review?.color] ?? t.muted)).child(review?.label ?? "No review yet"),
-        ...(asked.length ? [div().min_w(0).truncate().child(`· asked: ${asked.join(", ")}`)] : [])))
-      .when((pr.labels ?? []).length > 0, (e) => e.child(line("circle-dot", div().min_w(0).truncate().child(pr.labels.map((l) => l.name).join(", ")))))
-      .child(line("folder", div().min_w(0).truncate().child(here ? "Checked out here" : path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet")))
-      .when(canFix(pr), (e) => e.child(h_flex().gap(4).flex_wrap()
-        .children([[null, "Review"], ...Object.entries(FIX_ACTIONS)].map(([action, label]) =>
-          this.scopeButton(`pr-action-${action ?? "review"}-${pr.number}`, label, action === (fix || null), (cx) => {
-            cx.stop_propagation();
-            this.fixMode = { url: pr.url, action };
-            cx.notify();
-          }, t)))))
-      .child(h_flex().pt(3).gap(6).flex_wrap()
-        .child(button("review", busy || this.asking === pr.number ? "loader" : "rocket", fix ? "Fix" : "Review", true, (cx) => this.askAgent(pr, cx, fix)))
-        .when(!here, (e) => e.child(button("open-tree", busy ? "loader" : look.icon, space ? "Space" : path ? "Open" : "Worktree", false, (cx) => this.worktree(pr, cx))))
-        .child(button("github", "external-link", forgeOf(pr.url), false, (cx) => cx.open_url(pr.url)))
-        .child(button("copy", "copy", "Copy", false, (cx) => { cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); })));
+    const act = (id, icon, label, options) => button(t, `pr-${id}-${pr.number}`, label, { icon: ICON(icon), busy: busy(id), ...options });
+    return v_flex().pl(21).pt(6).gap(8).text_size(11).text_color(t.muted)
+      .child(v_flex().gap(3)
+        .child(line("git-branch", div().min_w(0).truncate().child(`${pr.headRefName} → ${pr.baseRefName}`)))
+        .child(line("folder", div().min_w(0).truncate().child(here ? "Checked out here" : path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet"))))
+      .child(v_flex().gap(3)
+        .child(line("square-check", ...(checks.length ? checks : [div().child("No checks")])))
+        .child(line("message-square", div().flex_none().when(Boolean(review), (e) => e.text_color(t[review?.color] ?? t.muted)).child(review?.label ?? "No review yet"),
+          ...(asked.length ? [div().min_w(0).truncate().child(`· asked: ${asked.join(", ")}`)] : [])))
+        .when((pr.labels ?? []).length > 0, (e) => e.child(line("circle-dot", div().min_w(0).truncate().child(pr.labels.map((l) => l.name).join(", "))))))
+      .child(h_flex().gap(6).flex_wrap()
+        .child(act("review", "rocket", "Review", { color: t.ansi2, onClick: (_e, cx) => this.askAgent(pr, cx) }))
+        .children(canFix(pr) ? Object.entries(FIX_ACTIONS).map(([action, label]) =>
+          act(`fix-${action}`, action === "checks" ? "square-check" : "message-square", label, { color: t.ansi3, onClick: (_e, cx) => this.askAgent(pr, cx, action) })) : [])
+        .when(!here, (e) => e.child(act("open-tree", look.icon, space ? "Space" : path ? "Open" : "Worktree", { onClick: (_e, cx) => this.worktree(pr, cx) })))
+        .child(act("github", "external-link", forgeOf(pr.url), { onClick: (_e, cx) => cx.open_url(pr.url) }))
+        .child(act("copy", "copy", "Copy", { onClick: (_e, cx) => { cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); } })));
   }
 
   render(cx) {
@@ -395,27 +386,18 @@ export default class PullRequests extends View {
       : this.key() !== this.context))) this.refresh(cx, false, true);
     const t = theme(), list = this.prs, where = list.length ? places(this.on) : [];
     const empty = this.error || (this.loading ? "Loading pull requests…" : this.filter === "all" ? "No open pull requests" : this.filter === "mine" ? "No open pull requests of yours" : "Nothing waiting for your review");
-    return v_flex().id("ship-it-prs").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().whitespace_nowrap().child("Pull requests"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).whitespace_nowrap()
-          .child(this.scope === "all" ? String(this.queueRows.length) : `${this.total ?? this.prs.length} open`))
-        .child(div().flex_1())
-        .child(div().id("prs-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
-          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon((this.scope === "all" ? this.queueRequest : this.loading) ? "loader" : "refresh-cw", t.dim, 12))))
+    return panelFrame(t, "ship-it-prs")
+      .child(panelHeader(t, "Pull requests", { count: this.scope === "all" ? String(this.queueRows.length) : `${this.total ?? this.prs.length} open`,
+        busy: Boolean(this.scope === "all" ? this.queueRequest : this.loading),
+        right: [div().id("prs-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
+          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon("refresh-cw", t.dim, 12))] }))
       .child(this.scopes(t))
       .when(this.scope === "all", (e) => e.child(this.queue(t)))
-      .when(this.scope === "space", (e) => e.child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) => {
-        const on = this.filter === id;
-        return div().id(`prs-filter-${id}`).h(24).px(9).flex().items_center().rounded(6).cursor_pointer().text_size(12)
-          .when(on, (e) => e.bg(t.selected).text_color(t.foreground)).when(!on, (e) => e.text_color(t.muted).hover((s) => s.bg(t.hover)))
-          .on_click((_e, cx) => this.pick(id, cx)).child(label);
-      })))
-      .child(v_flex().id("prs-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(2)
+      .when(this.scope === "space", (e) => e.child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) =>
+        chip(t, `prs-filter-${id}`, label, { selected: this.filter === id, onClick: (_e, cx) => this.pick(id, cx) }))))
+      .child(v_flex().id("prs-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(list.map((pr) => this.row(pr, t, where)))
-        .when(this.more && list.length > 0, (e) => e.child(div().id("prs-more").mx(4).my(6).h(28).flex_none().flex().items_center().justify_center().rounded(7)
-          .border_1().border_color(t.border).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.loadMore(cx)).child(this.loading ? "Loading…" : `Load ${PAGE} more`)))
+        .when(this.more && list.length > 0, (e) => e.child(button(t, "prs-more", `Load ${PAGE} more`, { busy: this.adding(), onClick: (_e, cx) => this.loadMore(cx) }).justify_center().py(4)))
         .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty)))));
   }
 }

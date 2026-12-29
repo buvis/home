@@ -340,6 +340,8 @@ test("idea, parked and finished cards get no stage buttons", async () => {
     assert.ok(!hasSpinner(card), `${title}: no busy ring`);
     assert.doesNotMatch(norm(card), /Build|Resume|Finish|Could not list agents/);
   }
+  const faded = (title) => cardOf(tree, title).calls.some(([m, a]) => m === "opacity" && a[0] === 0.6);
+  assert.deepEqual(["Late idea", "Paused thing"].map(faded), [false, true], "only the parked card is dim");
   // Their absence counts only once the labelled card shows the loaded agents.
   assert.deepEqual(agentButtons(await pickAgent(panel, "Queue alpha")), ["Claude", "Codex", "Pi"], "agents loaded");
   clean();
@@ -418,6 +420,18 @@ test("a waiting PRD folds into Waiting, the next one becomes the pick, and a con
   assert.deepEqual(calls.run[1], ["tab.new", {space: "s1", folder: "/work/app", name: "00011 Claude", argv: ["run-agent", "claude"],
     task: plain("00011", "Queue beta", `${PM}/prds/backlog/00011-beta.md`, "backlog", "Start build")}]);
   clean();
+});
+
+// The person, 2026-12-27: "waiting isn't an error, so this better be styled differently" (docs/ui-design.md).
+test("a wait is gray and not red", async () => {
+  const [main, wt] = LOCAL.checkouts, texts = {"00010-alpha.md": `---\neligibility: ls ${PM}/prds/done/00009-*\n---\n# Queue alpha\n`};
+  world({...LOCAL, checkouts: [{...main, texts}, wt], agents: AGENTS});
+  globalThis.__herdr.theme = () => new Proxy({}, {get: (_t, k) => `<${String(k)}>`});
+  const panel = await openPanel();
+  await click(walk(panel.render()).find((n) => n.on.on_click && norm(n) === "▸ Waiting (1)"));
+  const wait = walk(panel.render()).find((n) => n.calls.some(([m, a]) => m === "id" && String(a[0]).startsWith("wait-")));
+  const inks = walk(wait).flatMap((n) => n.calls.filter(([m]) => m === "text_color").map(([, a]) => a[0]));
+  assert.deepEqual(inks, ["<muted>", "<muted>"], "the clock and its words");
 });
 
 test("a file or grep condition is answered at load, and a program condition settles when its badge is clicked", async () => {
@@ -660,7 +674,7 @@ test("the Issues panel's Solve opens the agent popup and starts the agent chosen
   assert.equal(norm(action("send-to-agent")), "Solve");
   assert.equal(calls.knownAgents.length, 0, "no listing before Solve");
   action("send-to-agent").on.on_click(null, makeCx());
-  assert.equal(norm(action("send-to-agent")), "Listing agents…", "the button shows the wait");
+  assert.deepEqual([norm(action("send-to-agent")), hasSpinner(action("send-to-agent"))], ["Solve", true], "the ring shows the wait, the label stays");
   await settle();
   assert.equal(norm(action("send-to-agent")), "Solve");
   assert.equal(calls.knownAgents.length, 1);

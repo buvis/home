@@ -75,11 +75,13 @@ function panel(t) {
   };
   return { seen, view, draw, find, click, answer };
 }
+const idOf = (node) => String(node.calls.find(([name]) => name === "id")?.[1][0] ?? "");
+const has = (node, call) => node.calls.some(([name]) => name === call);
 const started = (ran) => ran.filter(([name]) => name === "tab.new" || name === "space.new").map(([, args]) => args);
 
 test("review_opens_roster_with_a_fresh_agent_list", async (t) => {
   const { seen, view, find, click } = panel(t);
-  const buttons = () => walk(find("pr-7")).filter((n) => n.on.on_click && n.calls.some(([m, a]) => m === "h" && a[0] === 26)).map(norm);
+  const buttons = () => walk(find("pr-7")).filter((n) => /^pr-(review|open-tree|github|copy)-7$|agent/.test(idOf(n))).map(norm);
   assert.deepEqual(buttons(), ["Review", "Space", "GitHub", "Copy"], "one word each, and no button per agent");
 
   let list;
@@ -219,11 +221,10 @@ test("a fix without the sandbox starts its own agent, and neither kind takes the
   };
   const fix = async (unbound, at) => {
     t.mock.timers.setTime(at);
-    await click("pr-review-7");
+    await click("pr-fix-checks-7");
     await answer("codex", unbound);
   };
   const SANDBOXED = ["run-agent", "codex", "--no-daemon"], UNBOUND = ["run-agent", "--no-sandbox", "codex", "--no-daemon"];
-  await click("pr-action-checks-7");
   await fix(false, 200_000);
   assert.deepEqual(fixes(), [SANDBOXED]);
   await fix(true, 210_000);
@@ -238,16 +239,146 @@ test("a fix without the sandbox starts its own agent, and neither kind takes the
   assert.deepEqual([seen.alerts, view.opening], [[], null]);
 });
 
-// The PR's chips choose the work; the popup and its answer are those of a review.
-test("a fix chip turns Review into Fix, and the popup's answer starts that fix, not a review", async (t) => {
+// Each fix has its own button; the popup and its answer are those of a review.
+test("a fix button opens the popup with its name, and the answer starts that fix, not a review", async (t) => {
   const { seen, view, find, click, answer } = panel(t);
   const fixes = [];
   view.startFix = (pr, action, agent, _cx, unbound) => fixes.push([pr.number, action, agent.key, unbound]);
-  await click("pr-action-checks-7");
-  assert.equal(norm(find("pr-review-7")), "Fix");
-  await click("pr-review-7");
+  let list;
+  seen.known = () => new Promise((resolve) => { list = resolve; });
+  await click("pr-fix-checks-7");
+  const RINGS = ["review", "fix-comments", "fix-checks", "open-tree"].map((id) => `pr-${id}-7`);
+  assert.deepEqual(RINGS.filter((id) => hasSpinner(find(id))), ["pr-fix-checks-7"], "the ring is on the clicked button only");
+  list([CODEX, CLAUDE]);
+  await settle();
   assert.equal(seen.opened[0].props.title, "Fix checks #7 with");
   await answer("codex", true);
   assert.deepEqual(fixes, [[7, "checks", "codex", true]]);
   assert.deepEqual(started(seen.ran), []);
+});
+
+// ---- the open row (PRD 00011)
+
+const LONG = "Preserve numeric keys when two yaml files merge a mapping, and say which file won";
+const FULL = pull(7, "feature/x", { title: LONG, labels: [{ name: "bug" }, { name: "yaml" }], reviewDecision: "CHANGES_REQUESTED", reviewRequests: [{ login: "ann" }],
+  statusCheckRollup: [{ status: "COMPLETED", conclusion: "FAILURE" }, { status: "COMPLETED", conclusion: "SUCCESS" }, { status: "IN_PROGRESS" }] });
+// The blocks of an open row, under its two lines: where the PR lives, what it waits on, then the controls.
+const blocks = (row) => row.kids[2].kids;
+const gap = (node) => node.calls.findLast(([name]) => name === "gap")?.[1][0];
+
+test("pr_details_show_the_title_once", (t) => {
+  const { view, find } = panel(t);
+  view.prs = [FULL, { ...FULL, number: 8, headRefName: "feature/y" }];
+  const title = (id) => walk(find(id)).find((n) => n.kids.includes(LONG));
+  assert.equal(norm(find("pr-7")).split(LONG).length - 1, 1, "the open row does not repeat its title");
+  assert.deepEqual([has(title("pr-7"), "whitespace_normal"), has(title("pr-7"), "truncate")], [true, false], "all of it can be read");
+  assert.deepEqual([has(title("pr-8"), "whitespace_normal"), has(title("pr-8"), "truncate")], [false, true], "a closed row keeps to one line");
+});
+
+test("pr_details_group_checks_with_review", (t) => {
+  const { view, find } = panel(t);
+  view.prs = [FULL];
+  const [branch, checks] = blocks(find("pr-7"));
+  assert.deepEqual(branch.kids.map(norm), ["feature/x → master", "/wt/x"]);
+  assert.deepEqual(checks.kids.map(norm), ["1 failed · 1 running · 1 passed", "Changes requested · asked: ann", "bug, yaml"]);
+  assert.deepEqual([gap(find("pr-7").kids[2]), gap(branch), gap(checks)], [8, 3, 3], "the lines of a block stand closer than the blocks");
+
+  view.prs = [pull(7, "feature/x")];
+  assert.deepEqual(blocks(find("pr-7"))[1].kids.map(norm), ["No checks", "No review yet"], "no line for labels that are not there");
+  view.trees = {};
+  assert.equal(norm(blocks(find("pr-7"))[0].kids[1]), "No worktree yet");
+  view.branch = "feature/x";
+  assert.equal(norm(blocks(find("pr-7"))[0].kids[1]), "Checked out here");
+});
+
+test("pr_details_keep_worktree_forge_and_copy_actions", async (t) => {
+  const { seen, view, find, click } = panel(t);
+  view.prs = [FULL];
+  assert.deepEqual(blocks(find("pr-7")).at(-1).kids.map(idOf), ["pr-review-7", "pr-fix-comments-7", "pr-fix-checks-7", "pr-open-tree-7", "pr-github-7", "pr-copy-7"], "one row, the main action first");
+  const did = [];
+  const cx = { ...makeCx(), stop_propagation: () => did.push("stop"), open_url: (url) => did.push(["open", url]), write_to_clipboard: (text) => did.push(["copy", text]) };
+  find("pr-github-7").on.on_click({}, cx);
+  find("pr-copy-7").on.on_click({}, cx);
+  assert.deepEqual(did, ["stop", ["open", FULL.url], "stop", ["copy", FULL.url]], "a click in the row does not fold it");
+  assert.deepEqual(seen.alerts.map((a) => a.title), ["#7 link copied"]);
+  await click("pr-open-tree-7");
+  assert.deepEqual(seen.ran, [["space.select", { id: "s7" }]], "the space of its worktree");
+});
+
+// The person, 2026-12-28: "green", asked about the white fill. The color says what the click does (docs/ui-design.md).
+test("pr_main_action_has_the_color_of_its_click", (t) => {
+  const { view, find } = panel(t);
+  view.prs = [FULL];
+  host.theme = () => new Proxy({}, { get: (_t, name) => `<${String(name)}>` });
+  const look = (id) => [norm(find(id)), ...["text_color", "bg"].map((call) => find(id).calls.find(([name]) => name === call)[1][0])];
+  assert.deepEqual(look("pr-review-7"), ["Review", "<ansi2>", "<ansi2>"], "a review starts an agent: green");
+  assert.deepEqual(look("pr-fix-comments-7"), ["Address comments", "<ansi3>", "<ansi3>"], "a fix changes the PR: yellow");
+  assert.deepEqual(look("pr-fix-checks-7"), ["Fix checks", "<ansi3>", "<ansi3>"]);
+});
+
+// The person, 2026-12-28: "there are two review buttons" (a mode chip, and the button that did the work).
+test("pr_details_have_one_button_for_each_action", (t) => {
+  const { view, find } = panel(t);
+  const words = () => walk(find("pr-7").kids[2]).filter((n) => n.on?.on_click).map(norm);
+  view.prs = [FULL];
+  assert.deepEqual(words(), ["Review", "Address comments", "Fix checks", "Space", "GitHub", "Copy"]);
+  view.prs = [{ ...FULL, isCrossRepository: true }];
+  assert.deepEqual(words(), ["Review", "Worktree", "GitHub", "Copy"], "no fix for a branch of another repository");
+});
+
+test("pr_of_this_branch_is_marked", (t) => {
+  const { view, find } = panel(t);
+  Object.assign(view, { branch: "feature/y", expanded: null });
+  host.theme = () => ({ selected: "selected", surface: "surface" });
+  const ground = (id) => find(id).calls.find(([name]) => name === "bg")[1][0];
+  assert.deepEqual([ground("pr-7"), ground("pr-8")], ["surface", "selected"]);
+});
+
+test("pr_scope_and_filters_still_switch", async (t) => {
+  const { view, find, click } = panel(t);
+  Object.assign(view, { queueRows: [], queueFilter: "open" });
+  const chosen = (...ids) => ids.filter((id) => find(id)?.calls.some(([name, [color]]) => name === "bg" && color === "selected"));
+  host.theme = () => ({ selected: "selected" });
+  assert.deepEqual(chosen("prs-this-space", "prs-all-spaces"), ["prs-this-space"]);
+  await click("prs-filter-mine");
+  assert.equal(view.filter, "mine");
+  assert.deepEqual(chosen("prs-filter-all", "prs-filter-mine", "prs-filter-review"), ["prs-filter-mine"], "the chosen filter is marked");
+  await click("prs-all-spaces");
+  assert.equal(view.scope, "all");
+  assert.deepEqual(chosen("prs-this-space", "prs-all-spaces"), ["prs-all-spaces"]);
+  await click("queue-review");
+  assert.equal(view.queueFilter, "review");
+  assert.deepEqual(chosen("queue-open", "queue-review", "queue-failed"), ["queue-review"]);
+  await click("prs-this-space");
+  assert.equal(view.scope, "space");
+  assert.deepEqual(TASK_ERRORS, []);
+});
+
+test("pr_load_more_shows_the_ring_for_its_own_load_only_and_works_during_a_refresh", async (t) => {
+  const { view, find, click } = panel(t);
+  const page = (from, count) => Array.from({ length: count }, (_, i) => pull(from + i, `feature/${from + i}`));
+  const lists = [];
+  host.focused = () => ({ terminal: "t1", cwd: "/code/repo" });
+  host.exec = async (_command, args) => {
+    if (args[1] === "list" && args[0] === "pr") return new Promise((done) => lists.push({ limit: Number(args[args.indexOf("--limit") + 1]), answer: (prs) => done({ code: 0, stderr: "", stdout: JSON.stringify(prs) }) }));
+    return { code: 0, stderr: "", stdout: args.includes("--show-toplevel") ? "/code/repo\n" : "" };
+  };
+  Object.assign(view, { shown: () => true, context: view.key(), prs: page(1, 10), limit: 10, more: true });
+
+  view.refresh(makeCx(), true);
+  await settle();
+  assert.ok(view.loading, "the refresh runs");
+  assert.equal(hasSpinner(find("prs-more")), false, "a refresh of the rows shown has its ring in the header");
+  t.mock.timers.tick(1000);
+  await click("prs-more");
+  assert.equal(hasSpinner(find("prs-more")), true);
+  await click("prs-more");
+  assert.deepEqual(lists.map((l) => l.limit), [10, 20], "a second click asks for nothing more");
+
+  lists[1].answer(page(1, 14));
+  await settle();
+  lists[0].answer(page(1, 10));
+  await settle();
+  assert.equal(view.prs.length, 14, "the refresh that ends late does not take the new rows away");
+  assert.deepEqual(TASK_ERRORS, []);
 });

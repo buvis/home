@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
-import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, agentArgv, openRoster, ring } from "./buvis-lib.js";
+import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, agentArgv, openRoster, ring, panelFrame, panelHeader, button, chip, listRow } from "./buvis-lib.js";
 import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, existingBranch, issueStart } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
@@ -67,7 +67,7 @@ export default class Issues extends View {
         if (!forge) { this.root = root; this.issues = []; this.error = "No supported remote"; return; }
         const [list, { trees, links }] = await Promise.all([listIssues(forge, root, on, filter === "mine", limit), checkoutState(root, on)]);
         if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (this.filter !== filter) return;
+        if (this.filter !== filter || this.limit !== limit) return;
         this.root = root; this.on = on; this.forge = forge; this.trees = trees; this.links = links;
         if (list.error) { this.error = list.error; this.issues = []; return; }
         this.issues = list.issues; this.more = this.issues.length >= limit; this.error = null;
@@ -85,7 +85,7 @@ export default class Issues extends View {
   askAgent(issue, cx) {
     if (this.busy) return;
     const on = this.on, back = backTo();
-    this.busy = { number: issue.number, step: "Listing agents…" }; cx.notify();
+    this.busy = { number: issue.number, button: "send-to-agent" }; cx.notify();
     cx.spawn(async (cx) => {
       try {
         const agents = this.agents[on ?? ""] = await installedAgents(on);
@@ -112,8 +112,12 @@ export default class Issues extends View {
     this.refresh(cx, true);
   }
 
+  // The next page is on its way; a refresh of the rows shown is not that.
+  adding() { return Boolean(this.loading) && this.limit > this.issues.length; }
+
+  // It also works during a refresh: that load has the old limit, so its answer is dropped.
   loadMore(cx) {
-    if (this.loading) return;
+    if (this.adding()) return;
     this.limit = this.issues.length + PAGE;
     this.refresh(cx, true);
   }
@@ -128,7 +132,7 @@ export default class Issues extends View {
         props: { target, paths: Object.values(this.trees), machine: on, ...launch } });
       return;
     }
-    this.busy = { number: issue.number, step: "Checking worktree…" };
+    this.busy = { number: issue.number, button: agent ? "send-to-agent" : "tree" };
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -152,12 +156,11 @@ export default class Issues extends View {
   row(issue, t, where) {
     const path = issueTree(this.trees, issue, this.links), space = spaceAt(path, where, Object.values(this.trees)), busy = this.busy?.number === issue.number;
     const open = this.expanded === issue.number;
-    return v_flex().id(`issue-${issue.number}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).when(open, (e) => e.bg(t.hover))
-      .on_click((_e, cx) => { this.expanded = open ? null : issue.number; this.pickingAgent = null; cx.notify(); })
-      .child(h_flex().gap(8).items_center().min_w(0)
-        .child(this.icon("circle-dot", t.ansi2, 13))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(issue.title)))
+    return listRow(t, `issue-${issue.number}`, { open, onClick: (_e, cx) => { this.expanded = open ? null : issue.number; this.pickingAgent = null; cx.notify(); } })
+      // An open row shows its whole title here, so the details do not repeat it.
+      .child(h_flex().gap(8).when(open, (e) => e.items_start()).when(!open, (e) => e.items_center()).min_w(0)
+        .child(this.icon("circle-dot", t.ansi2, 13).when(open, (e) => e.mt(4)))
+        .child(div().flex_1().min_w(0).when(open, (e) => e.whitespace_normal()).when(!open, (e) => e.truncate()).text_color(t.foreground).child(issue.title)))
       .child(h_flex().pl(21).gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
         .child(div().id(`issue-n-${issue.number}`).flex_none().text_color(t.muted).rounded(4).px(2).hover((s) => s.bg(t.raised)).tooltip("Copy link")
           .on_click((_e, cx) => { cx.stop_propagation(); this.copy(issue, cx); }).child(`#${issue.number}`))
@@ -177,29 +180,26 @@ export default class Issues extends View {
   }
 
   details(issue, path, space, t) {
-    const busy = this.busy?.number === issue.number;
+    const busy = (id) => this.busy?.number === issue.number && this.busy.button === id;
     const body = (issue.body || "").replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "").trim();
     const line = (icon, ...kids) => h_flex().gap(6).items_center().min_w(0).child(this.icon(icon, t.dim, 12)).children(kids);
-    const button = (id, icon, label, primary, click) => h_flex().id(`issue-${id}-${issue.number}`).h(26).px(9).gap(6).items_center().flex_none().rounded(6).cursor_pointer().text_size(12)
-      .when(primary, (e) => e.bg(t.accent).text_color(t.background)).when(!primary, (e) => e.border_1().border_color(t.border).text_color(t.foreground).hover((s) => s.bg(t.raised)))
-      .when(Boolean(this.busy), (e) => e.opacity(0.5))
-      .on_click((_e, cx) => { cx.stop_propagation(); click(cx); })
-      .child(this.icon(icon, primary ? t.background : t.muted, 12)).child(label);
+    const act = (id, icon, label, options) => button(t, `issue-${id}-${issue.number}`, label, { icon: ICON(icon), busy: busy(id), ...options });
     const assigned = issue.assignees.length ? `assigned: ${issue.assignees.join(", ")}` : "unassigned";
-    return v_flex().pl(21).pt(6).gap(5).text_size(11).text_color(t.muted)
-      .child(div().text_size(12).text_color(t.foreground).child(issue.title))
-      .child(line("circle-dot", div().min_w(0).truncate().child(`${issue.author} · ${assigned}`)))
-      .when(issue.labels.length > 0, (e) => e.child(line("square", div().min_w(0).truncate().child(issue.labels.join(", ")))))
-      .child(line("folder", div().min_w(0).truncate().child(path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet")))
+    // The facts in one block, then the text, then the actions.
+    return v_flex().pl(21).pt(6).gap(8).text_size(11).text_color(t.muted)
+      .child(v_flex().gap(3)
+        .child(line("circle-dot", div().min_w(0).truncate().child(`${issue.author} · ${assigned}`)))
+        .when(issue.labels.length > 0, (e) => e.child(line("square", div().min_w(0).truncate().child(issue.labels.join(", ")))))
+        .child(line("folder", div().min_w(0).truncate().child(path ? `${tilde(path)}${space ? "" : " · no space open"}` : "No worktree yet"))))
       .when(Boolean(body), (e) => e.child(div().whitespace_normal().text_color(t.dim).max_h(120).overflow_hidden().child(body.length > 500 ? body.slice(0, 500).trimEnd() + "…" : body)))
-      .child(h_flex().pt(3).gap(6).flex_wrap()
-        .child(button("send-to-agent", busy ? "loader" : "rocket", busy ? this.busy.step : "Solve", true, (cx) => this.askAgent(issue, cx)))
-        .child(button("tree", path ? "folder" : "git-branch-plus", path ? "Go to worktree" : "Worktree", false, (cx) => {
+      .child(h_flex().gap(6).flex_wrap()
+        .child(act("send-to-agent", "rocket", "Solve", { color: t.ansi2, disabled: Boolean(this.busy), onClick: (_e, cx) => this.askAgent(issue, cx) }))
+        .child(act("tree", path ? "folder" : "git-branch-plus", path ? "Go to worktree" : "Worktree", { disabled: Boolean(this.busy), onClick: (_e, cx) => {
           this.pickingAgent = null;
           this.work(issue, null, cx);
-        }))
-        .child(button("host", "external-link", FORGE_NAME[this.forge] ?? "Open", false, (cx) => cx.open_url(issue.url)))
-        .child(button("copy", "copy", "Copy", false, () => this.copy(issue))));
+        } }))
+        .child(act("host", "external-link", FORGE_NAME[this.forge] ?? "Open", { onClick: (_e, cx) => cx.open_url(issue.url) }))
+        .child(act("copy", "copy", "Copy", { onClick: () => this.copy(issue) })));
   }
 
   // The popup answered: start the chosen agent on the issue that asked. An answer is used once,
@@ -232,25 +232,16 @@ export default class Issues extends View {
     if (this.shown() && (this.stale || this.key() !== this.context)) this.refresh(cx, false, true);
     const t = theme(), list = this.issues, where = list.length ? places(this.on) : [];
     const empty = this.error || (this.loading ? "Loading issues…" : this.filter === "all" ? "No open issues" : "No open issues assigned to you");
-    return v_flex().id("ship-it-issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().whitespace_nowrap().child("Issues"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).whitespace_nowrap().child(`${list.length}${this.more ? "+" : ""} open`))
-        .when(Boolean(this.forge), (e) => e.child(div().text_size(10).text_color(t.dim).whitespace_nowrap().child(FORGE_NAME[this.forge])))
-        .child(div().flex_1())
-        .child(div().id("issues-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
-          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon(this.loading ? "loader" : "refresh-cw", t.dim, 12))))
-      .child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) => {
-        const on = this.filter === id;
-        return div().id(`issues-filter-${id}`).h(24).px(9).flex().items_center().rounded(6).cursor_pointer().text_size(12)
-          .when(on, (e) => e.bg(t.selected).text_color(t.foreground)).when(!on, (e) => e.text_color(t.muted).hover((s) => s.bg(t.hover)))
-          .on_click((_e, cx) => this.pick(id, cx)).child(label);
-      })))
-      .child(v_flex().id("issues-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(2)
+    return panelFrame(t, "ship-it-issues")
+      .child(panelHeader(t, "Issues", { count: `${list.length}${this.more ? "+" : ""} open`, busy: Boolean(this.loading),
+        middle: div().flex_1().text_size(10).text_color(t.dim).whitespace_nowrap().child(FORGE_NAME[this.forge] ?? ""),
+        right: [div().id("issues-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
+          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon("refresh-cw", t.dim, 12))] }))
+      .child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) =>
+        chip(t, `issues-filter-${id}`, label, { selected: this.filter === id, onClick: (_e, cx) => this.pick(id, cx) }))))
+      .child(v_flex().id("issues-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(list.map((i) => this.row(i, t, where)))
-        .when(this.more && list.length > 0, (e) => e.child(div().id("issues-more").mx(4).my(6).h(28).flex_none().flex().items_center().justify_center().rounded(7)
-          .border_1().border_color(t.border).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.loadMore(cx)).child(this.loading ? "Loading…" : `Load ${PAGE} more`)))
+        .when(this.more && list.length > 0, (e) => e.child(button(t, "issues-more", `Load ${PAGE} more`, { busy: this.adding(), onClick: (_e, cx) => this.loadMore(cx) }).justify_center().py(4)))
         .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty))));
   }
 }

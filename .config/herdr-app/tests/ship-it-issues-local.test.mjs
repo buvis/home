@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { expand, installHost } from "./harness.mjs";
+import { expand, hasSpinner, installHost, makeCx, norm, settle, TASK_ERRORS, walk } from "./harness.mjs";
 
 const issue = { number: 294, title: "dot run crashes with MarkupError when command output contains [/path]", labels: [] };
 let base;
@@ -58,6 +58,91 @@ test("Go to worktree delegates the existing checkout to the shared worktree mod"
   timers[0]();
   assert.deepEqual(launches.pop(), ["space.select", { id: "mac/sp123" }]);
   dialogProps = null;
+});
+
+test("issue_details_show_the_title_once", () => {
+  const full = { ...issue, author: "bob", assignees: ["ann"], labels: ["bug"], body: "It stops.", updatedAt: "2026-12-01T00:00:00Z" };
+  const panel = Object.assign(new Issues(), { root: "/repo", on: null, trees: {}, links: {}, issues: [full], expanded: full.number });
+  const title = (row) => walk(row).find((n) => n.kids.includes(full.title));
+  const has = (node, call) => node.calls.some(([name]) => name === call);
+  const open = expand(panel.row(full, {}, []));
+  assert.equal(norm(open).split(full.title).length - 1, 1, "the open row does not repeat its title");
+  assert.deepEqual([has(title(open), "whitespace_normal"), has(title(open), "truncate")], [true, false], "all of it can be read");
+
+  const details = open.kids.at(-1), [facts, body, actions] = details.kids, gap = (n) => n.calls.findLast(([name]) => name === "gap")?.[1][0];
+  assert.deepEqual(facts.kids.map(norm), ["bob · assigned: ann", "bug", "No worktree yet"], "the facts are one block");
+  assert.equal(norm(body), "It stops.");
+  assert.equal(norm(actions), "Solve Worktree Open Copy");
+  assert.deepEqual([gap(details), gap(facts)], [8, 3]);
+
+  panel.expanded = null;
+  assert.ok(has(title(expand(panel.row(full, {}, []))), "truncate"), "a closed row keeps to one line");
+});
+
+// The panel on a host that asks no program: `asked` holds each question that is still open.
+function drawn(t, state) {
+  const before = globalThis.__herdr, asked = [];
+  t.after(() => { globalThis.__herdr = before; });
+  t.mock.timers.enable({ apis: ["Date"], now: 100_000 });
+  TASK_ERRORS.length = 0;
+  const later = (what) => new Promise((answer) => asked.push({ what, answer }));
+  globalThis.__herdr = { ...before, theme: () => ({}), layout: () => null, window: () => null, machines: () => [], spaces: () => [], shared: () => undefined, setShared() {},
+    focused: () => ({ terminal: "t1", cwd: "/repo" }), knownAgents: () => later("agents"),
+    exec: async (command, args) => {
+      if (command.endsWith("/bin/ghx")) return later(Number(args[args.indexOf("--limit") + 1]));
+      if (args.includes("for-each-ref")) return later("branches");
+      return { code: 0, stderr: "", stdout: args.includes("--show-toplevel") ? "/repo\n" : args.includes("get-url") ? "git@github.com:o/r.git\n" : "" };
+    } };
+  const view = Object.assign(new Issues(), { memo: new Map(), agents: {}, trees: {}, links: {}, filter: "all", shown: () => true, root: "/repo", on: null, limit: 15, ...state });
+  view.context = view.key();
+  const find = (id) => walk(expand(view.render(makeCx()))).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === id));
+  const click = async (id) => { find(id).on.on_click({}, makeCx()); await settle(); };
+  return { view, find, click, asked };
+}
+const page = (count) => Array.from({ length: count }, (_, i) => ({ ...issue, number: i + 1, assignees: [] }));
+
+test("issue_load_more_shows_the_ring_for_its_own_load_only_and_works_during_a_refresh", async (t) => {
+  const { view, find, click, asked } = drawn(t, { issues: page(15), more: true });
+  const answer = (load, count) => load.answer({ code: 0, stderr: "", stdout: JSON.stringify(page(count)) });
+  view.refresh(makeCx(), true);
+  await settle();
+  assert.ok(view.loading, "the refresh runs");
+  assert.equal(hasSpinner(find("issues-more")), false, "a refresh of the rows shown has its ring in the header");
+  t.mock.timers.tick(1000);
+  await click("issues-more");
+  assert.equal(hasSpinner(find("issues-more")), true);
+  await click("issues-more");
+  assert.deepEqual(asked.map((a) => a.what), [15, 30], "a second click asks for nothing more");
+
+  answer(asked[1], 22);
+  await settle();
+  answer(asked[0], 15);
+  await settle();
+  assert.equal(view.issues.length, 22, "the refresh that ends late does not take the new rows away");
+  assert.deepEqual(TASK_ERRORS, []);
+});
+
+// PRD 00011: the ring goes beside the label of the button that was clicked, and no label becomes a busy word.
+test("issue_busy_ring_is_on_the_clicked_button_and_keeps_every_label", async (t) => {
+  const { find, click, asked } = drawn(t, { issues: page(1), expanded: 1 });
+  const look = () => ["send-to-agent", "tree"].map((id) => { const n = find(`issue-${id}-1`); return [norm(n), hasSpinner(n)]; });
+  assert.deepEqual(look(), [["Solve", false], ["Worktree", false]]);
+  await click("issue-tree-1");
+  assert.deepEqual(asked.map((a) => a.what), ["branches"], "it looks for a branch of the issue");
+  assert.deepEqual(look(), [["Solve", false], ["Worktree", true]]);
+  asked[0].answer({ code: 0, stdout: "", stderr: "" });
+  await settle();
+  assert.deepEqual(look(), [["Solve", false], ["Worktree", false]]);
+  await click("issue-send-to-agent-1");
+  assert.deepEqual(look(), [["Solve", true], ["Worktree", false]]);
+});
+
+// The person, 2026-12-28: "green", asked about the white fill. The color says what the click does (docs/ui-design.md).
+test("issue_main_action_has_the_color_of_its_click", (t) => {
+  const { find } = drawn(t, { issues: page(1), expanded: 1 });
+  globalThis.__herdr.theme = () => new Proxy({}, { get: (_t, name) => `<${String(name)}>` });
+  const look = ["text_color", "bg"].map((call) => find("issue-send-to-agent-1").calls.find(([name]) => name === call)[1][0]);
+  assert.deepEqual(look, ["<ansi2>", "<ansi2>"], "Solve starts an agent: green");
 });
 
 test("suggests a git-flow branch without cutting off the issue title", () => {

@@ -43,6 +43,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   whose label and tooltip name no loss and no end. Red means `t.blocked`, `t.ansi1` and a red hex.
   A red state is right, also in a row that takes a click (a failed run in a list). The red
   `No sandbox` switch of the agent popup stays, because it takes a safeguard away.
+- Runway keeps two choices of its own, so that the buttons of a card read apart: an
+  action on an intake note is yellow, and the `Implement` of a repo is `t.accent`.
 - Text that takes a click (the number of a step) keeps the color of the text, and turns
   `t.accent` under the pointer.
 - The finished rows of a list fade as a whole (opacity 0.5), with their icons.
@@ -81,12 +83,17 @@ they change it. The rest is an agent's note: change it when it is wrong.
 | End of a row | an 18 px icon with no frame, the ground lit under the pointer | `glyph` in `mods/tab-notes/main.js` |
 | Header of a panel, a row in its edit | a 26 x 22 icon in a frame, tinted | `tool` in `mods/tab-notes/main.js` |
 | Bar or row of a panel | a small button with a word, tinted | `button` of the kit |
-| The one main action of a dialog, a form or an opened row | filled: `t.solid`, `t.solid_foreground` | `primary` of the kit, `dialogButton` |
+| The one main action of a dialog or a form | filled: `t.solid`, `t.solid_foreground` | `primary` of the kit, `dialogButton` |
 
 - In a bar or a row, a button looks as its neighbours, also when it asks for the person
   (2026-12-27, on a filled "Answer in its tab": "The button isn't appropriately
-  styled"). At most one filled button in a view. Beside it, the other buttons can stay
-  neutral (the opened rows of Pull requests and Issues).
+  styled"). At most one filled button in a view.
+- The main action of an opened row has the color of its click, not the fill: `Review` and
+  `Solve` are green, `Address comments` and `Fix checks` are yellow (2026-12-28: "some blue buttons became white", then
+  "green"). The buttons beside it can stay neutral (Pull requests, Issues).
+- One button for one action, and it starts at once. No row of chips above a button that
+  chooses what the button does (2026-12-28: "there are two review buttons"), and no chip that
+  goes where a button of the same card goes ("worktree chip on Runway card feels redundant").
 - Use an icon where it is not confusing (2026-12-27). Keep the word where the icon
   alone does not say what the click does. Never a bare word as a button.
 - Each icon has a tooltip that names the action.

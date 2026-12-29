@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { installHost, makeCx, settle, TASK_ERRORS } from "./harness.mjs";
+import { expand, installHost, makeCx, settle, TASK_ERRORS } from "./harness.mjs";
 
 // Herdr allows 1024 outstanding host tasks, and a reload can overlap the load before it.
 test("loading_the_vault_keeps_few_reads_outstanding", async (t) => {
@@ -37,4 +37,8 @@ test("loading_the_vault_keeps_few_reads_outstanding", async (t) => {
   assert.equal(reads, 1100);
   assert.equal(view.projects.length, 1100);
   assert.ok(peak <= 100, `${peak} reads outstanding`);
+
+  view.selected = view.projects[1].path;
+  const ground = (i) => expand(view.row(view.projects[i], i, { selected: "selected", surface: "surface" })).calls.find(([name]) => name === "bg")[1][0];
+  assert.deepEqual([ground(0), ground(1)], ["surface", "selected"], "the chosen project is marked");
 });

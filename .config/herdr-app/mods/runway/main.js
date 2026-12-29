@@ -4,10 +4,10 @@ import { run, exec, appHome, writeTextFile, notify as notifyRaw, openOverlay, cl
 import { notify, home, window, props, shared, setShared } from "herdr";
 import { ownItems, toCard, scanRefs, parseFrontmatter, jumpFor, progressOf, conditionOf, lookWait } from "./model.js";
 import { snapshot, texts, repos, location, panelShown, installedAgents, specflowHosts } from "./read.js";
-import { ring, openRoster, agentArgv, worktreeDirectory, backTo } from "./buvis-lib.js";
+import { ring, openRoster, agentArgv, worktreeDirectory, backTo, tint, panelFrame, panelHeader, button, badge, chip as linkChip, listRow, stepRing } from "./buvis-lib.js";
 import { pickOf, startLabel, startWord, startFor, plainStartFor, actionStartFor } from "./start.js";
 import { laneBranch, planLane, openLane, actionFor, planMove, inspectMove, moveLane } from "./lane.js";
-import { tint, ringOf, renderHelp, HELP_SIZE } from "./help.js";
+import { renderHelp, HELP_SIZE } from "./help.js";
 
 const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support (fixed path; exec takes argv, no shell)
 const KIND_NAMES = { prd: "PRD", spec: "Spec", idea: "Idea" };
@@ -18,11 +18,16 @@ const KIND_NOTES = {
 };
 const busy = (t, text) => h_flex().p(8).gap(6).items_center().text_color(t.dim).child(ring(t)).child(text);
 const idOf = (s) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+const ICON = (name) => `mods/runway/icons/${name}.svg`;
 const PRDS = "docs/dev/project-management/prds";
 const LOOP = { name: "autoclaude", argv: ["autoclaude"] };
 
 // Colors: one per kind of card, one per stage, one per kind of chip. All from the theme.
 const kindColor = (kind, t) => ({ prd: t.accent, spec: t.ansi5, idea: t.ansi3 })[kind] ?? t.muted;
+// The worktree an item already has: its own branch checked out somewhere (never a branch the text only
+// mentions), or the card's own checkout.
+const worktreeOf = (card) => card.chips.find((c) => c.own && ((c.type === "branch" && c.path) || c.type === "worktree"))
+  ?? (card.main ? null : { type: "worktree", value: card.checkout, path: card.checkout });
 const chipColor = (type, t) => ({ branch: t.ansi6, worktree: t.ansi6, issue: t.ansi4, pr: t.ansi4, ref: t.muted })[type] ?? t.muted;
 // What a chip is and what its click does: an icon for the kind, a hover note for both.
 function chipNote(chip) {
@@ -37,11 +42,11 @@ function chipNote(chip) {
   return ["layers", `Autopilot lane ${v}, from the wave plan: its branch does not exist yet`];
 }
 
-// Progress as a ring of four segments, filled clockwise from the top.
+// Progress as a ring of four segments; the tooltip names them.
 function progressRing(id, card, level, color, t) {
   const steps = card.kind === "spec" ? "requirements, design, tasks, implementation"
     : "build half the tasks, build all, review, done";
-  return h_flex().id(id).flex_none().tooltip(`${level} of 4 (${steps})`).child(ringOf(level, color, t));
+  return h_flex().id(id).flex_none().tooltip(`${level} of 4 (${steps})`).child(stepRing(t, level, color));
 }
 
 function stageColor(card, t) {
@@ -549,53 +554,39 @@ export default class Runway extends View {
   renderChip(chip, card, snap, t) {
     const chipId = idOf(`chip-${snap.root}-${card.id}-${chip.type}-${chip.value}`);
     const [icon, note, label = chip.label] = chipNote(chip);
-    const dress = (e, c) => e.max_w_full().min_w(0).gap(3).items_center().px(5).py(2).rounded(4).text_size(10).border_1().text_color(c)
-      .tooltip(note).child(svg(`mods/runway/icons/${icon}.svg`).size(10).flex_none().text_color(c))
-      .child(div().min_w(0).truncate().child(label));
-    if (chip.type === "lane") return dress(h_flex().id(chipId).border_color(t.border).bg(t.raised), t.muted);
-    const color = chipColor(chip.type, t);
-    return dress(h_flex().id(chipId).cursor_pointer().border_color(tint(color, "55")).bg(tint(color, "1a"))
-      .hover((s) => s.bg(tint(color, "33")))
-      .on_click((e, cx) => {
-        cx.stop_propagation();
-        this.clickChip(chip, card, snap, cx, e?.modifiers);
-      }), color);
+    const look = { icon: ICON(icon), tip: note };
+    if (chip.type === "lane") return linkChip(t, chipId, label, look);
+    return linkChip(t, chipId, label, { ...look, color: chipColor(chip.type, t),
+      onClick: (e, cx) => this.clickChip(chip, card, snap, cx, e?.modifiers) });
   }
 
   renderCard(card, snap, t) {
     const isParked = card.group === "parked";
     const kind = KIND_NAMES[card.kind] ?? card.kind;
     // The button already names a PRD's next step; a spec's button only says Continue, so its next stays.
-    // The checkout shows only when it is a worktree (main is the usual case) and no branch chip names it already.
-    const named = card.chips.some((c) => c.type === "branch" || c.type === "worktree");
-    const meta = [card.detail, card.kind === "spec" && card.next ? `next: ${card.next}` : null,
-      card.main || named ? null : card.checkout.split("/").pop()].filter(Boolean).join(" · ");
+    // `Go to worktree` leads to the item's own worktree and names it on hover, so no chip and no text repeat it.
+    const tree = worktreeOf(card), chips = card.chips.filter((c) => !tree || c.path !== tree.path);
+    const meta = [card.detail, card.kind === "spec" && card.next ? `next: ${card.next}` : null].filter(Boolean).join(" · ");
     const rootId = idOf(snap.root);
     const controls = this.renderControls(card, snap, t);
     const kc = kindColor(card.kind, t), sc = stageColor(card, t);
     const level = progressOf(card);
 
-    return v_flex().id(`card-${rootId}-${card.id}`).flex_none().px(10).py(7).gap(3).rounded(7).cursor_pointer()
-      .border_1().border_color(t.border).bg(t.surface).hover((s) => s.bg(t.hover))
-      .when(isParked, (e) => e.opacity(0.6))
-      .on_click((_e, _cx) => this.openCard(card))
+    return listRow(t, `card-${rootId}-${card.id}`, { dim: isParked, onClick: () => this.openCard(card) })
       // Identity, title, a quiet status line with the chips, then the actions at the bottom right.
       .child(h_flex().gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
         // Kind and number in one badge: "PRD 00010" is how people name an item.
-        .child(h_flex().id(`kind-${rootId}-${card.id}`).flex_none().gap(4).items_center().px(5).py(1).rounded(3).font_semibold()
-          .bg(tint(kc)).text_color(kc).tooltip(KIND_NOTES[card.kind] ?? kind)
-          .child(div().text_size(10).child(kind))
+        .child(badge(t, kind, kc).id(`kind-${rootId}-${card.id}`).tooltip(KIND_NOTES[card.kind] ?? kind)
           .child(div().text_size(12).child(card.number)))
-        .when(isParked, (e) => e.child(div().id(`hold-${rootId}-${card.id}`).flex_none().px(4).py(1).rounded(3).text_size(10)
-          .font_semibold().bg(tint(t.blocked)).text_color(t.blocked)
-          .tooltip("In the hold folder: autopilot skips it until it is un-parked").child("on hold")))
+        .when(isParked, (e) => e.child(badge(t, "on hold", t.blocked).id(`hold-${rootId}-${card.id}`)
+          .tooltip("In the hold folder: autopilot skips it until it is un-parked")))
         .child(div().id(`stage-${rootId}-${card.id}`).min_w(0).truncate().text_color(sc)
           .tooltip(`Stage: ${card.stage}${card.next ? `; next: ${card.next}` : ""}`).child(card.stage))
         .when(level !== null, (e) => e.child(progressRing(`ring-${rootId}-${card.id}`, card, level, sc, t))))
       .child(div().min_w(0).font_semibold().text_color(t.foreground).child(card.title))
-      .when(Boolean(card.wait || meta || card.chips.length), (e) => e.child(h_flex().flex_wrap().gap(6).items_center().min_w(0)
+      .when(Boolean(card.wait || meta || chips.length), (e) => e.child(h_flex().flex_wrap().gap(6).items_center().min_w(0)
         .text_size(11).text_color(t.dim)
-        // What it waits for: a known block in orange. A condition only a program can answer is a quiet pill:
+        // What it waits for: a known block in gray, because a wait is no error. A condition only a program can answer is a quiet pill:
         // hover shows the command, a click runs it now (as Build would) and settles the card.
         .when(card.wait?.kind === "check", (e) => e.child(div().id(`check-${rootId}-${card.id}`).px(5).py(1).rounded(3)
           .border_1().border_color(tint(t.muted, "55")).text_color(t.muted).cursor_pointer()
@@ -607,15 +598,15 @@ export default class Runway extends View {
           })
           .child(card.wait.label)))
         .when(Boolean(card.wait) && card.wait.kind !== "check", (e) => e.child(h_flex().id(`wait-${rootId}-${card.id}`)
-          .gap(3).items_center().min_w(0).text_color(t.blocked)
+          .gap(3).items_center().min_w(0).text_color(t.muted)
           .tooltip(card.wait.kind === "held"
             ? "Held by hand (eligibility: false): autopilot never picks it"
             : `Autopilot skips it until this passes: ${card.wait.command}`)
-          .child(svg("mods/runway/icons/clock.svg").size(10).flex_none().text_color(t.blocked))
+          .child(svg(ICON("clock")).size(10).flex_none().text_color(t.muted))
           .child(card.wait.label)))
         .when(Boolean(meta), (e) => e.child(div().min_w(0).child(card.wait ? `· ${meta}` : meta)))
         // Chips follow the text, left-aligned: a spacer here pushed the first chip right and let the rest wrap left.
-        .children(card.chips.map((chip) => this.renderChip(chip, card, snap, t)))))
+        .children(chips.map((chip) => this.renderChip(chip, card, snap, t)))))
       .when(isParked && Boolean(card.reason), (e) =>
         e.child(div().text_size(11).text_color(t.dim).truncate().child(card.reason)))
       .when(Boolean(controls.below), (e) => e.child(controls.below))
@@ -636,30 +627,17 @@ export default class Runway extends View {
     // Implement. No button here is red: red is for a click that deletes (tests/red-controls.test.mjs).
     // An icon says what kind of thing happens (play: an agent starts, branch+: a worktree is made,
     // branch→: work moves, undo: the file goes back); the hover note says exactly what.
-    // `main`: the one filled button of a form, as in the dialogs, so it does not look like Cancel.
-    const button = (id, label, act, disabled, c = t.foreground, icon = null, note = null, main = false) =>
-      h_flex().id(idOf(`${id}-${snap.root}-${card.id}`)).gap(4).items_center().px(6).py(2).rounded(4).border_1()
-        .border_color(main ? t.solid : tint(c, "80")).bg(main ? t.solid : tint(c, "1a")).text_color(c)
-        .when(disabled, (e) => e.opacity(0.5))
-        .when(!disabled, (e) => e.cursor_pointer().hover((st) => (main ? st.opacity(0.88) : st.bg(tint(c, "40")))))
-        .when(Boolean(note), (e) => e.tooltip(note))
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          if (!disabled) act(cx);
-        })
-        .when(Boolean(icon), (e) => e.child(svg(`mods/runway/icons/${icon}.svg`).size(11).flex_none().text_color(c)))
-        .child(label);
+    // `primary`: the one filled button of a form, as in the dialogs, so it does not look like Cancel.
+    const at = (id) => idOf(`${id}-${snap.root}-${card.id}`);
     // A held main spec is still a main spec; parked PRDs get Un-park, not a lane.
     const lane = local && card.main && snap.git &&
       (card.kind === "spec" || (card.kind === "prd" && card.stage === "backlog" && card.group !== "parked"));
     // Work already started in the main checkout (a PRD past backlog, a spec) can move to a worktree.
     const movable = local && card.main && snap.git &&
       (card.kind === "spec" || (card.kind === "prd" && card.group === "prd" && card.stage !== "backlog"));
-    // A worktree the item already has (its own branch checked out somewhere, or the card's own checkout;
-    // never a branch the text only mentions)
-    // turns the worktree button into a switch to it: making a second one would only confuse.
-    const tree = card.chips.find((c) => c.own && ((c.type === "branch" && c.path) || c.type === "worktree"))
-      ?? (card.main ? null : { type: "worktree", value: card.checkout, path: card.checkout });
+    // A worktree the item already has turns the worktree button into a switch to it: making a second one
+    // would only confuse.
+    const tree = worktreeOf(card);
     const draft = !tree && (lane || movable) && this.laneDraft?.key === key ? this.laneDraft : null;
     const label = this.laneDraft?.key === key ? null : startWord(card);
     // A PRD autopilot would skip does not start: a known-unmet eligibility disables Build; any other
@@ -672,20 +650,23 @@ export default class Runway extends View {
     // In the order they are used, left to right: set up a worktree first, then start the work.
     // A PRD that waits or is held shows no Build: its badge says why, and it sits in the folded Waiting group.
     const buttons = [
-      tree && button("go", "Go to worktree", (cx) => this.clickChip(tree, card, snap, cx), false, t.ansi6,
-        "go", `Switch to the space of ${tree.path}; Runway opens one there if none shows it`),
-      !tree && lane && !draft && button("lane", "Worktree", (cx) => this.askLane(card, snap, key, cx), this.laning, t.ansi6,
-        "branch-plus", "Create a branch and a worktree for this item; you name the branch first"),
-      !tree && movable && !draft && button("move", "Move to worktree", (cx) => this.askMove(card, snap, key, cx), this.laning, t.ansi6,
-        "move", "Move this item's uncommitted and unpushed work to a new worktree; you see what moves first"),
-      action && button("action", action.label, (cx) => (asks
-        ? this.pickAgent(card, snap, `${action.label} · ${card.number}`,
-          action.task.startsWith("/specflow:") ? "specflow" : "", (a, env) => actionStartFor(action, card, a, env), cx)
-        : this.unpark(card, snap, key, cx)),
-      Boolean(action.disabled), t.ansi3, asks ? "play" : "undo",
-      asks ? agentNote(action.label.toLowerCase()) : "Move the file from hold back to backlog"),
-      label && !stopped && button("start", label, (cx) => (wait?.kind === "check" ? this.checkThenStart(card, snap, key, start, cx) : start(cx)),
-        false, t.ansi2, "play", agentNote(startLabel(card).toLowerCase())),
+      tree && button(t, at("go"), "Go to worktree", { color: t.ansi6, icon: ICON("go"),
+        tip: `${tree.type === "branch" ? `Branch ${tree.value}. ` : ""}Switch to the space of ${tree.path}; Runway opens one there if none shows it`,
+        onClick: (_e, cx) => this.clickChip(tree, card, snap, cx) }),
+      !tree && lane && !draft && button(t, at("lane"), "Worktree", { color: t.ansi6, icon: ICON("branch-plus"), disabled: this.laning,
+        tip: "Create a branch and a worktree for this item; you name the branch first",
+        onClick: (_e, cx) => this.askLane(card, snap, key, cx) }),
+      !tree && movable && !draft && button(t, at("move"), "Move to worktree", { color: t.ansi6, icon: ICON("move"), disabled: this.laning,
+        tip: "Move this item's uncommitted and unpushed work to a new worktree; you see what moves first",
+        onClick: (_e, cx) => this.askMove(card, snap, key, cx) }),
+      action && button(t, at("action"), action.label, { color: t.ansi3, icon: ICON(asks ? "play" : "undo"), disabled: Boolean(action.disabled),
+        tip: asks ? agentNote(action.label.toLowerCase()) : "Move the file from hold back to backlog",
+        onClick: (_e, cx) => (asks
+          ? this.pickAgent(card, snap, `${action.label} · ${card.number}`,
+            action.task.startsWith("/specflow:") ? "specflow" : "", (a, env) => actionStartFor(action, card, a, env), cx)
+          : this.unpark(card, snap, key, cx)) }),
+      label && !stopped && button(t, at("start"), label, { color: t.ansi2, icon: ICON("play"), tip: agentNote(startLabel(card).toLowerCase()),
+        onClick: (_e, cx) => (wait?.kind === "check" ? this.checkThenStart(card, snap, key, start, cx) : start(cx)) }),
     ].filter(Boolean);
     if (this.busy.has(key)) buttons.unshift(ring(t));
     const tip = action?.tip ?? null;
@@ -708,11 +689,11 @@ export default class Runway extends View {
         .child(div().text_color(t.muted).child("Branch name"))
         .child(Input.new(draft.input).w_full().h(30).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_color(t.foreground))
         .child(h_flex().gap(6).justify_end()
-          .child(button("cancel-lane", "Cancel", (cx) => { this.laneDraft = null; cx.notify(); }, this.laning))
-          .child(button("confirm-lane", draft.seen ? "Move" : "Create", (cx) => this.openLaneFor(card, snap, draft, cx), this.laning,
-            t.solid_foreground, draft.seen ? "move" : "branch-plus",
-            draft.seen ? "Move the work to a new worktree on this branch and open it in a new space"
-              : "Create the branch and its worktree, and open it in a new space", true)))))
+          .child(button(t, at("cancel-lane"), "Cancel", { disabled: this.laning, onClick: (_e, cx) => { this.laneDraft = null; cx.notify(); } }))
+          .child(button(t, at("confirm-lane"), draft.seen ? "Move" : "Create", { primary: true, disabled: this.laning, icon: ICON(draft.seen ? "move" : "branch-plus"),
+            tip: draft.seen ? "Move the work to a new worktree on this branch and open it in a new space"
+              : "Create the branch and its worktree, and open it in a new space",
+            onClick: (_e, cx) => this.openLaneFor(card, snap, draft, cx) })))))
       .when(Boolean(tip), (e) => e.child(div().text_color(t.dim).child(tip))) };
   }
 
@@ -777,12 +758,9 @@ export default class Runway extends View {
       card.main && card.kind === "prd" && card.pick === card.file.split("/").pop());
     return h_flex().id(`repo-${idOf(snap.root)}`).px(10).pt(8).pb(2).gap(8).items_center()
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(13).text_color(t.foreground).child(snap.repo))
-      .when(Boolean(next), (e) => e.child(div().id(`run-queue-${idOf(snap.root)}`).flex_none().px(6).py(2).rounded(4)
-        .border_1().border_color(tint(t.accent, "80")).bg(tint(t.accent)).text_size(11).text_color(t.accent)
-        .cursor_pointer().hover((st) => st.bg(tint(t.accent, "40")))
-        .tooltip(`Resumes work in progress, then implements backlog PRDs in ${next.checkout}`)
-        .on_click(() => this.pickDriver(next, snap))
-        .child("Implement")));
+      .when(Boolean(next), (e) => e.child(button(t, `run-queue-${idOf(snap.root)}`, "Implement", { color: t.accent,
+        tip: `Resumes work in progress, then implements backlog PRDs in ${next.checkout}`,
+        onClick: () => this.pickDriver(next, snap) })));
   }
 
   // Implement drains the whole backlog, with either driver. On a branch other than the default,
@@ -842,24 +820,18 @@ export default class Runway extends View {
       ? (this.allData?.repos ?? []).reduce((sum, r) => sum + r.cards.filter((c) => c.group !== "parked").length, 0)
       : (this.thisData?.cards ?? []).filter((c) => c.group !== "parked").length;
 
-    return v_flex().id("runway").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().font_semibold().whitespace_nowrap().child("Runway"))
-        .child(div().px(5).py(1).rounded(4).text_size(10).font_semibold().whitespace_nowrap()
-          .bg(count ? tint(t.accent) : t.raised).text_color(count ? t.accent : t.muted).child(String(count)))
-        .child(div().flex_1())
-        .when(this.loading, (e) => e.child(ring(t)))
-        .child(div().id("runway-scope-chip").px(8).py(2).rounded(6).text_size(11).cursor_pointer()
-          .border_1().border_color(t.border).bg(t.raised).text_color(t.foreground)
-          .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.toggleScope(cx))
-          .child(this.scope === "all" ? "All repos" : "This repo"))
-        .child(div().id("runway-help-button").w(22).h(22).flex_none().flex().items_center().justify_center().rounded(6)
+    return panelFrame(t, "runway")
+      .child(panelHeader(t, "Runway", { count: String(count), hot: count > 0, busy: Boolean(this.loading), right: [
+        // One chip that says which scope is on and flips it, so it is drawn in the text color, never as "not chosen".
+        linkChip(t, "runway-scope-chip", this.scope === "all" ? "All repos" : "This repo", { selected: false, onClick: (_e, cx) => this.toggleScope(cx) })
+          .text_color(t.foreground),
+        div().id("runway-help-button").w(22).h(22).flex_none().flex().items_center().justify_center().rounded(6)
           .cursor_pointer().border_1().border_color(t.border).bg(t.raised).text_size(12).font_semibold().text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("What the badges, rings and buttons mean")
           .on_click(() => openOverlay({ mod: "runway", kind: "dialog", ...HELP_SIZE, props: { help: true } }))
-          .child("?")))
+          .child("?"),
+      ] }))
       .child(v_flex().id("runway-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(this.renderContent(t)));
   }

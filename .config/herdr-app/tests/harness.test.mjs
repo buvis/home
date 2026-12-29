@@ -40,12 +40,13 @@ test("harness_renders_ship_it_prs_once", () => {
 });
 
 test("harness_element_records_builders_and_branches", () => {
-  const node = element("div").px(4).when(true, (e) => e.child("yes"), (e) => e.child("no"))
-    .when(false, (e) => e.child("hidden"), (e) => e.child("else")).on_click(() => 1);
+  const node = element("div").px(4).when(true, (e) => e.child("yes")).when(false, (e) => e.child("hidden")).on_click(() => 1);
   const tree = expand(node);
-  assert.deepEqual(tree.kids, ["yes", "else"]);
+  assert.deepEqual(tree.kids, ["yes"]);
   assert.deepEqual(tree.calls, [["px", [4]]]);
   assert.equal(typeof tree.on.on_click, "function");
+  // The host's `when` takes a condition and one branch (gpui-kit.d.ts) and drops the rest without a word.
+  assert.throws(() => element("div").when(false, (e) => e, (e) => e.child("else")), /no else branch/);
 });
 
 test("harness_spinner_is_found_by_its_asset_path", () => {
