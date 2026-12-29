@@ -52,18 +52,21 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
   Do: run `~/bin/warrant approve 01cf7d3be2623f4feb030e282f082ab6`. Then run
   `~/bin/warrant approve 8a9fae3fade54b45f149e2dd201e5c75`. The last line of each is `pushed`.
   Order: the second commit needs the first. PRD 00011 changes `mods/tab-notes` on top of both.
-- [ ] Approve the commit request of the sidebar headings (waiting for the user)
-  Wait check: `git --git-dir=$HOME/.buvis log -80 --format=%s | grep -q "end the badges of sidebar headings where the ages end"`
+- [x] Approve the commit request of the sidebar headings
   Why: the headings of Needs you, Loops, Automations and the folders are live since 2026-12-27, but not
   committed. The commit scripts of the sessions that made them refuse: the first one compares its
   patch with the live files, which changed later, and each other one needs the one before it.
   Do: approve the warrant request that runs `docs/dev/tmp/plan-waits-commit.sh` with the five sidebar patches.
   It makes one commit for each patch, then commits this plan. It replaces the scripts in
   `docs/dev/tmp`: `loop-counts.Au5GD3`, `sidebar-heads.RGHdB9`, `focus-column.Mv5LVy`, `fold-corner`.
->>> - [ ] Run PRD 00011 mod-ui-kit (attended)
-      PRD: `prds/hold/00011-mod-ui-kit-v1.md`. Starts when 00010 is in `prds/done`.
-      Build as step 00009.
-- [ ] Check that the gray wait of Runway is committed
+- [x] Run PRD 00011 mod-ui-kit (attended)
+      PRD: `prds/hold/00011-mod-ui-kit-v1.md`. Built, reviewed and live since 2026-12-28.
+      Do: rows 2, 5 and 7 of the click list in `autopilot/reports/00011-acceptance.md` (the only open
+      ones), then `~/bin/warrant approve b53507b563a4f31c1acfc4778bddbad2` (filed 2026-12-29, valid for
+      24 hours; file it again for `/bin/bash docs/dev/tmp/prd-00011/accept.sh` with its full path).
+      The script commits the code and the report, moves the PRD to `prds/done`, ticks this step and pushes.
+      If a row is wrong: do not approve. Fix it, build the patch again and file a new request.
+- [x] Check that the gray wait of Runway is committed
   Why: the user said on 2026-12-27 that a wait is no error, so a card that waits is not red any more.
   The change is live. It stands in files with open edits of PRD 00011, whose session was asked to commit it.
   Do: if the check fails, commit these lines from the live files: `mods/runway/main.js`, `help.js`,
@@ -71,7 +74,7 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
   Check: `git --git-dir=$HOME/.buvis show HEAD:.config/herdr-app/mods/runway/ui.test.mjs` contains
   "a wait is gray and not red".
   Order: after the commit of PRD 00011. PRD 00012 changes the same files.
-- [ ] Run PRD 00012 panel-status-signals (attended)
+>>> - [ ] Run PRD 00012 panel-status-signals (attended)
       PRD: `prds/hold/00012-panel-status-signals-v1.md`. Starts when 00011 is in `prds/done`.
       Build as step 00009.
 - [ ] Run PRD 00013 clone-mods-shared-lib (attended)
