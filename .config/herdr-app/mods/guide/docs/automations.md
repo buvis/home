@@ -111,8 +111,12 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 `agents-model-review` reviews enabled jobs each Saturday at 09:30 local time. It compares current templates, the Kiro catalog, available job history from the last 28 days and measured credits per Kiro report. A dash means no sample. History can include runs with a previous model. The review recommends trials and changes no settings.
 
 - `herdr-local` runs the standup, temporary file scan and Qwen card without a model. These fixed reports display feedback verbatim.
-- `herdr-kiro-light` uses Haiku 5.5 at medium effort for guard checks, the Gems digest and the model review.
-- `herdr-kiro` uses Sonnet 5.5 at medium effort for Warden decisions. Look up withheld operations locally by timestamp.
+- `herdr-kiro-light` uses Haiku 5.5 at medium effort for guard checks and the Gems digest.
+- `herdr-kiro` uses Sonnet 5.5 at medium effort for Warden decisions and the model review. Warden gives the type of removal target when it can. Inspect temporary and withheld targets locally by timestamp.
+
+The launcher checks commit hashes, guard failures and counts, Warden timestamps and labels, and trial choices. The review counts rejected reports and shows their measured credits separately. One report can have several errors. These checks cover specific facts. A job without checks has unknown quality.
+
+Keep the current model until repeated trials on the same inputs match its accuracy, miss no additional findings, add no false alarms and preserve permissions and checks. The review proposes up to two trials. It spends no credits running them.
 
 These templates work only with their named jobs. The launcher collects the inputs. Kiro has no shell or file tools. A rejected or incomplete response leaves the last report in place. There is no automatic switch to Claude Code.
 

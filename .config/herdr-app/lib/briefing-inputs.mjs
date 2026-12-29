@@ -82,6 +82,18 @@ function plugin(name) {
   return path;
 }
 
+// Describe only literal single targets. Never expand shell expressions or read the target.
+function removalTarget(cmd) {
+  const match = cmd.match(/^(?:\/bin\/)?rm\s+-(?:[rR]f|f[rR])\s+(?:--\s+)?([~/][\w./-]*)$/);
+  if (!match || match[1].split("/").some(part => part === ".." || part === ".")) return;
+  const target = match[1].replace(/^~(?=\/|$)/,home).replace(/\/+/g,"/").replace(/\/$/,"") || "/";
+  if (target === "/") return "filesystem root";
+  if (target === home) return "home directory";
+  if (target.startsWith(home + "/")) return "personal files";
+  if (/^\/(?:private\/)?tmp\/.+/.test(target)) return "temporary path, ownership unverified";
+  if (/^\/(?:etc|usr|var|System|Library|bin|sbin)(\/|$)/.test(target)) return "system path";
+}
+
 export function candidates(text, cutoff) {
   return text.split("\n").filter(Boolean).map(line => JSON.parse(line))
     .filter(row => row.decision === "allow" && Date.parse(row.ts) >= cutoff)
@@ -91,8 +103,10 @@ export function candidates(text, cutoff) {
       if (/^(rg|shasum|\/Users\/bob\/bin\/warrant request) /.test(cmd) && !/[;&|<>\n]|--pre\b/.test(bare) && !/\x60|\$\(/.test(cmd))
         return { ts, operation: cmd.split(" ")[0] + " (search, checksum or approval request)" };
       if (/^git push origin --delete (?:bugfix|feature|hotfix|release|support)\/[a-z0-9-]{1,90}$/.test(cmd))
-        return { ts, operation: cmd };
-      const risk = cmd.match(/rm -rf|chmod 777|--force|--hard|\bdd\b|mkfs|eval |sudo|shutdown|reboot|--delete/i)?.[0] ?? "shell operation";
+        return { ts, operation: cmd, requiredLabel:cmd.split(" ").at(-1) };
+      const target = removalTarget(cmd);
+      if (target) return { ts, operation: "rm -rf (" + target + ")", requiredLabel:target.split(",")[0] };
+      const risk = cmd.match(/rm -(?:rf|fr)|chmod 777|--force|--hard|\bdd\b|mkfs|eval |sudo|shutdown|reboot|--delete/i)?.[0] ?? "shell operation";
       return { ts, operation: risk + " (arguments withheld, inspect locally)" };
     });
 }
@@ -103,13 +117,13 @@ function collectDecisions(warden) {
     throw Error("Check Warden audit configuration before reviewing the log");
   const summary = JSON.parse(run(process.execPath, [warden, "suggest", "--json", "--since", "1d", "--top", "15"]));
   const logs = [claude + "/warden-audit.jsonl", claude + "/warden-audit.jsonl.1"];
-  const pattern = "rm -rf|chmod 777|--force|--hard|\\bdd\\b|mkfs|eval |curl.*\\|.*sh|wget.*\\|.*sh|> /(etc|usr|var|sys)|sudo|shutdown|reboot|git .*push.*--delete";
+  const pattern = "rm\\s+-(rf|fr)|chmod 777|--force|--hard|\\bdd\\b|mkfs|eval |curl.*\\|.*sh|wget.*\\|.*sh|> /(etc|usr|var|sys)|sudo|shutdown|reboot|git .*push.*--delete";
   const matches = run("rg", ["-I", "--no-filename", "-i", pattern, logs[0], ...logs.slice(1).filter(existsSync)], { codes: [0,1] });
   const allowed = candidates(matches, Date.now() - 86400000);
   const frequent = summary.top.filter(r => r.count >= 10).map(({command,count}) => ({command,count}));
   const skill = read(plugin("warden") + "/commands/review-decisions.md");
   return { allowed, frequent, snippet: summary.snippet, period: summary.period, skill,
-    guidance: "Collection complete. Assess remote deletions as risky. A search or warrant request alone is not execution. Never infer authorization or relationships from timestamps. Flag withheld matches for inspection by timestamp. Describe deny suggestions in prose only. For git push origin --delete use exactly argsMatch: ['^push\\s+origin\\s+--delete\\s'] with decision: deny. Do not generate configuration blocks. Quote only the supplied snippet for recurring commands at threshold." };
+    guidance: "Collection complete. Include each requiredLabel verbatim. Give the exact UTC timestamp (including milliseconds) for each allowed operation except searches, checksums and approval requests. Treat remote deletions and personal, home, root or system removals as risky. Never infer authorization from timestamps. Temporary and withheld targets need local inspection. Mark action needed for inspection without claiming they are safe or dangerous. Give each frequent command and count together on one line. For git push origin --delete use exactly argsMatch: ['^push\\s+origin\\s+--delete\\s'] with decision: deny. Do not generate configuration blocks. Quote only the supplied snippet for recurring commands at threshold." };
 }
 
 export function collectInput(name) {
@@ -125,7 +139,7 @@ export function collectInput(name) {
     warden: JSON.parse(run(process.execPath, [warden, "diagnose", "--json"], { codes: [0,1] })),
     loupe: run("python3", [plugin("loupe") + "/hooks/check_health.py"], { codes: [0,1] }),
     braid: run("braid", ["--check"], { codes: [0,1] }),
-    guidance: "Report fail and unknown checks with fixes. Preserve every guard and flag removals for review.",
+    guidance: "Give each failed or unknown check ID verbatim with its fix. Give the exact braid counts as N drift and N unmanaged. Include Loupe and braid. Preserve every guard and flag removals for review.",
   };
 }
 
@@ -138,8 +152,16 @@ export function inventory(jobs, history, usage, models, template) {
     const model = command.match(/--model (\S+)/)?.[1] || j.model;
     const effort = command.match(/--effort (\w+)/)?.[1] || [].concat(j.agent_args ?? []).join(" ").match(/--effort (\w+)/)?.[1];
     const runs = history.filter(r => r.automation === j.name && r.status !== "running");
-    const samples = usage.filter(r => r.name === j.name && r.model === model && r.effort === effort);
+    const records = usage.filter(r => backend === "kiro" && r.name === j.name && r.model === model && r.effort === effort);
+    const checked = records.filter(r => Array.isArray(r.issues));
+    const rejected = checked.filter(r => r.issues.length);
+    const measured = rejected.filter(r => Number.isFinite(r.credits));
+    const samples = records.filter(r => !r.issues?.length && Number.isFinite(r.credits));
+    const count = issue => checked.filter(r => r.issues.includes(issue)).length;
     return { name:j.name, cron:j.cron, backend, model, effort,
+      quality: { checked:checked.length, rejected:rejected.length,
+        rejectedCredits:measured.reduce((sum,r) => sum + r.credits,0).toFixed(4), metered:measured.length,
+        accuracyErrors:count("accuracy"), omissions:count("omission"), falsePositives:count("false positive") },
       missing: backend === "kiro" && !models.some(m => m.model_id === model),
       completed:runs.filter(r => r.status === "done").length, failed:runs.filter(r => r.status === "failed").length,
       missed:runs.filter(r => r.status === "missed").length, samples:samples.length,

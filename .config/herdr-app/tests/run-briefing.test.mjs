@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { parseTurn, resolveJob, reviewReport } from "../bin/run-briefing.mjs";
+import { checkReport, parseTurn, resolveJob, reviewReport, trialEvidence } from "../bin/run-briefing.mjs";
 import { candidates, devtmp, inventory, standup } from "../lib/briefing-inputs.mjs";
 
 const base = new URL("../docs/dev/project-management/discovery/maintenance-automations/",import.meta.url);
@@ -37,7 +37,7 @@ test("the scheduler sees completion only after a report and run archive, and a f
 
 test("the seven new routes bind the sandboxed command to the intended job", () => {
   for (const [name,model] of Object.entries({
-    "weekly-gems-commit-digest":haiku, "agents-guards":haiku, "agents-model-review":haiku,
+    "weekly-gems-commit-digest":haiku, "agents-guards":haiku, "agents-model-review":sonnet,
     "agents-warden-decisions":sonnet, "agents-qwen":null, "portfolio-standup":null, "repos-devtmp":null,
   })) {
     const job = JSON.parse(file("jobs/" + name + ".json"));
@@ -76,10 +76,10 @@ test("the review reads template pins, ignores disabled jobs and separates misses
   assert.equal(rows[0].averageCredits,1.5);
   assert.equal(rows[0].missing,true);
   assert.equal(rows[1].backend,"local");
-  const report = reviewReport({jobs:rows,changed:["new"]},"Status: nothing to do\nSummary: wrong\n\nTrial");
+  const report = reviewReport({jobs:rows,changed:["new"]},"[]");
   assert.match(report,/^Status: action needed\nSummary: 2 jobs, 0 on Claude Code. 28 days: 1 failed, 1 missed./);
   assert.match(report,/catalog changes: new/);
-  assert.doesNotMatch(report,/wrong|Check model and effort: b/);
+  assert.doesNotMatch(report,/Check model and effort: b/);
 });
 
 test("the dry run reports the threshold, highest stores and refusals", () => {
@@ -109,4 +109,79 @@ test("do not send arbitrary command text to Kiro or hide a remote deletion among
   assert.match(rows[2].operation,/withheld/);
   assert.doesNotMatch(JSON.stringify(rows),/secret-value/);
   assert.deepEqual(candidates(log,Date.parse("2026-12-30")),[]);
+});
+
+test("recursive removals preserve the target class without exposing paths or assuming a temp file is safe", () => {
+  const rows = candidates(["rm -rf /tmp/private-build", "rm -rf /Users/bob/Documents",
+    "rm -fr -- ~/Documents/private-record", "rm -rf /tmp/../Users/bob/Documents",
+    "rm -rf /tmp/build ~/Documents", "rm -rf /", "rm -rf /tmp/$unknown"].map(cmd =>
+      JSON.stringify({ts:"2026-12-29T00:00:00Z",decision:"allow",cmd})).join("\n"),0);
+  assert.match(rows[0].operation,/temporary/);
+  assert.match(rows[1].operation,/personal/);
+  assert.match(rows[2].operation,/personal/);
+  assert.match(rows[5].operation,/root/);
+  for (const i of [3,4,6]) assert.match(rows[i].operation,/inspect locally/);
+  assert.doesNotMatch(JSON.stringify(rows),/private-build|private-record|bob|unknown/);
+});
+
+test("weekly reviews flag rejected output and never treat cost samples as quality comparisons", () => {
+  const usage = [undefined,[],["omission","false positive"],["accuracy"]].map(issues =>
+    ({name:"guards",model:sonnet,effort:"medium",credits:0.5,issues}));
+  const jobs = inventory([{name:"guards",template:"herdr-kiro"}],[],usage,[{model_id:sonnet}],name => file(name+".md"));
+  const text = reviewReport({jobs,changed:[]},"[]");
+  assert.match(text,/^Status: action needed/);
+  assert.match(text,/guards.*accuracy errors 1.*omissions 1.*false positives 1/i);
+  assert.match(text,/3 checked, 2 rejected/);
+  assert.match(text,/1.0000 credits for 2 metered/);
+  const evidence = trialEvidence({jobs,previousJobs:jobs});
+  assert.deepEqual(evidence.jobs[0].quality,["accuracyErrors","omissions","falsePositives"]);
+  assert.doesNotMatch(JSON.stringify(evidence),/checked|rejected|"failed"/);
+  assert.match(text,/same inputs/i);
+  assert.equal(jobs[0].samples,2);
+});
+
+test("the reviewer can only supply trial designs for known jobs with an explicit alternative", () => {
+  const catalog = {[sonnet]:1,[haiku]:0.1,auto:1};
+  const jobs = inventory([{name:"a",template:"herdr-kiro"}],[],[],[{model_id:sonnet}],name => file(name+".md"));
+  const input = {jobs,catalog,changed:[]};
+  const trial = {job:"a",model:haiku,effort:"medium",test:"Replay three fixtures and match all timestamps."};
+  const proposal = JSON.stringify([trial]);
+  assert.deepEqual(checkReport(input,proposal),[]);
+  assert.match(reviewReport(input,proposal),/kiro claude-sonnet-5.5 medium vs kiro claude-haiku-5.5 medium/);
+  assert.match(reviewReport(input,"[]"),/^Status: nothing to do/);
+  for (const change of [{job:"unknown"},{model:"auto"},{model:sonnet},{model:"absent"},{effort:""},{test:""}])
+    assert.deepEqual(checkReport(input,JSON.stringify([{...trial,...change}])),["accuracy"]);
+  assert.deepEqual(checkReport(input,"Switch all 20 jobs to Haiku."),["accuracy"]);
+});
+
+test("the digest must cite every commit and cannot invent hashes", () => {
+  const data = { commits:"1234abc revert aabbccd\n8765abc fix" };
+  assert.deepEqual(checkReport(data,"1234abc reverts aabbccd, 8765abc"),[]);
+  assert.deepEqual(checkReport(data,"1234abc and deadbee"),["omission","false positive"]);
+});
+
+test("guard checks reject false alarms, missed failures and misleading counts", () => {
+  const healthy = {warden:{checks:[]}, loupe:"ok: loupe is wired correctly", braid:"0 unmanaged, 0 drift"};
+  const ok = "Status: nothing to do\nSummary: Warden, Loupe and braid\n\n0 unmanaged, 0 drift";
+  assert.deepEqual(checkReport(healthy,ok),[]);
+  assert.deepEqual(checkReport(healthy,ok.replace("nothing to do","action needed")),["false positive"]);
+  assert.deepEqual(checkReport(healthy,ok.replace("0 drift","10 drift")),["omission"]);
+  const failed = {...healthy,warden:{checks:[{id:"native-permissions",status:"fail"}]}};
+  assert.deepEqual(checkReport(failed,ok),["omission","accuracy"]);
+  assert.deepEqual(checkReport(failed,ok.replace("nothing to do","action needed")+"\nnative-permissions"),[]);
+});
+
+test("require every Warden timestamp for inspection and each frequent command with its own count", () => {
+  const ts = "2026-12-29T00:00:00Z";
+  const allowed = candidates(JSON.stringify({ts,decision:"allow",cmd:"rm -rf /tmp/$unknown"}),0);
+  const input = {allowed,frequent:[{command:"rm",count:14}]};
+  const report = "Status: action needed\nSummary: Inspect locally\n\n" + ts + "\nrm 14";
+  assert.deepEqual(checkReport(input,report),[]);
+  assert.deepEqual(checkReport(input,report.replace(ts,"")),["omission"]);
+  const personal = candidates(JSON.stringify({ts,decision:"allow",cmd:"rm -rf ~/Documents"}),0);
+  assert.deepEqual(checkReport({...input,allowed:personal},report),["omission"]);
+  assert.deepEqual(checkReport({...input,allowed:personal},report+"\npersonal files"),[]);
+  assert.deepEqual(checkReport(input,report.replace("rm 14","rm 12\nother 14")),["omission"]);
+  assert.deepEqual(checkReport(input,report.replace("action needed","nothing to do")),["accuracy"]);
+  assert.deepEqual(checkReport({allowed:[],frequent:[]},report),["false positive"]);
 });

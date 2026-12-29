@@ -256,6 +256,22 @@ The report agent has no shell or file tools. It cannot replace a vault writer, a
 or a cleanup procedure. Test with `sh trial.sh <job>` from the maintenance folder under
 `run-agent`. Kiro and local trials leave saved reports alone.
 
+### Quality checks (2026-12-29, 20:28 Prague)
+
+In the same simulated guard results, Haiku read an accuracy error as a correct result
+(0.060 credits). Sonnet identified the error but guessed how many reports had errors
+(0.439 credits). Both used medium effort. Code now counts each rejected report once
+and each error type separately. Sonnet 5.5 medium designs trials only. The structured
+trial cost 0.318 credits and the local count was 19 Claude Code jobs out of 26.
+
+Warden Sonnet distinguished a temporary target, personal files and an unknown target in
+a synthetic trial. It flagged the personal removal and requested inspection for the other
+two. The live sample had two branch deletions and 14 asks for rm. The guard and Gems
+trials passed the selected fact checks. This evidence does not establish equal quality
+across models. Before moving a job, repeat both routes on identical inputs, including
+known failures and clean cases. Compare accuracy, omissions, false alarms, tools and
+permissions first. Compare credits for accepted and rejected outputs separately.
+
 ## All skills, one pass (2026-12-28)
 
 Scheduled (wave one and two):
