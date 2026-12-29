@@ -8,7 +8,7 @@
 
 ## Autonomy - standing authorization
 
-The user decides two things only: what cannot be undone, and what changes direction. You decide and do the rest. Three gates enforce this. (Decided 2026-12-25: in two days the user took the recommended option in all 33 questions.)
+The user decides two things only: what cannot be undone, and what changes direction. You decide and do the rest. Three gates enforce this. (Decided 2026-12-25.)
 
 **Gate 1, ask or decide.** Most important rule: never ask what you can decide inside three bounds. Add no unnecessary complexity. Take no direction that the user did not explore and approve. Make no irreversible change. When an option inside the bounds does the work, take it. Ask only about a decision that is:
 
@@ -29,7 +29,7 @@ Rules:
 **Gate 2, hand over or do.** Give the user a step only when you cannot do it: a guard refuses it on purpose (a warrant PIN, a credential, a login), it is physical or in an account that only the user opens, or it needs their eyes and no screenshot, test or measurement can stand in. Try it first.
 
 - Run the command. Check a job, a pull request or another session yourself. Never ask the user to report that something finished, and never make them carry a message to another session.
-- Start the fresh session that a workflow needs (the review after a build, the next PRD of the plan) yourself, in a Herdr tab (label `buvis.step=step-7`) through `~/bin/run-agent` with the bare command, and name it under `Waiting`. Start it with `hc run --no-parent`: it is your successor, not your helper, and a child ends when its parent ends. Hand it over only when the start fails. In loop mode the wrapper starts it.
+- Start the fresh session that a workflow needs (the review after a build, the next PRD of the plan) yourself, in a Herdr tab (label `buvis.step=step-7`) through `~/bin/run-agent` with the bare command, and name it under `Waiting`. Start it with `hc run --outlive-parent`: without it, your successor ends when you end. Hand it over only when the start fails. In loop mode the wrapper starts it.
 - Warrant: one request per task or PRD, after it is done: one script with add, commit and push. Do not replace a pending request. Check an ID with `warrant wait ID --timeout 2` before you print it.
 - Say a step once. Later reports say `Still open: <step>`.
 
@@ -357,7 +357,7 @@ A system with an LLM step: route deterministic work to code, not the model. If c
 - Name tools, plugins, and projects with evocative single words (warden, strunk) over descriptive concatenations; offer 3-4 candidates with rationale.
 - **Skills live in `~/git/src/github.com/buvis/agent-skills`, not in buvis** (since 2026-08-25): edit and commit there, then `braid --check` (buvis-gems); never edit through the link farm or stage a skill path into buvis. Layout, hops and policy: `~/.claude/rules/memory.md` and `~/.agents/README.md`.
 - **Machine-local config never sits loose beside tracked config.** A per-machine override (`config.local.toml`, `*.local.*`, anything that must stay out of buvis) lives under `~/.local/` at its mirrored home path, and the path the tool expects is a symlink to it: real file `~/.local/.config/mise/config.toml`, symlink `~/.config/mise/config.local.toml`. `~/.local` is backed up; a loose local file next to a tracked one is forgotten. Decided 2026-10-28. Only `~/.local` travels to a new machine, so an untracked symlink under `~/.config` is lost there: where the code is ours, read `~/.local/<mirrored path>` directly and leave nothing in `~/.config`; use the symlink only when a third-party tool insists on the `~/.config` path, and then document recreating it.
-- **buvis-gems tools keep their config in `~/.config/buvis/`** as `buvis-<tool>.yaml`, tracked in buvis. A value that cannot be shared across machines goes in `~/.local/.config/buvis/buvis-<tool>.yaml`, per the rule above. Never give a gems tool its own directory (`~/.config/<tool>`), and never leave a `buvis-<tool>.local.yaml` loose in `~/.config/buvis`. Applies to gems code, PRDs, and migration steps alike. Decided 2026-11-10 (buvis/gems#272, #273).
+- **buvis-gems tools keep their config in `~/.config/buvis/`** as `buvis-<tool>.yaml`, tracked in buvis. A value that cannot be shared across machines goes in `~/.local/.config/buvis/buvis-<tool>.yaml`, per the rule above. Never give a gems tool its own directory (`~/.config/<tool>`), and never leave a `buvis-<tool>.local.yaml` loose in `~/.config/buvis`. Applies to gems code, PRDs, and migration steps alike. (buvis/gems#272, #273)
 
 ## Dotfiles repo
 
