@@ -887,6 +887,20 @@ function sidebar(list, more = {}, given = cx) {
   const view = start(Folders, given);
   return { view, root: view.render() };
 }
+test("the narrowest open sidebar wraps controls before search, counts or reset disappear", () => {
+  data.layout = { id: "sidebar", size: { px: 160 } };
+  stored["hide.states"] = "working";
+  const { root } = sidebar([]);
+  const search = find(root, "agents-search");
+  const header = walk(root).find((n) => n.kids.includes(search));
+  const states = find(root, "agents-states");
+  assert.ok(style(header).flex_wrap && !style(header).h, "the search and add buttons can take a second line");
+  assert.ok(style(search).min_w[0] >= 70, "room for the search icon, text and clear button");
+  assert.ok(find(header, "space-new") && find(header, "folder-new"));
+  assert.ok(style(states).flex_wrap && find(states, "agents-old") && find(states, "states-reset"));
+  assert.ok(style(find(states, "show-done")).min_w[0] >= 32, "room for the mark and two digits");
+});
+
 test("every agent gets a row of its own under its space, in the order agent.next walks", () => {
   const { root } = sidebar([agent("t1", "s1", "tb1", "working", 1), agent("t2", "s2", "tb2", "done", 2), agent("t3", "s2", "tb3", "blocked", 3)]);
   assert.ok(find(root, "agent-t1"));
@@ -1184,6 +1198,12 @@ test("a folded folder counts each space once, even with multiple agents, and hid
   assert.match(style(badge).tooltip[0], /1 done, 1 at work/);
   find(root, "folder-f1").on.on_click();
   assert.equal(find(view.render(), "folder-status-f1"), undefined);
+});
+
+test("a space contributes only its most urgent state to the folder totals", () => {
+  data.shared["space-folders"] = { "": { list: [{ id: "f1", name: "Work", folded: true }], of: { s2: "f1" } } };
+  const { root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1), agent("t3", "s2", "tb3", "working", 2)]);
+  assert.equal(style(find(root, "folder-status-f1")).tooltip[0], "Spaces: 1 blocked");
 });
 
 test("a folded helper badge counts only busy helpers when others are idle and yields to a blocked helper", () => {

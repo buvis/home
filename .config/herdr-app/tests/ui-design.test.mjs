@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { expand, installHost } from "./harness.mjs";
 
 const HOME = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, HOME), "utf8");
@@ -24,6 +25,21 @@ test("each part of the kit that the design rules name exists", () => {
   const parts = [...list.matchAll(/`(\w+)`/g)].map(([, name]) => name);
   assert.ok(parts.length > 5);
   assert.deepEqual(parts.filter((name) => !new RegExp(`export (?:const|function) ${name}\\b`).test(kit)), []);
+});
+
+test("shared icon buttons announce the action shown in their tooltip", async () => {
+  const host = installHost();
+  try {
+    const { createPanelIcons } = await import("../lib/panel-icons.js");
+    const { tool, glyph } = createPanelIcons((color) => color);
+    for (const draw of [tool, glyph]) {
+      const { calls } = expand(draw("edit", "pen.svg", "yellow", "Edit step", () => {}));
+      const attr = (name) => calls.find(([key]) => key === name)?.[1][0];
+      assert.equal(attr("role"), "button");
+      assert.equal(attr("tooltip"), "Edit step");
+      assert.equal(attr("accessibility_label"), attr("tooltip"));
+    }
+  } finally { host.deregister(); }
 });
 
 test("Plan and Automations share the row play control and the kit's text buttons", () => {

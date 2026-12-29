@@ -495,17 +495,15 @@ led to agents that were still at work.
   Its bell, label, badge and fold arrow line up with Loops and Automations.
   The badge shows ! for blocked agents or ? for Decisions alone.
 - The Automations heading stays above the scrolling list (2026-12-27).
-  The sidebar signals and the panel lists (decided 2026-12-28: "I'm still not
-  convinced we should have the automation sessions in the left sidebar... we
-  have a dedicated panel"). The heading lists no runs, and a click opens the
-  Automations tab of the right panel. Its badge is the count of the panel's
+  Earlier decision (2026-12-28): "I'm still not convinced we should have the
+  automation sessions in the left sidebar... we have a dedicated panel".
+  Since `7541cebc`, a click folds or shows the runs in the tree. Right-click for
+  **Open Automations panel**. Its badge is the count of the panel's
   Needs you (failed jobs and reports to review). The sidebar reads it with
   node from `mods/automations/needs-you.mjs`, because a mod cannot import from
   another mod. With no count the badge shows the runs at work. The heading
-  shows with a run open, or with a count. Do not add a list of runs to the
-  sidebar again: the panel's SESSIONS fold lists the open sessions and closes
-  them. In the tree a run shows only while blocked, pinned, in front or found
-  by a search.
+  shows with a run open, or with a count. The panel's SESSIONS fold lists
+  open sessions and can close them.
 - A folded folder counts its spaces in the most urgent state, and a folded
   helper group counts its helpers by the same rule. Hover for all counts.
 - On the macOS rail (76 px) the header has the `+` and a button that unfolds
@@ -944,7 +942,8 @@ A mod cannot import from outside its folder, so shared code is copied
   the kit (PRD 00011, 2026-12-27): `panelFrame`, `panelHeader`, `button`,
   `badge`, `chip`, `listRow`, `statusDot`, `stepRing`, `tint`. Change a look
   in `lib/buvis-lib.js`, then sync: Runway, Issues, PRs and Projects all
-  follow. The Notes panel takes only its frame and header from the kit.
+  follow. Plan and Automations also share text buttons and the icon builders
+  in `lib/panel-icons.js`. Run `bin/sync-lib` after changing either source.
   Which color and which part to take: `docs/ui-design.md`.
 - The agent popup is `mods/roster` (PRD 00010, 2026-12-25). Open it with
   `openRoster` of the lib. With `reply`, the choice goes back in that shared

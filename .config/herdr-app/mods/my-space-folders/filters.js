@@ -89,13 +89,13 @@ export const filterRow = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
-    return h_flex().id("agents-states").flex_none().px(10).pb(4).gap(4).children(STATES.map((state) => {
+    return h_flex().id("agents-states").flex_none().flex_wrap().px(10).pb(4).gap(4).children(STATES.map((state) => {
       const on = !this.off.includes(state), count = counted.filter((a) => kind(a) === state && !outByAge(a, this.old, Date.now())).length;
 
       // Lit like the clock when it is the only one shown.
       const solo = on && this.off.length === STATES.length - 1;
 
-      return h_flex().id(`show-${state}`).flex_1().h(22).gap(2).items_center().justify_center().rounded(6).cursor_pointer()
+      return h_flex().id(`show-${state}`).flex_1().min_w(34).h(22).gap(2).items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(11).border_1().border_color(solo ? t.accent : t.border).text_color(solo ? t.accent : on ? t.foreground : t.dim)
         .when(solo, (el) => el.bg(t.accent + "26"))
         .when(!on, (el) => el.opacity(0.5))

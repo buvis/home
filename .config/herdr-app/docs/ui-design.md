@@ -10,15 +10,19 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 1. Look for the part that exists already, in this order: the kit
    (`lib/buvis-lib.js`: `panelFrame`, `panelHeader`, `button`, `badge`, `chip`,
-   `listRow`, `statusDot`, `stepRing`, `meter`, `ring`, `tint`), then the neighbour on the
-   screen, then another mod of this home. Copy its measures. Do not invent a look.
+   `listRow`, `statusDot`, `stepRing`, `meter`, `ring`, `tint`) and the icons
+   (`lib/panel-icons.js`), then the neighbour on the screen, then another mod of this home.
+   Use the shared builder when it exists. Run `bin/sync-lib` after editing a source.
+   For a new consumer, run `bin/sync-lib add <source> <mod>`. Never edit a managed copy.
 2. A new thing looks as the thing beside it that has the same job. Two things with
    the same job and two looks are a fault, also when each looks good alone.
-3. Use theme colors only (`t.accent`, `t.muted`), never a hex color. Pick the color
-   from the tables below, by meaning.
+3. Use theme colors for controls, states and text. Use `tint` for alpha.
+   Transparent space, artwork and a person's chosen avatar colors carry no action meaning.
+   Apply the rule for the part first, then the table for its action or state.
 4. Take a picture before and after: `herdr-app shot`. Compare the new part with its
    neighbours. Look also with the pointer on it, folded and open, with a long name,
-   and in the narrowest sidebar.
+   and at minimum width. In the buvis layout check the panel at 280 px, the open
+   sidebar at 160 px and the macOS rail at 76 px. Restore the original view.
 5. When the person makes a choice about looks, write it here in the same change,
    with the date and their words.
 
@@ -39,15 +43,17 @@ they change it. The rest is an agent's note: change it when it is wrong.
   (2026-12-27: "we have so many uncolored action buttons").
 - Red is only for a click that loses something (2026-12-27: "red being used for button
   with no destructive action") or terminates it (2026-12-28: "stop button terminates so
-  it should be red"). Pause is yellow: the run goes on later. `tests/red-controls.test.mjs` fails for a red control
-  whose label and tooltip name no loss and no end. Red means `t.blocked`, `t.ansi1` and a red hex.
+  it should be red"). Pause is yellow: the run goes on later. `tests/red-controls.test.mjs`
+  scans common control calls for `blocked`, `ansi1` and `ansi9`. It can miss aliases,
+  literal colors and callbacks on other lines. Check the rendered control too.
   A red state is right, also in a row that takes a click (a failed run in a list). The red
   `No sandbox` switch of the agent popup stays, because it takes a safeguard away.
 - Runway keeps two choices of its own, so that the buttons of a card read apart: an
   action on an intake note is yellow, and the `Implement` of a repo is `t.accent`.
 - Text that takes a click (the number of a step) keeps the color of the text, and turns
   `t.accent` under the pointer.
-- The finished rows of a list fade as a whole (opacity 0.5), with their icons.
+- A finished plan step fades as a whole (opacity 0.5), with its icons.
+  In the sidebar only the state mark fades with age (`mods/my-space-folders/comfort.js`).
 - An icon that opens something in place keeps its color. While that is open, its
   ground is lit (`on` of `glyph` and `tool` in `lib/panel-icons.js`).
 
@@ -65,7 +71,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 - A wait is no error, so it is never red (2026-12-27: red "is color for error, but
   waiting isn't an error"). Its end is `t.done`. In a terminal, a wait for the person is
-  yellow. One exception: "on hold" in Runway is red (PRD 00012).
+  yellow. An explicit hold in Runway, Pull requests or Issues is red (PRD 00012).
+  The hold badge describes the item. Its color does not apply to the action that releases it.
 - A step that waits must stand out in its plan (2026-12-27, on gray words: "I appreciate
   that waiting isn't red, but this way it isn't standing out at all!"). "Waiting for ..."
   is a yellow chip with a clock, as "N steps wait" in the header. The command or the
@@ -80,10 +87,11 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 | Where | Look | Builder |
 |---|---|---|
-| End of a row | an 18 px icon with no frame, the ground lit under the pointer | `glyph` in `lib/panel-icons.js` |
-| Header of a panel, a row in its edit | a 26 x 22 icon in a frame, tinted | `tool` in `lib/panel-icons.js` |
+| End of a row | 12 px icon in an 18 x 18 target, no frame, lit on hover | `glyph` in `lib/panel-icons.js` |
+| Header of a panel, a row in its edit | 13 px icon in a tinted 26 x 22 frame | `tool` in `lib/panel-icons.js` |
 | Bar or row of a panel | a small button with a word, tinted | `button` of the kit |
-| The one main action of a dialog or a form | filled: `t.solid`, `t.solid_foreground` | `primary` of the kit, `dialogButton` |
+| Main action of a panel form | filled with `t.solid` and `t.solid_foreground` | `button` with `primary: true` |
+| Main action of a dialog | filled, 32 px high | `dialogButton` in `mods/my-space-folders/model.js` |
 
 - In a bar or a row, a button looks as its neighbours, also when it asks for the person
   (2026-12-27, on a filled "Answer in its tab": "The button isn't appropriately
@@ -95,8 +103,13 @@ they change it. The rest is an agent's note: change it when it is wrong.
   chooses what the button does (2026-12-28: "there are two review buttons"), and no chip that
   goes where a button of the same card goes ("worktree chip on Runway card feels redundant").
 - Use an icon where it is not confusing (2026-12-27). Keep the word where the icon
-  alone does not say what the click does. Never a bare word as a button.
-- Each icon has a tooltip that names the action.
+  alone does not say what the click does. Use a frame for standalone text buttons.
+  Inline links in a heading, such as Mark all read, keep the heading's ink until hover.
+- Each icon button names its action in both `tooltip` and `accessibility_label`.
+  Give a custom icon button the `button` role. A tooltip alone is silent to a screen reader.
+  Check keyboard focus and the result of Enter and Escape where the view handles keys.
+- Keep actions inside a clickable row independent. Stop the click before it reaches
+  the row. Stop the press too when the parent handles a press or drag.
 - Use `play` from `createPanelIcons(tint)` for a row that starts work. Plan and Automations
   share the green icon and its hover color. Run `bin/sync-lib` after a change to `lib/panel-icons.js`.
 - One icon for one action: play = start, pen = edit, page = details, two sheets = copy,
@@ -118,8 +131,9 @@ they change it. The rest is an agent's note: change it when it is wrong.
   (2026-12-28: "I liked the red frame on needs you, without it, I'm not paying attention").
   Keep its icon, name, count and chevron in the same columns as the other headings.
 - The heading of each section, left to right: a 20 px tile with an icon, the bold name,
-  one badge, the fold chevron. The chevron ends every heading, also Automations, whose
-  click opens a popup. The two right columns are those of an agent row: the badge ends where the
+  one badge, the fold chevron. Click Automations to fold or show runs in the tree.
+  Right-click it for **Open Automations panel**.
+  The two right columns are those of an agent row: the badge ends where the
   ages end, and the control stands in the column of the states (2026-12-27: "the badges
   are too far to left which is weird when you compare to agents in spaces"). On hover the
   focus button takes the place of the badge, as the button to wait does with an age.
@@ -141,21 +155,33 @@ they change it. The rest is an agent's note: change it when it is wrong.
   those buttons plain too.
   A state has one mark in rows, headings and filters: `!` and `?` have no tile. The mark
   has the color, and the number has the gray and the size of an age.
-- The badge counts the most urgent state only. Its tooltip has all counts. "Needs you"
-  adds one for open Decisions.
+- An ordinary folder counts each space once, at its most urgent visible state.
+  Folded helpers count helpers. Loops count loops. Show the count of the most urgent
+  state and put the breakdown in the tooltip. Use `PRIORITY` in `mods/my-space-folders/agents.js`.
+- Needs you counts blocked rows plus one for an open Decisions inbox.
+  Automations counts failures plus reports to review, then working runs if both are zero.
 - Nothing moves under the pointer. A control that shows on hover has its room reserved
   at all times, and it shows in the same column in each row (2026-12-27: "the focus
   button appears at different places which makes it very weird").
   The headings obey this. On an agent row the button to wait takes the place of the age.
-  A space row still moves when its buttons show: do not copy that.
+- At narrow widths wrap controls before the search field, counts, clock or reset
+  get cut off. Check two-digit counts with a filter active.
 - A thin line ends a section, as between two folders.
-- Rejected by the person: a row that merges space and agent, a condensed font, a program
-  icon on the agent rows of the tree (2026-12-23), a filter button for loops (2026-12-25).
+- Keep a space separate from its agent. Avoid condensed fonts and a loops filter button.
+  Reserve a 14 px icon slot on every session row, including the tree
+  (2026-12-29: "show agent icon for sessions", superseding the earlier rejection).
 - The parts have three sizes (`size()` in `mods/my-space-folders/look.js`). Tests compare a new part with the
   parts of the tree at each size (`tests/mod-ports.test.mjs`), not with fixed numbers.
 
 ## Lists in a panel
 
+- Use `panelFrame` for the 13 px base and `panelHeader` for the 42 px header
+  with a semibold title, 14 px side padding and 8 px gaps. Use 11 px for action
+  labels and supporting text. Use `t.muted` for section names and `t.foreground`
+  for their counts on `t.raised` in Automations. Keep `t.dim` for less important details.
+  Compare text and icons against their actual backgrounds, including hover and selection.
+- Keep the last action in the same column across panels. Plan and Automations
+  leave 8 px after the play target. Compare the total margin and padding.
 - A forge list (Pull requests, Issues) is a `ListPanel` of the kit. A row says its state with
   `statusDot` on its second line, a hold with a `badge` on the title line, and running checks
   with `meter` below (PRD 00012). The rules are `prStatus` and `issueStatus`.
@@ -206,14 +232,24 @@ they change it. The rest is an agent's note: change it when it is wrong.
   its title starts with "Plan runner waits:", and each mod that draws a state reads that.
   While the runner works, a finished session of it has no blue "done" dot: the runner reads that
   result, not the person.
-- **Errors go to the log**, not in a banner. How: `AGENTS.local.md`, "Rules and
-  decisions of the person".
+- Log errors as described in `AGENTS.local.md`. A dialog also shows a failed action
+  beside its buttons. Keep field validation next to the input. Avoid panel-wide banners.
 
 ## Before you report it done
 
-- The picture shows the new part beside its neighbours, and they look like one family.
-- `node --test tests/red-controls.test.mjs tests/mod-ports.test.mjs tests/ui-design.test.mjs`
-  passes, and `herdr-app check` passes for the mod.
+- Compare the same action across panels at rest and on hover. Check the mark, color,
+  size, gap, column and click. Exercise empty, busy, disabled and failed states where supported.
+- Add a test of the rendered action in the mod that uses it. Check its meaning,
+  color and effect. An import check alone cannot catch a gray play icon.
+- Run `bin/sync-lib status` and `herdr-app check` for each changed mod. Inspect the live window.
+  Run the affected mod's tests and these checks from the app home.
+
+```sh
+node --test tests/{red-controls,mod-ports,ui-design,lib,lib-local,guide}.test.mjs \
+  tests/{automations,ship-it-issues,ship-it-prs}-local.test.mjs \
+  mods/tab-notes/{render,run,runner}.test.mjs mods/runway/ui.test.mjs
+```
+
 - The guide (`mods/guide/docs/`) says what changed for the person.
 
 ## Session icons (asked 2026-12-29: "show agent icon for sessions", also loops, plan runners, shells)

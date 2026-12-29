@@ -302,6 +302,18 @@ test("the list shows each job on one line under its group, and a folded group hi
   assert.equal(shown(again).includes("auto-ecc"), true);
 });
 
+test("section labels use readable supporting text and counts stand out on raised badges", () => {
+  const view = panel([job("ecc")], [done("ecc", 27, { status: "failed" })]);
+  const t = { dim: "dim", muted: "muted", foreground: "foreground", raised: "raised" };
+  const nodes = walk(expand(view.renderList(t, cx)));
+  const ink = (n) => n.calls.find(([key]) => key === "text_color")?.[1][0];
+  for (const label of ["NEEDS YOU", "OTHER"]) {
+    const heading = nodes.find((n) => n.kids.includes(label));
+    assert.equal(ink(heading), t.muted, label);
+    assert.equal(ink(heading.kids.find((n) => n.kids?.includes("1"))), t.foreground, label);
+  }
+});
+
 test("a folded group still says what its jobs do: a failure, else the next run", () => {
   stored.clear();
   // The panel reads the real clock for a next run: a fixed date here failed from the day it passed.
@@ -515,6 +527,9 @@ test("the panel lists the sessions that are still open, and closes those of read
   const sessions = () => walk(expand(view.renderList({}, cx))).map(idOf).filter((id) => /^session-/.test(id ?? ""));
   const head = () => norm(walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === "sessions"));
   assert.equal(head(), "SESSIONS 6 Close 2 read", "t8 is no session: its terminal does not carry the job's name");
+  const closeInk = () => walk(expand(view.renderList({ muted: "muted", blocked: "red" }, cx)))
+    .find((n) => idOf(n) === "close-read").calls.find(([key]) => key === "text_color")[1][0];
+  assert.equal(closeInk(), "muted");
   assert.deepEqual(sessions(), [], "folded until asked for");
   press(view, "sessions");
   assert.deepEqual(sessions(), ["session-ecc-27", "session-digest-27", "session-close-digest-27", "session-digest-20", "session-close-digest-20", "session-gallery-27", "session-close-gallery-27",
@@ -526,6 +541,7 @@ test("the panel lists the sessions that are still open, and closes those of read
   press(view, "close-read");
   assert.deepEqual(host.ran, [], "the first click only asks");
   assert.equal(head(), "SESSIONS 6 Terminate 2? Click again");
+  assert.equal(closeInk(), "red");
   // A refresh brings one more read run before the second click: that click asks again, for the three.
   runs[3].seen = true;
   assert.equal(head(), "SESSIONS 6 Close 3 read");

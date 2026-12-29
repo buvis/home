@@ -116,15 +116,14 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 
 These templates work only with their named jobs. The launcher collects the inputs. Kiro has no shell or file tools. A rejected or incomplete response leaves the last report in place. There is no automatic switch to Claude Code.
 
-## The sidebar line
+## The sidebar folder
 
-The sidebar has one Automations line. It lists no runs: this panel does.
+Click **Automations** in the sidebar to fold or show open runs in the tree.
+Right-click the heading and choose **Open Automations panel** for the full list and history.
 
 - Its count is the number of rows under NEEDS YOU. It is red when a job failed.
 - With no count, it shows the number of runs that work.
-- The line shows when a run is open, or when the count is not zero.
-- Click the line to open this panel.
-- A run that waits for your answer also shows in the sidebar, as an agent.
+- The folder shows when a run is open, or when the count is not zero.
 
 ## Weekly repo check
 
@@ -153,4 +152,4 @@ The job file is `~/.local/.config/herdr-automations/automations.yaml`. The group
 - Group line: fold or open
 - UNREAD line: show the other unread runs
 - SESSIONS line: show the open sessions
-- Sidebar line "Automations": open this panel
+- Right-click **Automations** in the sidebar and choose **Open Automations panel**.

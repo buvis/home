@@ -170,13 +170,14 @@ export const treeViews = {
         : svg("mods/workspace-chrome/folder.svg").size(11).text_color("#ffffff"));
 
     if (collapsed) return head.justify_center().child(tile);
-    // Each agent counts once; a space without agents contributes its own status.
+    // Ordinary folders count spaces. Automations counts runs, even in a shared space.
     // A waiting agent can still be blocked in Herdr.
     const inbox = f.id === AUTOMATIONS.id;
     const states = inside.flatMap(({ w }) => {
       const mine = this.ag.bySpace.get(w.id);
       const own = mine?.length ? mine.map(kind) : [w.status];
-      return own.filter((state) => !(state === "working" && this.off.includes("working")));
+      const visible = own.filter((state) => !(state === "working" && this.off.includes("working")));
+      return inbox ? visible : [urgent(visible)];
     });
     const badge = inbox ? this.automationsBadge(machine ? null : this.autoNeeds, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
 

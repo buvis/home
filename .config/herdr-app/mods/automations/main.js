@@ -492,9 +492,14 @@ export default class Automations extends View {
     return col;
   }
 
+  heading(t, label, count, arrow) {
+    return h_flex().px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+      .when(Boolean(arrow), (el) => el.child(arrow)).child(label)
+      .when(count > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).text_color(t.foreground).child(String(count))));
+  }
+
   addInbox(col, t, needs, rest) {
-    col.child(h_flex().px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim)
-      .child("NEEDS YOU").when(needs.length > 0, (el) => el.child(div().px(5).rounded(4).bg(t.raised).child(String(needs.length)))));
+    col.child(this.heading(t, "NEEDS YOU", needs.length));
     if (!needs.length) col.child(div().px(14).py(4).text_size(12).text_color(t.dim).child("Nothing needs you."));
     for (const r of needs) col.child(this.inboxRow(r, t, true));
     if (rest.length) col.child(this.fold("unread", "UNREAD", rest.length, !this.unread, t, (cx) => { this.unread = !this.unread; cx.notify(); })
@@ -509,14 +514,14 @@ export default class Automations extends View {
     const open = this.openSessions(needs), read = open.filter((s) => s.read);
     if (!open.length && this.filter === "sessions")
       col.child(div().px(14).py(12).text_size(12).text_color(t.dim).child("No open sessions."));
-    // A session stays open after its run when the job keeps it. The sidebar does not list them.
+    // A session stays open after its run when the job keeps it.
     // The first click arms these sessions and no others: when the list changes before the
     // second click, that click arms again and closes nothing.
     const these = read.map((s) => s.r.run_id).join(" "), armed = read.length > 0 && this.closing === these;
     if (open.length) col.child(this.fold("sessions", "SESSIONS", open.length, !this.sessions, t, (cx) => { this.sessions = !this.sessions; cx.notify(); })
       .child(div().flex_1())
       .when(read.length > 0, (el) => el.child(div().id("close-read").font_normal().cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .text_color(armed ? t.blocked : t.dim).tooltip(`Terminates the ${read.length === 1 ? "session of the run" : `sessions of the ${read.length} runs`} that you read`)
+        .text_color(armed ? t.blocked : t.muted).tooltip(`Terminates the ${read.length === 1 ? "session of the run" : `sessions of the ${read.length} runs`} that you read`)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           if (armed) this.closeSessions(read, true);
@@ -544,10 +549,8 @@ export default class Automations extends View {
 
   // A section label that folds: chevron, name, count. The caller adds what goes at its right.
   fold(id, label, n, folded, t, toggle) {
-    return h_flex().id(id).px(14).pt(12).pb(4).gap(6).items_center().text_size(11).font_semibold().text_color(t.dim).cursor_pointer()
-      .on_click((_e, cx) => toggle(cx))
-      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(10).flex_none().text_color(t.dim))
-      .child(label).child(div().px(5).rounded(4).bg(t.raised).child(String(n)));
+    const arrow = svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(10).flex_none().text_color(t.muted);
+    return this.heading(t, label, n, arrow).id(id).cursor_pointer().on_click((_e, cx) => toggle(cx));
   }
 
   // What a group says at its right, folded or not: a run at work, its failures, else its next run.

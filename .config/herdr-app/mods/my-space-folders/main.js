@@ -373,7 +373,7 @@ export default class Spaces extends View {
     if (this.hoveredSpace && (collapsed || !seen.some((s) => s.id === this.hoveredSpace && s.shown))) this.hoveredSpace = null;
     if (this.hovered && !this.order.includes(this.hovered)) this.hovered = null;
     // Escape empties the search and gives the keyboard back; Enter goes to the first row (go).
-    const search = h_flex().id("agents-search").flex_1().min_w(0).h(22).px(6).gap(5).items_center().rounded(6).bg(t.canvas ?? t.background)
+    const search = h_flex().id("agents-search").flex_1().min_w(72).h(22).px(6).gap(5).items_center().rounded(6).bg(t.canvas ?? t.background)
       .border_1().border_color(this.query ? t.accent : t.input ?? t.border).cursor_text()
       .on_key_down((e, cx) => { if (e.key === "escape") { this.clearSearch(); cx.stop_propagation(); cx.notify(); } })
       .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.dim))
@@ -396,9 +396,9 @@ export default class Spaces extends View {
       this.oldest ? "Oldest first. Click for youngest first." : "Youngest first. Click for oldest first.", () => this.toggleAge());
 
     return sidebar
-      .child(h_flex().h(31).pl(collapsed ? 6 : 10).pr(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
+      .child(h_flex().flex_none().min_h(31).flex_wrap().px(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
         .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(chips)).child(search))
-        .child(h_flex().gap(2)
+        .child(h_flex().flex_none().gap(2)
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.

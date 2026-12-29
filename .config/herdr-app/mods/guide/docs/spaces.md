@@ -14,6 +14,7 @@ When you jump to a space or session, the sidebar scrolls just enough to show the
 - Click **Settings** at the bottom. A dot shows that an app update waits.
 - Click **Add machine** at the bottom to add a remote machine.
 - Set row size and helper folding in Settings > Look (**Sidebar size**, **Helpers**).
+- In a narrow sidebar, search, add buttons and filters wrap onto more lines.
 
 ## Space rows
 
@@ -44,7 +45,7 @@ When you jump to a space or session, the sidebar scrolls just enough to show the
 
 Each agent has its own row below its space.
 
-- Click a row to go to the agent.
+- Click a row to go to the agent. The icon at the start identifies the session.
 - Right-click a row to pin or unpin it. A pinned agent stays in view when a filter hides its state.
 - Point at a row and click **i** to see its folder, branch, state and last message.
 - Point at a row of an agent that is not working and click the hourglass to mark it as waiting.
