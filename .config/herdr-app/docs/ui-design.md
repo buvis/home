@@ -159,7 +159,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
   Folded helpers count helpers. Loops count loops. Show the count of the most urgent
   state and put the breakdown in the tooltip. Use `PRIORITY` in `mods/my-space-folders/agents.js`.
 - Needs you counts blocked rows plus one for an open Decisions inbox.
-  Automations counts failures plus reports to review, then working runs if both are zero.
+  Automations counts its attention rows, shown above the open sessions. Use the red `!` for a failed or missed run and the blue `?` for a report to review. With no attention rows, count working sessions.
 - Nothing moves under the pointer. A control that shows on hover has its room reserved
   at all times, and it shows in the same column in each row (2026-12-27: "the focus
   button appears at different places which makes it very weird").

@@ -424,6 +424,12 @@ export default class Automations extends View {
   // ---- render ----
 
   render(cx) {
+    if (shared("automations.open-inbox")) {
+      setShared("automations.open-inbox", null);
+      this.view = { kind: "list" };
+      this.filter = "inbox";
+      this.closing = null;
+    }
     const t = theme();
     const body = this.view.kind === "form" && this.form ? this.renderForm(t, cx)
       : this.view.kind === "review" ? this.renderReview(t)

@@ -208,6 +208,8 @@ window model, so `terminal.keep` can no longer find them.
 
 ## Custom mod fixes (2026-11-24)
 
+2026-12-29: The `my-space-folders` Automations badge counts the attention rows shown above the open sessions. These rows come from the panel's inbox and open it when clicked.
+
 2026-12-29: `automations` shares the green play icon and header controls with Plan through `lib/panel-icons.js`. The frame, buttons, filters and busy ring use `lib/buvis-lib.js`. Sync both with `bin/sync-lib`.
 
 2026-12-29: `my-space-folders` wraps search, state and program filters at small widths. A failed availability change logs once and reloads the marks. A folded folder counts each space once. Automations counts failures and reviews first, then working runs. Plan and Automations give shared icon buttons an accessible name. Automations uses stronger contrast for section names and counts.

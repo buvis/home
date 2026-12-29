@@ -1,6 +1,5 @@
-// For the sidebar's Automations line: how many runs the panel lists under Needs you, printed
-// as {"failed": n, "reports": n}. A mod cannot import from another mod, so the sidebar runs
-// this file with node. The rules are the panel's (inbox.mjs), so the two counts agree.
+// The sidebar renders the same Needs you items as the panel. It runs this file with node
+// because mods cannot import from each other.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,8 +16,12 @@ const read = async (path) => {
 
 try {
   const needs = await needsYou(home, cli("ls").automations, cli("history"), read);
-  const failures = needs.filter(failed).length;
-  console.log(JSON.stringify({ failed: failures, reports: needs.length - failures }));
+  console.log(JSON.stringify(needs.map((run) => ({
+    id: run.run_id,
+    name: run.automation,
+    machine: run.machine,
+    status: failed(run) ? run.status : "review",
+  }))));
 } catch (e) {
   // The sidebar shows the last line of stderr. Node's own report of a thrown error ends with
   // its version, so the reason goes out here, as one line: the CLI's last word, else the error's.

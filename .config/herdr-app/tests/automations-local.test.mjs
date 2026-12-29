@@ -220,6 +220,16 @@ const shown = (view) => walk(expand(view.renderList({}, cx))).map(idOf).filter((
 const press = (view, id, with_ = cx) => walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === id).on.on_click({}, with_);
 const saving = (n) => `Save the report to ${briefingFile("/home", n)}.`;
 
+test("the sidebar opens the Inbox even when the panel shows Plans", () => {
+  reset();
+  const view = panel([job("ecc")], [done("ecc", 27, { status: "failed" })]);
+  view.filter = "plans";
+  view.view = { kind: "detail", name: "ecc" };
+  host.shared["automations.open-inbox"] = true;
+  assert.ok(walk(expand(view.render(cx))).some((node) => idOf(node) === "inbox-ecc-27"));
+  assert.equal(host.shared["automations.open-inbox"], null);
+});
+
 test("Run now uses the green Plan play icon and starts only the selected job", () => {
   const view = panel([job("ecc"), job("digest")]);
   const t = { ansi2: "#118822", foreground: "#cccccc" };
@@ -461,7 +471,7 @@ function sidebarCount(t, automations, runs, texts) {
   return JSON.parse(execFileSync(process.execPath, [countScript], { encoding: "utf8", env: { ...process.env, HOME: home } }));
 }
 
-test("the sidebar counts the runs that the panel lists under Needs you", async (t) => {
+test("the sidebar gets the runs that the panel lists under Needs you", async (t) => {
   reset();
   stored.clear();
   const automations = (home) => [job("ecc"), job("digest"), ...["gallery", "purge", "deps"].map((n) => job(n, { prompt: `Save the report to ${briefingFile(home, n)}.` }))];
@@ -473,7 +483,7 @@ test("the sidebar counts the runs that the panel lists under Needs you", async (
     [archiveFile(home, runs[5])]: "Status: action needed\n",
     [reviewLedger(home)]: JSON.stringify(recordReview({}, runs[4], "", time)),
   });
-  assert.deepEqual(sidebarCount(t, automations, runs, texts), { failed: 1, reports: 1 }, "one failure and one report: not the quiet, the reviewed or the older report");
+  assert.deepEqual(sidebarCount(t, automations, runs, texts), [{ id: "ecc-27", name: "ecc", status: "failed" }, { id: "gallery-27", name: "gallery", status: "review" }], "one failure and one report: not the quiet, the reviewed or the older report");
   Object.assign(files, texts("/home"));
   const view = panel([]);
   view.bin = "herdr-automations";
@@ -481,13 +491,13 @@ test("the sidebar counts the runs that the panel lists under Needs you", async (
   await view.refresh(cx);
   assert.deepEqual(shown(view).filter((id) => /^inbox-/.test(id)), ["inbox-ecc-27", "inbox-gallery-27"], "the panel lists the same two runs");
   assert.equal(host.shared["automations.needs"], "ecc-27 gallery-27", "and it says so, for the sidebar to count again");
-  assert.deepEqual(sidebarCount(t, automations, [], () => ({})), { failed: 0, reports: 0 }, "no run and no state file: nothing to count");
+  assert.deepEqual(sidebarCount(t, automations, [], () => ({})), [], "no run and no state file: nothing to count");
 });
 
-test("the sidebar's count keeps a report that cannot be read, and a count that fails gives its reason in one line", (t) => {
+test("the sidebar's list keeps a report that cannot be read, and a count that fails gives its reason in one line", (t) => {
   const automations = (home) => [job("gallery", { prompt: `Save the report to ${briefingFile(home, "gallery")}.` })];
   const runs = [done("gallery", 27)];
-  assert.deepEqual(sidebarCount(t, automations, runs, (home) => ({ [archiveFile(home, runs[0])]: null })), { failed: 0, reports: 1 },
+  assert.deepEqual(sidebarCount(t, automations, runs, (home) => ({ [archiveFile(home, runs[0])]: null })), [{ id: "gallery-27", name: "gallery", status: "review" }],
     "as in the panel, which lists that report and says why it has no summary");
   // The sidebar shows the last line of stderr. Node's own report of a thrown error ends with its version.
   const home = mkdtempSync(join(tmpdir(), "herdr-needs-"));

@@ -363,7 +363,12 @@ export default class Spaces extends View {
     if (flat) this.order = [];
     // Pin the Automations heading above the scroll area. Only the heading moves, before we measure the rows.
     const automations = !collapsed && tree.find((row) => this.heads.get(row)?.f.id === AUTOMATIONS.id);
-    const rows = flat ? this.flatList(t, seen) : automations ? tree.filter((row) => row !== automations) : tree;
+    const automationHead = automations && this.heads.get(automations);
+    const rows = flat ? [
+      ...(automationHead && !automationHead.machine && !automationHead.f.folded
+        ? this.automationAttentionRows(this.visibleAutomationNeeds(automationHead.f.name), t, false) : []),
+      ...this.flatList(t, seen),
+    ] : automations ? tree.filter((row) => row !== automations) : tree;
     const items = collapsed || flat ? null : rows.map((r) => ({ h: this.heights.get(r) ?? 0, head: this.heads.get(r) }));
     this.revealJump(rows, items);
     const sticky = items && topHead(items, this.scroll.offset().y);

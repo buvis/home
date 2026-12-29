@@ -499,9 +499,10 @@ led to agents that were still at work.
   automation sessions in the left sidebar... we have a dedicated panel".
   Since `7541cebc`, a click folds or shows the runs in the tree. Right-click for
   **Open Automations panel**. Its badge is the count of the panel's
-  Needs you (failed jobs and reports to review). The sidebar reads it with
-  node from `mods/automations/needs-you.mjs`, because a mod cannot import from
-  another mod. With no count the badge shows the runs at work. The heading
+  Needs you (failed or missed runs and reports to review). The sidebar reads
+  the list with node from `mods/automations/needs-you.mjs`, shows those items
+  above the open sessions, and opens the inbox from each item. With no item
+  that needs you, the badge counts working runs. The heading
   shows with a run open, or with a count. The panel's SESSIONS fold lists
   open sessions and can close them.
 - A folded folder counts its spaces in the most urgent state, and a folded

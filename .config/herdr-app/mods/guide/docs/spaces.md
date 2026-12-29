@@ -80,7 +80,7 @@ In **Edit folder**:
 - **Collect spaces from**: comma separated names or paths, for example `my-project, ~/code/client-*`.
 - Press Enter or click **Save**. Press Esc or click **Cancel** to stop.
 
-**Automations** stays above the list as you scroll. Every open run shows under it and never in its project. The filter counts leave runs out. Its count is the number of runs that need you: failed jobs and reports to review. With no count, it shows the runs that work. Click the heading to fold or open its runs. Right-click it and choose "Open Automations panel" for the panel.
+**Automations** stays above the list as you scroll. Open it to see the failed or missed runs and reports to review that its badge counts, followed by open sessions. Click an attention row to open the Automations inbox. When no item needs you, the badge counts working sessions. Right-click the heading and choose "Open Automations panel" for the full panel.
 
 The outlined counts at the top filter the list. Point at a plain count beside a heading to see the totals by state. Blocked comes first, then done, working, idle and waiting.
 

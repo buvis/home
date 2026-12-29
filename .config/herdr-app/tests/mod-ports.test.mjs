@@ -1111,7 +1111,41 @@ test("a repo heading is searched and dragged out by the folder kept for its repo
   assert.ok(find(view.render(), "folder-out"));
 });
 
+const automationAttention = (failed, reports) => [
+  ...Array.from({ length: failed }, (_, i) => ({ id: `failed-${i}`, name: `Failed ${i}`, status: "failed" })),
+  ...Array.from({ length: reports }, (_, i) => ({ id: `review-${i}`, name: `Report ${i}`, status: "review" })),
+];
+
 const scheduled = () => ({ terminals: [{ address: "t2", state: "live", labels: { "herdr.space": "s2", automation: "Morning" } }] });
+
+test("expanding Automations shows the items counted by its badge before the open sessions", async () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "done", Date.now())], scheduled());
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify([
+    { id: "night-1", name: "Night", status: "failed" },
+    { id: "morning-1", name: "Morning", status: "review" },
+  ]) });
+  await view.readAutomations(cx);
+  let root = view.render();
+  assert.equal(text(find(root, "folder-status-automations")).trim(), "! 2");
+  if (!find(root, "automation-attention-night-1")) {
+    find(root, "folder-automations").on.on_click();
+    root = view.render();
+  }
+  const order = walk(root);
+  const failure = find(root, "automation-attention-night-1");
+  const report = find(root, "automation-attention-morning-1");
+  assert.match(text(failure), /Night.*Failed/s);
+  assert.match(text(report), /Morning.*Review/s);
+  assert.ok(order.indexOf(failure) < order.indexOf(report) && order.indexOf(report) < order.indexOf(find(root, "run-s2")));
+  const searched = type(view, "Night");
+  assert.equal(text(find(searched, "folder-status-automations")).trim(), "! 1");
+  assert.ok(find(searched, "automation-attention-night-1"));
+  assert.equal(find(searched, "automation-attention-morning-1"), undefined);
+  view.toggleView();
+  assert.ok(find(view.render(), "automation-attention-night-1"));
+  failure.on.on_click();
+  assert.equal(data.shared["automations.open-inbox"], true);
+});
 
 test("the list shows an automation's run only in a search or with Automations focused", () => {
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", Date.now())], scheduled());
@@ -1146,13 +1180,13 @@ test("the Automations heading counts what its panel lists under Needs you, also 
   delete view.refreshAutomations;
   const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
   const read = async (answer) => { data.exec = async (...ran) => { read.ran = ran; return answer; }; view.refreshAutomations(work); await Promise.all(tasks); };
-  await read({ code: 0, stdout: '{"failed":0,"reports":2}\n', stderr: "" });
+  await read({ code: 0, stdout: JSON.stringify(automationAttention(0, 2)), stderr: "" });
   assert.deepEqual([read.ran[0], ...read.ran[1].map((path) => path.replace(/^.*\/mods\//, "mods/"))], ["node", "mods/automations/needs-you.mjs"]);
   const reports = find(view.render(), "folder-status-automations");
-  assert.equal(text(reports).trim(), "2");
-  assert.deepEqual(style(reports).text_color, ["green"]);
+  assert.equal(text(reports).trim(), "? 2");
+  assert.deepEqual(style(reports).text_color, ["blue"]);
   assert.equal(style(reports).tooltip[0], "Automations need you: 2 to review");
-  await read({ code: 0, stdout: '{"failed":1,"reports":2}\n', stderr: "" });
+  await read({ code: 0, stdout: JSON.stringify(automationAttention(1, 2)), stderr: "" });
   const failed = find(view.render(), "folder-status-automations");
   assert.equal(text(failed).trim(), "! 3", "the count of the panel: failures and reports");
   assert.deepEqual(style(failed).text_color, ["red"]);
@@ -1161,7 +1195,7 @@ test("the Automations heading counts what its panel lists under Needs you, also 
   await read({ code: 1, stdout: "", stderr: "Error: no scheduler\n" });
   assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["Error: no scheduler"], "a failed read is said once");
   assert.equal(text(find(view.render(), "folder-status-automations")).trim(), "! 3", "and the last count stays");
-  await read({ code: 0, stdout: '{"failed":0,"reports":0}\n', stderr: "" });
+  await read({ code: 0, stdout: "[]", stderr: "" });
   assert.equal(find(view.render(), "folder-automations"), undefined);
 });
 
@@ -1204,7 +1238,7 @@ test("a request for the Automations count during a read makes one more read afte
   const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
   const answers = [], settled = () => new Promise((done) => setImmediate(done));
   data.exec = () => new Promise((answer) => answers.push(answer));
-  const say = (failed) => answers.shift()({ code: 0, stdout: JSON.stringify({ failed, reports: 0 }), stderr: "" });
+  const say = (failed) => answers.shift()({ code: 0, stdout: JSON.stringify(automationAttention(failed, 0)), stderr: "" });
   view.refreshAutomations(work);
   view.refreshAutomations(work); // the panel signals a change while the first read is out
   view.refreshAutomations(work);
@@ -1214,7 +1248,7 @@ test("a request for the Automations count during a read makes one more read afte
   assert.equal(answers.length, 1, "one more read for the requests that came meanwhile");
   say(2);
   await Promise.all(tasks);
-  assert.deepEqual([view.autoNeeds.failed, answers.length], [2, 0], "the last answer is the count, and no read is left");
+  assert.deepEqual([view.autoNeeds.length, answers.length], [2, 0], "the last answer is the count, and no read is left");
   data.exec = async () => { throw new Error("no answer"); };
   view.refreshAutomations(work);
   await Promise.all(tasks);
@@ -1223,10 +1257,10 @@ test("a request for the Automations count during a read makes one more read afte
   await Promise.all(tasks);
   assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["no answer", "The count script ended with code 3"],
     "each reason is said, also for a script that ends with no word");
-  data.exec = async () => ({ code: 0, stdout: '{"failed":0,"reports":1}', stderr: "" });
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify(automationAttention(0, 1)), stderr: "" });
   view.refreshAutomations(work);
   await Promise.all(tasks);
-  assert.deepEqual(view.autoNeeds, { failed: 0, reports: 1 }, "a failed read does not block the next one");
+  assert.deepEqual(view.autoNeeds, automationAttention(0, 1), "a failed read does not block the next one");
 });
 
 test("the count of this computer's scheduler makes no Automations heading under another machine", () => {
@@ -1234,7 +1268,7 @@ test("the count of this computer's scheduler makes no Automations heading under 
   const { view } = sidebar([]);
   data.spaces.push({ id: "vm/s9", name: "delta", machine: "vm", tabs: [{ id: "tb9", named: true }] });
   view.shown.add("vm/s9");
-  view.autoNeeds = { failed: 1, reports: 0 };
+  view.autoNeeds = automationAttention(1, 0);
   const root = view.render();
   assert.ok(find(root, "machine-vm"), "the other machine has its section");
   assert.equal(walk(root).filter((node) => style(node).id?.[0] === "folder-automations").length, 1, "one heading: this computer's");
@@ -1278,7 +1312,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
   const ages = style(agentRow).pr[0] + style(agentRow.kids.at(-1)).w[0] + style(agentRow).gap[0];
   const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
-  view.autoNeeds = { failed: 1, reports: 0 }; // Automations has a badge only with a count of its panel
+  view.autoNeeds = automationAttention(1, 0); // Automations has a badge only with a count of its panel
   const root = view.render();
   const frame = style(find(root, "needs-you"));
   assert.ok(frame.border_1);
@@ -1317,7 +1351,7 @@ test("pinned headings align their tiles, labels, badges and actions before and d
 test("each sidebar count stands close to its mark, with one gap in headings and filters, and no boxes", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "done", 1)], scheduled());
   view.running = [{ pid: 7, root: "/r/a", terminal: "t9" }];
-  view.autoNeeds = { failed: 0, reports: 1 }; // Automations has a badge only with a count of its panel
+  view.autoNeeds = automationAttention(0, 1); // Automations has a badge only with a count of its panel
   data.shared["decisions.pending"] = 1;
   const root = view.render();
   const question = find(root, "needs-status");

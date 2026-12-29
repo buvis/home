@@ -3,7 +3,8 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, shared, setShared, appHome, readTextFile, writeTextFile, exec } from "herdr";
-import { automationNames, kind, urgent } from "./agents.js";
+import { automationNames, kind, matches, urgent } from "./agents.js";
+import { middle } from "./comfort.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
@@ -93,13 +94,13 @@ export const treeViews = {
         const inside = placed.filter((r) => r.folder === f.id);
         const visitors = guests.filter((g) => g.folder === f.id);
         const counted = [...inside, ...visitors.flatMap((g) => g.rows)];
-        // Automations shows with a run open, or with a count: a job may close its session and still need the person.
-        // The count is this computer's scheduler's, so it shows no heading under another machine.
-        if (f.id === AUTOMATIONS.id && !counted.length && (machine || !(this.autoNeeds?.failed || this.autoNeeds?.reports))) return [];
+        const inbox = f.id === AUTOMATIONS.id;
+        const needs = inbox && !machine ? this.visibleAutomationNeeds(f.name) : [];
+        if (inbox && !counted.length && !needs.length) return [];
         // A search looks into a folded folder.
         const open = this.query || this.focusFolder ? { ...f, folded: false } : f, away = hidden || open.folded;
 
-        const headless = hidden || (f.id === AUTOMATIONS.id ? this.bare(counted) && Boolean(this.query) : this.bare(counted));
+        const headless = hidden || (inbox ? !needs.length && this.bare(counted) && Boolean(this.query) : this.bare(counted));
         const line = drawn && !collapsed && f.id !== AUTOMATIONS.id;
         // Automations is pinned, so the next folder's line stands under it, as under any folder.
         if (!headless) drawn = true;
@@ -108,8 +109,9 @@ export const treeViews = {
           ...(headless ? [] : [
             // A gap and a thin line show where the folder above ends.
             ...(line ? [this.tall(9, div().h(9).flex_none().flex().items_center().px(4).child(div().w_full().h(1).bg(t.border)))] : []),
-            this.folderHead(open, n, machine, counted, t, collapsed, nested),
+            this.folderHead(open, n, machine, counted, t, collapsed, nested, needs),
           ]),
+          ...(!away && !collapsed ? this.automationAttentionRows(needs, t, nested) : []),
           ...inside.flatMap((r) => draw(r, away)),
           ...visitors.flatMap((g) => this.machineSection(g.m, g.rows, t, collapsed, { nested: true, hidden: away, seen })),
         ];
@@ -121,7 +123,7 @@ export const treeViews = {
     return [...folded, ...loose];
   },
 
-  folderHead(f, n, machine, inside, t, collapsed, nested = false) {
+  folderHead(f, n, machine, inside, t, collapsed, nested, needs) {
     const target = this.pressed !== null && this.overFolder === f.id;
     const inFocus = this.focusFolder?.id === f.id && (this.focusFolder.machine ?? null) === (machine ?? null);
     // A folder dragged over this one: a line where it would go, as for spaces.
@@ -175,11 +177,11 @@ export const treeViews = {
     const inbox = f.id === AUTOMATIONS.id;
     const states = inside.flatMap(({ w }) => {
       const mine = this.ag.bySpace.get(w.id);
-      const own = mine?.length ? mine.map(kind) : [w.status];
+      const own = mine?.length ? (inbox ? this.showing(mine) : mine).map(kind) : [w.status];
       const visible = own.filter((state) => !(state === "working" && this.off.includes("working")));
       return inbox ? visible : [urgent(visible)];
     });
-    const badge = inbox ? this.automationsBadge(machine ? null : this.autoNeeds, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
+    const badge = inbox ? this.automationsBadge(needs, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
 
     const showFocus = inFocus || this.hoveredFolder === f.id;
     const add = this.rowButton(`folder-add-${f.id}`, "plus", `New space in ${f.name}`, t, () => newSpaceIn(machine, f.id));
@@ -200,16 +202,39 @@ export const treeViews = {
       .map((w) => ({ w, name: w.named ? w.name : names.get(w.id), a: list.find((a) => a.space === w.id) ?? null }));
   },
 
-  // The heading of Automations counts what the panel lists under Needs you: jobs that failed,
-  // and reports to review. With none of them, it shows the runs at work, as a folder does.
-  // `needs`: the panel's count, or null under another machine, which has no count here.
-  automationsBadge(needs, states, t) {
-    const { failed = 0, reports = 0 } = needs ?? {};
+  visibleAutomationNeeds(folder) {
+    return (this.autoNeeds ?? []).filter(({ name, machine, status }) =>
+      matches(this.query, [folder, name, machine, status].filter(Boolean).join(" ")));
+  },
 
-    if (!failed && !reports) return this.statusBadge("folder-status-automations", states.filter((s) => s === "working"), "Runs", t);
+  automationAttentionRows(needs, t, nested) {
+    const height = 28 + size().row;
+    const inset = indent(AUTOMATIONS.id, nested);
+    return needs.map(({ id, name, machine, status }) => {
+      const label = status === "review" ? "Review" : status === "missed" ? "Missed" : "Failed";
+      const title = machine ? `${name} · ${machine}` : name;
+      return this.tall(height, h_flex().id(`automation-attention-${id}`).h(height).flex_none()
+        .pl(inset).pr(8).gap(9).items_center().rounded(8).cursor_pointer().role("button")
+        .hover((s) => s.bg(t.hover)).tooltip(`${title} · ${label} · Open Automations inbox`)
+        .accessibility_label(`${title}, ${label}, open Automations inbox`)
+        .on_click(() => {
+          setShared("automations.open-inbox", true);
+          run("layout.select", { stack: "panel-body", child: "automations" });
+          run("layout.show", { id: "panel" });
+        })
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(middle(title, this.room(inset + 114))))
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(label))
+        .child(div().w(14).flex_none().flex().justify_center().child(this.countMark(status === "review" ? "decision" : "blocked", t))));
+    });
+  },
+
+  automationsBadge(needs, states, t) {
+    if (!needs.length) return this.statusBadge("folder-status-automations", states.filter((s) => s === "working"), "Runs", t);
+    const reports = needs.filter(({ status }) => status === "review").length;
+    const failed = needs.length - reports;
     const said = [failed && `${failed} failed`, reports && `${reports} to review`].filter(Boolean).join(", ");
 
-    return this.countBadge("folder-status-automations", failed + reports, failed ? "blocked" : "done", t).tooltip(`Automations need you: ${said}`);
+    return this.countBadge("folder-status-automations", needs.length, failed ? "blocked" : "decision", t).tooltip(`Automations need you: ${said}`);
   },
 
   // The count is the panel's: a mod cannot import from another mod, so node runs the panel's
@@ -235,12 +260,15 @@ export const treeViews = {
       const r = await exec("node", [`${appHome()}/mods/automations/needs-you.mjs`], { timeout: 30000 });
 
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || `The count script ended with code ${r.code}`);
-      const { failed, reports } = JSON.parse(r.stdout);
+      const needs = JSON.parse(r.stdout);
 
-      if (!Number.isInteger(failed) || !Number.isInteger(reports)) throw new Error(`no counts in: ${r.stdout.trim().slice(0, 80)}`);
+      if (!Array.isArray(needs) || needs.some((item) => typeof item?.id !== "string" || typeof item.name !== "string" ||
+        !["failed", "missed", "review"].includes(item.status) || (item.machine != null && typeof item.machine !== "string"))) {
+        throw new Error("Invalid Automations attention list");
+      }
       this.autoSaid = null;
 
-      if (failed !== this.autoNeeds?.failed || reports !== this.autoNeeds?.reports) { this.autoNeeds = { failed, reports }; cx.notify(); }
+      if (JSON.stringify(needs) !== JSON.stringify(this.autoNeeds)) { this.autoNeeds = needs; cx.notify(); }
     } catch (e) {
       const body = String(e?.message ?? e);
 

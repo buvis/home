@@ -122,11 +122,11 @@ These templates work only with their named jobs. The launcher collects the input
 
 ## The sidebar folder
 
-Click **Automations** in the sidebar to fold or show open runs in the tree.
+Click **Automations** in the sidebar to fold or show the items that need you and the open sessions. Click an item marked **Failed**, **Missed** or **Review** to open the inbox.
 Right-click the heading and choose **Open Automations panel** for the full list and history.
 
-- Its count is the number of rows under NEEDS YOU. It is red when a job failed.
-- With no count, it shows the number of runs that work.
+- The badge counts the attention rows shown above the open sessions. A search limits the count to matching rows.
+- When no item needs you, the badge counts working sessions.
 - The folder shows when a run is open, or when the count is not zero.
 
 ## Daily Gita discovery
