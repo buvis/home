@@ -411,6 +411,28 @@ test("worktree_with_matching_state_owns_the_prd", () => {
   });
 });
 
+test("a completed worktree hides stale backlog copies in any checkout order", () => {
+  const name = "00021-probe-python-rulings-v2.md";
+  const other = "00021-probe-python-rulings-v3.md";
+  const main = checkout("/repo", "master", true);
+  const stale = checkout("/wt/18", "feature/00018", false, { buckets: { backlog: [name] } });
+  const finished = checkout("/wt/21", "feature/00021", false, { buckets: { done: [name] } });
+  const queued = checkout("/repo", "master", true, { buckets: { backlog: [name, other] } });
+
+  assert.deepEqual(ownItems([main, stale, finished]), []);
+  assert.deepEqual(ownItems([main, finished, stale]), []);
+  assert.deepEqual(ownersOf(ownItems([queued, finished]), "prd"), { [other]: "backlog@/repo" });
+
+  for (const bucket of ["wip", "hold"]) {
+    const active = checkout("/wt/reopened", "feature/reopened", false, {
+      buckets: { [bucket]: [name] }, state: { prd: name },
+    });
+    assert.deepEqual(ownersOf(ownItems([main, stale, finished, active]), "prd"), {
+      [name]: `${bucket}@/wt/reopened`,
+    });
+  }
+});
+
 test("prd_done_in_main_is_dropped", () => {
   const D = "00050-finished.md";
   const E = "00051-reopened.md";

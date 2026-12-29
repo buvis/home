@@ -124,6 +124,7 @@ The Issues panel starts the worktree check on a timer after reading the picker r
 Runway opens from the repository strip, before Issues and PRs. Its badge counts the current repository's items outside Parked. `Worktree` asks for a branch name and opens a shell. The step button (`Build`, `Review`, `Elicit`, ...) opens the agent picker and uses run-agent for the chosen workflow. The picker's `No sandbox` switch (off on each open) adds `--no-sandbox` to run-agent, as the `*-unbound` aliases do; local Codex autopilot (`autocodex`) cannot leave the sandbox. The Issues panel gets the switch's state in its reply (`unbound`) and starts the agent the same way.
 `Implement` runs the repository queue from the Runway header.
 Runway excludes processed ideas from the list and badge, even when older worktrees still list them as new.
+Runway excludes backlog copies from the list and badge when any worktree has the same PRD filename in `done`.
 Runway shortens long worktree and branch names to fit the card. Hover over the badge to see the full name.
 New PRD worktrees get a Git-local Autopilot scope so the controller selects that lane's PRD.
 On a fresh Runway jump from All spaces, ship-it-prs switches to This space, drops the queue request and refreshes the repo list. On a jump, both panels also reset a Mine, To review or Assigned to me filter to All.

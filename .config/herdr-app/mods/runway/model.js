@@ -94,8 +94,10 @@ function ownSpecs(checkouts) {
 }
 
 export function ownItems(checkouts) {
+  const completed = new Set(checkouts.flatMap((c) => c.buckets.done));
   const prds = [...new Set(checkouts.flatMap((c) => BUCKETS.flatMap((b) => c.buckets[b])))]
-    .map((name) => ownPrd(checkouts, name)).filter((i) => i.bucket !== "done");
+    .map((name) => ownPrd(checkouts, name))
+    .filter((i) => i.bucket !== "done" && !(i.bucket === "backlog" && completed.has(i.name)));
   // A worktree can still list an idea as new after another moved the folder to processed.
   const processed = new Set(checkouts.flatMap((c) => c.processed ?? []));
   const names = new Set(checkouts.flatMap((c) => c.intake));
