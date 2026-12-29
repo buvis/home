@@ -44,6 +44,7 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `☰ step-N`.
 - While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the bar says **Its session waits for you**, the button says **Answer in its tab**. The run itself needs nothing then.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner and closes its tab. When that is the last tab of the space, a shell takes its place, so the space stays open. In all three cases the session that runs now works on.
+- The runner asks for `/close` before the final report. It leaves the tab open even after a tick, retry, usage limit or hand-off. Herdr checks finished sessions separately. See **Agent tools**, **Finished sessions**.
 - The **clock with an arrow** shows what the runner decided, with the reason.
 - The tab `plan-runner` shows the same decisions in blocks, one for each step, each with its time. The lines at the bottom say what happens now.
 - You do not have to check a step that waits: the runner runs its check every 5 minutes, except while a session works. When the check passes, the wait ends, and a question about it closes by itself.

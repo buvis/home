@@ -2,13 +2,15 @@
 // The rule (the person, 2026-12-27; hand-overs 2026-12-29): a session closes when its step or PRD is
 // done, or it handed its work to a successor that has started; and its last report
 // asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
-// the session itself then answers that it is done. No person takes part in that question. A session
+// the session itself runs /close and returns its fresh receipt. No person takes part in that question. A session
 // that still asks the person something gets a mark. Every doubt keeps the session open. A space
 // never closes.
 
+import { randomBytes } from "node:crypto";
+
 export const QUIET_MS = 10 * 60000;
 export const ASKS = "buvis.asks"; // the terminal label that the sidebar shows as a mark
-export const ASKED = "buvis.close-asked"; // the number of answers when Herdr asked: one question for one state
+export const ASKED = "buvis.close-asked"; // answer count, time and one-use ticket for this question
 const ANSWER_MS = 60000, LATER_MS = 60000;
 
 const cut = (text, max = 160) => { const line = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim(); return line.length > max ? line.slice(0, max - 1) + "…" : line; };
@@ -34,10 +36,44 @@ export function finishedWork(name, { steps, prds }) {
 
 // The question to the session, and its answer: null when an answer of a turn is no reply to it.
 // `next`: the successor, for a step or PRD that is still open. Then nothing says that the work is finished.
-export const question = (work, next) => `[Automatic check by Herdr. No person reads this.] ${next ? `This session started the session "${next}", and its step or PRD is still open. The session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Say yes only when "${next}" or its successors now have all of the remaining work and you wait for nothing: no job, no approval, no result.` : `The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it?`} Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you (a later session that you started to carry the work on, and that sends nothing back to you, is not one of them: that work is handed over), changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
+export const question = (work, next, ticket) => `[Automatic check by Herdr. No person reads this.] ${next ? `This session started "${next}". Its step or PRD is still open. Verify the successor owns all remaining work and owes you no result.` : `The work of this session (${work}) is finished.`} Run the close skill now: read ~/.agents/skills/close/SKILL.md and follow its automatic instructions with --herdr ${ticket}. Inspect only. Do not start work, change files or contact anyone. Reply only with the checker's successful receipt line or "HERDR-CLOSE: no, <reason>" if anything is missing, uncertain or pending.`;
 export function replyOf(answer = "") {
-  const last = [...answer.replace(/[*`]/g, "").matchAll(/^\s*HERDR-CLOSE:\s*(yes|no)\b[\s,.:-]*(.*)$/gim)].at(-1);
-  return last ? { done: last[1].toLowerCase() === "yes" && !last[2], left: cut(last[2] || "it gave no reason") } : null;
+  const match = /^HERDR-CLOSE: yes ([0-9a-f]{32})$/.exec(answer.trim());
+  if (match) return { done: true, token: match[1] };
+  if (!/^\s*[*`]*HERDR-CLOSE:/im.test(answer)) return null;
+  const left = /^HERDR-CLOSE: no, (.+)$/.exec(answer.trim())?.[1];
+  return { done: false, left: cut(left || "missing or invalid /close receipt") };
+}
+
+// A label and a line of prose alone cannot prove execution. Match the tool call and its
+// result in this session's last turn. Later work, a different ticket or a torn record fails.
+export function ranClose(agent, text, ticket, answer) {
+  let call, result = false, final = false;
+  for (const line of text.trim().split("\n")) {
+    let row;
+    try { row = JSON.parse(line); } catch { return false; }
+    if (row.isSidechain) continue;
+    const claude = agent === "claude", m = claude ? row.message : row.type === "response_item" && row.payload;
+    if (!m) continue;
+    const role = claude ? row.type : m.role;
+    const parts = Array.isArray(m.content) ? m.content : [];
+    const use = claude ? role === "assistant" && parts.find((p) => p.type === "tool_use") : ["function_call", "custom_tool_call"].includes(m.type) && m;
+    const out = claude ? role === "user" && parts.find((p) => p.type === "tool_result") : ["function_call_output", "custom_tool_call_output"].includes(m.type) && m;
+    if (use || (role === "user" && !out)) {
+      const command = claude ? use?.input?.command : use?.arguments ?? use?.input;
+      const shell = claude ? use?.name === "Bash" : ["exec_command", "exec"].includes(use?.name);
+      call = shell && command?.includes("close/scripts/check_close.py") && command.includes(ticket) ? (claude ? use.id : use.call_id) : null;
+      result = final = false;
+    } else if (out) {
+      result = Boolean(call && !out.is_error && (claude ? out.tool_use_id : out.call_id) === call && JSON.stringify(claude ? out.content : out.output)?.includes(answer));
+      final = false;
+    } else if (role === "assistant") {
+      const ends = claude ? m.stop_reason === "end_turn" : m.phase === "final_answer";
+      final = ends && result && parts.map((p) => p.text ?? "").join("\n").trim() === answer;
+      if (ends && parts.some((p) => p.text)) result = false;
+    }
+  }
+  return final;
 }
 
 // What a Claude session left running: background commands, subagents, and a wake-up in the future.
@@ -123,6 +159,7 @@ export function mustStay({ t, tab, claude, screen, running, answered, now }) {
   if (t.state !== "live" || !["done", "idle"].includes(state)) return "it is " + (state ?? "not live");
   if (tab.shown) return "you look at it";
   if (tab.terminals.length !== 1 || tab.terminals[0].sub_agents?.length) return "its tab holds more than this session";
+  if (labels["buvis.keep-open"]) return "automatic closure was disabled for this session";
   if (labels["herdr.pinned"]) return "it is pinned";
   if (labels["buvis.waiting"]) return "you put it to wait";
   if (labels["buvis.loop"]) return "it belongs to a loop";
@@ -181,7 +218,7 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work, nex
   // Looks again at everything: the window and the session can change at any time.
   const look = async (answered) => {
     const now = await host.get(terminal), spaces = await host.spaces(), seen = spaces.find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
-    if (!own || now?.labels?.["revive.session"] !== id) return { why: "it changed" };
+    if (!own || own.name !== tab.name || own.terminals[0]?.terminal !== terminal || now?.cwd !== t.cwd || now.labels?.["revive.agent"] !== agent || now.labels?.["revive.session"] !== id) return { why: "it changed" };
     const state = { t: now, tab: { ...await held(host, spaces, own), shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
       running: await host.running(now, agent, id), answered, now: host.now() };
     // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
@@ -190,22 +227,31 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work, nex
       why = mustStay({ ...state, screen: await host.screen(terminal) });
       if (why && act && await onlySuggested(host, terminal)) why = null;
     }
-    return { why, last: seen.tabs.length === 1 };
+    return { why, last: seen.tabs.length === 1, labels: now.labels };
   };
   let reply = replyOf(all.at(-1)), seen = await look(Boolean(reply));
   if (seen.why) return { what: "stays", why: seen.why };
   if (!reply) {
-    if (t.labels[ASKED] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
+    if (t.labels[ASKED]?.split(":")[0] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
     if (!act) return { what: "ready", why: "Herdr asks it at the next run" };
-    await host.ask(terminal, question(work, open ? next : null));
-    await host.mark(terminal, ASKED, String(all.length));
+    const ticket = randomBytes(16).toString("hex");
+    await host.mark(terminal, ASKED, `${all.length}:${host.now()}:${ticket}`);
+    try { await host.ask(terminal, question(work, open ? next : null, ticket)); }
+    catch (error) { await host.mark(terminal, ASKED, null); throw error; }
     for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) { await host.pause(3000); all = answers() ?? all; reply = replyOf(all.at(-1)); }
     if (!reply) return { what: "stays", why: "Herdr asked it, and waits for the answer" };
     seen = await look(true);
   }
   if (!reply.done) return { what: "stays", why: "it says that it is not done: " + reply.left };
   if (seen.why) return { what: "stays", why: seen.why };
-  if (!act) return { what: "ready", why: "it says that it is done" };
+  const [, count, at, ticket] = /^(\d+):(\d+):([0-9a-f]{32})$/.exec(seen.labels[ASKED]) ?? [];
+  const age = host.now() - Number(at), proof = seen.labels["buvis.close-proof"];
+  if (count !== String(all.length - 1) || !(age >= 0 && age <= 15 * 60000)
+      || proof !== `${ticket}:${id}:${reply.token}`) return { what: "stays", why: "missing or stale /close receipt" };
+  const still = open ? await successor(host, terminal) === next : finishedWork(tab.name, await host.work(t.cwd)) === work;
+  const latest = host.transcript(agent, id);
+  if (!still || !latest || finalAnswers(agent, latest).length !== all.length || !ranClose(agent, latest, ticket, all.at(-1))) return { what: "stays", why: "work changed or no matching /close execution" };
+  if (!act) return { what: "ready", why: "it passed /close" };
   // A shell takes the place of the last tab, so the space stays.
   await host.close(tab.id, seen.last ? { space: space.id, folder: t.cwd } : null);
   return { what: "closed", why: null };

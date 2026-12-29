@@ -4,7 +4,7 @@
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
+import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, ranClose, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
 
 const NOW = 1_800_000_000_000;
 const STEPS = [{ label: "7", done: true }, { label: "8", done: false }, { label: "22e", done: true }, { label: "9", done: true }, { label: "9", done: true }];
@@ -72,6 +72,7 @@ test("a session in use, or one that the person keeps, stays", () => {
     working: { t: session({}, { status: { state: "working" } }) },
     blocked: { t: session({}, { status: { state: "blocked" } }) },
     recent: { t: session({}, { status_ms: NOW - QUIET_MS + 1 }) },
+    "automatic closure disabled": { t: session({ "buvis.keep-open": "1" }) },
     pinned: { t: session({ "herdr.pinned": "1" }) },
     waiting: { t: session({ "buvis.waiting": "-" }) },
     loop: { t: session({ "buvis.loop": "autoclaude" }) },
@@ -88,8 +89,10 @@ test("a session in use, or one that the person keeps, stays", () => {
   assert.equal(stay({ ...cases.recent, answered: true }), null, "its own answer ended the quiet time");
 });
 
-test("only a plain yes is a yes", () => {
-  assert.equal(replyOf("Nothing is left.\n**HERDR-CLOSE: yes**").done, true);
+test("only a single receipt line can be a yes", () => {
+  assert.deepEqual(replyOf(YES), { done: true, token: TOKEN });
+  assert.equal(replyOf(YES + "\nMore work.").done, false);
+  assert.equal(replyOf("Nothing is left.\n**HERDR-CLOSE: yes**").done, false);
   assert.deepEqual(replyOf("HERDR-CLOSE: no, a test run is open"), { done: false, left: "a test run is open" });
   assert.equal(replyOf("HERDR-CLOSE: yes, but the loop still runs").done, false);
   assert.equal(replyOf("HERDR-CLOSE: yes\nHERDR-CLOSE: no, wait").done, false);
@@ -142,14 +145,21 @@ function windowOf(tabs, sessions, reports, replies = {}) {
     spaces: async () => [{ id: "sp1", name: "repo", machine: null, active: true, tabs: open }],
     get: async (t) => sessions[t],
     work: async () => ({ steps: STEPS, prds: PRDS }),
-    transcript: (_agent, id) => said[id]?.map((text) => claudeLine(text)).join("\n") ?? null,
+    transcript: (_agent, id) => said[id]?.map((text) => {
+      const t = Object.values(sessions).find((s) => s.labels["revive.session"] === id);
+      return text === YES ? claudeRun(t.labels[ASKED]?.split(":")[2]) : claudeLine(text);
+    }).join("\n") ?? null,
     children: async (t) => Object.keys(sessions).filter((c) => sessions[c].parent === t),
     mark: async (t, key, text) => { did.push([key, t, text]); sessions[t] = { ...sessions[t], labels: { ...sessions[t].labels, [key]: text } }; },
     async ask(t, text) {
       const id = sessions[t].labels["revive.session"];
       did.push(["ask", t]);
       const work = finishedWork(tabs.find((x) => x.terminals[0].terminal === t).name, { steps: STEPS, prds: PRDS });
-      assert.equal(text, work ? question(work) : question(null, "next"));
+      const ticket = sessions[t].labels[ASKED]?.split(":")[2];
+      assert.match(ticket, /^[0-9a-f]{32}$/);
+      assert.equal(text, question(work, work ? null : "next", ticket));
+      assert.ok(text.includes("~/.agents/skills/close/SKILL.md"));
+      sessions[t].labels["buvis.close-proof"] = `${ticket}:${id}:${TOKEN}`;
       assert.equal(/is finished/.test(text), Boolean(work), "an open step is not called finished");
       if (replies[id]) said[id].push(replies[id]);
     },
@@ -159,13 +169,67 @@ function windowOf(tabs, sessions, reports, replies = {}) {
 const tabOf = (n, name, mark = MARK + " ") => ({ id: `tb${n}`, name: mark + name, active: false, terminals: [{ terminal: `t${n}`, sub_agents: [] }] });
 const of = (id, labels = {}) => session({ "revive.session": id, ...labels });
 const whats = async (w, act = true) => (await sweep(w, { act })).map((r) => r.what);
-const NONE = "Required: none.", YES = "HERDR-CLOSE: yes";
+const NONE = "Required: none.", TOKEN = "e".repeat(32), YES = "HERDR-CLOSE: yes " + TOKEN;
+const command = (ticket) => `python3 ~/.agents/skills/close/scripts/check_close.py --herdr ${ticket}`;
+const claudeRun = (ticket) => [
+  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "c", name: "Bash", input: { command: command(ticket) } }] } }),
+  JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c", content: YES }] } }),
+  claudeLine(YES),
+].join("\n");
 const closed = (w) => w.did.filter(([what]) => what === "close");
+
+test("a bare yes cannot close a session that never ran the skill", async () => {
+  const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: "HERDR-CLOSE: yes" });
+  assert.deepEqual(await whats(w), ["stays"]);
+  assert.deepEqual(closed(w), []);
+});
+
+test("the receipt must come from the checker in the last turn of the same session", () => {
+  const ticket = "d".repeat(32);
+  const item = (payload) => JSON.stringify({ type: "response_item", payload });
+  for (const kind of ["function", "custom_tool"]) {
+    const call = item({ type: kind + "_call", name: kind === "function" ? "exec_command" : "exec", call_id: "c", [kind === "function" ? "arguments" : "input"]: command(ticket) });
+    const output = item({ type: kind + "_call_output", call_id: "c", output: [{ text: YES }] });
+    const last = codexLine(YES, "final_answer"), run = [call, output, last].join("\n");
+    assert.ok(ranClose("codex", run, ticket, YES));
+    for (const text of [last, [call, last].join("\n"), run.replace(ticket, "other"), run.replace(YES, "no"), run + "\n" + item({ role: "user" }), run + "\n{", run + "\n" + last]) {
+      assert.equal(ranClose("codex", text, ticket, YES), false);
+    }
+  }
+  const run = claudeRun(ticket);
+  assert.ok(ranClose("claude", run, ticket, YES));
+  for (const text of [run.replace("tool_result", "text"), run.replace("check_close", "other"), run.replace('"tool_use_id":"c"', '"tool_use_id":"b"'), run.replace('"tool_result"', '"tool_result","is_error":true')]) {
+    assert.equal(ranClose("claude", text, ticket, YES), false);
+  }
+});
+
+test("a missing, stale or mismatched label, a new tab name or a reopened step keeps the tab", async () => {
+  for (const change of ["missing", "ticket", "session", "token", "stale", "extra", "name", "plan", "no call"]) {
+    const sessions = { t1: of("a") }, tab = tabOf(1, "step-7");
+    const w = windowOf([tab], sessions, { a: NONE }, { a: YES }), ask = w.ask;
+    w.ask = async (...args) => {
+      await ask(...args);
+      const labels = sessions.t1.labels, key = "buvis.close-proof";
+      if (change === "missing") delete labels[key];
+      if (change === "ticket") labels[key] = "x" + labels[key];
+      if (change === "session") labels[key] = labels[key].replace(":a:", ":b:");
+      if (change === "token") labels[key] = labels[key].replace(TOKEN, "b".repeat(32));
+      if (change === "stale") labels[ASKED] = labels[ASKED].replace(String(NOW), "1");
+      if (change === "extra") w.said.a.splice(1, 0, "another turn");
+      if (change === "name") w.spaces = async () => [{ id: "sp1", tabs: [{ ...tab, name: "mine" }] }];
+      if (change === "plan") w.work = async () => ({ steps: [], prds: {} });
+      if (change === "no call") w.transcript = () => [claudeLine(NONE), claudeLine(YES)].join("\n");
+    };
+    assert.deepEqual(await whats(w), ["stays"], change);
+    assert.deepEqual(closed(w), []);
+  }
+});
 
 test("it asks each ready session and closes the ones that say they are done; the space of a last tab stays", async () => {
   const w = windowOf([tabOf(1, "step-7"), tabOf(2, "step-22e")], { t1: of("a"), t2: of("b") }, { a: NONE, b: NONE }, { a: YES, b: YES });
   assert.deepEqual(await whats(w), ["closed", "closed"]);
-  assert.deepEqual(w.did, [["ask", "t1"], [ASKED, "t1", "1"], ["close", "tb1", null], ["ask", "t2"], [ASKED, "t2", "1"], ["close", "tb2", { space: "sp1", folder: "/repo" }]]);
+  assert.deepEqual(w.did.map((row) => row[0] === ASKED ? [ASKED, row[1], row[2].split(":")[0]] : row),
+    [[ASKED, "t1", "1"], ["ask", "t1"], ["close", "tb1", null], [ASKED, "t2", "1"], ["ask", "t2"], ["close", "tb2", { space: "sp1", folder: "/repo" }]]);
 });
 
 test("a tab without the mark is the person's own: it is not looked at, asked or closed", async () => {

@@ -76,7 +76,7 @@ Existing plans keep their order. Dredd cannot form a group or skip through one.
   leave a tree in place. Look for `kept` in the log. Initial trust prompts still
   require the person. A group can cost more time than it saves for small tasks.
 - Pause holds new starts and integration. Stop leaves workers running. Start
-  recovers them by terminal and name. `stop-session` ends active workers too.
+  recovers them by terminal and name. `stop-session` also leaves workers running.
   `status --json` keeps version 1. Inspect `state.batch.jobs` for each step's
   `active`, `cwd`, `branch`, `status` and checked commit (`tip`).
 - If the checkout, plan or a checked commit changes, or a combined check fails,
@@ -122,7 +122,7 @@ guarantee that independent edits work together beyond the checks supplied.
      holds that route. A step that names its agent or a slash command never goes
      to a model of this machine.
    - A model of this machine that does not finish the step is no failed try. Its
-     session ends, and the next one runs at `light` or above with the reason. The
+     session stays open, and the next one runs at `light` or above with the reason. The
      same holds when Dredd has words for that session and only the person can
      type them into its tab: the time of the person costs more than a session
      of `light`.
@@ -145,6 +145,26 @@ guarantee that independent edits work together beyond the checks supplied.
 
 A PRD takes several sessions: autopilot hands off at each phase, and the runner
 starts the next session. It never starts an autopilot loop.
+
+## Closing a session
+
+A tick, retry, hand-off or usage limit never ends a terminal. The worker runs
+`/close` before its final report, within its step. Required phase boundaries
+still take precedence. A session at a usage limit can still look busy. Only
+the same turn with a record that still shows the limit can be set aside.
+
+This includes parallel steps. The worker commits locally. The runner owns
+the plan, integration and cleanup. It keeps trees that a terminal still uses.
+
+The reaper checks eligible tabs through `bin/close-finished.mjs`. Its existing
+checks for ownership, quiet time, work, hand-offs and running processes still
+apply. It sends a fresh ticket for a read-only `/close` check. The checker
+confirms the checkout and sets `buvis.close-proof` on its own terminal. The
+last turn must contain its tool call, matching result and exact receipt line.
+The ticket expires after 15 minutes. A missing or mismatched record keeps
+the tab open. Only Claude and Codex have transcript readers here.
+
+Run `node ~/.config/herdr-app/bin/close-finished.mjs` to inspect without closing.
 
 ## A step that waits
 
@@ -209,7 +229,7 @@ Then the runner does this:
    provider of its model only (`pi openrouter`): a model of this machine goes on.
    A step that names a model of GitHub Copilot in Pi takes the usage of Copilot,
    so the lock `copilot` holds it too.
-2. It ends the session and opens the step again. This is no failed try. The
+2. It leaves the session open and opens the step again. This is no failed try. The
    commits and the work tree stay, and the next session is told to go on from
    them.
 3. It starts the step again on the open route of the same level. The level of the
@@ -286,7 +306,7 @@ The runner starts nothing while another agent works in the same checkout.
 
 `node ~/.config/herdr-app/bin/plan-run.mjs <command>`, in the checkout: `start`,
 `status [--json]`, `pause`, `resume`, `accept`, `looked`, `stop` (the session of
-the step works on, and the next run takes it over), `stop-session`.
+the step works on, and the next run takes it over), `stop-session` (an alias for `stop`).
 
 The tab of the runner closes when the runner ends. Herdr closes a space with its
 last tab (a stop closed the `.claude` space on 2026-12-27). So the shell that
@@ -333,7 +353,7 @@ from the sandbox of a project it has no way to Herdr.
   message to the session, or the button **Look at its tab** in the Plan panel, starts the
   time again (the runner cannot see a look that comes another way).
 - `refuse_repos`: repositories where no session starts. `worktrees`: where a new
-  worktree goes. `close_finished`: end the terminal of a finished session.
+  worktree goes. `close_finished`: allow the separate check below. When disabled, new sessions carry `buvis.keep-open=1`.
 
 ## Files
 
@@ -363,7 +383,7 @@ wait check), `told` and `unanswered` in a step, `wait`, `manual` and `own` in a 
   run met a real limit yet. No Codex limit and no Kiro limit was seen here: their
   notices come from the text in their programs. A notice that is not found goes to
   Dredd as before. A report of Codex, Kiro or Pi that quotes its own notice in its
-  last 20 lines counts as a limit: the session ends, and the step starts again on
+  last 20 lines counts as a limit: the tab stays, and the step starts again on
   the next agent. For Pi that is each line that starts with "Error: 429" or
   "Error: 402", also in the text of a step or in the output of a tool.
 - Kiro has no effort `medium`, so `high` stands for it in the settings. A step that

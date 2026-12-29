@@ -95,7 +95,8 @@ test("two open steps run one after the other, each in its own session, and the r
   assert.deepEqual([claude(w), claude(w, 1)], ["claude --model opus --effort medium", "claude --model sonnet --effort medium"]);
   assert.match(w.launched[0].argv[5], /^Work on step 1 of the worktree plan .*\n\nA\n\ndo a/);
   assert.equal(w.judged[1].model.agent, "codex", "another family judges the work of Claude");
-  assert.deepEqual(w.ended, ["t1", "t2"], "a finished session is closed");
+  assert.deepEqual(w.ended, [], "a tick is no permission to close a session");
+  assert.match(w.launched[0].argv[5], /\/close/);
 });
 
 test("the agent line of a step wins over the judge, and its check is the evidence", async () => {
@@ -639,6 +640,8 @@ test("a PRD step runs one session for each phase, with the model of the phase, a
   assert.equal((await w.go()).status, "finished");
   assert.deepEqual(w.launched.map((l) => l.argv.slice(2, 5).join(" ")), ["opus --effort medium", "opus --effort high", "sonnet --effort medium"]);
   assert.match(w.launched[0].argv[5], /^\/autopilot:run-autopilot 00231-x-v1\.md\n\n/);
+  assert.deepEqual(w.ended, [], "neither a phase hand-off nor PRD completion ends a terminal");
+  assert.match(w.launched[0].argv[5], /\/close/);
   assert.equal(w.judged.length, 0);
 });
 
@@ -690,12 +693,19 @@ test("stop leaves the session alone, and the next runner takes it over", async (
   assert.equal(x.launched.length, 0);
 });
 
-test("a session of an earlier runner that cannot be ended does not hold up the next try", async () => {
+test("the old stop-session order cannot bypass the close review", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN] });
+  await w.go((w, s) => s.active?.terminal);
+  w.orders.push("stop-session");
+  const s = await w.go();
+  assert.deepEqual([s.status, w.ended, s.active?.terminal], ["stopped", [], "t1"]);
+});
+
+test("a retry leaves the old session open and continues", async () => {
   const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "retry", why: "no commit" }, RUN, DONE] });
-  w.r.host.end = async () => { throw new Error("hc kill: t1 is not your helper"); };
   const s = await w.go();
   assert.deepEqual([s.status, w.launched.length], ["finished", 2]);
-  assert.match(s.log.find((e) => e.action === "error").why, /The session in t1 did not end, so close its tab/);
+  assert.deepEqual(w.ended, []);
 });
 
 test("a program that fails does not end the run, and the person is called when it goes on failing", async () => {
@@ -878,7 +888,7 @@ test("a usage limit is no failed try: the step starts again on the other agent, 
   assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex"]);
   assert.deepEqual([w.launched[1].argv[7], w.launched[1].argv[9]], ["gpt-6.3-astra", 'model_reasoning_effort="medium"'], "the level of the stopped session, though the judge said light then");
   assert.match(w.launched[1].argv.at(-1), /A usage limit stopped an earlier session of this step \(claude opus\)\. Its commits and its changes in the work tree are still there/, "the next session knows of the work that is there");
-  assert.equal(w.ended[0], "t1", "the stopped session is closed");
+  assert.deepEqual(w.ended, [], "a usage limit is no permission to close");
   assert.match(w.launched[0].argv.at(-1), /^[0-9a-f-]{36}$/);
   assert.deepEqual([w.launched[0].argv.at(-2), w.read], ["--session-id", ["claude", "/repo/bim", w.launched[0].argv.at(-1)]], "the record that is read is the record of this session");
   assert.equal(Object.values(s.steps)[0].tries, 0);
@@ -900,7 +910,8 @@ test("a session that ticked another step and then stopped at a limit still stops
   assert.match(s.paused, /These steps were ticked while the session of step 1 worked: B/);
   assert.deepEqual([w.launched.length, w.ended.length, actions(w).includes("limit")], [1, 0, false], "nothing moves before the person looked");
   w.orders.push("resume");
-  await w.go((w) => w.ended.length === 1, 20);
+  await w.go((w) => actions(w).includes("limit"), 20);
+  assert.deepEqual(w.ended, []);
   assert.equal(actions(w).includes("limit"), true);
 });
 
@@ -1026,7 +1037,7 @@ test("a model of this machine that does not finish a step is no failed try: the 
   const w = world("1. [ ] A\n", { answers: [SMALL, LOST, { ...RUN, profile: "light" }, DONE], local: { model: LOCAL }, limits: { tries: 1 } });
   const s = await w.go();
   assert.deepEqual([s.status, w.launched[0].argv[0], claude(w, 1)], ["finished", "pi", SONNET]);
-  assert.deepEqual([Object.values(s.steps)[0].tries, w.asked.length, w.ended[0]], [0, 0, "t1"], "no try is counted, the person is not asked, and the session is closed");
+  assert.deepEqual([Object.values(s.steps)[0].tries, w.asked.length, w.ended], [0, 0, []], "no try is counted, the person is not asked, and the session stays open");
   assert.match(w.launched[1].argv[5], /An earlier session did not finish this step: the test still fails/);
   assert.deepEqual(actions(w).filter((a) => ["moved", "failed"].includes(a)), ["moved"]);
   // The judge says "local" again: the step does not go back there, and no probe runs.

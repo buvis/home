@@ -90,6 +90,7 @@ test("parallel workers start together in separate spaces, then land only after c
   assert.notEqual(left.space, right.space);
   assert.notEqual(left.cwd, right.cwd);
   assert.match(left.argv.at(-1), /Sign and commit locally/);
+  assert.match(left.argv.at(-1), /\/close/);
   for (const a of sessions) assert.equal(git(a.cwd, "rev-parse", "HEAD"), before);
   finish(right, "right");
   await turns(r, 3);
@@ -99,6 +100,7 @@ test("parallel workers start together in separate spaces, then land only after c
   finish(left, "left");
   await turns(r, 6);
   assert.equal(s.status, "finished", s.line);
+  assert.ok(sessions.every((a) => a.alive), "integration never ends a session");
   assert.equal(checked.length, 4);
   assert.equal(checked[2], checked[3]);
   assert.ok(!checked.includes(root));
@@ -131,7 +133,7 @@ test("a committed edit outside a step's declared paths pauses before integration
   assert.ok(sessions[0].alive);
 });
 
-test("pause, stop and restart keep ownership and the cap, stop-session ends every worker", async (t) => {
+test("pause, stop and restart keep ownership and the cap, stop-session leaves workers open", async (t) => {
   const { r, start, store, sessions, options } = project(t, pair + step(3, "more"));
   for (const parallel of [0, 5, 1.5, "2"]) assert.match(checkSettings({ ...options, limits: { ...options.limits, parallel } })[0], /parallel/);
   await turns(r);
@@ -149,7 +151,7 @@ test("pause, stop and restart keep ownership and the cap, stop-session ends ever
   assert.equal(sessions[2].title, "step-3");
   store.order("stop-session");
   await turns(next);
-  assert.ok(sessions.every((a) => !a.alive && existsSync(a.cwd)));
+  assert.ok(sessions.every((a) => a.alive && existsSync(a.cwd)));
 });
 
 test("a changed plan freezes the group and detaching preserves both sessions", async (t) => {

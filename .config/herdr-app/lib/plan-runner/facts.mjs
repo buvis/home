@@ -13,12 +13,14 @@ export function overview(text) {
   return `${cut(notes, 4000)}\n\n${cut(list.join("\n"), 16000)}`;
 }
 
+const REVIEW = "Before the final report, run the close skill (/close) for this session. Keep the runner's ownership of ticks and hand-offs. Include the verdict and any blockers. A later automatic Herdr check is read-only and needs a fresh review.";
 const RULES = `Rules of the plan runner that started you:
 - Do this step only. Do not start other steps, other sessions or an autopilot loop: the runner does that.
 - Finish the step: the work, its tests, and the commits that the rules of this project ask for. A folder without git needs no commit. Do not ask for a confirmation of what the step says.
 - Ask only what the person must decide (irreversible, or a change of direction). Ask one clear question with its options and stop.
 - Do not tick this step or another step: the runner checks the evidence and ticks. You can write notes into the details of this step.
 - You can add follow-up steps to the plan. The runner holds them until the person accepts them.
+- ${REVIEW}
 - End with a short report: what you did, which checks ran and what they said, what is open.`;
 
 // The first message of a session. `how`: what the runner starts (engine.mjs, start).
@@ -27,7 +29,7 @@ export function task(plan, step, rec, how) {
   const extra = joined([how.note, rec.note && `An earlier session did not finish this step: ${rec.note}`, rec.limited, rec.answers.length && `The person said about this step:\n${said(rec)}`]);
   // The command comes first: a slash command counts at the start of a message only.
   if (how.kind === "prd") {
-    return joined([`/autopilot:run-autopilot ${how.prd}`, "A plan runner started this session for this PRD only. At a hand-off, write the state and end the turn: the runner starts the next session. When this PRD is done, stop. Do not start another PRD.", extra]);
+    return joined([`/autopilot:run-autopilot ${how.prd}`, "A plan runner started this session for this PRD only. At a hand-off, write the state and end the turn: the runner starts the next session. When this PRD is done, stop. Do not start another PRD. At a mandatory hand-off stop immediately. " + REVIEW, extra]);
   }
   const words = joined([step.title, step.details.trim()]);
   if (step.decl.parallel) return joined([
@@ -37,6 +39,7 @@ export function task(plan, step, rec, how) {
 Run the tests and review. Sign and commit locally. Do not push, merge, open a PR, remove worktrees or start another session.
 If you need another path, a shared resource, or a decision, stop and say why. Never act beyond the scope.
 Report your commit, checks and follow-ups. The runner verifies the combined work and ticks the plan.`,
+    REVIEW,
   ]);
   if (!how.repo) return joined([`Work on step ${step.label} of the worktree plan ${plan.file}:`, words, extra, RULES]);
   return joined([`Work in ${how.repo}, in this new worktree (branch ${how.branch}). The work is for step ${step.label} of the plan of another checkout, ${plan.root}. Do the part of the step that belongs in ${how.repo}:`,

@@ -123,7 +123,9 @@ Every 5 minutes, while the window shows, Herdr closes the agent sessions that ar
 - The last report of the session says that nothing is required from you. A report that only waits for that later session is also enough.
 - The session was quiet for 10 minutes, and you do not look at it.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
-- Herdr then asks the session if it is done, and the session answers yes. You do nothing for this.
+- Herdr asks the session to run `/close` again, read-only. It checks that the session ran the checker and returned a fresh receipt. A plain yes, an old receipt or a missing skill keeps the tab open. Herdr can verify Claude and Codex transcripts. Sessions on other agents stay open.
+
+You can also ask **Can I close this session?** or use `/close` yourself. **SAFE TO CLOSE** means you can leave. **KEEP OPEN** gives the reason. The skill checks the result, simpler solutions, pending actions and the worktree plan. It never closes your tab.
 
 A tab without ☰ is yours. Herdr never closes it, also when its name has the number of a step.
 

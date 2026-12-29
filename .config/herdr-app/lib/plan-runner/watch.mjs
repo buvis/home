@@ -99,7 +99,7 @@ async function ended(r, a, rec, seen, limit = null) {
   // Claude and Copilot keep the stop in the record of the session. Codex, Kiro and Pi print a notice and
   // end the turn: the last lines of the screen have it.
   limit ??= RECORDED.includes(a.agent) ? r.host.stopped(a.agent, a.cwd, a.session) : limitOf((await r.host.screen(a.terminal)).split("\n").filter((line) => line.trim()).slice(-SEEN).join("\n"), r.host.now(), a.started_at, a.agent);
-  if (limit) return limited(r, a, step, rec, limit);
+  if (limit) return limited(r, a, step, rec, limit, seen.turn);
   const asks = seen.state === "blocked";
   if (a.kind === "prd") {
     const state = r.host.autopilot(), prd = r.host.prd(a.prd);
@@ -108,7 +108,6 @@ async function ended(r, a, rec, seen, limit = null) {
     // The state changed since this session started: autopilot handed off, or put the PRD on hold.
     if (!asks && (prd?.bucket === "hold" || (state && state.stamp !== a.stamp))) {
       r.note(step, "next session", prd?.bucket === "hold" ? `Autopilot put ${a.prd} on hold.` : `Autopilot handed off. Next phase: ${state.phase}.`);
-      await close(r, a);
       r.slot.active = null;
       return;
     }
@@ -185,10 +184,9 @@ async function tell(r, a, step, rec, seen, words, judge = null) {
   if (await say(r, a, step, seen, words, judge)) r.note(step, "replied", words, judge);
 }
 
-// Ends a session that did not finish. Its commits stay, and a new session goes on from them.
+// Leaves an unfinished session open. Its commits stay, and a new session goes on from them.
 async function drop(r, a, step, rec, why, stronger) {
   await reopen(r, a);
-  await close(r, a, true);
   r.slot.active = null;
   // A model of this machine did not finish the step. That cost nothing, so it is no failed try: the next
   // session is one of the level "light" or above, and it gets the reason.
@@ -203,23 +201,16 @@ async function drop(r, a, step, rec, why, stronger) {
 // A usage limit stopped the session. That is no failed try, and no model judges it: the agent, or its
 // model, is locked until the reset, and the step starts again on the open route of the same level
 // (engine.mjs, start). The commits and the work tree of the session stay for the next one.
-async function limited(r, a, step, rec, limit) {
+async function limited(r, a, step, rec, limit, turn) {
+  // A stopped Claude or Copilot can still look busy. The host checks the same turn and record again.
+  if (a.session && Number.isInteger(turn)) r.state.limited[a.terminal] = { name: a.name, agent: a.agent, session: a.session, cwd: a.cwd, turn };
   if (limit.until > r.host.now()) r.state.locked[lockKey(limit, a)] = { until: limit.until, why: limit.line };
   // `limited` goes to the next session (facts.mjs, task). `note` stays: it is the reason of a failed try.
   Object.assign(rec, { level: a.local ? "light" : levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
   r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);
   await reopen(r, a);
-  await close(r, a, true);
   r.slot.active = null;
 }
 
 // A step that its session ticked without evidence is open again.
 const reopen = (r, a) => !r.job && r.change(a.title, (t, x) => (x.done ? P.toggle(t, x.line, r.host.today()) : t));
-
-// Ends the terminal of a session that the runner started.
-export async function close(r, a, always = false) {
-  if (!a.terminal || !(always || r.config.close_finished)) return;
-  if (!(await r.host.look(a.terminal)).alive) return;
-  // The relay refuses it for a session that an earlier runner started: that must not hold up the run.
-  try { await r.host.end(a.terminal); } catch (e) { r.note(null, "error", `The session in ${a.terminal} did not end, so close its tab: ${e.message}`); }
-}

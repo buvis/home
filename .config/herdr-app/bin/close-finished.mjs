@@ -19,7 +19,6 @@ const run = async (cmd, ...a) => {
   return r.stdout;
 };
 const names = (dir) => (existsSync(dir) ? readdirSync(dir) : []);
-const works = new Map();
 async function work(cwd) {
   if (!existsSync(cwd)) return { steps: [], prds: {} };
   const plan = await P.locate(cwd);
@@ -49,7 +48,7 @@ const host = {
   screen: (terminal) => run("hc", "read", terminal, "--lines", "12"),
   // Also the ended ones: a successor can finish and close before the session that started it.
   children: async (terminal) => JSON.parse(await run("hc", "ls", "--all", "--json")).terminals.filter((x) => x.parent === terminal).map((x) => x.address),
-  work: (cwd) => { if (!works.has(cwd)) works.set(cwd, work(cwd)); return works.get(cwd); },
+  work,
   transcript,
   // Claude's own record of the session. Its status: "idle", "busy", or "shell" while a background command runs.
   claude(id) {

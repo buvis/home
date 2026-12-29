@@ -460,8 +460,10 @@ led to agents that were still at work.
 - Finished sessions close by themselves (decided by the person 2026-12-27).
   The rule is in `lib/finished-sessions.mjs`: the tab name starts with `☰`, the
   step or PRD in it is done, the last report says `Required: none`, 10 minutes quiet, no
-  background command, subagent or wake-up, and the session itself answers
-  `HERDR-CLOSE: yes` to Herdr's question. The person takes no part in it. A
+  background command, subagent or wake-up. Herdr asks the session to run
+  `/close` read-only. Only a fresh checker call, matching tool result, receipt
+  label and final answer for this question allow the tab to close. A plain yes
+  keeps it open. The plan runner never kills a session. A
   space never closes. Every session gets the question once for each state
   (label `buvis.close-asked`). The `reaper` mod runs
   `bin/close-finished.mjs --close` every 5 minutes and keeps the last result in

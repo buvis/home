@@ -120,8 +120,32 @@ test("the tab of a session has the mark of a plan step, and a label has the step
   process.env.PATH = `${bin}:${path}`;
   await openHost({ plan: { root: bin, file: "/x/p" }, config: CONFIG, route: {}, space: "sp1", store: null }).launch({ name: "plan-1", cwd: bin, title: "step-1", argv: ["claude", "do it"] });
   assert.ok(readFileSync(words("hc"), "utf8").split("\n").includes(`${STEP}=step-1`));
+  assert.ok(readFileSync(words("hc"), "utf8").includes("buvis.keep-open=1"), "automatic closure was not enabled");
   const name = readFileSync(words("herdr-app"), "utf8").trim().split("\n").at(-1);
   assert.equal(finishedWork(name, { steps: [{ label: "1", done: true }], prds: {} }), "step 1", name);
+});
+
+test("only a terminal still at a recorded limit in the same turn can be left out of busy writers", async (t) => {
+  const { root, host } = hosted(), path = process.env.PATH, bin = temp("plan-bin-");
+  const limited = { t7: { name: "plan-a", cwd: root, session: "s1", turn: 4, agent: "claude" } };
+  const entry = { address: "t7", state: "live", status: "working", cwd: root, turn: 4 };
+  const show = (x) => writeFileSync(join(bin, "hc"), `#!/bin/sh\necho '${JSON.stringify({ terminals: [x] })}'\n`, { mode: 0o755 });
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = `${bin}:${path}`;
+  show(entry);
+  host.look = async () => ({ name: "plan-a", turn: 4 });
+  host.stopped = (agent, dir, id) => agent === "claude" && dir === root && id === "s1";
+  assert.deepEqual(await host.others(root, [], false, limited), []);
+  assert.deepEqual(await host.others(root, []), ["t7"]);
+  assert.deepEqual(await host.others(root, [], true, limited), ["t7"], "protect even stopped sessions during cleanup");
+  show({ ...entry, turn: 5 });
+  assert.deepEqual(await host.others(root, [], false, limited), ["t7"]);
+  show(entry);
+  host.look = async () => ({ name: "other", turn: 4 });
+  assert.deepEqual(await host.others(root, [], false, limited), ["t7"]);
+  host.look = async () => ({ name: "plan-a", turn: 4 });
+  host.stopped = () => null;
+  assert.deepEqual(await host.others(root, [], false, limited), ["t7"]);
 });
 
 test("an error of hc shows its message, not its JSON", async (t) => {

@@ -18,7 +18,7 @@ plan-run pause | resume      start no new session | go on, with new limits
 plan-run accept              accept the steps that are new or changed since the run started
 plan-run looked[:tN]         count the session's hours again after looking at its tab
 plan-run stop                end the runner, leaving all sessions running
-plan-run stop-session        end the runner and its active sessions
+plan-run stop-session        same as stop (sessions stay open)
 plan-run detach-group        stop supervising a paused group, keeping all worktrees and sessions
 plan-run run                 the runner itself (in the agent sandbox only; "start" runs it)`;
 const fail = (msg) => { console.error(msg); process.exit(1); };

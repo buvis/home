@@ -44,7 +44,7 @@ export class Runner {
     const steps = Object.fromEntries(Object.entries(old?.steps ?? {}).map(([id, rec]) => [id, { ...rec, tries: 0, sessions: 0, retry_at: 0, dismissed: false, probe: null }]));
     this.state = { version: 1, root: this.plan.root, branch: this.plan.branch, plan: this.plan.file, terminal: null, pid: null, ...me, status: "running", line: "Reading the plan", paused: null,
       started_at: now, beat: now, sessions: 0, judge_calls: 0, base: old?.active || old?.batch ? old.base : snapshot(text), held: old?.held ?? [], active: old?.active ?? null, steps, free: null, log: old?.log ?? [], turn: old?.turn ?? null,
-      batch: old?.batch ?? null,
+      batch: old?.batch ?? null, limited: old?.limited ?? {},
       // The agents and models that a usage limit locked, each until its reset (watch.mjs, limited).
       locked: Object.fromEntries(Object.entries(old?.locked ?? {}).filter(([, lock]) => lock.until > now)) };
   }
@@ -144,8 +144,7 @@ export class Runner {
       this.note(null, "resumed", "You resumed the run.");
     }
     if (order === "stop" || order === "stop-session") {
-      if (s.batch) return parallel.stop(this, order);
-      if (order === "stop-session" && s.active?.terminal) { await this.host.end(s.active.terminal); s.active = null; }
+      if (s.batch) return parallel.stop(this);
       this.finish("stopped", s.active ? "Stopped. The session of the current step runs on." : "Stopped.");
     }
   }
@@ -307,7 +306,7 @@ export class Runner {
     if (rec.retry_at > now) return this.stuck(step, rec.why, { until: rec.retry_at });
     if (step.wait?.ask && rec.told !== waitMark(step)) return this.askCheck(step, rec);
     if (!step.wait) {
-      const others = await this.host.others(this.plan.root, [this.state.terminal]);
+      const others = await this.host.others(this.plan.root, [this.state.terminal], false, this.state.limited);
       if (others.length) return this.stuck(step, `Another agent works in this checkout: ${others.join(", ")}`, { until: now + 30000 });
       const plain = !rec.asked && !rec.unanswered;
       if (step.decl.kind === "prd" && plain) return this.startPrd(step, rec, step.decl.prd, "The step names a PRD.");
@@ -460,7 +459,7 @@ export class Runner {
     } else if (how.repo) {
       try { place = await this.host.worktree(how.repo, step.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "") || step.id); }
       catch (e) { return this.askPerson(step, rec, `The runner cannot make a worktree in ${how.repo}: ${e.message}. What should it do?`, e.message); }
-    } else if ((await this.host.others(this.plan.root, [s.terminal])).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
+    } else if ((await this.host.others(this.plan.root, [s.terminal], false, s.limited)).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
@@ -502,6 +501,5 @@ export class Runner {
     this.note(step, part ? "part done" : "done", `${why}${a?.repo ? ` The work is on branch ${a.branch} of ${a.repo}. Nobody merged it yet.` : ""}`, judge);
     this.state.active = null;
     this.save();
-    if (a) await watch.close(this, a);
   }
 }

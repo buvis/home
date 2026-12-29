@@ -73,12 +73,13 @@ const project = (plan) => ({
 });
 
 // The sessions, in terminals of herdr-core.
-const terminals = (parentSpace) => ({
+const terminals = (parentSpace, config) => ({
   // Starts a session in a terminal of its own, which shows as a tab. The relay of the sandbox drops
   // --no-parent and makes the runner its parent: with --outlive-parent the session still lives on
   // when the runner stops. The name lets a new runner find it.
   async launch({ name, cwd, title, argv, space = parentSpace }) {
     const tab = `tb${name}`, labels = ["--label", `${STEP}=${title}`, ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [])];
+    if (config.close_finished !== true) labels.push("--label", "buvis.keep-open=1");
     const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
     // Herdr can be closed, so a failure is no fault: the label has the name too (mods/reaper/step-names.js).
     for (let i = 0; space && i < 4; i++) {
@@ -137,11 +138,19 @@ const terminals = (parentSpace) => ({
     }
     await run("hc", ["send", terminal, text], { timeout: 90000 });
   },
-  end: (terminal) => run("hc", ["kill", terminal]),
   // The other agents that work in the checkout now: two writers in one tree break each other.
-  async others(cwd, mine, any = false) {
-    const busy = JSON.parse(await run("hc", ["ls", "--json"])).terminals.filter((t) => t.state === "live" && !mine.includes(t.address)
+  async others(cwd, mine, any = false, limited = {}) {
+    const busy = [];
+    const writers = JSON.parse(await run("hc", ["ls", "--json"])).terminals.filter((t) => t.state === "live" && !mine.includes(t.address)
       && (any || t.status === "working" || t.status === "blocked") && (t.cwd === cwd || t.cwd?.startsWith(`${cwd}/`)));
+    for (const t of writers) {
+      const prev = limited[t.address];
+      if (!any && prev?.name && prev.turn === t.turn && prev.cwd === t.cwd && this.stopped(prev.agent, prev.cwd, prev.session)) {
+        const now = await this.look(t.address);
+        if (now.name === prev.name && now.turn === prev.turn) continue;
+      }
+      busy.push(t);
+    }
     const dir = join(HOME, ".claude/autopilot-loops"), loops = files(dir, ".json").map((n) => json(join(dir, n)));
     return [...busy.map((t) => t.where ?? t.address), ...loops.filter((l) => l?.root === cwd && Number.isInteger(l.pid) && running(l.pid)).map((l) => `autopilot loop ${l.pid}`)];
   },
@@ -194,7 +203,7 @@ const repositories = (plan, config) => ({
 // `route`: where a check runs (bin/sandbox.mjs). `space`: the Herdr space for the tabs of sessions.
 export function openHost({ plan, config, route, space, store }) {
   return {
-    ...project(plan), ...terminals(space), ...repositories(plan, config), ...trees(plan, config, git), judge,
+    ...project(plan), ...terminals(space, config), ...repositories(plan, config), ...trees(plan, config, git), judge,
     now: () => Date.now(),
     today() { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; },
     // Sleeps, but wakes for an order of the person and for a change of the plan.

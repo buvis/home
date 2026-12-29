@@ -2,7 +2,7 @@
 // neither the source branch nor a tick moves. Only this process writes the run state.
 import { P, byTitle, hash, snapshot } from "./plan.mjs";
 import { POLL } from "./engine.mjs";
-import { close, supervise } from "./watch.mjs";
+import { supervise } from "./watch.mjs";
 
 export function pause(r, error) {
   r.halt(`${error.message} Fix the cause and resume. The runner keeps the worktrees.`);
@@ -22,16 +22,8 @@ export async function begin(r, all, first, text) {
   r.show("running", `Starting parallel group ${name}`);
 }
 
-export async function stop(r, order) {
-  for (const job of r.state.batch.jobs) {
-    if (!job.active || order !== "stop-session") continue;
-    const a = job.active, seen = await r.host.look(a.terminal ?? a.name);
-    if (seen.alive && seen.name !== a.name) throw new Error(`The terminal of step ${job.label} changed.`);
-    if (seen.alive) await r.host.end(seen.address);
-    job.active = null;
-    r.save();
-  }
-  r.finish("stopped", order === "stop" ? "Stopped. Parallel sessions run on. Start takes them over." : "Stopped the group. Worktrees stay for the next run.");
+export function stop(r) {
+  r.finish("stopped", "Stopped. Parallel sessions run on. Start takes them over.");
 }
 
 export async function ready(r, step, why) {
@@ -41,7 +33,6 @@ export async function ready(r, step, why) {
   Object.assign(job, { tip, active: null, status: "ready", line: "Checked", terminal: a.terminal, in_session: false, long: false });
   r.note(step, "checked", `${why} ${job.branch} at ${tip.slice(0, 10)}.`);
   r.save();
-  await close(r, a);
 }
 
 async function visit(r, job, text) {
