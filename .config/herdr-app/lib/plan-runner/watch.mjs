@@ -50,14 +50,18 @@ async function answered(r, a, step, rec, seen) {
     if (!seen.alive) return r.rest("person", `Step ${a.label} needs your answer. Its session ended: click Decisions in the sidebar. ${a.question.why}`, 10000);
     // An answer that came at this moment makes this fail, and the next look reads it.
     await r.host.withdraw(question.id, revision);
-    Object.assign(a, { question: null, quiet: 0, replies: 0 });
-    return r.note(step, "you answered", "In the tab of the session, so it goes on. The question is closed.");
+    // Nothing says that the person did it: a session also goes on by itself.
+    Object.assign(a, { question: null, quiet: 0, replies: question.proposal ? a.replies : 0 });
+    return r.note(step, "question closed", "The session works again, so the question needs no answer.");
   }
   a.question = null;
   if (state === "dismissed") { a.on_hold = true; return r.halt(question.own ? `You dismissed the question about the check of step ${a.label}. Resume runs the check again.` : "You dismissed the question of a session. Answer it in its tab, then resume."); }
   r.note(step, "you answered", reply);
   rec.answers = [...rec.answers, answerTo(question, reply)];
-  Object.assign(a, { quiet: 0, replies: 0 });
+  // A yes to words of Dredd does not give new replies, else its follow-ups have no end.
+  Object.assign(a, { quiet: 0, replies: question.proposal && !question.finish ? a.replies : 0 });
+  const done = question.finish && /^(1|yes)\.?$/i.test(reply.trim()) && byTitle(r.host.readPlan() ?? "", a.title);
+  if (done) return r.complete(done, "You said that this step is done.");
   // Decisions typed the answer into the tab itself, on the click of the person.
   if (seen.alive && seen.kept) return;
   // The message comes from the terminal of the runner, so it says whose words these are.
@@ -111,7 +115,7 @@ async function ended(r, a, rec, seen, limit = null) {
 
 // `fault`: the check of the step failed, so the word of the judge does not finish the step.
 async function review(r, a, step, rec, seen, text, fault = null) {
-  const [screen, git] = await Promise.all([r.host.screen(a.terminal), r.host.evidence(a.cwd, a.head)]), spare = Math.max(0, r.config.limits.replies - a.replies), evidence = [fault, git].filter(Boolean).join("\n\n");
+  const [screen, git] = await Promise.all([r.host.screen(a.terminal), r.host.evidence(a.cwd, a.head)]), spare = Math.max(seen.kept && !a.local ? 1 : 0, r.config.limits.replies - a.replies), evidence = [fault, git].filter(Boolean).join("\n\n");
   const answer = await r.judge("review", reviewFacts({ text, step, rec, active: a, seen, screen, evidence, spare }), step, a), { why, judge } = answer;
   const gated = (answer.irreversible || answer.direction_change) && ["reply", "retry"].includes(answer.outcome), outcome = gated ? "person" : answer.outcome;
   if (outcome === "person") return put(r, a, step, answer.question ?? (seen.state === "blocked" && seen.msg ? seen.msg : why), why, judge);
@@ -142,15 +146,27 @@ async function say(r, a, step, seen, words, judge = null) {
   if (!seen.kept) { await r.host.reply(a.terminal, words, seen.state === "blocked"); return true; }
   const quoted = words.split("\n").map((line) => `> ${line}`).join("\n");
   await put(r, a, step, `**Tell the session what Dredd proposes?** Dredd cannot type into its tab. Your answer goes there.\n\n${quoted}\n\n1. **Yes** (recommended). The session does this.\n2. **No.** The session does not do this, and waits.`, `Dredd proposes: ${words}`, judge);
+  a.question.proposal = true;
   return false;
+}
+
+// The replies of a session in a tab are used up. Only the person can end the follow-ups.
+async function askDone(r, a, step, words, judge) {
+  const quoted = words.split("\n").map((line) => `> ${line}`).join("\n");
+  await put(r, a, step, `**Is this step done?** Dredd asked the session for more ${r.config.limits.replies} times. It asks again:\n\n${quoted}\n\n1. **Yes**, it is done. The runner ticks the step and ends the session.\n2. **No.** The session does what Dredd asks.`, `Is this step done? Dredd asks again: ${words}`, judge);
+  Object.assign(a.question, { proposal: true, finish: true });
 }
 
 // A model of this machine in a tab gets no reply: only the person can type there, and their time costs
 // more than a session of the level "light".
 async function tell(r, a, step, rec, seen, words, judge = null) {
-  if (!seen.alive || a.replies >= r.config.limits.replies || (a.local && seen.kept)) return drop(r, a, step, rec, words, true);
+  const spent = a.replies >= r.config.limits.replies;
+  // A session in a tab does not end for its count: the person works with it.
+  if (!seen.alive || (seen.kept ? a.local : spent)) return drop(r, a, step, rec, words, true);
   a.replies++;
   a.quiet = 0;
+  // The folder of a PRD is its evidence, so no word of the person finishes it here.
+  if (spent && a.kind === "session") return askDone(r, a, step, words, judge);
   if (await say(r, a, step, seen, words, judge)) r.note(step, "replied", words, judge);
 }
 

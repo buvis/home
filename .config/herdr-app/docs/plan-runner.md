@@ -97,7 +97,10 @@ open steps with the same text, because the runner knows a step by its text.
    the run.
 6. **Again.** A session that did not finish gets up to 3 replies, then a new
    session tries, with a stronger profile when Dredd asks for it. After 2
-   tries the person decides.
+   tries the person decides. A session in a tab gets its words through the
+   person, and their yes gives no new replies. After the third, the question is
+   "Is this step done?": a yes ticks the step, a no gives 3 more. A PRD step
+   gets no such question.
 
 A PRD takes several sessions: autopilot hands off at each phase, and the runner
 starts the next session. It never starts an autopilot loop.

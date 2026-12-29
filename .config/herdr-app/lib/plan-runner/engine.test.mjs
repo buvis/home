@@ -583,9 +583,9 @@ test("a question closes when its session goes on without the answer", async () =
 // 2026-12-27, seen live: three refused replies, and the runner ended a session that the person worked with.
 test("words of the judge for a session in a tab are a choice for the person, and never end the session", async () => {
   const tell = { ...DONE, outcome: "reply", reply: "Take B:\n1. first\n2. second" };
-  const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, tell, DONE] });
+  const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, DONE] });
   inTab(w);
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 3; i++) {
     const s = await w.go((w, s) => w.asked.length === i && s.status === "person");
     const { before, options } = choices(origin({ title: w.asked[i - 1].title, messages: [w.asked[i - 1].question] }).messages[0]);
     assert.match(before, /Tell the session[^]*Take B:[^]*second/);
@@ -599,6 +599,37 @@ test("words of the judge for a session in a tab are a choice for the person, and
   }
   assert.equal((await w.go()).status, "finished");
   assert.equal(w.launched.length, 1);
+});
+
+// 2026-12-28, seen live: each yes gave the session three new replies, so the follow-ups had no end.
+test("after the replies of a session in a tab, the person says if the step is done", async () => {
+  const tell = { ...DONE, outcome: "reply", reply: "Show the checks" };
+  for (const [reply, ticked] of [["1", true], ["2", false]]) {
+    const w = world("1. [ ] A\n", { answers: [RUN, tell, tell, tell, DONE], limits: { replies: 1 } });
+    inTab(w);
+    await w.go((w) => w.asked.length === 1);
+    Object.assign(w.asked[0], { state: "answered", reply: "1" });
+    w.session.state = "working";
+    await w.go(undefined, 2);
+    w.session.state = "idle";
+    await w.go((w) => w.asked.length === 2);
+    assert.match(w.asked[1].question, /\*\*Is this step done\?\*\*[^]*Show the checks/);
+    assert.match(w.judged.at(-1).prompt, /runner can still send: 1\b/, "with none left, Dredd would end the session with a retry");
+    Object.assign(w.asked[1], { state: "answered", reply });
+    await w.go((w, s) => !s.active || !s.active.question);
+    assert.equal(stepsOf(w.text)[0].done, ticked);
+    assert.equal(w.launched.length, 1);
+  }
+});
+
+test("a session that goes on by itself is no answer of the person, and gives no new replies", async () => {
+  const w = world("1. [ ] A\n", { answers: [RUN, { ...DONE, outcome: "reply", reply: "Show the checks" }] });
+  inTab(w);
+  await w.go((w) => w.asked.length === 1);
+  w.session.state = "working";
+  const s = await w.go(undefined, 2);
+  assert.equal(s.active.replies, 1);
+  assert.ok(!actions(w).includes("you answered"));
 });
 
 test("a PRD step runs one session for each phase, with the model of the phase, and is done when its PRD is in done/", async () => {
