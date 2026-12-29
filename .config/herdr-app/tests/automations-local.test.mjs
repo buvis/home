@@ -268,7 +268,10 @@ test("the list shows each job on one line under its group, and a folded group hi
 
 test("a folded group still says what its jobs do: a failure, else the next run", () => {
   stored.clear();
-  const view = panel([job("ecc", { last: { status: "failed" } }), job("gallery"), job("digest", { next: at(29) }), job("old", { disabled: true, last: { status: "failed" } })]);
+  // The panel reads the real clock for a next run: a fixed date here failed from the day it passed.
+  const next = new Date(Date.now() + 3 * 86400e3);
+  next.setHours(9, 0, 0, 0);
+  const view = panel([job("ecc", { last: { status: "failed" } }), job("gallery"), job("digest", { next: next.toISOString() }), job("old", { disabled: true, last: { status: "failed" } })]);
   view.groups = { order: ["Upstream", "Digests", "Paused"], jobs: { ecc: "Upstream", gallery: "Upstream", digest: "Digests", old: "Paused" } };
   const heads = Object.fromEntries(walk(expand(view.renderList({}, cx))).filter((n) => /^group-/.test(idOf(n) ?? "")).map((n) => [idOf(n), norm(n)]));
   assert.match(heads["group-Upstream"], /^UPSTREAM 2 1 failed$/);
