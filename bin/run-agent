@@ -72,31 +72,31 @@ RESOLVED_TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
 
 # ------------------------------------------------------------
 # Git authentication, identity and signing
-# Only on machines that have the dedicated agent key; elsewhere
-# git falls back to the user's own config.
+# Keep in sync with warrant. Never use a personal signature for agent work.
 # ------------------------------------------------------------
 
 SSH_KEY="$HOME/.ssh/agent_github"
-SSH_PUBLIC_KEY="$SSH_KEY.pub"
-
-if [[ -r "$SSH_KEY" && -r "$SSH_PUBLIC_KEY" ]]; then
-  # SSH authentication using dedicated agent key.
-  export GIT_SSH_COMMAND="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes"
-
-  export GIT_AUTHOR_NAME="Agent ran by Tomáš Bouška"
-  export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
-
-  export GIT_CONFIG_COUNT=3
-
-  export GIT_CONFIG_KEY_0="gpg.format"
-  export GIT_CONFIG_VALUE_0="ssh"
-
-  export GIT_CONFIG_KEY_1="user.signingkey"
-  export GIT_CONFIG_VALUE_1="$SSH_PUBLIC_KEY"
-
-  export GIT_CONFIG_KEY_2="gpg.ssh.program"
-  export GIT_CONFIG_VALUE_2="ssh-keygen"
+export SSH_AUTH_SOCK=""
+if [[ -r "$SSH_KEY" ]]; then
+  printf -v agent_ssh '/usr/bin/ssh -i %q -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes' "$SSH_KEY"
+else
+  # ssh -i can try a default identity if the file is missing.
+  agent_ssh=/usr/bin/false
 fi
+export GIT_SSH_COMMAND="$agent_ssh"
+
+export GIT_AUTHOR_NAME="Agent ran by Tomáš Bouška"
+export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+
+export GIT_CONFIG_COUNT=4
+export GIT_CONFIG_KEY_0="gpg.format"
+export GIT_CONFIG_VALUE_0="ssh"
+export GIT_CONFIG_KEY_1="user.signingkey"
+export GIT_CONFIG_VALUE_1="$SSH_KEY.pub"
+export GIT_CONFIG_KEY_2="gpg.ssh.program"
+export GIT_CONFIG_VALUE_2="/usr/bin/ssh-keygen"
+export GIT_CONFIG_KEY_3="commit.gpgsign"
+export GIT_CONFIG_VALUE_3="true"
 
 # ------------------------------------------------------------
 # GitHub CLI: dedicated agent token

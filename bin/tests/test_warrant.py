@@ -493,6 +493,58 @@ class WarrantCase(unittest.TestCase):
         self.assertNotIn("WARRANT_LEAK", out)
         self.assertIn("PATH=/usr/bin:/bin\n", out)
 
+    def run_git_script(self, script: str) -> dict:
+        path, req = self.submit(["sh", "-ec", script])
+        with patch.dict(os.environ, {"HOME": str(self.tmp), "SSH_AUTH_SOCK": str(self.tmp / "socket")}):
+            self.assertEqual(self.approve(path), 0)
+        return self.result(req["id"])
+
+    def test_pin_approves_the_script_but_the_agent_signs_the_commit(self) -> None:
+        self.site.config["inherit_env"] = ["SSH_AUTH_SOCK"]
+        (self.tmp / ".gitconfig").write_text(
+            "[user]\n name = Human\n email = test@example.org\n"
+            "[commit]\n gpgsign = true\n[gpg]\n format = ssh\n[gpg \"ssh\"]\n program = /usr/bin/false\n"
+        )
+        setup = self.run_git_script("mkdir .ssh && ssh-keygen -q -t ed25519 -N '' -f .ssh/agent_github")
+        self.assertEqual(setup["exit"], 0, setup["stderr"])
+        result = self.run_git_script("""
+            git init -q
+            git config commit.gpgsign false
+            git commit -q --allow-empty -m 'test(warrant): check the signer'
+            printf 'test@example.org ' > signers
+            cat .ssh/agent_github.pub >> signers
+            git -c gpg.ssh.allowedSignersFile="$PWD/signers" verify-commit HEAD
+            git log -1 --format='%an / %cn'
+            test -z "$SSH_AUTH_SOCK"
+            echo "$GIT_SSH_COMMAND"
+        """)
+        self.assertEqual(result["exit"], 0, result["stderr"])
+        name = "Agent ran by Tomáš Bouška"
+        self.assertIn(f"{name} / {name}", result["stdout"])
+        self.assertIn(f"-i {self.tmp}/.ssh/agent_github ", result["stdout"])
+        for option in ("IdentityAgent=none", "IdentitiesOnly=yes", "BatchMode=yes"):
+            self.assertIn(option, result["stdout"])
+
+    def test_missing_agent_key_blocks_commits_without_calling_the_personal_signer(self) -> None:
+        signer = self.tmp / "personal-signer"
+        signer.write_text("#!/bin/sh\ntouch ran\nexit 1\n")
+        signer.chmod(0o700)
+        result = self.run_git_script("""
+            git init -q
+            git config user.name Human
+            git config user.email test@example.org
+            git config commit.gpgsign true
+            git config gpg.format ssh
+            git config gpg.ssh.program "$PWD/personal-signer"
+            git config user.signingkey "$PWD/personal"
+            git commit -q --allow-empty -m 'test(warrant): reject missing key'
+        """)
+        self.assertNotEqual(result["exit"], 0)
+        self.assertFalse(self.marker.exists())
+        self.assertIn("agent_github", result["stderr"])
+        ssh = self.run_git_script('echo "$GIT_SSH_COMMAND"')
+        self.assertEqual(ssh["stdout"].strip(), "/usr/bin/false")
+
     # --- the human gets told ---
 
     def test_submit_pings_the_notify_hook(self) -> None:

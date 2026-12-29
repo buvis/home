@@ -17,6 +17,9 @@
   warrant list           Show the spool.
   warrant init           Set the PIN (human, outside the sandbox).
 
+Git commits in approved commands use the agent name and signing key. Git over
+SSH uses the agent key. Keep these settings in scripts that reset their environment.
+
 A request stays in the spool until a human decides it or request_ttl_sec
 (24h by default) passes: the agent's tool call cannot block that long, and
 the human may approve an hour later over SSH from a phone.
@@ -403,6 +406,7 @@ def show(site: Site, op: Op, out: Out, now: float) -> None:
     out(f"exe    : {op.exe}   sha256 {op.exe_sha[:16]}")
     out(f"argv   : {shlex.join(op.argv)}")
     out("env    : " + (" ".join(f"{k}={shlex.quote(v)}" for k, v in op.env.items()) or "(none declared)"))
+    out("git    : agent author, signing key and SSH key (~/.ssh/agent_github)")
     for index, path, sha, writable, head in op.files:
         out(f"file   : [{index}] {path}   sha256 {sha[:16]}{'   AGENT-WRITABLE' if writable else ''}")
         if head is not None:
@@ -423,11 +427,30 @@ def cap(text: str | bytes | None) -> str:
     return text if len(text) <= OUTPUT_CAP else text[:OUTPUT_CAP] + "\n[warrant: output truncated]\n"
 
 
+def build_agent_git_env(home: Path) -> dict[str, str]:
+    """The PIN authorizes execution. Git in the command and its scripts still acts as the agent."""
+    key = home / ".ssh/agent_github"
+    name = "Agent ran by Tomáš Bouška"
+    # Without a key, ssh -i can try a default identity. Keep non-Git commands usable.
+    ssh = (f"/usr/bin/ssh -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes"
+           if key.is_file() and os.access(key, os.R_OK) else "/usr/bin/false")
+    return {
+        "GIT_AUTHOR_NAME": name, "GIT_COMMITTER_NAME": name,
+        "GIT_SSH_COMMAND": ssh, "SSH_AUTH_SOCK": "",
+        "GIT_CONFIG_COUNT": "4",
+        "GIT_CONFIG_KEY_0": "gpg.format", "GIT_CONFIG_VALUE_0": "ssh",
+        "GIT_CONFIG_KEY_1": "user.signingkey", "GIT_CONFIG_VALUE_1": f"{key}.pub",
+        "GIT_CONFIG_KEY_2": "gpg.ssh.program", "GIT_CONFIG_VALUE_2": "/usr/bin/ssh-keygen",
+        "GIT_CONFIG_KEY_3": "commit.gpgsign", "GIT_CONFIG_VALUE_3": "true",
+    }
+
+
 def execute(site: Site, op: Op) -> dict:
     env = {"PATH": site.config["exec_path"], "HOME": str(Path.home()), "USER": os.environ.get("USER", ""),
            "LOGNAME": os.environ.get("LOGNAME", ""), "LANG": os.environ.get("LANG", "C.UTF-8"), "TERM": "dumb"}
     env.update({k: os.environ[k] for k in site.config.get("inherit_env", []) if k in os.environ})
     env.update(op.env)
+    env.update(build_agent_git_env(Path.home()))
     argv = [str(op.exe), *op.argv[1:]]  # the resolved target, so a swapped symlink changes nothing
     try:
         proc = subprocess.run(argv, cwd=op.cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,

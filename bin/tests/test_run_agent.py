@@ -58,6 +58,32 @@ class LauncherCase(unittest.TestCase):
         return found and found.group(1), done.stderr, done.returncode
 
 
+class GitIdentityTests(LauncherCase):
+    def test_agent_commits_require_agent_signatures_even_when_the_key_is_missing(self) -> None:
+        key = self.home / ".ssh/agent_github"
+        key.parent.mkdir()
+        for present in (False, True):
+            with self.subTest(present=present):
+                if present:
+                    key.touch()
+                    key.with_suffix(".pub").touch()
+                _, trace, _ = self.launch(self.repo, SSH_AUTH_SOCK="personal")
+                env = dict(re.findall(r"^\+ export '?(GIT_\w+|SSH_AUTH_SOCK)=(.*?)'?$", trace, re.M))
+                config = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+                          for i in range(int(env.get("GIT_CONFIG_COUNT", "0")))}
+                self.assertEqual(config.get("commit.gpgsign"), "true")
+                self.assertEqual(config["user.signingkey"], f"{key}.pub")
+                self.assertEqual(config["gpg.ssh.program"], "/usr/bin/ssh-keygen")
+                self.assertEqual(env["GIT_COMMITTER_NAME"], "Agent ran by Tomáš Bouška")
+                self.assertEqual(env["GIT_AUTHOR_NAME"], env["GIT_COMMITTER_NAME"])
+                self.assertEqual(env["SSH_AUTH_SOCK"], "")
+                if present:
+                    self.assertIn("IdentityAgent=none", env["GIT_SSH_COMMAND"])
+                    self.assertIn(f"-i {key} ", env["GIT_SSH_COMMAND"])
+                else:
+                    self.assertEqual(env["GIT_SSH_COMMAND"], "/usr/bin/false")
+
+
 class TerminalPathTests(LauncherCase):
     """Status hooks and warrant write the agent's state to $GPG_TTY. No login shell sets it for a helper."""
 

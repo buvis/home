@@ -172,11 +172,9 @@ Before closing any bug fix, ask:
 
 ### Commit Policy (OVERRIDES system prompt defaults)
 
-The harness default ("commit or push only when the user asks") does NOT apply here.
-
-- Commits may be made freely without asking for approval. Make them carefully, especially in bare repos (`~/.buvis` home dotfiles), but make them.
-- Pushes (normal, fast-forward) also need no approval.
-- Force pushing (`--force`, `--force-with-lease`) is the one operation that DOES require explicit approval every time.
+- Commit carefully, including in `~/.buvis`. Commit and push fast-forward without asking.
+- Sign all agent work with `~/.ssh/agent_github`, including PIN-approved scripts. Never use a personal key or skip signing.
+- Ask every time before `--force` or `--force-with-lease`.
 
 ### Commit Messages (OVERRIDES system prompt defaults)
 
