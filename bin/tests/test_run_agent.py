@@ -58,6 +58,48 @@ class LauncherCase(unittest.TestCase):
         return found and found.group(1), done.stderr, done.returncode
 
 
+class AgentHomeTests(LauncherCase):
+    def trace(self, *argv, **env):
+        return subprocess.run(
+            ["/bin/bash", "-x", str(LAUNCHER), *argv], cwd=self.repo, capture_output=True, text=True,
+            env={"PATH": os.environ["PATH"], "HOME": str(self.home)} | env, timeout=20,
+        ).stderr
+
+    def test_sandboxed_agents_use_separate_settings_homes(self):
+        for command, agent in (("codex", "codex"), ("/some/bin/claude", "claude"), ("copilot", "copilot")):
+            with self.subTest(agent=agent):
+                trace = self.trace(command, "--version")
+                start = next(line for line in trace.splitlines() if line.startswith("+ exec /usr/bin/sandbox-exec "))
+                self.assertIn(f"/bin/prepare-agent-home {agent} {command}", start)
+
+    def test_explicit_and_unsandboxed_homes_keep_the_existing_launch_path(self):
+        for argv, env in (
+            (("codex", "--version"), {"CODEX_HOME": str(self.home / "explicit")}),
+            (("--no-sandbox", "/usr/bin/env"), {}),
+            (("/usr/bin/env",), {}),
+        ):
+            with self.subTest(argv=argv):
+                self.assertNotIn("prepare-agent-home", self.trace(*argv, **env))
+
+    def test_home_preparation_preserves_the_original_and_never_resets_a_saved_model(self):
+        original = self.home / ".copilot"
+        original.mkdir()
+        target = self.home / "copilot-shared.json"
+        target.write_text('{"model":"original"}')
+        (original / "settings.json").symlink_to(target)
+        helper = LAUNCHER.with_name("prepare-agent-home")
+        env = os.environ | {"HOME": str(self.home)}
+        command = ["/bin/bash", str(helper), "copilot", "/usr/bin/printenv", "COPILOT_HOME"]
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=20, check=True)
+        sandbox_settings = Path(result.stdout.strip()) / "settings.json"
+        self.assertFalse(sandbox_settings.is_symlink())
+        self.assertEqual(sandbox_settings.read_text(), target.read_text())
+        sandbox_settings.write_text('{"model":"saved"}')
+        subprocess.run(command, env=env, capture_output=True, timeout=20, check=True)
+        self.assertEqual(sandbox_settings.read_text(), '{"model":"saved"}')
+        self.assertEqual(target.read_text(), '{"model":"original"}')
+
+
 class GitIdentityTests(LauncherCase):
     def test_agent_commits_require_agent_signatures_even_when_the_key_is_missing(self) -> None:
         key = self.home / ".ssh/agent_github"

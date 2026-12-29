@@ -168,6 +168,43 @@ fi
 # sysup updates tools outside the sandbox.
 export MISE_EXEC_AUTO_INSTALL=false
 
+# Use writable settings homes only inside Seatbelt. Explicit homes still work
+# for profiles and one-off runs. Keep the Codex app server inside this launch.
+agent="${1##*/}"
+case "$agent" in
+  codex)
+    if [[ -z "${CODEX_HOME:-}" ]]; then
+      command=$1
+      shift
+      codex_options=(-c check_for_update_on_startup=false)
+      use_daemon_option=1
+      for arg in "$@"; do
+        if [[ "$arg" == -- ]]; then
+          break
+        fi
+        if [[ "$arg" == --no-daemon ]]; then
+          use_daemon_option=0
+          break
+        fi
+      done
+      if [[ $use_daemon_option -eq 1 ]]; then
+        codex_options+=(--no-daemon)
+      fi
+      set -- "$RESOLVED_HOME/bin/prepare-agent-home" "$agent" "$command" "${codex_options[@]}" "$@"
+    fi
+    ;;
+  claude)
+    if [[ -z "${CLAUDE_CONFIG_DIR:-}" ]]; then
+      set -- "$RESOLVED_HOME/bin/prepare-agent-home" "$agent" "$@"
+    fi
+    ;;
+  copilot)
+    if [[ -z "${COPILOT_HOME:-}" ]]; then
+      set -- "$RESOLVED_HOME/bin/prepare-agent-home" "$agent" "$@"
+    fi
+    ;;
+esac
+
 exec /usr/bin/sandbox-exec \
   -f "$SANDBOX_PROFILE" \
   -D "_HOME=$RESOLVED_HOME" \

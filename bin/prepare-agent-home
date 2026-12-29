@@ -1,0 +1,66 @@
+#!/bin/bash
+# Called inside Seatbelt. These homes must only be used by sandboxed agents.
+set -euo pipefail
+
+agent=$1
+shift
+source_dir="$HOME/.$agent"
+agent_dir="$HOME/.local/state/run-agent/$agent"
+
+case "$agent" in
+  codex)
+    export CODEX_HOME="$agent_dir"
+    copies=(config.toml hooks.json keybindings.json)
+    links=(AGENTS.md hooks rules skills plugins sessions archived_sessions)
+    ;;
+  claude)
+    export CLAUDE_CONFIG_DIR="$agent_dir"
+    export DISABLE_AUTOUPDATER=1
+    copies=(settings.json settings.local.json .claude.json)
+    links=(AGENTS.md CLAUDE.md agents agent-docs hooks plugins projects rules skills)
+    ;;
+  copilot)
+    export COPILOT_HOME="$agent_dir"
+    export COPILOT_AUTO_UPDATE=false
+    copies=(settings.json permissions-config.json)
+    links=(copilot-instructions.md hooks installed-plugins servers session-state)
+    ;;
+  *)
+    echo "ERROR: unsupported agent home: $agent" >&2
+    exit 2
+    ;;
+esac
+
+if [[ ! -f "$agent_dir/.initialized" ]]; then
+  (
+    umask 077
+    /bin/mkdir -p "$agent_dir"
+    seed=$(/usr/bin/mktemp "$agent_dir/.seed.XXXXXX")
+    trap '/bin/rm -f -- "$seed"' EXIT
+    for name in "${copies[@]}"; do
+      source_file="$source_dir/$name"
+      if [[ "$name" == .claude.json ]]; then
+        source_file="$HOME/.claude.json"
+      fi
+      if [[ -f "$source_file" && ! -e "$agent_dir/$name" && ! -L "$agent_dir/$name" ]]; then
+        /bin/cat "$source_file" > "$seed"
+        # Link the completed copy into place without replacing another launch's copy.
+        if ! /bin/ln -h "$seed" "$agent_dir/$name" && [[ ! -f "$agent_dir/$name" ]]; then
+          exit 1
+        fi
+        /bin/rm -- "$seed"
+        seed=$(/usr/bin/mktemp "$agent_dir/.seed.XXXXXX")
+      fi
+    done
+    for name in "${links[@]}"; do
+      if [[ -e "$source_dir/$name" && ! -e "$agent_dir/$name" && ! -L "$agent_dir/$name" ]]; then
+        if ! /bin/ln -sh "$source_dir/$name" "$agent_dir/$name" && [[ ! -e "$agent_dir/$name" ]]; then
+          exit 1
+        fi
+      fi
+    done
+    /usr/bin/touch "$agent_dir/.initialized"
+  )
+fi
+
+exec "$@"

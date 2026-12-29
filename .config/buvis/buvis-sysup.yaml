@@ -37,6 +37,20 @@ commands:
     steps:
       - rustup update
 
+  # Native Claude Code has its own installer. Use a fresh config for the
+  # unsandboxed updater, independent of any sandboxed agent's settings.
+  claude-code:
+    order: 55
+    when: { os: darwin, check: claude }
+    steps:
+      - - /bin/bash
+        - -ec
+        - |
+          config_dir=$(/usr/bin/mktemp -d)
+          trap '/bin/rm -rf -- "$config_dir"' EXIT
+          cd "$config_dir"
+          CLAUDE_CONFIG_DIR="$config_dir" "$HOME/.local/bin/claude" update
+
   # Kiro CLI's background updater left every update DMG mounted (12 stale
   # "Kiro CLI" volumes on 2026-10-17), so it is off via
   # `kiro-cli settings app.disableAutoupdates true` and sysup updates it instead,
