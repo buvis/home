@@ -4,7 +4,7 @@
   "repo": "/Users/bob/git/src/github.com/buvis/claude-warden",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance",
+  "template": "herdr-maintenance-light",
   "prompt": "This repo is a fork of banyudu/claude-warden. Its remote banyudu is the upstream. Use the git-ferry:catchup-upstream skill with the argument banyudu/claude-warden, steps 1 to 3 only: find the remote, fetch it, and class each new upstream commit as take, skip or ask. Stop after the table of step 3. Do not run git cherry-pick, git merge, git push, git checkout or git stash, and do not change a file of the work tree: other sessions work in this repo. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/upstream-warden-fork.md: the number of new upstream commits, then the table (hash, subject, class, reason) with the take rows first. The status is nothing to do when there is no new upstream commit. When action is needed, name the git-ferry:catchup-upstream skill in this repo as the next step.",
   "close_workspace": "on-success",
   "timeout_minutes": 30,

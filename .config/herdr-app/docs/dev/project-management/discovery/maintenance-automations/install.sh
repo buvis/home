@@ -28,7 +28,7 @@ for file in "$@"; do [ -r "$file" ] || { echo "install.sh: cannot read $file" >&
 for name in $gone; do
   if [ -n "$dry" ]; then echo "would remove: $name"; else "$cli" rm "$name" </dev/null >/dev/null; echo "removed: $name"; fi
 done
-[ -n "$dry" ] || install -m 0644 "$template" /Users/bob/.config/herdr-core/templates/herdr-maintenance.md
+[ -n "$dry" ] || install -m 0644 "$template" "/Users/bob/.config/herdr-core/templates/$(basename "$template")"
 for file in "$@"; do
   entry=$(cat "$file")
   if [ -n "$dry" ]; then "$cli" put --dry-run --entry "$entry" >/dev/null; else "$cli" put --entry "$entry" >/dev/null; fi

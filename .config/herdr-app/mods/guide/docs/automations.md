@@ -89,7 +89,7 @@ Fill in these fields:
 - Repo: type the folder or click "Choose…".
 - Runs in: New worktree, Repo root or Existing space.
 - Close workspace: close the space after a successful run.
-- Agent, or a template. Model is optional.
+- Agent, or a template. Model is optional. A template brings its own model: the list then shows "agent default" for that job.
 - Prompt.
 - Timeout in minutes.
 - MCP config file. This is optional.
@@ -103,7 +103,7 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 - Herdr keeps a copy of each report by run.
 - Your feedback goes to the next run of that job.
 - The first lines of a report can say `Status: nothing to do` and `Summary: <one line>`. The first one stops the review request. The second one shows in the list.
-- The template `herdr-maintenance` tells the agent to write these lines.
+- The templates `herdr-maintenance` (Claude Sonnet) and `herdr-maintenance-light` (Claude Haiku, about one twentieth of the cost) tell the agent to write these lines. Use the light one for a job that runs named commands and copies their result into its report.
 
 ## The sidebar line
 

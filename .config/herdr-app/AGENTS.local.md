@@ -57,7 +57,21 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   names decides this.
 - The first 12 lines of a report can hold `Status: nothing to do` and
   `Summary: <one line>`. The first stops the review request, the second shows
-  in the panel. The hc template `herdr-maintenance` tells the agent to write them.
+  in the panel. The hc templates `herdr-maintenance` and `herdr-maintenance-light`
+  tell the agent to write them.
+- The model of a job is in its template (`~/.config/herdr-core/templates/`), not
+  in the job: the list shows "agent default" for each job. Do not pick a model
+  for a job without a comparison (the person, 2026-12-29: "are you sure all our
+  automations absolutely need claude and default model? Couldn't we determine
+  the cheapest option that still deliveres the same quality?"). Measured that
+  day: `herdr-maintenance-light` (Haiku) gives the same report at about one
+  twentieth of the cost for a job that runs named commands and copies their
+  result (five jobs). Haiku was worse where the job judges or builds a long list
+  (five jobs stay on Sonnet). To compare: `trial.sh <job> haiku` and
+  `trial.sh <job>`, each with the report file moved away first. The table and
+  what was not measured (the BIM digests, the web briefings, a model of this
+  machine in Pi): `docs/dev/project-management/discovery/maintenance-automations-2026-12-27.md`,
+  "The model of each job". `tests/maintenance-jobs.test.mjs` holds the list.
 - The panel's groups are in `~/.local/state/herdr-automations/groups.json`
   (`order`: groups top to bottom, `jobs`: job to group). The scheduler's YAML
   has no group field and drops unknown keys when it saves, so do not put

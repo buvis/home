@@ -4,7 +4,7 @@
   "repo": "/Users/bob/.claude",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance",
+  "template": "herdr-maintenance-light",
   "prompt": "Check that the guards of the agents work. Change nothing. Use the warden:diagnose skill, then the loupe:loupe-check-health skill, then run this command once, as it stands:\n\nbraid --check\n\nSave as the report to /Users/bob/.local/state/herdr-automations/briefings/agents-guards.md: first each check that failed, with the fix that its skill names; then one line for each part that is healthy (warden, loupe, the skill links of braid). The status is nothing to do when warden and loupe report no failure and the braid line shows 0 unmanaged and 0 drift.",
   "close_workspace": "on-success",
   "timeout_minutes": 20,

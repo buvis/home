@@ -4,7 +4,7 @@
   "repo": "/Users/bob/.claude",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance",
+  "template": "herdr-maintenance-light",
   "prompt": "Copy the Cricut Design Space projects that are saved for offline use into the private backup repo /Users/bob/git/src/github.com/tbouska/cricut-projects-private. The copy is the one change that this task makes: it adds and updates files there and never deletes one. Run this command once, as it stands:\n\npython3 /Users/bob/.agents/skills/backup-cricut-projects/scripts/cricut_projects.py backup /Users/bob/git/src/github.com/tbouska/cricut-projects-private\n\nThen run this command once:\n\ngit -C /Users/bob/git/src/github.com/tbouska/cricut-projects-private status --short\n\nDo not commit and do not push. Copy no file of that repo to another place. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/backup-cricut.md: the BACKUP line of the command; then the projects that the copy added or changed, from the git status and the file PROJECTS.md of that repo; then each error of the command. The status is nothing to do when the git status prints nothing, and also when the command stops with the text save the projects for offline use: then no project is on the disk. When action is needed, the next step is the backup-cricut-projects skill from its step 3: check the Changed time of each project that you changed, then commit and push in that repo.",
   "close_workspace": "on-success",
   "timeout_minutes": 15,

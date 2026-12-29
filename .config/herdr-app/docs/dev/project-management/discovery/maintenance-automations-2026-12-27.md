@@ -18,6 +18,8 @@ which of them fit a schedule. Make the Automations panel fit for many jobs.
 
 - Template `herdr-maintenance`: sandboxed Claude Sonnet (`run-agent`), medium effort, no MCP,
   with the report hooks of the panel. Text: `maintenance-automations/herdr-maintenance.md`.
+  Template `herdr-maintenance-light` has the same text on Claude Haiku, for the jobs that a
+  comparison proved (section "The model of each job").
 - Each job is report-only. It saves one report to
   `~/.local/state/herdr-automations/briefings/<job>.md`. The first two lines are
   `Status: nothing to do` or `Status: action needed`, and `Summary: <one line>`.
@@ -156,6 +158,68 @@ Facts behind the choices:
 - `agents-warden-decisions` stays: it is daily, and the warden log holds under one day, so the
   weekly review inside the checkup sees the last day only.
 - Timeout 60 minutes: the trial took 12, and a release adds 6 audits.
+
+## The model of each job (2026-12-29)
+
+The person asked whether each job needs Claude and its model, and which option is the cheapest
+that gives the same quality.
+
+Facts:
+
+- The model of a job comes from its template, not from the job. The list shows "agent default"
+  when the job itself names no model. No job ran on the top model: 24 ran on Sonnet at medium
+  effort and 1 on Haiku (`weekly-gems-commit-digest`).
+- Cost, from the token counts in the transcripts of 39 runs, at API list prices. The
+  subscription pays these runs, so the price is a unit of comparison, not a bill. A Sonnet run
+  costs 0.12 to 0.96 USD. The 17 jobs that had a run cost about 37 USD in a month. The start of
+  a session (about 50,000 tokens of instructions) is 0.12 USD of each Sonnet run, before the
+  task starts. The same tokens cost about one twentieth on Haiku.
+- Comparison on 2026-12-29: 12 jobs ran once on Haiku, with the reports of the jobs set aside.
+  Each report was read against the Sonnet report and against the real state.
+
+| Job | Sonnet, USD a run | Haiku, USD a run | Haiku report | Model |
+|---|---|---|---|---|
+| `portfolio-standup` | 0.19 | 0.013 | Same | Haiku |
+| `upstream-warden-fork` | 0.33 | 0.017 | Same 4 commits, same classes | Haiku |
+| `agents-guards` | 0.19 | 0.011 | Same finding, same healthy list | Haiku |
+| `backup-cricut` | 0.18 | 0.011 | Same | Haiku |
+| `repos-devtmp` | no run found | 0.009 | Counts equal to the script's (7850 paths, 41 stores) | Haiku |
+| `repos-hygiene-all` | 0.28 | 0.020 | Two runs. The second lost 1 old branch of 36 items; Sonnet on the same state: 36 of 36 | Sonnet |
+| `upstream-deps-prs` | 0.28 | 0.018 | Its list of old pull requests left out the 4 oldest. It counted 3 of archived repos | Sonnet |
+| `repos-backlog-review` | 0.75 | 0.071 | 1 of its 3 blocking findings is false (the PRD answers it). It skipped steps of the skill | Sonnet |
+| `agents-checkup` | 0.67 to 0.96 | 0.10 | It did not separate the 9 accepted grants from the open one | Sonnet |
+| `agents-warden-decisions` | 0.35 | 0.021 | Counts right. It called the forced removal of an agent's scratch worktree dangerous and wrote a rule of its own | Sonnet |
+| `agents-echo`, `agents-qwen` | no run yet | 0.013, 0.017 | No Sonnet report to compare with | Sonnet |
+
+The Haiku price is the one for prompts up to 100,000 tokens. The two long runs (checkup, backlog
+review) can cost up to five times more than the table says.
+
+The five jobs on Haiku cost about 8 USD in a month before (estimate for `repos-devtmp`) and
+about 0.5 USD now. Install: `install.sh herdr-maintenance-light.md jobs/<the five>.json
+jobs/repos-hygiene-all.json`.
+
+`repos-hygiene-all` got three additions in its prompt, which Sonnet had filled in by itself and
+Haiku had not: the command for a worktree with no branch, "a branch with no remote branch
+counts as commits that are not pushed", and how to count the repos that need nothing.
+
+Not measured:
+
+- `upstream-ecc`, `upstream-herdr-gallery`, the three `repos-brush-*` jobs: no run yet, and a
+  test run changes state (a cursor, a ledger, a report in the repo).
+- The four BIM digests (Sonnet, about 6 USD in a month): a test run writes a note into the
+  vault and moves the cursor of the repo.
+- The three web briefings (Sonnet, about 3.4 USD in a month): research and writing. Their
+  quality needs the person's eyes.
+- A model of this machine in Pi. The server was down on 2026-12-29
+  (`qwen-run.sh --approved-only --preflight`: `endpoint_unreachable`). The scheduler has no
+  route by availability, so such a job fails each time the server is down.
+- No model at all for the jobs that run one command (`repos-devtmp`, `backup-cricut`,
+  `portfolio-standup`). On Haiku they cost about 0.4 USD in a month together.
+
+To compare a job later: move its report file away, `trial.sh <job> haiku`, move the report
+away again, `trial.sh <job>`, then read both reports against the real state. Move a job to
+`herdr-maintenance-light` only after that, and add it to the list in
+`tests/maintenance-jobs.test.mjs`.
 
 ## All skills, one pass (2026-12-28)
 
