@@ -115,16 +115,28 @@ export const kind = (a) => a.waiting ? "waiting" : a.status === "done" && !a.jam
 // person, 2026-12-12). Always in view: the one in front (or with a helper in
 // front, `held`: the helper's row hangs under it), and one you pinned.
 export const QUIET = ["working", "waiting"];
-export const stays = (a, off = QUIET) => !off.includes(kind(a)) || Boolean(a.held || a.focused || a.pinned);
+export const exempt = (a) => Boolean(a.held || a.focused || a.pinned); // no filter takes it
+export const stays = (a, off = QUIET) => !off.includes(kind(a)) || exempt(a);
+
+// The agent programs the filter row has a chip for, in this order, with their names. The keys are the
+// program keys of programs.json, and the agent names of plan-runner.json.
+export const APPS = { claude: "Claude", codex: "Codex", kiro: "Kiro", copilot: "Copilot", pi: "Pi" };
+// An agent's program key, or null when it is no agent of the table ("agent": a program that is not listed).
+export const appOf = (a) => (a.program?.agent && a.program.key !== "agent" ? a.program.key : null);
+// Keys in the order of APPS, then the others by name, each once.
+export const appsOf = (keys) => [...new Set(keys)].sort((x, y) => (Object.keys(APPS).indexOf(x) + 1 || 99) - (Object.keys(APPS).indexOf(y) + 1 || 99) || x.localeCompare(y));
+// Hidden by the program filter, which has the same exceptions as the state filter (stays).
+export const hiddenApp = (a, hidden) => hidden.includes(appOf(a)) && !exempt(a);
+const hidden = (a, apps) => apps.includes(appOf(a));
 
 // In view only because you are on it (or on its helper): the filter would
 // take it, by its state or its age (`aged`). Its row is dimmed. A pinned one
 // was put there on purpose, so it is not.
-export const guest = (a, off = QUIET, aged = false) => !a.pinned && Boolean(a.held || a.focused) && (aged || off.includes(kind(a)));
+export const guest = (a, off = QUIET, aged = false, apps = []) => !a.pinned && Boolean(a.held || a.focused) && (aged || off.includes(kind(a)) || hidden(a, apps));
 
 // An automation's agent that stays out of the sidebar's tree: all but a
 // blocked one, a pinned one and the one in front. The Automations panel lists all.
-export const tucksAway = (a) => kind(a) !== "blocked" && !(a.held || a.focused || a.pinned);
+export const tucksAway = (a) => kind(a) !== "blocked" && !exempt(a);
 
 // The terminal label of an autopilot loop: "autoclaude" or "autocodex", set by
 // the shell functions of that name.

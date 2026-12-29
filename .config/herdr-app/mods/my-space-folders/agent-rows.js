@@ -312,7 +312,7 @@ export const agentRowViews = {
 
   // Dimmed: the filter would take this agent, but you are on it.
   dim(a) {
-    return guest(a, this.off, outByAge(a, this.old, Date.now()));
+    return guest(a, this.off, outByAge(a, this.old, Date.now()), this.hideApps);
   },
 
   // Called as the tab bar calls its tab (agentLabel); `crowded`: its tab holds
