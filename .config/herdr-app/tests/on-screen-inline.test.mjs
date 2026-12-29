@@ -128,7 +128,7 @@ test("opened by the key, the menu lists only what is on screen; a right-click ke
   const ask = main.indexOf("if (onScreenOnly(p)) return (p.paths ?? []).map(pick);");
   assert.ok(ask > 0 && ask < main.indexOf('["Split right", "pane.split"'), "items() builds Herdr's pane rows for the key's menu");
   assert.ok(main.includes('this.loaded ? "Nothing to pick on this screen" : "Reading the screen…"'), "the empty menu shows no status");
-  assert.ok(main.includes('svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)'), "the loading row lost the shared ring");
+  assert.ok(main.includes('el.child(ring(t))') && main.includes('import { ring } from "./buvis-lib.js";'), "the loading row lost the shared ring");
 });
 
 test("a command row starts with the program's name, so two warrant lines can be told apart", () => {

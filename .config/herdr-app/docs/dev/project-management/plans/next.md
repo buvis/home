@@ -88,6 +88,14 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
 >>> - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)
       PRD: `prds/hold/00014-gallery-mods-shared-lib-v1.md`. Starts when 00013 is in `prds/done`.
       Build as step 00009.
+      Built 2026-12-29, 7 mods (the PRD's six and on-screen). Report: `autopilot/reports/00014-acceptance.md`.
+      Open: commit (`docs/dev/tmp/prd-00014/commit.sh`) and the click list in the report
+      (steps 1 to 6 and 9); then move the PRD to `prds/done` and tick this step.
+- [ ] Merge revive with upstream by hand (91 commits behind, 5 conflicts)
+      Why: `bin/hmod-merge revive` stops on conflicts in `lib/core.js`, `main.js` and `revive.mjs`
+      (Codex teardown, buttons, imports). Found by PRD 00014. sysup's `hmod-merge --auto` fails on it.
+      Do: resolve in a work folder, keep the local Codex settle edit, run `tests/revive-local.test.mjs`
+      and a Codex teardown by hand. Backup: `docs/dev/tmp/prd-00014/revive-before`.
 - [x] Commit the finished PRDs and the PRD 00013 fix (waiting for the user)
       Why: `prds/done` was never committed. PRD 00013 named `main.js` for lines now in `tree.js`.
       Do: approve the warrant request that runs `docs/dev/tmp/commit-followups.sh`.

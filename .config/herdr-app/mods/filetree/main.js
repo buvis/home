@@ -8,6 +8,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle, TextView } from "gpui-base";
 import ICONS from "./icons.js"; // copied from the file-icons mod (mods cannot import across folders)
 import { spaces, panes, agents, focused, exec, readTextFile, watchFolder, theme, settings, window, layout, home, appHome, props, run, notify, openOverlay, closeOverlay, shared, setShared } from "herdr";
+import { ring } from "./buvis-lib.js";
 
 const NAME = "filetree";
 const ICON = (name) => `mods/${NAME}/${name}.svg`;
@@ -1005,7 +1006,7 @@ export default class FileTree extends View {
 
     const q = this.query.trim();
     // The one busy indicator: the same ring as the tab bar, agents list and Ship bar.
-    const busyNote = (text) => h_flex().gap(6).items_center().child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)).child(text);
+    const busyNote = (text) => h_flex().gap(6).items_center().child(ring(t)).child(text);
     const note = this.error || (!this.root ? "No folder"
       : this.view === "recent" ? (rows.length ? null : q ? "No matches" : "Files Claude reads and writes here show up in this list")
       : this.searching && !rows.length ? busyNote("Searching…") : this.hits ? (rows.length ? null : "No matches") : this.loading && !rows.length ? busyNote("Loading files…") : !rows.length ? "Empty folder" : null);

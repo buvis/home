@@ -12,6 +12,7 @@ import { exec, run, theme, focused, appHome, home, props, closeOverlay, notify, 
 import * as herdr from "herdr";
 import { AGENTS, canFork, canRestore, command, shortId, ago, unresumable, needsCommand, cameBack } from "./lib/core.js";
 import { updater, VERSION, PROMPT, RELEASES } from "./lib/update.js";
+import { ring } from "./buvis-lib.js";
 
 /**
  * Whether `herdr-app check` is loading the dialog: `init()` runs for real
@@ -109,7 +110,7 @@ async function engine(args) {
 const icon = (name, size, color) => svg(`${ICONS}/${name}.svg`).size(size).flex_none().text_color(color);
 // Local edit: the one busy indicator, the same ring as the tab bar, agents list and Ship bar.
 const busyLabel = (t, text) => h_flex().gap(6).items_center()
-  .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)).child(text);
+  .child(ring(t)).child(text);
 
 /** A key, as the dialog shows it on a button or in the footer. */
 const kbd = (t, key, onAccent = false) => div().flex_none().px(5).rounded(4).font_family(MONO).text_size(10)

@@ -24,6 +24,7 @@ import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, 
 import { pathsOnScreen } from "./paths.js";
 import { commandLabel, commandLines, inlineOnScreen, mergeRows, nextPlace, onScreenOnly, placedLabel, rowKeys, rowLimit, runInShell } from "./inline.js";
 import { FOUND, detectEditors, editorsFound, browsersFound, openIn, openPreview, isMarkdown } from "./editors.js";
+import { ring } from "./buvis-lib.js";
 
 const MOD = "on-screen";
 const CONFIG = `${MOD}.config`;
@@ -389,7 +390,7 @@ export default class Menu extends View {
   // Local change: the one row of the key's menu while it reads the screen, or when nothing is on it.
   status(t) {
     return h_flex().h(31).px(8).gap(8).items_center().text_color(t.muted)
-      .when(!this.loaded, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .when(!this.loaded, (el) => el.child(ring(t)))
       .child(this.loaded ? "Nothing to pick on this screen" : "Reading the screen…");
   }
 

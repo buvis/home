@@ -114,3 +114,41 @@ test("auto_is_quiet_when_nothing_is_behind", () => {
   expect(r.code).toBe(0);
   expect(r.err).toBe("");
 });
+
+// A mod that holds a lib copy and one added import line keeps both through a merge. When upstream changes
+// the line above the import, the merge may stop as a conflict, but only if it then changes nothing.
+test("merge_keeps_the_lib_copy_and_its_import_line", () => {
+  const IMPORT = 'import { ring } from "./buvis-lib.js";';
+  const LIB = "// sync-lib: copy of lib/buvis-lib.js\nexport const ring = 1;\n";
+  const stage = (upstreamMain: string, localMain: string) => {
+    const b = commit({ "main.js": "import a from \"a\";\nx\ny\nz\nw\n", "mod.json": "{}" });
+    const h = commit({ "main.js": upstreamMain });
+    writeFileSync(sources, JSON.stringify({ x: { repo: "o/r", path: "mods/x", branch: null, commit: b, files: blobs(b), first_update_pending: true } }));
+    writeFileSync(join(mod, "main.js"), localMain);
+    writeFileSync(join(mod, "buvis-lib.js"), LIB);
+    return { b, h };
+  };
+
+  // 1. upstream changes an unrelated line
+  const one = stage("import a from \"a\";\nx\ny\nz\nW\n", `import a from "a";\n${IMPORT}\nx\ny\nz\nw\n`);
+  const r1 = run("x");
+  expect(r1.code).toBe(0);
+  expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(`import a from "a";\n${IMPORT}\nx\ny\nz\nW\n`);
+  expect(readFileSync(join(mod, "buvis-lib.js"), "utf8")).toBe(LIB);
+  expect(record().commit).toBe(one.h);
+
+  // 2. upstream changes the line directly above the import
+  const local2 = `import a from "a";\n${IMPORT}\nx\ny\nz\nw\n`;
+  const two = stage("import b from \"b\";\nx\ny\nz\nw\n", local2);
+  const r2 = run("x");
+  const main2 = readFileSync(join(mod, "main.js"), "utf8");
+  if (r2.code === 0) {
+    expect(main2).toContain(IMPORT);
+    expect(main2).toContain('import b from "b";');
+    expect(readFileSync(join(mod, "buvis-lib.js"), "utf8")).toBe(LIB);
+  } else {
+    expect(main2).toBe(local2);
+    expect(readFileSync(join(mod, "buvis-lib.js"), "utf8")).toBe(LIB);
+    expect(record().commit).toBe(two.b);
+  }
+});

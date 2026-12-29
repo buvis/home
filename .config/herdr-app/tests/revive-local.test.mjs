@@ -65,3 +65,10 @@ esac
   });
   assert.match(readFileSync(writes, "utf8"), /revive\.session=claude-session/);
 });
+
+// PRD 00014: the busy ring comes from the lib copy. Lost when an upstream merge restores upstream's own mark.
+test("revive_ring_comes_from_the_lib", () => {
+  const text = readFileSync(fileURLToPath(new URL("../mods/revive/main.js", import.meta.url)), "utf8");
+  assert.ok(/^import \{ ring \} from "\.\/buvis-lib\.js";/m.test(text), "main.js lost the ring import");
+  assert.ok(!text.includes("workspace-chrome/spinner.svg"), "main.js draws its own ring");
+});

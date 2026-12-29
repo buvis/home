@@ -278,6 +278,11 @@ led to agents that were still at work.
   off: idle agents show, because they can take new work (asked 2026-12-12). With
   a toggle off, a space without an agent that shows does not show; the space and
   the agent in front stay. With all toggles on, everything shows.
+- Row 3 of the filter row (`app-filter.js`, 2026-12-29): a chip for each agent program in view
+  (`appOf` in `agents.js`). Click hides, right-click shows only it, middle click marks the agent
+  unavailable (`~/.local/state/herdr-app/agents-off.json`, read by the plan runner and by
+  drive-autopilot through `bin/agent-off.mjs list`). It hides like the state toggles (`hiddenApp`:
+  the agent in front, a held one and a pinned one stay). The funnel's reset clears it.
 - The filter row has no loops button. A ↻ button after the clock kept only
   autopilot loops (2026-12-24). The person had it removed on 2026-12-25, when
   the Loops block came ("what is the point of filter loop button now that we
@@ -415,6 +420,7 @@ led to agents that were still at work.
   scrolling, else one line.
 - The session card opens only from the `i` on a hovered row (a card on hover
   covered the rows below).
+- Every session row has an icon (`sessionIcon` in `look.js`; asked 2026-12-29), also loops, the plan runner and shells.
 - Rejected by the person: one merged row for a space with one agent; condensed
   fonts.
 - Something is always lit for where you are. In a shell pane, both views light
@@ -936,6 +942,15 @@ A mod cannot import from outside its folder, so shared code is copied
   (`roster.pick.issues`, `roster.pick.prs`), because hidden panels stay alive
   and would all act on one key. Without `reply`, the popup starts the agent.
   Tests: `mods/roster/roster.test.mjs`.
+- **An agent picker lists installed agents only** (the person, 2026-12-29:
+  "agents not installed shouldn't be shown in any agent selector"). No
+  "not installed" rows. A mod with the lib uses `installedAgents(on)`; any
+  other filters `knownAgents()` on `a.installed && a.run?.length`. A list
+  of programs that Herdr does not know (walkthrough's backends) probes
+  each program and keeps the ones that start. The chosen one stays listed.
+  This one-line filter is not centralized on purpose: shipped mods are
+  replaced on start, forks merge upstream, and `installedAgents` puts
+  Claude first, which would reorder `my-new-menu` (decided 2026-12-29).
 - `node --test tests/lib-local.test.mjs` fails when a copy drifts. sysup runs
   it after `hmod-merge --auto`. Tests of the tool and the lib:
   `tests/sync-lib.test.mjs`, `tests/lib.test.mjs`.
@@ -985,6 +1000,14 @@ A mod cannot import from outside its folder, so shared code is copied
   session the hook missed is recorded soon after it starts. Each catch posts
   a warning ("Muster recorded sessions Revive missed") to `alerts.log`.
   Kiro has no Revive support.
+
+- Agent's note, 2026-12-29 (PRD 00014). The merge lane is revive, file-picker,
+  filetree, worktreeinclude, ciupaga, file-icons, walkthrough, agent-summary,
+  jig-keep-awake, obsidian and recall (GALLERY.md). A lib import in a gallery mod
+  (`import { ring } from "./buvis-lib.js";`) is a new line after the last import:
+  never edit an upstream import line. `revive` was 91 upstream commits behind and
+  its merge conflicts in five places (Codex teardown, two buttons, imports): it
+  stays on the old baseline until someone merges it by hand.
 
 ## Tests
 

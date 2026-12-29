@@ -101,10 +101,17 @@ test("walkthrough shows the shared ring for busy states, never braille frames", 
   // assert.ok on a boolean: a failed assert.match would print the whole source file.
   for (const [file, text] of sources) assert.ok(!text.includes(".frames("), `${file} draws braille frames`);
   const view = sources.find(([file]) => file === "view.js")[1];
-  assert.ok(view.includes('svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900)'), "the shared ring, at its one speed");
+  assert.ok(view.includes('import { ring } from "./buvis-lib.js";'), "the shared ring, from the lib");
   // The loading titles, the running banner and the Post button are text-only upstream.
   assert.ok(!/this\.posting \? "Posting…"|"…", `Writing a new walkthrough/.test(view), "a busy state without the ring");
   assert.ok(view.includes(".when(!icon, (e) => e.child(ring(t"), "the Reading… titles carry the ring");
   // Header, Reading… titles, progress row, running banner, Post button.
   assert.ok(view.split("ring(t").length - 1 >= 5, "one of the five busy states lost its ring");
+});
+
+// PRD 00014: the ring is the lib's, not a copy in view.js. Lost when an upstream merge drops the import line.
+test("walkthrough_ring_comes_from_the_lib", () => {
+  const view = readFileSync(join(MOD, "view.js"), "utf8");
+  assert.ok(/^import \{ ring \} from "\.\/buvis-lib\.js";/m.test(view), "view.js lost the ring import");
+  assert.ok(!view.includes("workspace-chrome/spinner.svg"), "view.js draws its own ring");
 });

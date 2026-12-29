@@ -42,9 +42,8 @@ import { tokenize, languageOf } from "./highlight.js";
 import { ask } from "./ask.js";
 import { palette } from "./palette.js";
 import { Dialog } from "./dialog.js";
+import { ring as spinner } from "./buvis-lib.js";
 
-// The one busy indicator: the same ring as the tab bar, agents list and Ship bar.
-const spinner = (t, size = 13) => svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900);
 const busyLabel = (t, text) => h_flex().gap(6).items_center().child(spinner(t, 12)).child(text);
 
 function location() {

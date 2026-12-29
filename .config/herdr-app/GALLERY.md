@@ -322,7 +322,8 @@ Three lanes; `bin/hmod-merge status` shows all of them.
 - **hmod** (linked, unedited): `hmod update --all` in sysup. A mod's first
   update is never automatic (`first_update_pending`): run `hmod update <mod>`.
 - **merge** (linked, edited: revive, file-picker, filetree, worktreeinclude,
-  ciupaga, file-icons, walkthrough, agent-summary, jig-keep-awake):
+  ciupaga, file-icons, walkthrough, agent-summary, jig-keep-awake, obsidian,
+  recall):
   `bin/hmod-merge <mod>` 3-way merges upstream into the
   local files (base = hmod's recorded install commit), checks, backs up, and
   records the new baseline in hmod's sources.json. A conflict changes nothing.
@@ -333,6 +334,10 @@ Three lanes; `bin/hmod-merge status` shows all of them.
   commits found 2026-11-16 from the mods' versions and dates.
 - Ours, nothing upstream: ship-it-issues, tab-notes, folio, runway, and the
   other local mods. my-* clones of Herdr's own mods: gems PRDs 00156/00160.
+- Ring from `buvis-lib.js` (PRD 00014, 2026-12-29), kept by `tests/<mod>-local.test.mjs`:
+  revive, filetree, worktreeinclude, ciupaga, walkthrough, reviewer, on-screen. The
+  lib import is a new line after the last import; upstream's import lines stay as they are.
+  A merge conflict on that line: keep both lines.
 
 2026-11-18 round: recall a7b0134 and markdown-panel 8375f11 (hmod), revive
 0.11.0 (hmod-merge; its spinner edit redone on 0.8's new dialog), reviewer

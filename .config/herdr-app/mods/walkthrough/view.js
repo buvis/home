@@ -29,10 +29,9 @@ import { button, chip, menu, picker, logo, kbd, tag, eyebrow, upper, meter, call
 import { turnSource, isOpen, firstLine } from "./lib/turns.js";
 import { AUTO, DEFAULT_AUTO, autoOf, startTurns, loadTurns, turnLabel, turnItems, chooseTurn, turnTick, autoGenerate, announce, hookHelp, startRecorder, stopRecorder } from "./turnview.js";
 import { runStart, watchWaits, waitView, generateAsAsked, seen } from "./local-start.js"; // local
+import { ring } from "./buvis-lib.js";
 
 const PREFS = "walkthrough.prefs";
-// local: the one shared busy ring (AGENTS.local.md), in place of upstream's braille frames and bare "…" labels.
-const ring = (t, size = 12) => svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(t.working).spin(900);
 // Lines drawn on one page; a step past this says how many it leaves out.
 const MAX_PAGE_LINES = 2500;
 // local: characters of one line that are drawn (more than a row of any window shows).
@@ -204,6 +203,8 @@ export class Walkthrough {
       const [repo, cli, locale] = await Promise.all([seen(this, "git rev-parse", repoAt(exec, this.folder).catch(() => null)), seen(this, `${this.backend} --version`, backendVersion(this.backend)), this.language ? null : seen(this, "defaults read", systemLocale())]);
       this.repo = repo;
       this.cli = cli;
+      // The backend picker offers only backends that start (null until probed: it offers all then).
+      Promise.all(BACKENDS.map(async (b) => [b.key, await backendVersion(b.key)])).then((r) => { this.started = new Set(r.filter(([, v]) => v).map(([k]) => k)); });
       if (!this.language) this.language = fromLocale(locale);
       if (!repo) { cx.notify(); return; }
       at("Reading the branches", cx);
@@ -1080,7 +1081,7 @@ export class Walkthrough {
         };
         return { side: "right", width: 360, items: TASK_MODES.map((m) => ({ label: m.key === "own" ? "Your own…" : m.name, hint: hint(m), value: m.key, selected: m.key === choice.mode })) };
       }
-      case "backend": return { side: "right", width: 300, items: BACKENDS.map((b) => ({ label: b.name, hint: b.about, value: b.key, selected: b.key === this.backend })) };
+      case "backend": return { side: "right", width: 300, items: BACKENDS.filter((b) => !this.started || this.started.has(b.key) || b.key === this.backend).map((b) => ({ label: b.name, hint: b.about, value: b.key, selected: b.key === this.backend })) };
       case "model": return { side: "right", width: 280, items: modelsOf(this.backend).map((m) => ({ label: m.name, hint: m.about, value: m.key, selected: m.key === this.model })) };
       case "language": return { side: "right", width: 220, items: LANGUAGES.map((l) => ({ label: l.name, right: l.english === l.name ? "" : l.english, value: l.tag, selected: l.tag === this.language })) };
       case "agent": {
