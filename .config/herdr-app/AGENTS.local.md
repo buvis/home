@@ -60,13 +60,17 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   in the panel. The hc templates `herdr-maintenance` and `herdr-maintenance-light`
   tell the agent to write them.
 - For scheduled jobs prefer local commands for fixed reports, then Kiro CLI
-  with a tested model and effort (the person, 2026-12-29). Keep Claude Code
+  or Codex with a tested model and effort (the person, 2026-12-29). Keep Claude Code
   where a trial cannot yet match the tools, controls or result. No automatic
   fallback. See `mods/guide/docs/automations.md`, "Model choices".
   `agents-model-review` checks the choices each Saturday. The launcher
   `bin/run-briefing.mjs` uses the same archive hook as Claude. Recreate
   `~/.kiro/agents/herdr-report.json` as a link to this home's
   `docs/dev/project-management/discovery/maintenance-automations/kiro/herdr-report.json`.
+  The Codex SDK uses the sandboxed run-agent login and the mise binary.
+  Install its project dependencies with `npm ci --prefix lib/briefings --omit=optional --ignore-scripts`.
+  The three web and four BIM prompts stay in the scheduler. Use `herdr-codex`
+  for those jobs. A digest trial leaves the vault and registry alone.
   The new templates use `sh trial.sh <job>` inside the sandbox. Trials print
   the report, leave the last file alone and reuse the last standup collection.
 - The model of a job is in its template (`~/.config/herdr-core/templates/`), not

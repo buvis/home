@@ -8,6 +8,12 @@
 set -eu
 dir=/Users/bob/.config/herdr-app/docs/dev/project-management/discovery/maintenance-automations
 job=$1
+case "$job" in
+  weekly-awesome-shell|weekly-awesome-claude-code|weekly-awesome-neovim|weekly-superpowers|weekly-cricut-project|useful-local-ai-models|unattended-macos-agent-safety)
+    [ "$#" = 1 ] || { echo "trial.sh: use the pinned template" >&2; exit 2; }
+    task=$(herdr-automations list --json | jq -er --arg name "$job" '.automations[]|select(.name==$name)|.prompt')
+    exec "$HOME/bin/prepare-agent-home" codex node "$HOME/.config/herdr-app/bin/run-briefing.mjs" --trial --codex --model gpt-6.2-sol --effort medium "$task" ;;
+esac
 template="$dir/$(jq -r .template "$dir/jobs/$job.json").md"
 body=$(awk 'n>=2{print} /^---$/{n++}' "$template")
 task=$(jq -r .prompt "$dir/jobs/$job.json")

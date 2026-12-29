@@ -4,7 +4,7 @@
   "repo": "/Users/bob/.claude",
   "machine_scope": "local",
   "workspace": "root",
-  "template": "herdr-maintenance",
+  "template": "herdr-local",
   "prompt": "Use the git-ferry:review-deps-prs skill to list the open dependency pull requests of all repos. Stop when the list is grouped by severity: merge nothing, close nothing, comment nothing. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/upstream-deps-prs.md: the count per repo, then the security updates, then the pull requests with failing checks, then the pull requests older than 14 days. The status is nothing to do when no dependency pull request is open.",
   "close_workspace": "on-success",
   "timeout_minutes": 30,

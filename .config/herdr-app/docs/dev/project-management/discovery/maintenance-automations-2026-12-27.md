@@ -272,6 +272,34 @@ across models. Before moving a job, repeat both routes on identical inputs, incl
 known failures and clean cases. Compare accuracy, omissions, false alarms, tools and
 permissions first. Compare credits for accepted and rejected outputs separately.
 
+### Codex and local jobs (2026-12-29, 21:13 Prague)
+
+The proposed change keeps every schedule and prompt. It removes nine weekly Claude Code
+starts and the monthly Echo start. Nine weekly jobs still use Claude Code.
+
+- Use the Codex SDK with the sandboxed Codex login, GPT-6.2 Sol and medium effort.
+  The trials confirmed model, effort and read-only access. The three web jobs used
+  live search. The second safety, Cricut and local AI reports consumed 441068, 305645
+  and 816799 input tokens respectively, including 376556, 251726 and 714298 cached.
+  The local AI trial used 11 calls despite a prompt asking for 10. The prompt is
+  guidance. The runner enforces the time limit. There is no measured dollar saving.
+- For BIM, GitHub returned eight Neovim changes and eight Superpowers changes. The
+  first model pass dismissed a grammar checker because the PR lacked a description.
+  Fetching repository descriptions before judging relevance retained it. Five new
+  Neovim entries remained after deduplication. Superpowers covered all eight items.
+  Shell and Claude Code lists had no new activity and needed no model. No trial
+  changed a note or advanced a cursor. The write test used a temporary vault.
+- The local dependency scan found 50 active PRs, two security updates, 27 failures
+  and 37 over 14 days. Three archived PRs appeared separately. Echo found 397
+  overrides among 618 denies. The backup trial read the index and Git status.
+  The copy tests used synthetic projects. No extra backup ran.
+- Keep the three brush jobs on the full dry workflow until a comparison covers
+  catchup, live-batch and merge stops, every safety rule and the report file.
+  Keep the backlog review and checkup for their full review procedures. The
+  hygiene job runs a guarded cleanup. ECC and gallery advance persistent records.
+  The fork review needs full diffs and local overlap evidence. Prioritize these
+  nine jobs in later comparisons. No automatic fallback or downgrade.
+
 ## All skills, one pass (2026-12-28)
 
 Scheduled (wave one and two):

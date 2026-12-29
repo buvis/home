@@ -143,16 +143,19 @@ export function collectInput(name) {
   };
 }
 
-export function inventory(jobs, history, usage, models, template) {
+export function inventory(jobs, history, usage, models, template, codexModels=[]) {
   return jobs.filter(j => !j.disabled).map(j => {
     const command = j.template ? template(j.template) : "";
     const backend = command.includes("run-briefing.mjs --local") ? "local" :
+      command.includes("run-briefing.mjs --codex") ? "codex" :
       command.includes("run-briefing.mjs") || command.includes("kiro-cli") ? "kiro" :
       command.includes("/claude ") ? "claude" : j.agent || "unknown";
     const model = command.match(/--model (\S+)/)?.[1] || j.model;
     const effort = command.match(/--effort (\w+)/)?.[1] || [].concat(j.agent_args ?? []).join(" ").match(/--effort (\w+)/)?.[1];
     const runs = history.filter(r => r.automation === j.name && r.status !== "running");
-    const records = usage.filter(r => backend === "kiro" && r.name === j.name && r.model === model && r.effort === effort);
+    const records = usage.filter(r => backend === (r.backend ?? "kiro") && r.name === j.name && r.model === model && r.effort === effort);
+    const tokens = records.flatMap(r=>r.usage ?? []).filter(Boolean);
+    const sum = key => tokens.reduce((n,r)=>n+(r[key] ?? 0),0);
     const checked = records.filter(r => Array.isArray(r.issues));
     const rejected = checked.filter(r => r.issues.length);
     const measured = rejected.filter(r => Number.isFinite(r.credits));
@@ -162,7 +165,8 @@ export function inventory(jobs, history, usage, models, template) {
       quality: { checked:checked.length, rejected:rejected.length,
         rejectedCredits:measured.reduce((sum,r) => sum + r.credits,0).toFixed(4), metered:measured.length,
         accuracyErrors:count("accuracy"), omissions:count("omission"), falsePositives:count("false positive") },
-      missing: backend === "kiro" && !models.some(m => m.model_id === model),
+      tokens:tokens.length ? {calls:tokens.length,input:sum("input_tokens"),cached:sum("cached_input_tokens"),output:sum("output_tokens")} : null,
+      missing: backend === "codex" ? !codexModels.includes(model) : backend === "kiro" && !models.some(m => m.model_id === model),
       completed:runs.filter(r => r.status === "done").length, failed:runs.filter(r => r.status === "failed").length,
       missed:runs.filter(r => r.status === "missed").length, samples:samples.length,
       averageCredits:samples.length ? Number((samples.reduce((sum,r) => sum + r.credits, 0)/samples.length).toFixed(4)) : null };
@@ -174,14 +178,16 @@ function modelReview() {
   const jobs = JSON.parse(run(cli, ["list","--json"])).automations;
   const recent = r => Date.parse(r.at) >= Date.now() - 28 * 86400000;
   const history = JSON.parse(run(cli, ["history","--json"])).filter(recent);
-  const usage = optional(state + "/kiro-usage.jsonl").split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(recent);
+  const usage = ["kiro","codex"].flatMap(id=>optional(state + "/"+id+"-usage.jsonl").split("\n").filter(Boolean)).map(line => JSON.parse(line)).filter(recent);
+  const cache=JSON.parse(optional(home+"/.local/state/run-agent/codex/models_cache.json") || '{"models":[]}');
+  const codexModels=cache.models.filter(m=>m.supported_reasoning_levels?.some(l=>l.effort==="medium")).map(m=>m.slug);
   const template = name => optional(home + "/.config/herdr-core/templates/" + name + ".md").match(/^command: (.*)$/m)?.[1] || "";
-  const rows = inventory(jobs, history, usage, models, template);
+  const rows = inventory(jobs, history, usage, models, template,codexModels);
   const catalog = Object.fromEntries(models.map(m => [m.model_id,m.rate_multiplier]));
   const prior = JSON.parse(optional(state + "/model-baseline.json") || "null");
   const changed = prior ? [...new Set([...Object.keys(catalog),...Object.keys(prior.catalog)])]
     .filter(id => catalog[id] !== prior.catalog[id]) : null;
-  return { jobs: rows, catalog, changed, previousJobs:prior?.jobs,
+  return { jobs: rows, catalog, codexModels, changed, previousJobs:prior?.jobs,
     coverage: "28 days of available history by job, NOT attributed to current backend. Missed schedules are not failed runs. Samples are metered Kiro reports only. Catalog values are relative multipliers. Local jobs need no pins.",
     limits: "No trust-all. Keep Claude where a plug-in, vault write, cleanup, cursor, or search requires it until proven equivalent. Kiro web trial lacked search. Haiku lost details on Warden decisions, hygiene, dependency PRs, backlog and checkup. Never lower those without a better comparison." };
 }

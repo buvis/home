@@ -34,8 +34,8 @@ const template = (name) => {
 // comparison: `trial.sh <job> haiku`, then read both reports against the real state.
 test("only the jobs with a proven equal report run on the cheaper model", () => {
   const using = name => jobs.filter(job => job.template === name).map(job => job.name).sort();
-  assert.deepEqual(using("herdr-maintenance-light"), ["backup-cricut", "upstream-warden-fork"]);
-  assert.deepEqual(using("herdr-local"), ["agents-qwen", "portfolio-standup", "repos-devtmp"]);
+  assert.deepEqual(using("herdr-maintenance-light"), ["upstream-warden-fork"]);
+  assert.deepEqual(using("herdr-local"), ["agents-echo", "agents-qwen", "backup-cricut", "portfolio-standup", "repos-devtmp", "upstream-deps-prs"]);
   assert.deepEqual(using("herdr-kiro-light"), ["agents-guards", "weekly-gems-commit-digest"]);
   assert.deepEqual(using("herdr-kiro"), ["agents-model-review", "agents-warden-decisions"]);
   for (const job of jobs) assert.match(job.template, /^herdr-((maintenance|kiro)(-light)?|local)$/, job.name);

@@ -108,9 +108,10 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 
 ## Model choices
 
-`agents-model-review` reviews enabled jobs each Saturday at 09:30 local time. It compares current templates, the Kiro catalog, available job history from the last 28 days and measured credits per Kiro report. A dash means no sample. History can include runs with a previous model. The review recommends trials and changes no settings.
+`agents-model-review` reviews enabled jobs each Saturday at 09:30 local time. It checks templates against the Kiro catalog and the local Codex model list. It shows 28 days of job history. Earlier runs can use a previous model. Compare Codex input, cached input and output tokens separately from Kiro credits. A dash means no sample.
 
-- `herdr-local` runs the standup, temporary file scan and Qwen card without a model. These fixed reports display feedback verbatim.
+- `herdr-local` runs the standup, temporary file scan, Qwen card, dependency PR report, Echo audit and Cricut backup without a model. These fixed reports display feedback verbatim.
+- `herdr-codex` uses GPT-6.2 Sol at medium effort for three web briefings and four GitHub digests. The web briefings require a search and linked sources. The GitHub jobs collect data locally and skip Codex when there is no activity. The runner writes the digest and updates only its repository date after checking coverage.
 - `herdr-kiro-light` uses Haiku 5.5 at medium effort for guard checks and the Gems digest.
 - `herdr-kiro` uses Sonnet 5.5 at medium effort for Warden decisions and the model review. Warden gives the type of removal target when it can. Inspect temporary and withheld targets locally by timestamp.
 
