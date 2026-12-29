@@ -204,14 +204,18 @@ ROTATE_THRESHOLD_BYTES = 5 * 1024 * 1024
 def log_line(line: str) -> None:
     """Append a single line (with newline) to notify.log, rotating past ~5 MB."""
     path = log_path("notify.log")
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         if path.stat().st_size > ROTATE_THRESHOLD_BYTES:
             path.replace(path.with_suffix(path.suffix + ".1"))
     except OSError:
         pass
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(line + "\n")
+    # The sandbox denies writes under ~/.claude/hooks; the log must not stop the send.
+    try:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError as exc:
+        print(f"notify.log not writable: {exc}", file=sys.stderr)
 
 
 def now_local() -> str:

@@ -10,6 +10,17 @@ from unittest.mock import MagicMock, patch
 import notify
 
 
+class TestUnwritableLog(unittest.TestCase):
+    def test_sends_when_the_log_cannot_be_written(self) -> None:
+        with (
+            patch.object(Path, "open", side_effect=PermissionError),
+            patch.object(notify.sys, "argv", ["notify.py", "--send", "t", "m"]),
+            patch.object(notify, "dispatch", return_value=True) as dispatch,
+        ):
+            notify.main()
+        dispatch.assert_called_once_with("t", "m")
+
+
 class TestProjectName(unittest.TestCase):
     def test_basic_path(self) -> None:
         self.assertEqual(notify.project_name("/Users/bob/git/foo"), "foo")
