@@ -119,7 +119,7 @@ shipped mod.
 | `my-tabs` | `tabs` | Panel buttons and per-space panel restore, `+` beside the last tab, hidden-tab counts (`‹ n` / `n ›`, 2026-12-08, as 0.1.21 `tabs`) |
 | `my-pane` | `pane` | Pane header: unfocused headers fade, right-click opens `my-menu` |
 | `my-menu`, `my-new-menu` | `menu`, `new-menu` | Open `my-worktree`; skip agents with an empty `run` |
-| `my-worktree` | `worktree` 0.1.20 | Ring spinner, direct checkout opening, issue branch and agent handoff, the open dialog also creates (a "New worktree" row, 2026-12-23). Rebase local edits on each release |
+| `my-worktree` | `worktree` 0.1.20 | Direct checkout opening, issue branch and agent handoff, the open dialog also creates (a "New worktree" row, 2026-12-23). The ring is from `buvis-lib.js` (an import line and one call); rebase local edits on each release and keep `buvis-lib.js` |
 | `my-status`, `my-toast` | `workspace-status`, `toast` | Notification log (below) |
 
 Who opens whom (2026-11-29): `my-tabs`, `my-pane`, `my-space-folders`
@@ -448,6 +448,15 @@ led to agents that were still at work.
   `bin/close-finished.mjs --close` every 5 minutes and keeps the last result in
   shared `reaper.finished` (the agents' sandbox refuses `ps`, so a run from an
   agent finds nothing ready). A
+  report with a `Waiting:` line gets the question too, so a session that handed its
+  work on can say yes. A successor in its own tab that does not end with its parent
+  is no helper that holds the tab, and Claude's own git watcher is no work
+  (2026-12-28). A session that handed its work on closes also with its step or
+  PRD open, and without a `Required` line beside `Waiting:` (decided by the
+  person 2026-12-29). The proof is an agent session that it started, that does
+  not end with it and has started work; with the step or PRD open the report must
+  also have a `Waiting:` line. The session still answers the question.
+  Automation runs and tabs without `☰` stay (the person did not take those). A
   session that still asks stays, with `?` on its row (terminal label
   `buvis.asks=<question>`). `☰` marks a session that works on a step of a plan
   (`☰ step-7`, `☰ 00183-review`). The person never uses it (2026-12-27): a tab
@@ -898,7 +907,8 @@ A mod cannot import from outside its folder, so shared code is copied
 
 - Sources: `lib/buvis-lib.js` (copied to `mods/<mod>/buvis-lib.js` in runway,
   ship-it, ship-it-file, ship-it-prs, ship-it-review, ship-it-issues,
-  bim-projects, folio, sudoku, roster, tab-notes) and `mods/ship-it/data.js` (copied to
+  bim-projects, folio, sudoku, roster, tab-notes, and the clones my-worktree, my-space-folders and
+  my-pane, which take only `ring`) and `mods/ship-it/data.js` (copied to
   ship-it-prs and ship-it-review).
 - Line 1 of a copy is `// sync-lib: copy of <source> sha256:<hash>. ...`.
   **Never edit a copy.** Edit the source, then run `bin/sync-lib`. It updates
@@ -906,6 +916,9 @@ A mod cannot import from outside its folder, so shared code is copied
   edited copy. `bin/sync-lib status` lists every copy; `bin/sync-lib add
   <source> <mod>...` makes a new one.
 - A managed source imports no other managed source, so each copy is whole.
+- `node bin/local-edits.mjs <mod>` lists a mod's local lines; save a snapshot before a refactoring and verify after
+  (`--save <path> <mod>...`, `--verify <path>`; PRD 00013, 2026-12-29). A clone's baseline is its shipped mod,
+  a fork's or hmod mod's is the recorded commit in the cache. It never fetches.
 - States: `current`, `stale` (source changed, or body right but header hash
   old: sync rewrites it), `edited` (body differs from its header hash, or the
   header is damaged), `orphan` (source gone or path not inside the home).

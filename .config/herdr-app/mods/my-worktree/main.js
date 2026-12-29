@@ -6,6 +6,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, terminals, focused, notify, exec, home, appHome, readTextFile } from "herdr";
+import { ring } from "./buvis-lib.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
@@ -444,7 +445,7 @@ export default class Worktree extends View {
     return h_flex().justify_end().items_center().gap(8)
       // Local edit: the one busy indicator, the same ring as the tab bar, agents list and Ship bar.
       .when(this.busy, (el) => el
-        .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
+        .child(ring(t))
         .child(div().text_size(11).text_color(t.dim).child("working…")))
       .when(!this.busy, (el) => el.children(buttons.map(([id, label, primary, onClick]) => {
         const bg = !primary ? t.raised : label === "Remove" ? t.blocked : t.solid;

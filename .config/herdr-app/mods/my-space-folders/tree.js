@@ -8,6 +8,7 @@ import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./spac
 import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
 import { MARK, STEP, size } from "./look.js";
 import { AUTOMATIONS, folders, indent, newSpaceIn, folderOf, machineFolder, saveFolders, rowHeight, where, glyph, tone, isPicture } from "./model.js";
+import { ring } from "./buvis-lib.js";
 
 // The Notes panel (mods/tab-notes) keeps a tab's own note in a file with the tab's id as its
 // name, and removes the note of a tab that is gone. A merge gives a tab a new id.
@@ -298,7 +299,7 @@ export const treeViews = {
 
     // The one busy indicator: the same ring as the tab bar, agents list and Ship bar.
     return h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(8).gap(6).items_center().text_size(12).text_color(t.dim)
-      .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
+      .child(ring(t))
       .when(!collapsed, (e) => e.child("Loading…"));
   },
 
@@ -583,7 +584,7 @@ export const treeViews = {
       .tooltip(busy ? "Moving its tabs" : `Another space is called ${w.name} too. Click to move this one's tabs there.`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.mergeTwin(w, twin, cx); })
-      .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900) : svg("mods/my-space-folders/merge.svg").size(14));
+      .child(busy ? ring(t) : svg("mods/my-space-folders/merge.svg").size(14));
   },
 
   row({ w, i, g, tree, folder, nested, automation, twin }, t, mine = []) {

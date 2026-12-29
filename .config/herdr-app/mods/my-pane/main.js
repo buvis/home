@@ -8,6 +8,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, home, openOverlay } from "herdr";
 import { paneTitle } from "./task-title.js";
+import { ring } from "./buvis-lib.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -94,7 +95,7 @@ export default class Pane extends View {
       .when(Boolean(p.cwd), el => el.child(div().id(`ph-cwd-${pane}`).min_w(0).truncate().text_color(t.dim).tooltip(p.cwd).child(folder(p.cwd))))
       .when(Boolean(p.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(p.branch)))
       .child(div().flex_1())
-      .when(st === "working" && !waits, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .when(st === "working" && !waits, el => el.child(ring(t)))
       .when(waits, el => el.child(div().id(`ph-waits-${pane}`).flex_none().tooltip("The plan runner waits")
         .child(svg("mods/my-space-folders/hourglass.svg").size(13).text_color(t.muted))))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))

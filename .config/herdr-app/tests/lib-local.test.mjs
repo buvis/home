@@ -24,3 +24,12 @@ test("managed_sources_do_not_import_each_other", () => {
     assert.deepEqual(local, [], `${source} imports a local file: a managed source must stand alone`);
   }
 });
+
+// PRD 00013: the clones take the busy ring from the lib. Lost when a release rebase drops the import.
+test("clone_rings_come_from_the_lib", () => {
+  for (const file of ["mods/my-worktree/main.js", "mods/my-space-folders/tree.js", "mods/my-pane/main.js"]) {
+    const text = readFileSync(`${ROOT}${file}`, "utf8");
+    assert.ok(!text.includes("workspace-chrome/spinner.svg"), `${file} draws its own ring`);
+    assert.match(text, /^import \{ ring \} from "\.\/buvis-lib\.js";$/m, `${file} must import ring from ./buvis-lib.js`);
+  }
+});
