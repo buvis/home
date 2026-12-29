@@ -1,5 +1,10 @@
 {
   "zoom": 1,
+  "layouts": {
+    "buvis": {
+      "helpers": "folded"
+    }
+  },
   "sounds": {
     "enabled": true
   },

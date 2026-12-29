@@ -45,8 +45,8 @@ export function helperStatus(k, listed) {
 // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
 // An only child's only child stays on its level: hand-offs (build, review, next
 // build) make chains that would else indent out of the sidebar.
-export function helpers(all, addr, lead = []) {
-  const under = (a) => all.filter((k) => k.parent === a && k.state === "live");
+export function helpers(all, addr, belongs = () => true, lead = []) {
+  const under = (a) => all.filter((k) => k.parent === a && k.state === "live" && belongs(k));
   const kids = under(addr);
 
   return kids.flatMap((k, i) => {
@@ -61,7 +61,7 @@ export function helpers(all, addr, lead = []) {
 
     return [
       ...chain.map((t, j) => ({ t, lines: [...lead, last && j === chain.length - 1 ? "└" : "├"] })),
-      ...helpers(all, chain.at(-1).address, [...lead, last ? "" : "│"]),
+      ...helpers(all, chain.at(-1).address, belongs, [...lead, last ? "" : "│"]),
     ];
   });
 }
@@ -290,7 +290,7 @@ export const matches = (query, text) => query.toLowerCase().split(/\s+/).filter(
 // What the search reads of an agent, besides its space's words: its names, and
 // its state as a word ("idle", "blocked", "waiting", "pinned"), so the search
 // can show one kind of agent.
-export const agentText = (a) => [a.loop && `loop ${a.loop}`, a.named ? a.tab_name : "",a.pane_name, a.title, a.program?.name, a.status,
+export const agentText = (a) => [a.loop && `loop ${a.loop}`, a.named ? a.tab_name : "", a.pane_name, a.sessionName, a.title, a.program?.name, a.status,
   a.waiting && `waiting ${a.waiting}`, a.pinned && "pinned"].filter(Boolean).join(" ");
 
 // The order to attend in. Projects by their longest-waiting agent, so nothing

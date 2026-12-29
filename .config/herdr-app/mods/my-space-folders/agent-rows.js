@@ -319,7 +319,11 @@ export const agentRowViews = {
   // more of the space's agents.
   agentRow(a, inset, crowded, t) {
     const label = agentLabel(a, crowded);
-    const more = a.pane_name && a.pane_name !== label ? a.pane_name : "";
+    // Several handoffs can use the same step name, even after the launcher exits.
+    const repeated = a.named && this.ag.bySpace.get(a.space)?.some((b) => b.tab !== a.tab && b.named && b.tab_name === a.tab_name);
+    const detail = a.pane_name || (repeated && a.sessionName);
+    const compact = repeated && this.width - inset < 210;
+    const more = detail && detail !== label && !compact ? detail : "";
     const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
@@ -330,8 +334,10 @@ export const agentRowViews = {
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       .child(sessionIcon(a, t))
-      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(label, this.room(used - 22))))
-      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).truncate().text_size(11).text_color(t.dim).child(more)))
+      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t))
+        .when(Boolean(compact && detail), (el) => el.tooltip(`${label} · ${detail}`))
+        .child(middle(label, this.room(used - 22))))
+      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).text_ellipsis_middle().tooltip(more).text_size(11).text_color(t.dim).child(more)))
       .child(this.card(a, t))
       .children(this.agentEnd(a, t, false, true))
       .child(this.stateSlot(a, t));

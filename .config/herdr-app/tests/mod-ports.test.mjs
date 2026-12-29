@@ -1480,14 +1480,14 @@ test("a kept helper that finished unseen makes its parent need you: since that h
   view.attend();
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h3" }]);
 });
-test("a_blocked_helper_makes_its_finished_parent_need_you", () => {
+test("a blocked helper in the same tab makes its finished parent need you", () => {
   for (const [status, needs] of [["blocked", true], ["done", false]]) {
     calls.length = 0;
-    const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("h1", "s2", "tb3", status, 30)], kin(["h1", status]));
+    const { view, root } = sidebar([agent("t2", "s2", "tb2", "done", 2), agent("h1", "s2", "tb2", status, 30)], kin(["h1", status]));
     const row = find(root, "needs-t2");
     assert.equal(Boolean(row), needs, status);
     if (!needs) continue;
-    assert.equal(text(row.kids[2]), "tb3", "named after the helper");
+    assert.equal(text(row.kids[2]), "tb2 › h1");
     row.on.on_click({}, cx);
     assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "h1" }]);
     view.attend();
@@ -1495,7 +1495,7 @@ test("a_blocked_helper_makes_its_finished_parent_need_you", () => {
   }
 });
 test("the walk goes to a finished helper in another pane while you look at its parent", () => {
-  const { view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), focused: true }, agent("h1", "s2", "tb3", "done", 30)], kin(["h1", "done"]));
+  const { view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), focused: true }, agent("h1", "s2", "tb2", "done", 30)], kin(["h1", "done"]));
   view.attend();
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h1" }]);
 });
@@ -1732,21 +1732,25 @@ test("Needs you shows the longest wait first, and follows the age button once it
   assert.deepEqual(click(), ["t3", "t2", "t4"]);
   assert.deepEqual(order(sidebar(blocked).root), ["t3", "t2", "t4"], "the choice is kept");
 });
-test("a row under Needs you is named after the pane that its click goes to: the helper's, when the agent needs you only through it", () => {
-  // The plan runner (t2) works, and the session that it started (t3) asks for a permission.
-  const { root } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "blocked", 3)],
+test("a blocked step in its own tab asks once and its runner shows the hourglass", () => {
+  const { root, view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), app: "plan-runner" }, agent("t3", "s2", "tb3", "blocked", 3)],
     { terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2" }] });
-  const row = find(root, "needs-t2");
+  assert.equal(find(root, "needs-t2"), undefined);
+  assert.ok(find(root, "on-session-t2"));
+  const row = find(root, "needs-t3");
   assert.equal(text(row.kids[2]), "tb3");
   row.on.on_click({}, cx);
-  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
+  assert.deepEqual(calls.pop(), ["run", "pane.focus", { pane: "p-t3" }]);
+  view.attend();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t3" }]);
 });
 test("a_finished_session_of_a_working_runner_does_not_need_you", () => {
   const session = { address: "t3", state: "live", parent: "t2" };
   for (const [status, needs] of [["working", false], ["blocked", true]]) {
-    const { root } = sidebar([{ ...agent("t2", "s2", "tb2", status, 2), app: "plan-runner" }, agent("t3", "s2", "tb3", "done", 3)],
+    const { root, view } = sidebar([{ ...agent("t2", "s2", "tb2", status, 2), app: "plan-runner" }, agent("t3", "s2", "tb3", "done", 3)],
       { terminals: [{ address: "t2", state: "live" }, session] });
     assert.equal(Boolean(find(root, "needs-t2")), needs, status);
+    assert.equal(view.ag.list.find(a => a.address === "t3").status, needs ? "done" : "idle");
   }
 });
 // The second title is that of a run that started before the words changed (2026-12-27).
@@ -1799,30 +1803,67 @@ test("a_waiting_plan_runner_has_the_hourglass_on_its_row_and_no_busy_ring", () =
     }
   }
 });
-test("a_helper_row_has_its_tab_name_and_is_lit_while_you_are_on_it", () => {
-  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "working", 3)], {
+test("a session with its own tab stays level with its launcher and lights independently", () => {
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2),
+    { ...agent("t3", "s2", "tb3", "working", 3), tab_name: "step tb3", focused: true }], {
     terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2", name: "plan-00011" }],
     panes: [{ terminal: "t3", tab: "tb3", pane: "p-t3" }],
     focused: { terminal: "t3", tab: "tb3" },
   });
   data.spaces = data.spaces.map((s) => ({ ...s, active: s.id === "s2", tabs: s.tabs.map((b) => ({ ...b, name: `step ${b.id}` })) }));
   const root = view.render();
-  assert.match(text(find(root, "sub-t3")), /step tb3/);
-  assert.equal(view.highlighted?.id, "t3", "the helper's row is lit, not the space");
+  assert.ok(find(root, "agent-t3"));
+  assert.match(text(find(root, "agent-t3")), /step tb3/);
+  assert.deepEqual(style(find(root, "agent-t3")).pl, style(find(root, "agent-t2")).pl);
+  assert.equal(find(root, "sub-t3"), undefined);
+  assert.equal(find(root, "fold-t2"), undefined);
+  assert.equal(view.highlighted?.id, "t3");
+  assert.deepEqual(view.order, ["t3", "t2"]);
+  view.off = ["working"];
+  const filtered = view.render();
+  assert.equal(find(filtered, "agent-t2"), undefined);
+  assert.ok(find(filtered, "agent-t3"));
+});
+test("folding a chain without tabs keeps the working count and stops at another tab", () => {
+  data.layoutOptions.helpers = "folded";
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "done", 3)], {
+    terminals: [
+      { address: "map", parent: "t2", state: "live", status: "done" },
+      { address: "build", parent: "map", state: "live", status: "working" },
+      { address: "t3", parent: "build", state: "live", status: "done" },
+      { address: "check", parent: "t3", state: "live", status: "working" },
+    ],
+  });
+  assert.equal(find(root, "sub-map"), undefined);
+  assert.ok(find(root, "agent-t3"));
+  assert.match(style(find(root, "helper-status-t2")).tooltip[0], /1 at work, 1 idle/);
+  assert.equal(text(find(root, "helper-status-t3")).trim(), "1");
+  find(root, "fold-t2").on.on_click({}, { ...cx, stop_propagation() {} });
+  const open = view.render();
+  assert.equal(find(open, "sub-t3"), undefined);
+  assert.equal(find(open, "sub-check"), undefined);
+  find(open, "sub-build").on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "terminal.peek", { terminal: "build" }]);
 });
 test("a same-step handoff shows the successor by its session name and still opens its tab", () => {
   const step = "☰ step-16";
   const list = [agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "done", 3)]
     .map((a) => ({ ...a, tab_name: step }));
-  const { root } = sidebar(list, {
+  const { root, view } = sidebar(list, {
     spaces: [{ id: "s2", name: "beta", tabs: list.map((a) => ({ id: a.tab, named: true, name: step })) }],
     panes: list.map((a) => ({ terminal: a.address, tab: a.tab, pane: a.pane })),
     terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2", name: "bim-retirement-build" }],
   });
   assert.match(text(find(root, "agent-t2")), /☰ step-16/);
-  assert.equal(text(find(root, "sub-name-t3")), "bim-retirement-build");
-  find(root, "sub-t3").on.on_click();
-  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
+  const row = find(root, "agent-t3");
+  assert.match(text(row), /☰ step-16.*bim-retirement-build/);
+  row.on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t3" }]);
+  view.width = 160;
+  view.typed = "retirement";
+  const narrow = view.render();
+  assert.equal(find(narrow, "agent-t2"), undefined);
+  assert.ok(walk(find(narrow, "agent-t3")).some(n => style(n).tooltip?.[0] === "☰ step-16 · bim-retirement-build"));
 });
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);

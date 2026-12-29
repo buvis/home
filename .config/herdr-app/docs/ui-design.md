@@ -167,6 +167,9 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - At narrow widths wrap controls before the search field, counts, clock or reset
   get cut off. Check two-digit counts with a filter active.
 - A thin line ends a section, as between two folders.
+- Give sessions in separate tabs the same indent, even across handoffs
+  (2026-12-29, on nested sessions, "it then don't match the tabs").
+  Keep the tab name and use the detail column for the session name when tab names repeat.
 - Keep a space separate from its agent. Avoid condensed fonts and a loops filter button.
   In the flat list, keep the space above the session even when the list scrolls
   (2026-12-29, on the one-line rows, "so condensed it is illegible").

@@ -43,16 +43,16 @@ When you jump to a space or session, the sidebar scrolls just enough to show the
 
 ## Agent rows
 
-Each agent has its own row below its space.
+Sessions in separate tabs appear at the same level below their space, even when one started another.
+Each follows your filters and age order. If tab names repeat, the tree shows the session name beside the tab name when available.
 
 - Click a row to go to the agent. The icon at the start identifies the session.
 - Right-click a row to pin or unpin it. A pinned agent stays in view when a filter hides its state.
 - Point at a row and click **i** to see its folder, branch, state and last message.
 - Point at a row of an agent that is not working and click the hourglass to mark it as waiting.
 - Click the hourglass on a waiting agent to end the wait. New work also ends it.
-- Click the chevron to fold or show helpers. When folded, the badge counts helpers in the most urgent state. A helper that needs you opens the group.
+- Helpers without a separate tab start folded in the buvis layout. Click the chevron to show or fold them. The badge counts helpers in the most urgent state. A helper that needs you opens the group.
 - Click a helper to go to its pane. A helper without a pane opens in a peek window.
-- When a helper's tab has the same name as its parent's tab, the helper row shows its session name. Point at the name to see the tab name.
 
 Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting), **?** (its step or PRD is done, but it still asks you something). Idle marks are faint. A done mark fades as it gets older. While the session of a `plan-runner` is blocked, the runner shows the hourglass, not the spinner.
 
@@ -136,7 +136,7 @@ The list keys need a visible sidebar.
 ## Needs you
 
 - The red frame stays visible even when the list is folded. Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
-- **Needs you** at the top lists blocked agents. Click one to go to it. When an agent needs you only through a helper with a tab of its own, the row has the name of that tab, and the click goes there. A helper without its own tab shows as `parent › helper`. A blocked helper of a working agent comes here only after 5 minutes. Plan runner sessions come at once.
+- **Needs you** at the top lists blocked agents. Click a row to go to its tab. A helper without its own tab shows as `parent › helper`. A blocked helper of a working agent comes here only after 5 minutes. Plan runner sessions come at once.
 - Read each row from left to right. The **colored name** is the space. The `monospace name` is the session that opens when you click. The time on the right is the wait. Point at the row to see both full names.
 - The red tint highlights the heading. The line below it separates the heading from the requests.
 - Look for the **?** beside **Decisions (n)** in the first row. The number in parentheses counts pending questions. Click the row to open the inbox. The header counts the inbox as one item. On the rail, click **! n**.

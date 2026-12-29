@@ -227,7 +227,7 @@ remain unchanged because these are partial ports. Regression command:
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
 
-2026-12-29: `my-space-folders` shows a helper's session name when its tab name matches its parent's.
+2026-12-29: `my-space-folders` lists separate tabs at the same level and adds session names to repeated tab names. The buvis layout starts with helpers folded.
 
 2026-12-28: `my-space-folders` gives Needs you the focused terminal's header tint and divider in red.
 

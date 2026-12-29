@@ -32,10 +32,7 @@ const HELPER_GRACE = 5 * 60000;
 export const attention = {
   // ---- agents ----
 
-  // The agents the list shows, each with what agents.js asks for (see there),
-  // and by space. A kept helper (one with a pane) is in agents() too: it shows
-  // under its parent, not as an agent of its own. `rows`: ordered()'s, for the
-  // repo each space is in.
+  // Agents by space. A helper in another tab owns its row and its own helpers.
   agentState(rows, all) {
     const loop = loopAgents(this.running ?? [], panes(), spaces(), agents(), this.loopMarks(), new Set(all.filter((k) => k.labels?.[PIN]).map((k) => k.address)));
     const raw = [...agents(), ...loop.added];
@@ -52,11 +49,19 @@ export const attention = {
     for (const address of loop.stale) loops.set(address, null);
     // The plan runner is a loop too. It has no label and no registry entry: its report names it.
     for (const a of raw) if (a.app === "plan-runner") loops.set(a.address, a.app);
-    const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address)]));
+    const byAddress = new Map(raw.map((a) => [a.address, a]));
+    const names = new Map(all.map((k) => [k.address, k.name]));
+    // Stop at the next tab, even through a chain of terminals without panes.
+    const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address,
+      (k) => !byAddress.has(k.address) || byAddress.get(k.address).tab === a.tab)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
-    // A working plan runner reads its session's result itself: "done" there asks you for nothing.
-    for (const a of raw) if (a.app === "plan-runner" && a.status === "working")
-      for (const h of kids.get(a.address)) if (listed.get(h.t.address) === "done") listed.set(h.t.address, "idle");
+    // The runner still reads its step's result and waits on its questions across tabs.
+    const blockedStep = new Map();
+    for (const a of raw) if (a.app === "plan-runner" && a.status === "working") {
+      const steps = helpers(all, a.address);
+      for (const h of steps) if (listed.get(h.t.address) === "done") listed.set(h.t.address, "idle");
+      blockedStep.set(a.address, steps.find((h) => helperStatus(h.t, listed) === "blocked")?.t);
+    }
     const project = new Map(rows.map((r) => [r.w.id, r.g?.repo ?? r.w.id]));
     const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
     // Herdr calls a finished agent idle the moment you look at it. Here it stays
@@ -72,7 +77,8 @@ export const attention = {
     for (const h of [...kids.values()].flat()) if (helperStatus(h.t, listed) === "blocked")
       jams.set(h.t.address, since.get(h.t.address) || this.jams?.get(h.t.address) || now);
     this.jams = jams;
-    const list = raw.filter((a) => !nested.has(a.address)).map((a) => {
+    const list = raw.filter((a) => !nested.has(a.address)).map((agent) => {
+      const a = { ...agent, status: listed.get(agent.address) };
       // A parent at work gets HELPER_GRACE to deal with its blocked helper. The plan runner can't answer one.
       const hushed = (h) => a.status === "working" && a.app !== "plan-runner" && now - jams.get(h.t.address) < HELPER_GRACE;
       const mine = kids.get(a.address), asking = mine.filter((h) => !hushed(h));
@@ -85,18 +91,18 @@ export const attention = {
         .sort((x, y) => (listed.get(x) === "blocked") - (listed.get(y) === "blocked") || since.get(x) - since.get(y));
       // The finished ones come first in `asks`, but a finished parent asks only through a blocked one.
       const first = a.status === "done" ? asks.find((k) => listed.get(k) === "blocked") : asks[0];
-      const asker = own ? answerSession(a, all, raw, this.ps) : raw.find((x) => x.address === first);
+      const asker = own ? answerSession(a, all, raw, this.ps) : byAddress.get(first);
       const ask = asker?.address ?? null;
       // The plan runner only waits while its session is blocked: it must not look at work.
-      const held = a.app === "plan-runner" && a.status === "working" && mine.find((h) => helperStatus(h.t, listed) === "blocked")?.t;
+      const held = blockedStep.get(a.address);
 
       // The helper the row asks for, to name it beside its parent. A plan runner's sessions go by their tab.
-      // A helper in a tab of its own goes by that tab's name (`asker`), which tells it apart already.
-      const culprit = own || a.app === "plan-runner" || (asker && asker.tab !== a.tab) ? null
+      const culprit = own || a.app === "plan-runner" ? null
         : asking.find((h) => h.t.address === first) ?? asking.find((h) => helperStatus(h.t, listed) === "blocked");
 
       return {
         ...a,
+        sessionName: names.get(a.address),
         via: culprit ? culprit.t.name || culprit.t.address : null,
         status: this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
@@ -322,7 +328,10 @@ export const attention = {
 
     if (!this.ag) return;
     const front = spaces().find((s) => s.active);
-    const next = nextAgent(this.ag.scoped, this.ag.project.get(front?.id) ?? front?.id ?? null, this.passed);
+    // A runner can direct its question to a step that also has a row. Visit it once.
+    const targets = new Set(this.ag.scoped.filter((a) => a.ask && !a.waiting).map((a) => a.ask));
+    const candidates = this.ag.scoped.filter((a) => !targets.has(a.address));
+    const next = nextAgent(candidates, this.ag.project.get(front?.id) ?? front?.id ?? null, this.passed);
 
     // To its helper's pane when that is what needs you: looking at it there ends its "done".
     if (next) run("pane.focus", next.ask ? { terminal: next.ask } : { pane: next.pane });
