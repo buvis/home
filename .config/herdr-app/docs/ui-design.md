@@ -215,3 +215,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - `node --test tests/red-controls.test.mjs tests/mod-ports.test.mjs tests/ui-design.test.mjs`
   passes, and `herdr-app check` passes for the mod.
 - The guide (`mods/guide/docs/`) says what changed for the person.
+
+## Session icons (asked 2026-12-29: "show agent icon for sessions", also loops, plan runners, shells)
+
+Every session row (tree, plain list, Needs you, Loops block, helpers) starts with a 14 px icon from
+`sessionIcon` (`mods/my-space-folders/look.js`): the program's icon (agent logo, `icons/shell.svg` for a plain
+shell), for a loop the logo of its agent (`autoclaude`, `autocodex`, `autokiro`), `autopilot.svg` for any other
+loop, `plan-runner.svg` for the plan runner. The slot is always 14 px wide, so names stay in one column.

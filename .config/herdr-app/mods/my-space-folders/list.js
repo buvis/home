@@ -5,7 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { run } from "herdr";
 import { agentLabel, duration, tucksAway } from "./agents.js";
 import { byState, middle } from "./comfort.js";
-import { STEP, agentNames, nameInk, programIcon, size } from "./look.js";
+import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 
 export const listView = {
   toggleView() {
@@ -73,7 +73,7 @@ export const listView = {
       .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       // As wide with no icon, so the names stay in one column.
-      .child(div().w(14).flex_none().flex().justify_center().when(Boolean(a.program?.icon), (el) => el.child(programIcon(a.program, 14, t.foreground))))
+      .child(sessionIcon(a, t))
       .children(names)
       .child(this.card(a, t))
       .child(div().w(28).flex_none().text_size(11).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));

@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import * as fs from "fs/promises";
 import { exec, home, focused, window, notify, terminals, agents, panes, run, checking, watchFolder } from "herdr";
-import { nameInk, size } from "./look.js";
+import { nameInk, size, sessionIcon } from "./look.js";
 import { indent } from "./model.js";
 import { agentLabel, duration, endedLoops, keepMarks, lastSession, leftLoops, lookAtMarks, loopOutcome, reporting, sameLoop, shellSpeaks, silentLoops } from "./agents.js";
 
@@ -320,7 +320,8 @@ export const loopViews = {
       .when(Boolean(x.tip), (el) => el.tooltip(x.tip))
       // The name says the state, as an agent's does in the tree. In a narrow sidebar the label gives way first.
       // The name's least width leaves room for the age and the state in the narrowest open sidebar (model.js narrow).
-      .child(div().id(`loops-name-${x.key}`).flex_1().min_w(48).truncate().text_color(nameInk(x.a ?? { status: x.status, at: x.since }, t)).child(x.name))
+      .child(sessionIcon(x.a ?? { loop: "loop" }, t))
+      .child(div().id(`loops-name-${x.key}`).flex_1().min_w(24).truncate().text_color(nameInk(x.a ?? { status: x.status, at: x.since }, t)).child(x.name))
       .when(Boolean(x.more), (el) => el.child(div().flex_shrink(1).min_w(0).max_w(96).truncate().text_size(11).text_color(t.dim).child(x.more)))
       .child(div().flex_none().text_size(11).text_color(t.dim).child(x.since ? duration(Date.now() - x.since) : ""))
       // The state at the end of the line, as the tree's rows have it: it fades with age. A loop that waits has the hourglass; its row in the tree ends the wait.

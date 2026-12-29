@@ -1,4 +1,4 @@
-// sync-lib: copy of lib/buvis-lib.js sha256:e84d237fd05adec92ce4d76e4310243e9b08ba3a80e28e1fe945fcbed5c0715e. Edit the source, then run bin/sync-lib.
+// sync-lib: copy of lib/buvis-lib.js sha256:26615473d1ebb7bb4767498e5c2911ab25f089f9983ac9ac26b00a003fdf487b. Edit the source, then run bin/sync-lib.
 // Helpers that several of our mods repeat. A mod cannot import from outside its folder, so
 // bin/sync-lib copies this file to mods/<mod>/buvis-lib.js. Edit this one, then run bin/sync-lib.
 // It imports only the host modules, so each copy is a complete unit.
@@ -119,7 +119,8 @@ export function openIn({ folder, on, paths, name, argv, task }) {
 
 // ---- agents
 
-// The installed agents on a machine, the preferred one (Claude Code) first.
+// The installed agents on a machine, the preferred one (Claude Code) first. Every agent picker lists
+// these only, never a "not installed" row (AGENTS.local.md, 2026-12-29).
 export async function installedAgents(on) {
   const all = (await knownAgents({ on })).filter((a) => a.installed && a.run?.length);
   return all.sort((a, b) => (b.key === "claude") - (a.key === "claude"));

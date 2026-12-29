@@ -757,7 +757,7 @@ test("loop rows give the space the launcher's room and keep distinct tab names",
       const row = draw(loop, name);
       assert.equal(norm(row), "checkup");
       assert.equal(built(row, "tooltip"), `↻ ${name}`);
-      assert.equal(row.kids.length, 3); // space, age, status. No empty column.
+      assert.equal(row.kids.length, 4); // icon, space, age, status. No empty column.
     }
   }
   assert.equal(norm(draw("autoclaude", "1", false)), "checkup");
@@ -841,7 +841,7 @@ test("in a narrow sidebar the label of a loop's line gives way before its name: 
   saved.clear();
   const sidebar = new Spaces();
   sidebar.ag = { list: [], unlisted: [{ root: "/r/a", name: "r/a", terminal: null, pane: null, started_at: START }], scoped: [], out: new Set(), missed: new Set() };
-  const [name, label] = part(expand(sidebar.loopBlock(INK)), "loops-bare-0").kids;
+  const [, name, label] = part(expand(sidebar.loopBlock(INK)), "loops-bare-0").kids;
   assert.ok(built(name, "min_w") > 0);
   assert.deepEqual([built(label, "min_w"), built(label, "flex_shrink")], [0, 1]);
 });
@@ -850,12 +850,12 @@ test("in the narrowest open sidebar a loop's line still holds the least width of
   saved.clear();
   const sidebar = new Spaces();
   sidebar.ag = { list: [], unlisted: [{ root: "/r/a", name: "r/a", terminal: null, pane: null, started_at: START }], scoped: [], out: new Set(), missed: new Set() };
-  const line = part(expand(sidebar.loopBlock(INK)), "loops-bare-0"), [name] = line.kids, state = line.kids.at(-1);
+  const line = part(expand(sidebar.loopBlock(INK)), "loops-bare-0"), [icon, name] = line.kids, state = line.kids.at(-1);
   // Under 160 px the sidebar is a rail, with no block (model.js narrow). The widest age has four characters ("100d"): about 27 px of 11 px text.
   const OPEN = 160, AGE = 27;
   const room = OPEN - 2 * built(line, "mx") - built(line, "pl") - built(line, "pr");
   // A gap comes before each part after the name, also before a label that gave way.
-  const least = built(name, "min_w") + AGE + built(state, "w") + (line.kids.length - 1) * built(line, "gap");
+  const least = built(icon, "w") + built(name, "min_w") + AGE + built(state, "w") + (line.kids.length - 1) * built(line, "gap");
   assert.ok(least <= room, `${least} px of parts in ${room} px`);
 });
 

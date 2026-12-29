@@ -5,7 +5,7 @@ import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, panes, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
-import { STEP, agentNames, nameInk, size } from "./look.js";
+import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
 
 // A state that is a character. It has one look in rows, headings and filters: plain, in its color.
@@ -130,6 +130,7 @@ export const agentRowViews = {
         const names = `Space: ${a.space_name}\nSession: ${label}`;
         return row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
           .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
+          .child(sessionIcon(a.asker ?? a, t))
           .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(a.space_name))
           .child(session.flex_1().text_ellipsis_middle().child(label))
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
@@ -328,7 +329,8 @@ export const agentRowViews = {
       .on_hover((over, cx) => this.hover(a.address, over, cx))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
-      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(label, this.room(used))))
+      .child(sessionIcon(a, t))
+      .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t)).child(middle(label, this.room(used - 22))))
       .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).truncate().text_size(11).text_color(t.dim).child(more)))
       .child(this.card(a, t))
       .children(this.agentEnd(a, t, false, true))
@@ -351,6 +353,7 @@ export const agentRowViews = {
       .children(lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
+      .child(div().mr(6).child(sessionIcon({ program: k.program }, t)))
       .child(div().id(`sub-name-${k.address}`).flex_1().min_w(0).truncate().text_color(t.muted).tooltip(own).child(tab?.named ? tab.name : own))
       .child(this.stateSlot({ status }, t));
   },

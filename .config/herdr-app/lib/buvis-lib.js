@@ -118,7 +118,8 @@ export function openIn({ folder, on, paths, name, argv, task }) {
 
 // ---- agents
 
-// The installed agents on a machine, the preferred one (Claude Code) first.
+// The installed agents on a machine, the preferred one (Claude Code) first. Every agent picker lists
+// these only, never a "not installed" row (AGENTS.local.md, 2026-12-29).
 export async function installedAgents(on) {
   const all = (await knownAgents({ on })).filter((a) => a.installed && a.run?.length);
   return all.sort((a, b) => (b.key === "claude") - (a.key === "claude"));
