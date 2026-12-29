@@ -1719,6 +1719,20 @@ test("a_helper_row_has_its_tab_name_and_is_lit_while_you_are_on_it", () => {
   assert.match(text(find(root, "sub-t3")), /step tb3/);
   assert.equal(view.highlighted?.id, "t3", "the helper's row is lit, not the space");
 });
+test("a same-step handoff shows the successor by its session name and still opens its tab", () => {
+  const step = "☰ step-16";
+  const list = [agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "done", 3)]
+    .map((a) => ({ ...a, tab_name: step }));
+  const { root } = sidebar(list, {
+    spaces: [{ id: "s2", name: "beta", tabs: list.map((a) => ({ id: a.tab, named: true, name: step })) }],
+    panes: list.map((a) => ({ terminal: a.address, tab: a.tab, pane: a.pane })),
+    terminals: [{ address: "t2", state: "live" }, { address: "t3", state: "live", parent: "t2", name: "bim-retirement-build" }],
+  });
+  assert.match(text(find(root, "agent-t2")), /☰ step-16/);
+  assert.equal(text(find(root, "sub-name-t3")), "bim-retirement-build");
+  find(root, "sub-t3").on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t3" }]);
+});
 test("the working toggle spins only while an agent is at work", () => {
   const spins = (list) => walk(find(sidebar(list).root, "show-working")).some(node => style(node).spin);
   assert.equal(spins([agent("t3", "s2", "tb3", "idle", 3)]), false);

@@ -52,6 +52,7 @@ Each agent has its own row below its space.
 - Click the hourglass on a waiting agent to end the wait. New work also ends it.
 - Click the chevron to fold or show helpers. When folded, the badge counts helpers in the most urgent state. A helper that needs you opens the group.
 - Click a helper to go to its pane. A helper without a pane opens in a peek window.
+- When a helper's tab has the same name as its parent's tab, the helper row shows its session name. Point at the name to see the tab name.
 
 Marks: spinner (working), **!** (blocked), dot (done), ring (idle), hourglass (waiting), **?** (its step or PRD is done, but it still asks you something). Idle marks are faint. A done mark fades as it gets older. While the session of a `plan-runner` is blocked, the runner shows the hourglass, not the spinner.
 

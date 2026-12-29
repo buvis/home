@@ -340,11 +340,16 @@ export const agentRowViews = {
   // A helper: a click goes to its pane when it has one, else peeks at it.
   helperRow({ t: k, lines }, inset, t) {
     const status = helperStatus(k, this.ag.listed);
-    // Alone in a named tab, it has the name that the tab bar shows.
-    const pane = panes().find((p) => p.terminal === k.address);
-    const tab = pane && panes().filter((p) => p.tab === pane.tab).length === 1
-      ? spaces().flatMap((s) => s.tabs ?? []).find((b) => b.id === pane.tab) : null;
+    // Same-step handoffs can leave both tabs open. Use the helper's own name
+    // when the tab name would repeat its parent's.
+    const ps = panes(), pane = ps.find((p) => p.terminal === k.address);
+    const tabs = pane ? spaces().flatMap((s) => s.tabs ?? []) : [];
+    const tab = pane && ps.filter((p) => p.tab === pane.tab).length === 1 ? tabs.find((b) => b.id === pane.tab) : null;
+    const parentPane = ps.find((p) => p.terminal === k.parent);
+    const parentTab = tabs.find((b) => b.id === parentPane?.tab);
     const own = k.name || k.template || k.program?.name || k.address;
+    const repeated = tab?.named && parentTab?.named && tab.name === parentTab.name;
+    const label = repeated ? (own === tab.name ? k.address : own) : tab?.named ? tab.name : own;
 
     return h_flex().id(`sub-${k.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(0).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(focused()?.terminal === k.address, (el) => this.highlight(el, t.hover, k.address))
@@ -354,7 +359,7 @@ export const agentRowViews = {
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
       .child(div().mr(6).child(sessionIcon({ program: k.program }, t)))
-      .child(div().id(`sub-name-${k.address}`).flex_1().min_w(0).truncate().text_color(t.muted).tooltip(own).child(tab?.named ? tab.name : own))
+      .child(div().id(`sub-name-${k.address}`).flex_1().min_w(0).truncate().text_color(t.muted).tooltip(repeated ? tab.name : own).child(label))
       .child(this.stateSlot({ status }, t));
   },
 };
