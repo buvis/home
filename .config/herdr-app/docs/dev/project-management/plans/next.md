@@ -90,7 +90,7 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
       Six mods remain after the person removed Ciupaga. Live checks and pictures are in
       `autopilot/reports/00014-acceptance.md`. The test harness covered Walkthrough's final
       progress row after Claude hit its weekly limit. The next step covers the Revive conflicts.
->>> - [ ] Merge revive with upstream by hand (91 commits behind, 5 conflicts)
+- [x] Merge revive with upstream by hand (91 commits behind, 5 conflicts)
       Why: `bin/hmod-merge revive` stops on conflicts in `lib/core.js`, `main.js` and `revive.mjs`
       (Codex teardown, buttons, imports). Found by PRD 00014. sysup's `hmod-merge --auto` fails on it.
       Do: resolve in a work folder, keep the local Codex settle edit, run `tests/revive-local.test.mjs`
@@ -99,7 +99,7 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
       Why: `prds/done` was never committed. PRD 00013 named `main.js` for lines now in `tree.js`.
       Do: approve the warrant request that runs `docs/dev/tmp/commit-followups.sh`.
       Check: `git ls-files` lists `prds/done`. The script ticks this step and commits the plan.
-- [ ] Run the waypoint server on this Mac (waiting for a gems release with PRD 00290)
+>>> - [ ] Run the waypoint server on this Mac (waiting for a gems release with PRD 00290)
   Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00290-`
   Why: gems PRDs 00286 to 00290 are the decisions, the server and the web inbox. 00286 is in work
   in the worktree `feature-waypoint` (2026-12-27). The check reads local tags: fetch gems first.

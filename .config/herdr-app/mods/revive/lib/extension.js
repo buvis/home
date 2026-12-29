@@ -54,17 +54,22 @@ function recordExit(rec, terminal, socket) {
   }
 }
 
-/** Runs `revive.mjs hook` with the payload on stdin; never fails, gives up after 10 seconds. */
+/**
+ * Runs `revive.mjs hook` with the payload on stdin; never fails, gives up after
+ * 10 seconds. The engine is done with `hc` a second before (`--report`): an
+ * `hc label` left running could write over the next session's record. Resolves
+ * to whether the hook did what it was asked.
+ */
 function hook(args, payload) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn("node", [ENGINE, "hook", ...args], { stdio: ["pipe", "ignore", "ignore"] });
-    } catch { resolve(); return; }
+      child = spawn("node", [ENGINE, "hook", "--report", String(Date.now() + 9_000), ...args], { stdio: ["pipe", "ignore", "ignore"] });
+    } catch { resolve(false); return; }
     const timer = setTimeout(() => child.kill(), 10_000);
-    const done = () => { clearTimeout(timer); resolve(); };
-    child.on("error", done);
-    child.on("close", done);
+    const done = (ok) => { clearTimeout(timer); resolve(ok); };
+    child.on("error", () => done(false));
+    child.on("close", (code) => done(code === 0));
     child.stdin.on("error", () => {});
     child.stdin.end(JSON.stringify(payload));
   });
@@ -94,7 +99,17 @@ export function revive({ agent, args = [] }) {
     } : null;
   };
   const recordOf = (p) => ({ agent, session: p.session_id, transcript: p.transcript_path });
-  const enqueue = (payload) => (queue = queue.then(() => hook(args, payload)));
+  // The last hook handed in, null once the session is left: a session that
+  // couldn't be recorded is told about only while it is the one in the terminal.
+  let latest = null;
+  const enqueue = (payload, ctx) => {
+    latest = payload;
+    return (queue = queue.then(async () => {
+      if (await hook(args, payload) || payload.hook_event_name !== "SessionStart" || latest !== payload) return;
+      // The agent may have let go of this ctx since: it throws then.
+      try { ctx.ui.notify("Revive couldn't confirm that this session was recorded. After a restart, this terminal may not come back to it.", "warning"); } catch { /* nobody to tell */ }
+    }));
+  };
 
   return {
     /** Queues a hook with the session's fields; nothing for a session without a file (--no-session). */
@@ -106,7 +121,7 @@ export function revive({ agent, args = [] }) {
         const file = exitFile(recordOf(payload), terminal, socket);
         try { if (file) rmSync(file, { force: true }); } catch { /* label hook still runs */ }
       }
-      return enqueue(payload);
+      return enqueue(payload, ctx);
     },
 
     /**
@@ -135,6 +150,7 @@ export function revive({ agent, args = [] }) {
      * before ours, run first, stops listening and tells whether a signal came.
      */
     async ended() {
+      latest = null;
       await new Promise((r) => setImmediate(r));
       if (listening) { for (const s of SIGNALS) process.off(s, onSignal); listening = false; }
       return signalled;
