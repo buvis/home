@@ -2,6 +2,7 @@
 
 Scope: the queued PRDs of this home, one at a time, starting with 00009. Also the waypoint cutover
 of intake 00022 with phone answers for every kind of agent (added by the user 2026-12-27).
+Also review cost and quality for the remaining Claude Code automations (user request, 2026-12-29).
 
 - [x] Run PRD 00017 split-sidebar-main
       Attended, no autopilot loop here. The PRD is in prds/backlog.
@@ -119,3 +120,13 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
   Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00296-`
   Why: the plan format, the decision store and the wait check exist twice until then.
   Do: intake 00022, phase 2. Move one caller at a time, each with its tests.
+- [ ] Reduce Claude Code automation costs without lowering report quality
+  Independent of waypoint. Check the scheduled runs from 2026-12-30 and the 2027-01-02 model review.
+  Aim to reduce nine weekly Claude Code jobs to two only where repeated comparisons pass.
+  First test local collection plus Kiro for the three Brush dry runs. Then test local Git plus
+  Codex for ECC, Herdr Gallery and the Warden fork. Test Codex at high effort for backlog review.
+  Keep checkup and hygiene on Claude until equivalent controls are proven.
+  Compare pinned models and effort on identical inputs. Require equal accuracy, no new omissions
+  or false alarms, and the same permissions, stop rules and evidence checks. Never replay writes.
+  Measure cost per accepted report, including rejected attempts, retries and fallbacks.
+  Keep Kiro credits and Codex tokens separate. Report unknown costs and document each decision.
