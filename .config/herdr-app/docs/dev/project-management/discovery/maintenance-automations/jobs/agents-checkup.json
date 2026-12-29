@@ -1,0 +1,12 @@
+{
+  "name": "agents-checkup",
+  "cron": "0 8 * * 6",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Run the full Claude checkup with its orchestrator. Read /Users/bob/.local/state/herdr-automations/briefings/agents-checkup.md first, if it exists: it is the report of the previous run. Then use the claude-checkup:audit-claude-config skill in the mode full. Follow its registry: start each audit of the registry with the Skill tool, in the order of the registry, and do not replace an audit by a check of your own. This run has nobody to answer, so four parts differ. One: you cannot start /doctor, so leave it out. Two: this run starts with no MCP server on purpose. Run audit-mcp-health as the registry says, but a configured server that shows no tool in this run is not a finding: list it as not checked in this run. Three: change nothing, delete nothing and offer nothing; where the skill says to ask or to offer a fix, write the fix into the plan. Four: save the dated report of step 4 to the folder /Users/bob/.claude/docs/dev/project-management/audit-results/ with the date of today as its name (YYYY-MM-DD.md), and replace a file of today that is there. This is the one file that this task writes besides its own report. Never write under dev/local: that folder is closed to you. After the registry, run the audits that the orchestrator leaves out, each only when it is in your list of skills: claude-checkup:audit-references, then claude-checkup:audit-prefix with the flag --skip-probe (a nested claude cannot log in here). Add a row for each to the dashboard. For one that is not installed, add no row and say so in one line below the dashboard. Save as the report of this task to /Users/bob/.local/state/herdr-automations/briefings/agents-checkup.md: the dashboard; then each CRITICAL and each HIGH finding with its file and its fix; then the counts of the MEDIUM, LOW and INFO findings for each audit, with the change from the previous run; then the path of the dated report. This report can have up to 120 lines. The status is action needed when a finding is CRITICAL or HIGH, or when an audit has the status FAIL. When action is needed, the next step is a session in /Users/bob/.claude that applies the fixes of the dated report.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 60,
+  "catch_up_minutes": 720
+}

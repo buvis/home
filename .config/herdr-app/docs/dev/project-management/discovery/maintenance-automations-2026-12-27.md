@@ -43,10 +43,11 @@ Entry files: `maintenance-automations/jobs/`. Install: `maintenance-automations/
 | Repos | `repos-brush-gems` | Wed 07:45 | Git hygiene facts and what a brush would do | `brush dry` |
 | Repos | `repos-brush-agent-plugins` | Thu 07:45 | Same | `brush dry` |
 | Repos | `repos-brush-agent-skills` | Fri 07:30 | Same | `brush dry` |
-| Agents | `agents-sessions` | Sat 08:00 | Repeated patterns, anomalies, unused skills of 7 days | `claude-checkup:audit-sessions` |
-| Agents | `agents-config` | 1st 08:00 | Settings risks, context cost with the change, disk to free | `claude-checkup:audit-config`, `audit-context`, `audit-filesystem` |
 | Agents | `agents-echo` | 1st 08:20 | Echo hook fires and tuning proposals | `audit-echo` |
 | Agents | `agents-qwen` | 1st 08:40 | Qwen report card and fence verdict | `audit-qwen` |
+
+Two more jobs of this wave, `agents-sessions` and `agents-config`, ran single audits of
+claude-checkup. `agents-checkup` replaced them on 2026-12-29 (see "The checkup is one job").
 
 What each job changes outside its report file:
 
@@ -81,7 +82,6 @@ minute, with its report in the panel.
 | Repos | `repos-hygiene-all` | Tue 07:30 | Forgotten work in all repos: diverged, not pushed, old changes, old worktrees and branches, the dotfiles repo | `gita ll`, `git for-each-ref` | Yes: 7 repos need the person |
 | Repos | `repos-backlog-review` | Thu 08:15 | One PRD backlog a week: the largest with no review for 28 days | `review-prd-backlog`, report only | Yes: ddb, 2 Blocking findings in the 10 lowest PRDs |
 | Repos | `backup-cricut` | Wed 19:00 | Copies the offline Cricut projects to the private repo and reports what changed | `cricut_projects.py backup` | Yes: 6 projects updated in the repo, none new, not committed |
-| Agents | `agents-authoring` | 1st 09:10 | Skills and rule files: conflicts, duplicates, validator errors | `claude-checkup:audit-authoring` | Yes: no high finding |
 | Agents | `agents-guards` | Sat 08:30 | The guards themselves: warden, loupe, the skill links | `warden:diagnose`, `loupe:loupe-check-health`, `braid --check` | Yes: 1 warden finding |
 | Agents | `agents-warden-decisions` | daily 18:30 | Dangerous commands that warden allowed, safe ones that it asks about again and again | `warden:review-decisions` | Yes: `rustfmt` asked 16 times |
 
@@ -112,6 +112,51 @@ Facts behind the choices:
 - Guessed limits, to tune after some runs: 7, 14 and 30 days in `repos-hygiene-all`; 10 asks in
   `agents-warden-decisions`; 28 days and 10 PRDs in `repos-backlog-review`.
 
+A third job of this wave, `agents-authoring`, ran one audit of claude-checkup. `agents-checkup`
+replaced it on 2026-12-29.
+
+## The checkup is one job (2026-12-29)
+
+The person corrected the split. claude-checkup has an orchestrator, `audit-claude-config`: it
+runs each audit of its registry, prints one dashboard and builds one remediation plan. The
+three jobs `agents-sessions`, `agents-config` and `agents-authoring` ran five audits apart,
+each with a report format of its own. No job made the dashboard or the plan, and
+`audit-mcp-health` had no job.
+
+| Group | Job | When | Does | Skill | Tried |
+|---|---|---|---|---|---|
+| Agents | `agents-checkup` | Sat 08:00 | The full checkup: each audit of the registry, the dashboard, the remediation plan, a dated report | `claude-checkup:audit-claude-config`, mode full | Yes: 7 audits in 12 minutes, 618 findings, 0 critical, 10 high (9 accepted before) |
+
+Install, with the removal of the three jobs:
+`install.sh --remove agents-config --remove agents-sessions --remove agents-authoring <template> jobs/agents-checkup.json`.
+The scheduler then holds 25 jobs.
+
+What the job changes outside its report file: the dated report
+`~/.claude/docs/dev/project-management/audit-results/YYYY-MM-DD.md`, where the reports since
+July are.
+
+Facts behind the choices:
+
+- The job follows the registry of the installed skill. The installed plugin is 0.2.2, with 7
+  skills: `audit-config`, `audit-context`, `audit-filesystem`, `audit-authoring`,
+  `audit-mcp-health`, `audit-sessions` and the orchestrator. The registry also runs
+  `warden:review-decisions`. The plugin's repo holds 6 more audits that no release has yet
+  (`audit-tombstones`, `audit-spend`, `audit-frictions`, `audit-native-parity`, `audit-prefix`,
+  `audit-references`). A plugin update brings the first four into the registry with no change
+  of the job.
+- The orchestrator leaves out `audit-prefix` and `audit-references`. The job runs them after
+  the registry when they are installed, and says so in one line when they are not.
+  `audit-prefix` gets `--skip-probe`: its probe is a nested `claude`, which cannot log in in
+  the sandbox.
+- `/doctor` is left out: an agent cannot start a built-in command.
+- `audit-mcp-health` runs. A job starts with no MCP server, so a configured server with no
+  tool in the run is "not checked", not a finding. No MCP server was configured on 2026-12-29.
+- The installed skill names `dev/local/audit-results` for the dated report. That folder is
+  closed to agents, and the next release names the folder that the job uses.
+- `agents-warden-decisions` stays: it is daily, and the warden log holds under one day, so the
+  weekly review inside the checkup sees the last day only.
+- Timeout 60 minutes: the trial took 12, and a release adds 6 audits.
+
 ## All skills, one pass (2026-12-28)
 
 Scheduled (wave one and two):
@@ -124,7 +169,7 @@ Scheduled (wave one and two):
 | postup (gems tool) | `portfolio-standup` |
 | `review-prd-backlog` | `repos-backlog-review` |
 | `backup-cricut-projects` | `backup-cricut` (the copy; "Save for Offline" stays the person's step) |
-| `claude-checkup:audit-sessions`, `audit-config`, `audit-context`, `audit-filesystem`, `audit-authoring` | `agents-sessions`, `agents-config`, `agents-authoring` |
+| `claude-checkup:audit-claude-config` (the orchestrator of all checkup audits) | `agents-checkup` |
 | `audit-echo`, `audit-qwen` | `agents-echo`, `agents-qwen` |
 | `warden:review-decisions`, `warden:diagnose`, `loupe:loupe-check-health`, `braid --check` | `agents-warden-decisions`, `agents-guards` |
 | `digest-github-repo` | The 5 digest jobs that were there before |
@@ -140,7 +185,6 @@ Not scheduled:
 | Clones of other owners' repos (llama.cpp, herdr-mod-updater, OrpheusDL) | Covered | `gita pull` each day. herdr-mod-updater had no new commit on 2026-12-28. |
 | `distil-memory`, `postup enrich` | Blocked | A nested `claude` fails in the sandbox. distil-memory also took 58 minutes in its first run. |
 | Approvals that wait (warrant) | Blocked | `warrant list` is closed to agents on purpose. |
-| `claude-checkup:audit-mcp-health` | No | A job runs with no MCP server, so it has nothing to compare. |
 | `git-ferry:review-deps-prs` merges, the take and merge of `catchup-upstream`, the cleanup of `brush` | Manual | Each is the person's decision. The jobs list and name the next step. |
 | `manage-agents-md` promotion | Manual | It deletes memories after promotion. |
 | `assess-evolution`, `strunk:audit-overengineering`, `strunk:harvest-debt` | No | Audits of one repo for a decision about it. assess-evolution writes PRDs unasked. |

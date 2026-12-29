@@ -77,6 +77,12 @@ project memory, so that Codex, Copilot, Kiro and Pi see the same facts.
   - `warrant list` is closed to agents. No job can count pending approvals.
 - A job that needs postup data sets `BUVIS_POSTUP_OUT_DIR` to
   `~/.local/state/postup`: the sandbox refuses the default folder.
+- The Claude checkup is one job, `agents-checkup`: it runs the orchestrator
+  `claude-checkup:audit-claude-config`, which runs each audit, prints the
+  dashboard and builds the remediation plan. Do not make a job for a single
+  audit of claude-checkup (the person corrected that split on 2026-12-29).
+  The orchestrator leaves out `audit-prefix` and `audit-references`: the job
+  runs them after it, when the installed plugin has them.
 - sysup and `gita pull` already run each day, from
   `~/.config/shell-hooks/tasks.yaml`. Do not make jobs for them.
 
