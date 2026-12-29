@@ -17,7 +17,7 @@ Runway shows the planned work of a repository: PRDs, specs and ideas. From a car
 ## Groups and cards
 
 - Cards come from the PRD folders `backlog`, `wip`, `hold` and `done` under `docs/dev/project-management/prds/`. Done cards are hidden.
-- Ideas and unfinished specs also show.
+- Runway shows unfinished specs and ideas from all worktrees. It hides an idea once any worktree has the same folder name in `intake/processed`.
 - Groups: PRDs, Specs, Ideas, Waiting, Parked. Click a folded group header to open it.
 - A card shows its number, stage, progress ring, title, task count and review cycle.
 - A gray clock shows what the card waits for.

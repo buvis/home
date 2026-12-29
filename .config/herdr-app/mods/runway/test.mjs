@@ -125,7 +125,7 @@ test("parses_listing_script_output", () => {
   const none = parseListing("");
   assert.deepEqual(
     { ...none },
-    { backlog: [], wip: [], hold: [], done: [], intake: [], discovered: [], specflow: null },
+    { backlog: [], wip: [], hold: [], done: [], intake: [], processed: [], discovered: [], specflow: null },
   );
   assert.equal(parseListing("@backlog\n00040-only.md\n").specflow, null);
   assert.deepEqual(parseListing("@intake\n00050-a\n00051-b\n@discovered\n00051-b\nnoise\n@specflow\n").discovered, ["00051-b"]);

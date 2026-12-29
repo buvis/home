@@ -16,7 +16,7 @@ export function parseWorktrees(stdout) {
 
 // Listing script output: `@<key>` starts a section; lines before the first one are dropped.
 export function parseListing(stdout) {
-  const out = { backlog: [], wip: [], hold: [], done: [], intake: [], discovered: [], specflow: null };
+  const out = { backlog: [], wip: [], hold: [], done: [], intake: [], processed: [], discovered: [], specflow: null };
   const spec = [];
   let key = null;
   for (const line of stdout.split("\n")) {
@@ -25,8 +25,7 @@ export function parseListing(stdout) {
       if (key === "specflow") out.specflow = "";
     } else if (key === "specflow") spec.push(line);
     else if (BUCKETS.includes(key) && line.endsWith(".md")) out[key].push(line);
-    else if (key === "intake" && /^\d{5}-/.test(line)) out.intake.push(line);
-    else if (key === "discovered" && /^\d{5}-/.test(line)) out.discovered.push(line);
+    else if (["intake", "processed", "discovered"].includes(key) && /^\d{5}-/.test(line)) out[key].push(line);
   }
   if (out.specflow !== null) out.specflow = spec.join("\n");
   return out;
@@ -97,7 +96,10 @@ function ownSpecs(checkouts) {
 export function ownItems(checkouts) {
   const prds = [...new Set(checkouts.flatMap((c) => BUCKETS.flatMap((b) => c.buckets[b])))]
     .map((name) => ownPrd(checkouts, name)).filter((i) => i.bucket !== "done");
-  const ideas = [...new Set(checkouts.flatMap((c) => c.intake))].map((name) => ({
+  // A worktree can still list an idea as new after another moved the folder to processed.
+  const processed = new Set(checkouts.flatMap((c) => c.processed ?? []));
+  const names = new Set(checkouts.flatMap((c) => c.intake));
+  const ideas = [...names].filter((name) => !processed.has(name)).map((name) => ({
     kind: "idea", name, bucket: null,
     discovered: checkouts.some((c) => c.discovered?.includes(name)),
     checkout: checkouts.find((c) => c.main && c.intake.includes(name)) ?? checkouts.find((c) => c.intake.includes(name)),

@@ -317,6 +317,21 @@ test("a check that a person cannot read has no key on the phone, and no token of
   assert.deepEqual(ask(row(two, "Check the wait").act), { said: "The wait is over" });
 });
 
+test("runway hides stale ideas processed in either checkout and keeps distinct ideas with the same number", () => {
+  const intake = "docs/dev/project-management/intake";
+  const c = checkout({ [`${intake}/new/00015-probes/idea.md`]: "# Probes\n",
+    [`${intake}/processed/00025-install/idea.md`]: "# Install\n" });
+  const tree = join(c.dir, "../other");
+  c.git("worktree", "add", "-q", "--detach", tree);
+  c.git("-C", tree, "mv", `${intake}/new/00015-probes`, `${intake}/processed/`);
+  const other = join(tree, intake, "new/00015-other");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "idea.md"), "# Other\n");
+  c.git("-C", tree, "mv", `${intake}/processed/00025-install`, `${intake}/new/`);
+  const screen = c.ask({ view: "runway" });
+  assert.deepEqual(screen.rows.map((r) => r.go?.id ?? r.text), ["Ideas (1)", "idea:00015-other"]);
+});
+
 test("runway holds a waiting PRD back and starts a ready one with autopilot for Claude alone", () => {
   const c = checkout({ [`${PRDS}/backlog/00001-one-v1.md`]: "# One\n\nBody of one\n",
     [`${PRDS}/backlog/00002-two-v1.md`]: "---\neligibility: test -f docs/dev/project-management/prds/done/00001-one-v1.md\n---\n# Two\n" });
