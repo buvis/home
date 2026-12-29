@@ -155,6 +155,13 @@ if [[ -n "${HC_TERMINAL_SOCKET:-}" ]]; then
   export HC_TERMINAL_SOCKET="$HC_SOCKET"
 fi
 
+# Status hooks and warrant write the agent's state to the terminal in GPG_TTY: a
+# tool call has no controlling terminal. ~/.profile sets it in a login shell, but
+# a helper of hc-relay starts without one, so its approval waits looked like work.
+if tty_path="$(tty 2>/dev/null)"; then
+  export GPG_TTY="$tty_path"
+fi
+
 # mise: the profile keeps ~/.local/share/mise read-only, so once any `latest`
 # tool gains an upstream release every `mise exec` dies trying to install it
 # (gems batch 202610292344, rust@latest). Warn and run with what is installed;

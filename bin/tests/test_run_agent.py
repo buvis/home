@@ -58,6 +58,27 @@ class LauncherCase(unittest.TestCase):
         return found and found.group(1), done.stderr, done.returncode
 
 
+class TerminalPathTests(LauncherCase):
+    """Status hooks and warrant write the agent's state to $GPG_TTY. No login shell sets it for a helper."""
+
+    def exported(self, stdin: int, **env: str) -> list[str]:
+        done = subprocess.run(
+            ["bash", "-x", str(LAUNCHER), "/usr/bin/env"], cwd=self.repo, stdin=stdin, capture_output=True, text=True,
+            env={"PATH": os.environ["PATH"], "HOME": str(self.home), "PWD": str(self.repo)} | env, timeout=20, check=False,
+        )
+        return re.findall(r"^\+ export GPG_TTY=(.*)$", done.stderr, re.M)
+
+    def test_an_agent_knows_its_own_terminal(self) -> None:
+        main, side = os.openpty()
+        self.addCleanup(os.close, main)
+        self.addCleanup(os.close, side)
+        self.assertEqual(self.exported(side), [os.ttyname(side)])
+        self.assertEqual(self.exported(side, GPG_TTY="/dev/ttys999"), [os.ttyname(side)], "the terminal of the starter")
+
+    def test_a_start_without_a_terminal_names_none(self) -> None:
+        self.assertEqual(self.exported(subprocess.DEVNULL), [])
+
+
 class ProjectFolderTests(LauncherCase):
     def test_the_project_is_the_checkout_you_are_in(self) -> None:
         tree = self.checkout(self.home / "git/src/tree", f"{self.repo}/.git/worktrees/tree")

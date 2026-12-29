@@ -14,6 +14,8 @@ _BLOCKED = "\x1b]7501;state=blocked:app=claude-code\x07"
 def _run(payload: str, tty: Path) -> str:
     """Run the hook with GPG_TTY pointing at a temp file standing in for the pty."""
     tty.write_text("")
+    if not (tty.parent / "hc").exists():
+        _hc(tty.parent)
     fd = os.open(tty, os.O_RDWR)
     try:
         env = {
@@ -61,6 +63,42 @@ def test_reports_blocked_when_real_work_runs_beside_a_warrant_wait(
     tmp_path: Path,
 ) -> None:
     payload = _stop("~/bin/warrant wait 20261110-ab12", "uv run pytest")
+    assert _run(payload, tmp_path / "tty") == _BLOCKED
+
+
+def _hc(tmp_path: Path, *messages: str) -> None:
+    """An hc whose terminal is working with these messages, one for each call. Then it fails,
+    which ends the hook: a test does not wait for the whole hold."""
+    status = tmp_path / "status.json"
+    status.write_text(
+        json.dumps(
+            [{"app": "claude-code", "state": "working", "msg": m} for m in messages]
+        )
+    )
+    cli = tmp_path / "hc"
+    cli.write_text(
+        f"""#!{sys.executable}
+import json, pathlib, sys
+assert sys.argv[1:] == ["get", "t1", "--json"], sys.argv
+path = pathlib.Path({str(status)!r})
+left = json.loads(path.read_text())
+path.write_text(json.dumps(left[1:]))
+print(json.dumps({{"status": left[0]}}))
+"""
+    )
+    cli.chmod(0o755)
+
+
+def test_says_blocked_again_after_claudes_late_turn_end_report(tmp_path: Path) -> None:
+    """Slow Stop hooks delay Claude's own report, which then replaces ours."""
+    _hc(tmp_path, "1 shell still running")
+    payload = _stop("~/bin/warrant wait 20261110-ab12")
+    assert _run(payload, tmp_path / "tty") == _BLOCKED * 2
+
+
+def test_leaves_the_status_of_a_new_turn_alone(tmp_path: Path) -> None:
+    _hc(tmp_path, "Run the tests", "1 shell still running")
+    payload = _stop("~/bin/warrant wait 20261110-ab12")
     assert _run(payload, tmp_path / "tty") == _BLOCKED
 
 
