@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report background work to herdr-core, with approval waits taking priority.
+"""Report background work to herdr-core, with waits for the user taking priority.
 
 Claude Code reports idle/done over OSC 7501 when a turn ends, even with
 background shells or agents still running. When the Stop input lists running
@@ -29,10 +29,21 @@ REPORT = "\x1b]7501;state={state}:app=claude-code\x07"
 # A shell task that only waits on a human verdict is not work.
 WARRANT_WAIT = re.compile(r"\bwarrant\s+(request|wait)\b")
 APPROVAL_PROMPTS = ("permission prompt", "sandbox request")
+# The "Required" line of a report's "Call to action" block, unless it says none.
+REQUIRED = re.compile(
+    r"^\W*Required\b[^:\n]*:(?!\W*none\b)", re.MULTILINE | re.IGNORECASE
+)
+
+
+def asks_the_user(message: str) -> bool:
+    _, heading, call = message.rpartition("Call to action")
+    return bool(heading and REQUIRED.search(call))
 
 
 def pick_state(hook_input: dict) -> str | None:
-    """A warrant wait needs attention even while other tasks still run."""
+    """A request to the user or a warrant wait needs attention, whatever else runs."""
+    if asks_the_user(hook_input.get("last_assistant_message") or ""):
+        return "blocked"
     running = [
         t
         for t in hook_input.get("background_tasks") or []
@@ -92,7 +103,7 @@ def is_overwritten(terminal: str) -> bool | None:
         )
         status = json.loads(result.stdout)["status"]
         if status["state"] != "working":
-            return False
+            return status["state"] in ("done", "idle")
         return True if "still running" in (status.get("msg") or "") else None
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
