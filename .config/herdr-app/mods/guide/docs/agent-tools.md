@@ -151,6 +151,7 @@ Keys (all are on the key bar of Moshi):
 - Up, Down, Enter: open an agent. On a heading, Enter puts the focus on that folder, project or state: the list shows nothing else.
 - Right arrow on a project: open its Plan, Runway or Ship panel, start a session or a shell in it, or focus it.
 - Right arrow on an agent: open the panels of its worktree, pin it, start a session or a shell in the same place, or focus its project or folder. A pin is the pin of the sidebar.
+- To rename an agent or shell, press Right and select **Rename session**. Edit the name and press Enter. Esc or a blank name keeps the old name. This changes the Herdr tab for all panes in it. The option appears only when the Herdr window is open and the session has its own tab.
 - Tab: the filter. Enter switches a state on or off, the right arrow focuses that state. Here you can also group by folder or by state, change the order, and hide what is older than 4 hours. The phone keeps its own filter.
 - Type a part of a name to search. A project, a folder and a state (`idle`, `done`, `pinned`) are also found. If nothing matches, Enter also searches what is hidden.
 - Esc: goes one step back. In the full list it ends wicket.
@@ -208,3 +209,4 @@ If you close it while it runs, the next open asks again.
 - Ctrl-Q m r : Revive
 - Palette "Decisions" : decision inbox
 - `wicket` in a phone shell : agents, new sessions and warrant
+- Right on a session in `wicket` > Rename session : change the Herdr tab name

@@ -178,20 +178,33 @@ def short(space: str) -> str:
     return re.sub(r"^(feature|bugfix|hotfix|release|support)-", "", space)
 
 
-def label(terminal: dict, width: int, in_space: bool = False, crowded: bool = False) -> str:
+class Tab(NamedTuple):
+    id: str
+    space: str
+    name: str
+    unnamed: bool  # herdr-app ls gives only the number for an unnamed tab
+
+
+def label(
+    terminal: dict, width: int, in_space: bool = False, crowded: bool = False,
+    location: Tab | None = None,
+) -> str:
     """`space / tab`, the space cut first; a tab without a name goes by its terminal's title.
 
     `in_space`: the heading above says the space already. `crowded`: the tab's name does not
     tell this one from the others in it, so its title does.
     """
-    where = clean((terminal.get("labels") or {}).get("where"))
     title = clean(terminal.get("title"))
-    space, _, tab = where.rpartition(" / ")
-    if not space:
-        return clip(where or title or clean(terminal.get("name")) or terminal["address"], width)
-    unnamed = tab.isdigit() and len(tab) < 3  # its place in the tab bar; "00017" is a name
+    if location:  # the tab name itself can contain " / "
+        space, tab, unnamed = location.space, location.name, location.unnamed
+    else:
+        where = clean((terminal.get("labels") or {}).get("where"))
+        space, _, tab = where.rpartition(" / ")
+        if not space:
+            return clip(where or title or clean(terminal.get("name")) or terminal["address"], width)
+        unnamed = tab.isdigit() and len(tab) < 3
     by_title = bool(title) and (crowded or unnamed)
-    if in_space:
+    if in_space or not space:
         return clip(title if by_title else tab, width)
     tail = f" · {title}" if by_title else f" / {tab}"
     space = clip(short(space), max(width - len(tail), width // 2))
@@ -209,12 +222,13 @@ def age_key(terminal: dict, oldest: bool) -> tuple[bool, float]:
 
 
 def row(
-    terminal: dict, width: int, now: float, in_space: bool = False, crowded: bool = False
+    terminal: dict, width: int, now: float, in_space: bool = False, crowded: bool = False,
+    location: Tab | None = None,
 ) -> str:
     when = age(changed_ms(terminal), now)
     pin = "\033[1;33m★\033[0m " if is_pinned(terminal) else ""
     room = width - 4 - len(when) - (2 if pin else 0)
-    name = label(terminal, room, in_space, crowded)
+    name = label(terminal, room, in_space, crowded, location)
     return f" {MARKS[kind(terminal)]} {pin}{name:<{room}} {when}"
 
 
@@ -582,6 +596,7 @@ class Item(NamedTuple):
 
     terminal: dict
     place: Place | None
+    tab: Tab | None = None
 
     @property
     def folder(self) -> str:
@@ -603,11 +618,30 @@ def homes_of(terminals: list[dict], spaces: list[dict]) -> dict[str, str | None]
     return {address: home(address) for address in by_address}
 
 
+def tabs_by_terminal(spaces: list[dict]) -> dict[str, Tab]:
+    """Only direct panes in the open window. Helpers inherit a space but never a tab to rename."""
+    tabs = {}
+    for space in spaces:
+        if space.get("machine"):
+            continue
+        for number, tab in enumerate(space["tabs"], 1):
+            if not text_of(tab.get("id")).strip():  # list_spaces fallback when the window is closed
+                continue
+            name = clean(tab.get("name"))
+            entry = Tab(tab["id"], clean(space.get("name")), name, name == str(number))
+            for pane in tab["terminals"]:
+                if address := pane.get("terminal"):
+                    tabs[address] = entry
+    return tabs
+
+
 def list_items(
     terminals: list[dict], spaces: list[dict], places: list[Place], own: str | None
 ) -> list[Item]:
     by_id, homes = {p.id: p for p in places}, homes_of(terminals, spaces)
-    return [Item(t, by_id.get(homes[t["address"]])) for t in terminals if is_listed(t, own)]
+    tabs = tabs_by_terminal(spaces)
+    return [Item(t, by_id.get(homes[t["address"]]), tabs.get(t["address"]))
+            for t in terminals if is_listed(t, own)]
 
 
 def narrow(items: list[Item], focus: Focus | None) -> list[Item]:
@@ -650,6 +684,8 @@ def list_rows(
 ) -> list[tuple[object, str]]:
     """States, or folders with their projects; under each heading its agents."""
     def tab(item: Item) -> object:
+        if item.tab:
+            return item.tab.id
         return (item.terminal.get("labels") or {}).get("herdr.tab")
 
     in_tab = Counter(tab(i) for i in shown)
@@ -660,8 +696,10 @@ def list_rows(
         for item in group:
             place, crowded = item.place, bool(tab(item)) and in_tab[tab(item)] > 1
             in_space = in_project and not place.linked
-            text = row(item.terminal, width - in_project, now, in_space, crowded)
+            text = row(item.terminal, width - in_project, now, in_space, crowded, item.tab)
             words = [names.get(item.folder, ""), kind(item.terminal)]
+            if item.tab:  # split panes show their own titles instead of the shared name
+                words.append(item.tab.name)
             words += [place.title, place.name] if place else []
             words += ["pinned"] if is_pinned(item.terminal) else []
             rows.append((item.terminal["address"], beside(" " * in_project + text, width, *words)))
@@ -1065,7 +1103,7 @@ def drop_keys() -> None:
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
-def type_text(given: str, drop: bool) -> str | None:
+def type_text(given: str, drop: bool, prompt: str = "text:") -> str | None:
     """A line that the person types, or `given` to change. None: they changed nothing."""
     if len(given) > TYPED_MAX:
         raise Failed("This text is too long to edit on the phone.")
@@ -1077,7 +1115,7 @@ def type_text(given: str, drop: bool) -> str | None:
     # fzf's query line, not input(): the libedit of this Python cannot start with a text. It shows
     # only a part of a long one.
     head += ["", *textwrap.wrap(given, shutil.get_terminal_size().columns - 4)[:12]] if given else []
-    answer = ask([], "text:", "\n".join(head), query=given)
+    answer = ask([], prompt, "\n".join(head), query=given)
     drop_keys()  # more lines of a paste
     if answer and len(answer.query) > TYPED_MAX:
         raise Failed("The text was too long. Nothing changed.")
@@ -1278,6 +1316,8 @@ def act_on(item: Item, folders: Folders) -> object:
     pinned = is_pinned(terminal)
     rows = panels_of(place)
     rows.append(("pin", "Unpin" if pinned else "Pin: always in the list"))
+    if item.tab:
+        rows.append(("rename", "Rename session"))
     if place:
         rows.append(("new", f"New session or shell in {short(place.name)}"))
         rows.append((Focus("project", place.project, place.title), f"Focus project {place.title}"))
@@ -1285,7 +1325,17 @@ def act_on(item: Item, folders: Folders) -> object:
         if folder:
             rows.append((Focus("folder", folder.id, folder.name), f"Focus folder {folder.name}"))
     width = shutil.get_terminal_size().columns - 4
-    chosen = pick(rows, "do", label(terminal, width))
+    chosen = pick(rows, "do", label(terminal, width, location=item.tab))
+    if chosen == "rename" and item.tab:
+        old = item.tab.name
+        drop_keys()
+        name = type_text("" if item.tab.unnamed else old, drop=False, prompt="name:")
+        if name and name != old:
+            current = tabs_by_terminal(call([HERDR, "ls"])["spaces"]).get(terminal["address"])
+            if not current or current.id != item.tab.id or current.name != old:
+                raise Failed("The session changed. Choose it again.")
+            call([HERDR, "do", "tab.rename", json.dumps({"id": current.id, "name": name})])
+        return None
     if chosen == "pin":
         call([HC, "label", terminal["address"], f"herdr.pinned={'' if pinned else '1'}"])
         return None

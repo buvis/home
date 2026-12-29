@@ -441,6 +441,84 @@ class Menu(unittest.TestCase):
             self.assertEqual(call.call_args.args[0][1:], ["label", "t9", expected])
 
 
+class Rename(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folders = wicket.Folders([], {}, {})
+        self.tab = {"id": "tb2", "name": "fix / login", "terminals": [{"terminal": "t2"}]}
+        other = {"id": "tb1", "active": True, "terminals": [{"terminal": "t1"}]}
+        self.spaces = [{"id": "s", "tabs": [other, self.tab]}]
+        self.agent = terminal("t2", "idle", labels={"herdr.tab": "tb1"})
+
+    def choose(self, answer: object) -> tuple[mock.Mock, mock.Mock]:
+        selected, = wicket.list_items([self.agent], self.spaces, [], None)
+        with (mock.patch.object(wicket, "ask", side_effect=[wicket.Answer("rename", "", ""), answer]) as ask,
+              mock.patch.object(wicket, "call", return_value={"spaces": self.spaces}) as call):
+            wicket.act_on(selected, self.folders)
+        self.assertIn(("rename", "Rename session"), ask.call_args_list[0].args[0])
+        return ask, call
+
+    def test_edit_the_selected_tab_even_when_its_label_points_at_the_active_tab(self) -> None:
+        name = '--id "42" / příprava'
+        ask, call = self.choose(wicket.Answer(None, "", name))
+        self.assertEqual(ask.call_args.kwargs["query"], "fix / login")
+        argv, = call.call_args.args
+        self.assertEqual(argv[:3], [wicket.HERDR, "do", "tab.rename"])
+        self.assertEqual(json.loads(argv[3]), {"id": "tb2", "name": name})
+
+    def test_a_shell_with_a_number_starts_with_an_empty_name(self) -> None:
+        self.agent = terminal("t2", title="bash")
+        self.tab["name"] = "2"
+        ask, call = self.choose(wicket.Answer(None, "", "build"))
+        self.assertEqual(ask.call_args.kwargs["query"], "")
+        self.assertEqual(json.loads(call.call_args.args[0][-1])["name"], "build")
+
+    def test_escape_blank_or_unchanged_leaves_the_name_alone(self) -> None:
+        for answer in (None, wicket.Answer(None, "", "  "), wicket.Answer(None, "", "fix / login")):
+            with self.subTest(answer):
+                _, call = self.choose(answer)
+                call.assert_not_called()
+
+    def test_a_moved_closed_or_renamed_tab_cannot_be_overwritten(self) -> None:
+        selected, = wicket.list_items([self.agent], self.spaces, [], None)
+        for change in ({"id": "tb3"}, {"terminals": []}, {"name": "another edit"}):
+            spaces = [{"tabs": [{**self.tab, **change}]}]
+            with (self.subTest(change), mock.patch.object(wicket, "pick", return_value="rename"),
+                  mock.patch.object(wicket, "type_text", return_value="new"),
+                  mock.patch.object(wicket, "call", return_value={"spaces": spaces}) as call):
+                with self.assertRaisesRegex(wicket.Failed, "session changed"):
+                    wicket.act_on(selected, self.folders)
+                call.assert_called_once_with([wicket.HERDR, "ls"])
+
+    def test_the_full_name_shows_even_when_it_contains_the_space_separator(self) -> None:
+        place = wicket.Place("s", "gems", "", "s", "gems")
+        items = wicket.list_items([self.agent], self.spaces, [place], None)
+        rows = wicket.list_rows(items, items, wicket.View(), None, self.folders, 47, NOW)
+        self.assertIn("fix / login", dict(rows)["t2"][:47])
+
+    def test_a_short_number_other_than_the_tab_position_is_a_name(self) -> None:
+        self.tab["name"] = "42"
+        ask, _ = self.choose(None)
+        self.assertEqual(ask.call_args.kwargs["query"], "42")
+
+    def test_split_panes_keep_their_titles_and_share_a_searchable_tab_name(self) -> None:
+        self.tab["terminals"].append({"terminal": "t3"})
+        agents = [terminal("t2", title="build"), terminal("t3", title="test")]
+        items = wicket.list_items(agents, self.spaces, [], None)
+        rows = dict(wicket.list_rows(items, items, wicket.View(), None, self.folders, 47, NOW))
+        for agent in agents:
+            row = rows[agent["address"]]
+            self.assertIn(agent["title"], row[:47])
+            self.assertIn("fix / login", row[47:])
+
+    def test_no_rename_for_a_helper_or_when_the_window_is_closed(self) -> None:
+        helper = {**terminal("h", "blocked", parent="t2"), "labels": {}}
+        for agent, spaces in ((helper, self.spaces), (self.agent, [space("s", "t2")])):
+            selected, = wicket.list_items([agent], spaces, [], None)
+            with mock.patch.object(wicket, "pick", return_value=None) as pick:
+                wicket.act_on(selected, self.folders)
+            self.assertNotIn("rename", dict(pick.call_args.args[0]))
+
+
 class Phone(unittest.TestCase):
     def test_only_a_login_from_a_phone_starts_the_menu(self) -> None:
         ssh = {"SSH_CONNECTION": "1 2 3 4"}
