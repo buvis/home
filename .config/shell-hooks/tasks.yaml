@@ -8,14 +8,7 @@ tasks:
   gita-discover:
     icon: 📂
     every: 1d
-    # Stop at repository roots: nested test fixtures are not portfolio repos.
-    # gita add preserves existing entries and adds only missing paths.
-    run: >-
-      GITA_PROJECT_HOME="$HOME/.local/.config"
-      find "$HOME/git/src" -type d
-      \( -name worktrees -o -name .local \) -prune -o
-      -type d -exec test -e '{}/.git' \;
-      -prune -exec gita add {} +
+    run: python3 -I "$HOME/.config/shell-hooks/register_repos.py" --apply
   gita-pull:
     icon: 🔄
     every: 1d

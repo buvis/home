@@ -150,7 +150,8 @@ class CheckRepos(unittest.TestCase):
         original = audit.run
         for tip, prs, reason in [(self.tip, "[{}]", "open PR"), ("0" * 40, "[]", "needs a fetch"),
                                  (self.tip, "null", "unknown PR"), (self.tip, "[]", "")]:
-            answers = iter(["master", tip, prs])
+            metadata = {"full_name": "buvis/example", "default_branch": "master", "fork": False}
+            answers = iter([json.dumps(metadata), tip, prs])
             def fake(*args: str, answers: Iterator[str] = answers, **kwargs: object) -> str:
                 return next(answers) if args[0] == "gh" else original(*args, **kwargs)
             with patch.object(audit, "run", fake):
@@ -159,6 +160,28 @@ class CheckRepos(unittest.TestCase):
                         self.verify_remote(self.repo, "feature/test", self.tip)
                 else:
                     self.verify_remote(self.repo, "feature/test", self.tip)
+
+    def test_missing_origin_is_reported_even_for_a_recent_repo(self) -> None:
+        self.git("remote", "remove", "origin")
+        self.assertIn("no origin, identify owner", audit.repo_issues(self.repo, 0))
+
+    def test_personal_fork_checks_parent_pr_and_rejects_third_party_origin(self) -> None:
+        repo = self.src / "github.com/tbouska/example"
+        self.git("clone", "-q", str(self.repo), str(repo))
+        with self.assertRaisesRegex(ValueError, "origin differs"):
+            self.verify_remote(repo, "feature/test", self.tip)
+        audit.git(repo, "remote", "set-url", "origin", "https://github.com/tbouska/example.git")
+        metadata = {"full_name": "tbouska/example", "default_branch": "master",
+                    "fork": True, "parent": {"full_name": "upstream/example"}}
+        original = audit.run
+        answers = iter([json.dumps(metadata), self.tip, "[]", "[{}]"])
+
+        def fake(*args: str, **kwargs: object) -> str:
+            return next(answers) if args[0] == "gh" else original(*args, **kwargs)
+
+        with patch.object(audit, "run", side_effect=fake) as calls, self.assertRaisesRegex(ValueError, "open PR"):
+            self.verify_remote(repo, "feature/test", self.tip)
+        self.assertIn("repos/upstream/example/pulls?", calls.call_args.args[-1])
 
     def test_herdr_session_in_subdirectory_blocks_removal(self) -> None:
         data = {"machines": [{"state": "connected"}], "terminals": [{"cwd": str(self.wt / "src")}]}

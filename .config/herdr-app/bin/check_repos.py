@@ -74,24 +74,34 @@ def check_sessions(path: Path) -> None:
 def check_remote(repo: Path, branch: str, tip: str) -> None:
     # Read the live default tip without changing local refs. A stale clone waits.
     name = repo.name
-    if repo.parent not in (SRC / "github.com/buvis", SRC / "github.com/doogat") or not re.fullmatch(
-            r"[A-Za-z0-9._-]+", name):
+    if (repo.parent.parent != SRC / "github.com" or repo.parent.name not in ("buvis", "doogat", "tbouska")
+            or name.startswith("herdr-fixture-") or not re.fullmatch(r"[A-Za-z0-9._-]+", name)):
         stop("outside managed GitHub projects")
     owner = repo.parent.name
     slug = f"{owner}/{name}"
-    url = git(repo, "remote", "get-url", "origin")
-    if url.removesuffix(".git") not in (f"git@github.com:{slug}", f"https://github.com/{slug}"):
+    url = git(repo, "remote", "get-url", "--all", "origin")
+    if url.removesuffix(".git") not in (f"git@github.com:{slug}", f"https://github.com/{slug}", f"ssh://git@github.com/{slug}"):
         stop("origin differs from project")
     api = f"repos/{slug}"
-    if run("gh", "api", "--hostname", "github.com", api, "--jq", ".default_branch").strip() != "master":
+    metadata = json.loads(run("gh", "api", "--hostname", "github.com", api))
+    if metadata["full_name"] != slug or metadata["default_branch"] != "master":
         stop("default branch unknown or changed")
+    targets = [slug]
+    if metadata["fork"] is True:
+        parent = metadata["parent"]["full_name"]
+        if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", parent):
+            stop("unknown fork parent")
+        targets.append(parent)
+    elif metadata["fork"] is not False:
+        stop("unknown fork status")
     remote = run("gh", "api", "--hostname", "github.com", api + "/commits/master", "--jq", ".sha").strip()
     if remote != git(repo, "rev-parse", "--verify", "refs/remotes/origin/master"):
         stop("origin/master needs a fetch")
     git(repo, "merge-base", "--is-ancestor", tip, remote)
     query = urlencode({"state": "open", "head": f"{owner}:{branch}"})
-    if json.loads(run("gh", "api", "--hostname", "github.com", f"{api}/pulls?{query}")) != []:
-        stop("open PR or unknown PR state")
+    for target in targets:
+        if json.loads(run("gh", "api", "--hostname", "github.com", f"repos/{target}/pulls?{query}")) != []:
+            stop("open PR or unknown PR state")
 
 
 def check_project(repo: Path, path: Path, branch: str) -> None:
@@ -189,7 +199,7 @@ def repo_issues(repo: Path, now: float) -> list[str]:
     status = git(repo, "status", "--porcelain=v2", "--branch", "-uno").splitlines()
     age = now - int(git(repo, "log", "-1", "--format=%ct"))
     ahead, behind = next((line.split()[2:] for line in status if line.startswith("# branch.ab ")), (None, None))
-    reasons = []
+    reasons = [] if "origin" in git(repo, "remote").splitlines() else ["no origin, identify owner"]
     if ahead and ahead != "+0" and behind != "-0":
         reasons.append("diverged")
     elif age > 7 * DAY and ahead != "+0":

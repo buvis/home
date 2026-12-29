@@ -129,11 +129,17 @@ Right-click the heading and choose **Open Automations panel** for the full list 
 - With no count, it shows the number of runs that work.
 - The folder shows when a run is open, or when the count is not zero.
 
+## Daily Gita discovery
+
+The daily shell hook `gita-discover` runs before `gita-pull`. It adds primary checkouts under `~/git/src/github.com/{buvis,doogat,tbouska}` when the folder, `origin` and GitHub owner agree. It skips worktrees, fixtures, the frozen repo and third-party clones. It keeps existing registrations and aliases.
+
+Run `gita group ll forks` to see the forks. The group file at `~/.config/gita/groups.csv` links to `~/.local/.config/gita/groups.csv`. The discovery log at `~/.local/state/shell-hooks/gita-discover.log` lists repos that need an ownership check. Run `python3 -I ~/.config/shell-hooks/register_repos.py` for a preview.
+
 ## Weekly repo check
 
 On Tuesday at 07:30, `repos-hygiene-all` scans `github.com`, `gitlab.com` and `.local` under `~/git/src`. A new repo needs no registration. The job compares Git's list with the folders in `~/git/src/worktrees`. It reports dotfiles separately and skips the frozen Autopilot repo.
 
-After 14 days the job checks a worktree for cleanup. Only a clean, inactive checkout in a managed GitHub project (`buvis` or `doogat`) can go. Its branch must be in both local and live remote `master`. A lock, local files (including ignored files), a plan, work in progress, an open PR, a session or an inconclusive check keeps it. The agent explains retained work. Its labels cannot authorize removal.
+After 14 days the job checks a worktree for cleanup. Only a clean, inactive checkout in a managed GitHub project (`buvis`, `doogat` or `tbouska`) can go. Its branch must be in both local and live remote `master`. A lock, local files (including ignored files), a plan, work in progress, an open PR, a session or an inconclusive check keeps it. For a fork, the job also checks PRs in its parent. The report flags repos without `origin`. The agent explains retained work. Its labels cannot authorize removal.
 
 The job keeps each branch. Before removal it verifies a copy under `~/.local/state/herdr-automations/worktree-recovery/`. The report gives the folder. Read `record.json` there for the repo, path, branch and commit. To restore, run `git worktree add <path> <branch>` in the repo if the branch still points to that commit. Otherwise use `git worktree add --detach <path> <commit>`. The backup's `files` folder holds the original contents.
 
