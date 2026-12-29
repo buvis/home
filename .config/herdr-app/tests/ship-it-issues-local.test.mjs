@@ -283,3 +283,17 @@ test("a picker reply starts the agent in the existing worktree after render", as
   panel.takePick(cx);
   assert.equal(timers.length, 1);
 });
+
+// ---- the status of a row (PRD 00012)
+
+test("issue_row_shows_dot_and_hold_badge", (t) => {
+  const base = { ...issue, author: "bob", body: "", updatedAt: "2026-12-01T00:00:00Z" };
+  const rows = [{ ...base, number: 1, assignees: ["ann"], labels: [] }, { ...base, number: 2, assignees: [], labels: [] }, { ...base, number: 3, assignees: ["ann"], labels: ["On Hold"] }];
+  const { find } = drawn(t, { issues: rows });
+  globalThis.__herdr.theme = () => new Proxy({}, { get: (_t, name) => `<${String(name)}>` });
+  const dot = (n, text) => walk(find(`issue-${n}`)).find((node) => node.kids.length === 2 && norm(node) === text)?.calls.find(([name]) => name === "text_color")?.[1][0];
+  assert.deepEqual([dot(1, "Assigned"), dot(2, "Open"), dot(3, "On hold")], ["<accent>", "<muted>", "<blocked>"]);
+  const badges = (n) => walk(find(`issue-${n}`)).filter((node) => node.kids.length === 1 && norm(node) === "On hold" && node.calls.some(([name]) => name === "font_semibold")).length;
+  assert.deepEqual([badges(1), badges(3)], [0, 1]);
+  for (const n of [1, 2, 3]) assert.equal(walk(find(`issue-${n}`)).some((node) => node.calls.some(([name, args]) => name === "h" && args[0] === 3)), false, "no bar on an issue");
+});

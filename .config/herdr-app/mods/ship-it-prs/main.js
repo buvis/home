@@ -6,11 +6,11 @@
 // Its logic (checks, worktrees, spaces) is in prs.js. data.js is a managed
 // copy: edit mods/ship-it/data.js, then run bin/sync-lib.
 
-import { View, div, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, shared, setShared, notify, theme, nextCommand, run, checking, spaces, panes, machines } from "herdr";
-import { READ, location, ago, prLook, reviewLook, panelShown, Recent, tilde, forgeOf, backTo } from "./data.js";
-import { installedAgents, openIn, openRoster, agentArgv, ring, panelFrame, panelHeader, button, chip, listRow } from "./buvis-lib.js";
+import { exec, appHome, shared, setShared, notify, theme, run, spaces, panes, machines } from "herdr";
+import { READ, ago, prLook, reviewLook, tilde, forgeOf, backTo } from "./data.js";
+import { installedAgents, openIn, openRoster, agentArgv, ring, button, badge, chip, listRow, ListPanel, statusDot, meter, prStatus, checkProgress } from "./buvis-lib.js";
 import { checkState, checkCounts, localBranch, worktrees, addWorktree, places, spaceAt, showSpace, treeLook } from "./prs.js";
 import { queueTargets, readQueue } from "./pr-queue.js";
 import { FIX_ACTIONS, canFix, loadFixTask, fixCheckoutMatches, findFixAgent } from "./pr-actions.js";
@@ -18,7 +18,7 @@ const GH = () => `${appHome()}/bin/ghx`; // gh, with Bitbucket Cloud support
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
 const FIELDS = "number,title,author,isDraft,state,url,headRefName,headRefOid,isCrossRepository,labels,baseRefName,reviewDecision,reviewRequests,updatedAt,additions,deletions,statusCheckRollup";
-const QUEUE_FIELDS = "number,title,url,updatedAt,headRefOid,statusCheckRollup";
+const QUEUE_FIELDS = "number,title,url,updatedAt,headRefOid,statusCheckRollup,isDraft,reviewDecision,labels";
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["review", "To review"]];
 const SEARCH = { all: "sort:updated-desc", mine: "author:@me sort:updated-desc", review: "review-requested:@me sort:updated-desc" };
 const PAGE = 10;
@@ -31,90 +31,93 @@ const reviewTask = (pr) => `Review pull request #${pr.number}: ${pr.title}\n${pr
   `You are in its checkout, on branch ${localBranch(pr)}; the base branch is ${pr.baseRefName}. Read the diff against the base (\`gh pr diff ${pr.number}\`) and the code around it. ` +
   `Report findings by severity, each with file and line and a concrete failure. This is an independent review: do not change code, push, or post comments unless asked.`;
 
-const CHECK = { fail: ["circle-x", "ansi1", "Checks failing"], pending: ["circle-dot", "ansi3", "Checks running"], pass: ["circle-check", "ansi2", "Checks passed"] };
+// What a row says about its PR: the status, and how far its checks are while they run.
+const signals = (pr) => ({
+  status: prStatus({ labels: (pr.labels ?? []).map((l) => l.name), checks: pr.statusCheckRollup, checksFailed: pr.checksFailed, reviewDecision: pr.reviewDecision, isDraft: pr.isDraft }),
+  progress: checkProgress(pr.statusCheckRollup),
+});
+const dot = (t, status) => statusDot(t, t[status.color], status.text);
+const progressBar = (t, id, { finished, total }) => h_flex().gap(6).items_center().text_size(11).text_color(t.dim)
+  .child(div().flex_1().min_w(0).child(meter(t, id, finished, total, t.ansi3)))
+  .child(div().flex_none().child(`${finished} / ${total} checks`));
 
-export default class PullRequests extends View {
-  init(_p, cx) {
-    this.prs = []; this.filter = "all"; this.last = null; this.limit = PAGE; this.trees = {};
+export default class PullRequests extends ListPanel {
+  panelId = "ship-it-prs"; title = "Pull requests"; page = PAGE; interval = 60000; filters = FILTERS; showKind = "pr";
+
+  get prs() { return this.rows; }
+  set prs(rows) { this.rows = rows; }
+
+  init(props, cx) {
+    this.trees = {};
     this.scope = "space"; this.queueFilter = "open"; this.queueRows = [];
-    this.expanded = null; // the PR whose details show
     this.pickSeen = shared(PICK)?.at; // the agent popup's last answer, already handled
-    // Last list per folder: switching back shows it at once.
-    this.memo = new Recent(12);
-    this.bumpSeen = shared("ship-it.bump"); // the bar saw a PR or an issue appear, merge or close: ask again
-    if (checking()) return;
-    this.refresh(cx);
-    cx.timer.every(60000, (cx) => this.refresh(cx));
-    cx.spawn(async (cx) => { for (;;) { this.command(await nextCommand(), cx); cx.notify(); } });
+    super.init(props, cx);
   }
 
-  // ship-it-prs.more, .refresh, .all, .mine, .review, .worktree-<n>, .details-<n>: bindable to keys.
+  // Also .all-spaces, .this-space, .worktree-<n> and .details-<n>.
   command(name, cx) {
     const c = String(name).replace(/^ship-it-prs[.:]/, ""), n = /^worktree[-:](\d+)$/.exec(c)?.[1];
     if (n) { const pr = this.prs.find((p) => p.number === Number(n)); if (pr) this.worktree(pr, cx); }
     else if (/^details[-:]\d+$/.test(c)) { const d = Number(c.split(/[-:]/)[1]); this.expanded = this.expanded === d ? null : d; }
-    else if (c === "more") { if (this.more) this.loadMore(cx); }
-    else if (c === "refresh") this.refresh(cx, true);
     else if (c === "all-spaces" || c === "this-space") this.setScope(c === "all-spaces" ? "all" : "space", cx);
-    else if (SEARCH[c]) this.pick(c, cx);
+    else super.command(name, cx);
   }
 
-  key() {
-    this.last = location(this.last);
-    return JSON.stringify([this.last.cwd, this.last.on]);
-  }
-
-  // Hidden, it only notes that it is out of date; showing it catches up.
-  shown() { return panelShown("ship-it-prs"); }
-
-  // From render (rendering), the spinner shows in this same render: a notify
-  // there is refused ("not allowed during the render phase").
   refresh(cx, force, rendering) {
-    if (!this.shown()) { this.stale = true; return; }
-    if (this.scope === "all") return this.refreshQueue(cx, rendering);
-    // A load that never came back (its task dropped) blocks for 30 s at most.
-    if (this.loading && !force && Date.now() - this.loading < 30000) return;
-    const context = this.key(), { cwd, on } = this.last;
-    if (context !== this.context) { this.context = context; this.limit = PAGE; this.recall(); }
-    if (!cwd) return;
-    const filter = this.filter, limit = this.limit, memo = this.memoKey();
-    const started = this.loading = Date.now(); this.stale = false;
-    if (!rendering) cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
-        // Dropped for another folder: load again if this one shows, unless a newer load runs.
-        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (top.code !== 0) { this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim();
-        // The newest by update, a page at a time; the filters are GitHub searches,
-        // so Mine and To review aren't limited to the page already loaded.
-        const [list, total, branch, trees] = await Promise.all([
-          exec(GH(),["pr", "list", "--state", "open", "--limit", String(limit), "--search", SEARCH[filter], "--json", FIELDS], { cwd: root, on }),
-          exec(GH(),["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", `query=${TOTAL}`, "--jq", ".data.repository.pullRequests.totalCount"], { cwd: root, on }).catch(() => null),
-          exec("git", [...READ, "branch", "--show-current"], { cwd: root, on }),
-          worktrees(root, on),
-        ]);
-        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (this.filter !== filter || this.limit !== limit) return;
-        if (list.code !== 0) {
-          const err = (list.stderr || "").toLowerCase();
-          this.error = err.includes("no git remote") || err.includes("no default remote") ? "No supported remote" : err.includes("auth") ? "gh is not logged in" : (list.stderr || "gh failed").trim().split("\n")[0];
-          this.root = root; this.prs = []; return;
-        }
-        this.root = root; this.on = on; this.branch = branch.stdout.trim() || null; this.trees = trees;
-        this.prs = JSON.parse(list.stdout || "[]");
-        this.more = this.prs.length >= limit;
-        const n = Number(total?.stdout?.trim());
-        if (total?.code === 0 && total.stdout.trim() && Number.isFinite(n)) this.total = n;
-        this.error = null;
-        this.memo.set(memo, { root, on, branch: this.branch, trees, prs: this.prs, more: this.more, total: this.total, limit });
-        // Shared state redraws every mod: write it only when it changes.
-        const count = this.total ?? this.prs.length, was = shared("ship-it.prs");
-        if (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count) setShared("ship-it.prs", { root, on: on ?? null, count });
-      } catch (e) { if (this.key() === context) this.error = String(e); else this.stale ||= this.loading === started; }
-      finally { if (this.loading === started) this.loading = 0; cx.notify(); }
-    });
+    if (this.scope === "all" && this.shown()) return this.refreshQueue(cx, rendering);
+    super.refresh(cx, force, rendering);
+  }
+
+  async load({ cwd, on, filter, limit, current }) {
+    const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
+    if (!current()) return null;
+    if (top.code !== 0) return { error: "Not a git repository" };
+    const root = top.stdout.trim();
+    // The newest by update, a page at a time; the filters are GitHub searches,
+    // so Mine and To review aren't limited to the page already loaded.
+    const [list, total, branch, trees] = await Promise.all([
+      exec(GH(),["pr", "list", "--state", "open", "--limit", String(limit), "--search", SEARCH[filter], "--json", FIELDS], { cwd: root, on }),
+      exec(GH(),["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", `query=${TOTAL}`, "--jq", ".data.repository.pullRequests.totalCount"], { cwd: root, on }).catch(() => null),
+      exec("git", [...READ, "branch", "--show-current"], { cwd: root, on }),
+      worktrees(root, on),
+    ]);
+    if (list.code !== 0) {
+      const err = (list.stderr || "").toLowerCase();
+      const error = err.includes("no git remote") || err.includes("no default remote") ? "No supported remote" : err.includes("auth") ? "gh is not logged in" : (list.stderr || "gh failed").trim().split("\n")[0];
+      return { root, rows: [], error };
+    }
+    const rows = JSON.parse(list.stdout || "[]"), n = Number(total?.stdout?.trim());
+    const counted = total?.code === 0 && total.stdout.trim() && Number.isFinite(n);
+    return { root, rows, more: rows.length >= limit, extra: { on, branch: branch.stdout.trim() || null, trees, total: counted ? n : this.total } };
+  }
+
+  // Shared state redraws every mod: write it only when it changes.
+  publish(root, on) {
+    const count = this.total ?? this.prs.length, was = shared("ship-it.prs");
+    if (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count) setShared("ship-it.prs", { root, on: on ?? null, count });
+  }
+
+  clear() { this.branch = null; this.total = null; this.trees = {}; this.pickingFor = null; }
+  away() { this.pickingFor = null; }
+
+  // Another filter of the same repo keeps its count of all open PRs.
+  pick(filter, cx) {
+    const { total, context } = this;
+    super.pick(filter, cx);
+    if (this.context === context) this.total ??= total;
+  }
+
+  // A jump from Runway shows this space's list.
+  takeShow() {
+    if (!super.takeShow()) return false;
+    if (this.scope === "all") this.stale = true;
+    this.scope = "space";
+    this.queueRequest = null;
+    return true;
+  }
+
+  outdated() {
+    return this.scope === "all" ? JSON.stringify([this.queueFilter, queueTargets(spaces(), panes(), machines())]) !== this.queueKey : super.outdated();
   }
 
   setScope(scope, cx) {
@@ -170,42 +173,27 @@ export default class PullRequests extends View {
       .child(h_flex().px(10).py(6).gap(4).border_b(1).border_color(t.border).children(filters.map(([filter, label]) =>
         chip(t, `queue-${filter}`, label, { selected: filter === this.queueFilter, onClick: (_e, cx) => { this.queueFilter = filter; this.refreshQueue(cx); } }))))
       .child(v_flex().id("prs-queue").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
-        .children(this.queueRows.map((pr) => listRow(t, `queue-${pr.key}`).child(h_flex().gap(6).items_center()
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().id(`queue-link-${pr.key}`).truncate().cursor_pointer().tooltip("Open pull request").on_click((_e, cx) => cx.open_url(pr.url)).child(`#${pr.number} ${pr.title}`))
-            .child(div().truncate().text_size(11).text_color(t.dim).child([pr.repo.name, pr.repo.on, ago(pr.updatedAt)].filter(Boolean).join(" · "))))
-          .child(div().id(`queue-space-${pr.key}`).p(3).cursor_pointer().tooltip("Go to repository space").on_click(() => run("space.select", { id: pr.repo.space }))
-            .child(this.icon("folder", t.muted, 14))))))
+        .children(this.queueRows.map((pr) => this.queueRow(pr, t)))
         .when(!this.queueRows.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty)))
         .when(Boolean(this.queueErrors?.length), (e) => e.child(div().p(8).text_color(t.blocked).child(`Incomplete results for ${this.queueErrors.join(", ")}`)))
         .when(this.gitLabSkipped > 0, (e) => e.child(div().p(8).text_color(t.dim).child("This queue covers GitHub and Bitbucket. GitLab projects are excluded.")))
         .when(this.queueLimited, (e) => e.child(div().p(8).text_color(t.dim).child("Limited to 50 results per repository."))));
   }
 
-  memoKey() { return `${this.context}#${this.filter}`; }
-
-  // This folder and filter's last list, or nothing: shown while it loads.
-  recall() {
-    this.root = null; this.prs = []; this.error = null; this.branch = null; this.more = false; this.total = null; this.trees = {}; this.pickingFor = null;
-    const m = this.memo.get(this.memoKey());
-    if (m) Object.assign(this, m);
-  }
-
-  pick(filter, cx) {
-    if (filter === this.filter) return;
-    const total = this.total;
-    this.filter = filter; this.limit = PAGE; this.recall(); this.total ??= total;
-    this.refresh(cx, true);
-  }
-
-  // The next page is on its way; a refresh of the rows shown is not that.
-  adding() { return Boolean(this.loading) && this.limit > this.prs.length; }
-
-  // It also works during a refresh: that load has the old limit, so its answer is dropped.
-  loadMore(cx) {
-    if (this.adding()) return;
-    this.limit = this.prs.length + PAGE;
-    this.refresh(cx, true);
+  queueRow(pr, t) {
+    const { status, progress } = signals(pr);
+    return listRow(t, `queue-${pr.key}`).child(h_flex().gap(6).items_center()
+      .child(v_flex().flex_1().min_w(0)
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(div().id(`queue-link-${pr.key}`).flex_1().min_w(0).truncate().cursor_pointer().tooltip("Open pull request").on_click((_e, cx) => cx.open_url(pr.url)).child(`#${pr.number} ${pr.title}`))
+          .when(status.hold, (e) => e.child(badge(t, "On hold", t.blocked))))
+        .child(h_flex().gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
+          .child(div().min_w(0).truncate().child([pr.repo.name, pr.repo.on, ago(pr.updatedAt)].filter(Boolean).join(" · ")))
+          .child(div().flex_1())
+          .child(dot(t, status)))
+        .when(Boolean(progress), (e) => e.child(progressBar(t, `queue-progress-${pr.key}`, progress))))
+      .child(div().id(`queue-space-${pr.key}`).p(3).cursor_pointer().tooltip("Go to repository space").on_click(() => run("space.select", { id: pr.repo.space }))
+        .child(this.icon("folder", t.muted, 14))));
   }
 
   // Lists the agents installed now (Herdr keeps that check for a minute), then opens the agent
@@ -310,15 +298,16 @@ export default class PullRequests extends View {
   }
 
   row(pr, t, where) {
-    const look = prLook(pr), review = reviewLook(pr.reviewDecision), check = CHECK[checkState(pr.statusCheckRollup)];
+    const look = prLook(pr), { status, progress } = signals(pr);
     const here = pr.headRefName === this.branch, open = this.expanded === pr.number;
-    return listRow(t, `pr-${pr.number}`, { selected: here, open, onClick: (_e, cx) => { this.expanded = open ? null : pr.number; this.pickingFor = null; cx.notify(); } })
+    return listRow(t, `pr-${pr.number}`, { selected: here, open, onClick: (_e, cx) => this.toggle(this.rowKey(pr), cx) })
       // An open row shows its whole title here, so the details do not repeat it.
       .child(h_flex().gap(8).when(open, (e) => e.items_start()).when(!open, (e) => e.items_center()).min_w(0)
         .child(this.icon(look.icon, t[look.color] ?? t.muted, 13).when(open, (e) => e.mt(4)))
         .child(div().flex_1().min_w(0).when(open, (e) => e.whitespace_normal()).when(!open, (e) => e.truncate()).text_color(t.foreground).child(pr.title))
-        .when(Boolean(check), (e) => e.child(div().id(`pr-check-${pr.number}`).flex_none().when(open, (e) => e.mt(4)).tooltip(check[2]).child(this.icon(check[0], t[check[1]], 13)))))
-      .child(h_flex().pl(21).gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
+        .when(status.hold, (e) => e.child(badge(t, "On hold", t.blocked))))
+      // The bar is part of the second line's block: the details stay the third one.
+      .child(v_flex().gap(3).child(h_flex().pl(21).gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
         .child(div().id(`pr-n-${pr.number}`).flex_none().text_color(t.muted).rounded(4).px(2).hover((s) => s.bg(t.raised)).tooltip("Copy link")
           .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); })
           .child(`#${pr.number}`))
@@ -332,9 +321,10 @@ export default class PullRequests extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); this.worktree(pr, cx); })
             .child(this.icon(busy ? "loader" : look.icon, t[look.color], 12)));
         })
-        .when(Boolean(review) && pr.reviewDecision !== "REVIEW_REQUIRED", (e) => e.child(div().flex_none().text_color(t[review.color]).child(review.label)))
+        .child(dot(t, status))
         .child(div().flex_none().text_color(t.ansi2).child(`+${pr.additions}`))
         .child(div().flex_none().text_color(t.ansi1).child(`−${pr.deletions}`)))
+        .when(Boolean(progress), (e) => e.child(progressBar(t, `pr-progress-${pr.number}`, progress).pl(21))))
       .when(open, (e) => e.child(this.details(pr, here, t, where)));
   }
 
@@ -367,37 +357,12 @@ export default class PullRequests extends View {
         .child(act("copy", "copy", "Copy", { onClick: (_e, cx) => { cx.write_to_clipboard(pr.url); notify({ title: `#${pr.number} link copied`, body: pr.url, level: "info", timeout: 2000 }); } })));
   }
 
-  render(cx) {
-    this.takePick(cx);
-    const show = shared("runway.show");
-    if (show?.kind === "pr" && show.at !== this.showSeen && Date.now() - show.at < 5000) {
-      this.showSeen = show.at;
-      if (this.scope === "all") this.stale = true;
-      this.scope = "space";
-      this.queueRequest = null;
-      // Mine / To review may not hold the item: list them all. No pick(), it notifies.
-      if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; }
-      this.expanded = show.number; this.pickingFor = null;
-    }
-    const bump = shared("ship-it.bump");
-    if (bump !== this.bumpSeen) { this.bumpSeen = bump; if (this.shown()) this.refresh(cx, true, true); else this.stale = true; }
-    if (this.shown() && (this.stale || (this.scope === "all"
-      ? JSON.stringify([this.queueFilter, queueTargets(spaces(), panes(), machines())]) !== this.queueKey
-      : this.key() !== this.context))) this.refresh(cx, false, true);
-    const t = theme(), list = this.prs, where = list.length ? places(this.on) : [];
-    const empty = this.error || (this.loading ? "Loading pull requests…" : this.filter === "all" ? "No open pull requests" : this.filter === "mine" ? "No open pull requests of yours" : "Nothing waiting for your review");
-    return panelFrame(t, "ship-it-prs")
-      .child(panelHeader(t, "Pull requests", { count: this.scope === "all" ? String(this.queueRows.length) : `${this.total ?? this.prs.length} open`,
-        busy: Boolean(this.scope === "all" ? this.queueRequest : this.loading),
-        right: [div().id("prs-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
-          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon("refresh-cw", t.dim, 12))] }))
-      .child(this.scopes(t))
-      .when(this.scope === "all", (e) => e.child(this.queue(t)))
-      .when(this.scope === "space", (e) => e.child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) =>
-        chip(t, `prs-filter-${id}`, label, { selected: this.filter === id, onClick: (_e, cx) => this.pick(id, cx) }))))
-      .child(v_flex().id("prs-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
-        .children(list.map((pr) => this.row(pr, t, where)))
-        .when(this.more && list.length > 0, (e) => e.child(button(t, "prs-more", `Load ${PAGE} more`, { busy: this.adding(), onClick: (_e, cx) => this.loadMore(cx) }).justify_center().py(4)))
-        .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty)))));
+  countLabel() { return this.scope === "all" ? String(this.queueRows.length) : `${this.total ?? this.prs.length} open`; }
+  running() { return Boolean(this.scope === "all" ? this.queueRequest : this.loading); }
+
+  emptyText() {
+    return this.error || (this.loading ? "Loading pull requests…" : this.filter === "all" ? "No open pull requests" : this.filter === "mine" ? "No open pull requests of yours" : "Nothing waiting for your review");
   }
+
+  body(t) { return [this.scopes(t), ...(this.scope === "all" ? [this.queue(t)] : this.list(t))]; }
 }

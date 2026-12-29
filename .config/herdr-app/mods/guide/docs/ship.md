@@ -48,6 +48,9 @@ Open it with the PRs button.
 - Filters in This space: All, Mine, To review. "Load 10 more" shows more.
 - Click a row to show or hide its details. An open row shows its full title.
 - Click the `#number` to copy the link.
+- Each row has a dot with its status. The first that applies: **On hold**, **Checks failing**, **Changes requested**, **Checks running**, **Draft**, **Review required**, **Approved**, **Checks passed**, **Open**.
+- **On hold** is a label named `blocked`, `on hold` or `on-hold`. The title also has a badge. Bitbucket pull requests have no labels here.
+- While checks run, a bar shows how many are finished.
 - The worktree icon goes to the space, opens the worktree or creates it.
 
 In the details:
@@ -71,6 +74,7 @@ All spaces:
 Open it with the Issues button. It supports GitHub, GitLab and Bitbucket.
 
 - Filters: All, Assigned to me. "Load 15 more" shows more.
+- Each row has a dot with its status: **On hold** (the same labels, with a badge), **Assigned** or **Open**.
 - Click a row to see its full title, text, labels and worktree. Click `#number` to copy the link.
 - **Solve** opens the same agent picker.
 - With no worktree, a dialog asks for the branch name. The agent then starts in a new tab.

@@ -7,10 +7,10 @@
 // Its logic (forge, worktrees, agents) is in issues.js. buvis-lib.js is a managed
 // copy of lib/buvis-lib.js: edit the source, then run bin/sync-lib.
 
-import { View, div, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, shared, setShared, notify, theme, nextCommand, checking, openOverlay } from "herdr";
-import { READ, location, ago, panelShown, Recent, tilde, backTo, places, spaceAt, installedAgents, agentArgv, openRoster, ring, panelFrame, panelHeader, button, chip, listRow } from "./buvis-lib.js";
+import { exec, shared, setShared, notify, theme, openOverlay } from "herdr";
+import { READ, ago, tilde, backTo, spaceAt, installedAgents, agentArgv, openRoster, ring, button, badge, listRow, ListPanel, statusDot, issueStatus } from "./buvis-lib.js";
 import { forgeOf, FORGE_NAME, listIssues, checkoutState, issueTree, branchFor, existingBranch, issueStart } from "./issues.js";
 
 const ICON = (name) => `mods/ship-it/icons/${name}.svg`;
@@ -18,67 +18,39 @@ const FILTERS = [["all", "All"], ["mine", "Assigned to me"]];
 const PAGE = 15;
 const PICK = "roster.pick.issues"; // shared: the agent chosen in the popup (mods/roster), { key, unbound, at }
 
-export default class Issues extends View {
-  init(_p, cx) {
-    this.issues = []; this.filter = "all"; this.last = null; this.limit = PAGE; this.trees = {}; this.links = {};
-    this.expanded = null; this.agents = {}; // installed agents by machine
-    this.memo = new Recent(12);
-    this.bumpSeen = shared("ship-it.bump"); // the bar saw a PR or an issue appear, merge or close: ask again
+export default class Issues extends ListPanel {
+  panelId = "ship-it-issues"; title = "Issues"; page = PAGE; interval = 120000; filters = FILTERS; showKind = "issue";
+
+  get issues() { return this.rows; }
+  set issues(rows) { this.rows = rows; }
+
+  init(props, cx) {
+    this.trees = {}; this.links = {}; this.agents = {}; // installed agents by machine
     this.pickSeen = shared(PICK)?.at; // the agent popup's last answer, already handled
-    if (checking()) return;
-    this.refresh(cx);
-    cx.timer.every(120000, (cx) => this.refresh(cx));
-    cx.spawn(async (cx) => { for (;;) { this.command(await nextCommand(), cx); cx.notify(); } });
+    super.init(props, cx);
   }
 
-  // ship-it-issues.more, .refresh, .all, .mine: bindable to keys.
-  command(name) {
-    const c = String(name).replace(/^ship-it-issues[.:]/, "");
-    if (c === "more") { if (this.more) this.loadMore(this.cx); }
-    else if (c === "refresh") this.refresh(this.cx, true);
-    else if (FILTERS.some(([id]) => id === c)) this.pick(c, this.cx);
+  async load({ cwd, on, filter, limit, current }) {
+    const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
+    if (!current()) return null;
+    if (top.code !== 0) return { error: "Not a git repository" };
+    const root = top.stdout.trim();
+    const forge = await forgeOf(root, on);
+    if (!forge) return { root, rows: [], error: "No supported remote" };
+    const [list, { trees, links }] = await Promise.all([listIssues(forge, root, on, filter === "mine", limit), checkoutState(root, on)]);
+    const extra = { on, forge, trees, links };
+    if (list.error) return { root, rows: [], error: list.error, extra };
+    return { root, rows: list.issues, more: list.issues.length >= limit, extra };
   }
 
-  key() {
-    this.last = location(this.last);
-    return JSON.stringify([this.last.cwd, this.last.on]);
+  // Shared state redraws every mod: write it only when it changes.
+  publish(root, on) {
+    const count = this.issues.length, was = shared("ship-it.issues");
+    if (this.filter === "all" && (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count || was?.more !== this.more)) setShared("ship-it.issues", { root, on: on ?? null, count, more: this.more });
   }
 
-  shown() { return panelShown("ship-it-issues"); }
-
-  refresh(cx, force, rendering) {
-    this.cx = cx;
-    if (!this.shown()) { this.stale = true; return; }
-    if (this.loading && !force && Date.now() - this.loading < 30000) return;
-    const context = this.key(), { cwd, on } = this.last;
-    if (context !== this.context) { this.context = context; this.limit = PAGE; this.recall(); }
-    if (!cwd) return;
-    const filter = this.filter, limit = this.limit, memo = this.memoKey();
-    const started = this.loading = Date.now(); this.stale = false;
-    if (!rendering) cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
-        // Dropped for another folder: load again if this one shows, unless a newer load runs.
-        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (top.code !== 0) { this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim();
-        const forge = await forgeOf(root, on);
-        if (!forge) { this.root = root; this.issues = []; this.error = "No supported remote"; return; }
-        const [list, { trees, links }] = await Promise.all([listIssues(forge, root, on, filter === "mine", limit), checkoutState(root, on)]);
-        if (this.key() !== context) { this.stale ||= this.loading === started; return; }
-        if (this.filter !== filter || this.limit !== limit) return;
-        this.root = root; this.on = on; this.forge = forge; this.trees = trees; this.links = links;
-        if (list.error) { this.error = list.error; this.issues = []; return; }
-        this.issues = list.issues; this.more = this.issues.length >= limit; this.error = null;
-        this.memo.set(memo, { root, on, forge, trees, links, issues: this.issues, more: this.more, limit });
-        // Shared state redraws every mod: write it only when it changes.
-        const count = this.issues.length, was = shared("ship-it.issues");
-        if (filter === "all" && (was?.root !== root || (was?.on ?? null) !== (on ?? null) || was?.count !== count || was?.more !== this.more)) setShared("ship-it.issues", { root, on: on ?? null, count, more: this.more });
-      } catch (e) { if (this.key() === context) this.error = String(e); else this.stale ||= this.loading === started; }
-      finally { if (this.loading === started) this.loading = 0; cx.notify(); }
-    });
-  }
+  clear() { this.trees = {}; this.links = {}; this.forge = null; this.pickingAgent = null; }
+  away() { this.pickingAgent = null; }
 
   // Lists the agents installed now (Herdr keeps that check for a minute), then opens the agent
   // popup (mods/roster). The choice comes back in shared PICK.
@@ -95,31 +67,6 @@ export default class Issues extends View {
       } catch (e) { notify({ title: "Couldn't list agents", body: String(e?.message ?? e) || "The agent check failed", level: "error", timeout: 8000, ...back }); }
       finally { this.busy = null; cx.notify(); }
     });
-  }
-
-  memoKey() { return `${this.context}#${this.filter}`; }
-
-  recall() {
-    this.root = null; this.issues = []; this.error = null; this.more = false; this.trees = {}; this.links = {}; this.forge = null;
-    this.pickingAgent = null;
-    const m = this.memo.get(this.memoKey());
-    if (m) Object.assign(this, m);
-  }
-
-  pick(filter, cx) {
-    if (filter === this.filter) return;
-    this.filter = filter; this.limit = PAGE; this.recall();
-    this.refresh(cx, true);
-  }
-
-  // The next page is on its way; a refresh of the rows shown is not that.
-  adding() { return Boolean(this.loading) && this.limit > this.issues.length; }
-
-  // It also works during a refresh: that load has the old limit, so its answer is dropped.
-  loadMore(cx) {
-    if (this.adding()) return;
-    this.limit = this.issues.length + PAGE;
-    this.refresh(cx, true);
   }
 
   work(issue, agent, cx) {
@@ -155,12 +102,13 @@ export default class Issues extends View {
 
   row(issue, t, where) {
     const path = issueTree(this.trees, issue, this.links), space = spaceAt(path, where, Object.values(this.trees)), busy = this.busy?.number === issue.number;
-    const open = this.expanded === issue.number;
-    return listRow(t, `issue-${issue.number}`, { open, onClick: (_e, cx) => { this.expanded = open ? null : issue.number; this.pickingAgent = null; cx.notify(); } })
+    const open = this.expanded === issue.number, status = issueStatus(issue);
+    return listRow(t, `issue-${issue.number}`, { open, onClick: (_e, cx) => this.toggle(this.rowKey(issue), cx) })
       // An open row shows its whole title here, so the details do not repeat it.
       .child(h_flex().gap(8).when(open, (e) => e.items_start()).when(!open, (e) => e.items_center()).min_w(0)
         .child(this.icon("circle-dot", t.ansi2, 13).when(open, (e) => e.mt(4)))
-        .child(div().flex_1().min_w(0).when(open, (e) => e.whitespace_normal()).when(!open, (e) => e.truncate()).text_color(t.foreground).child(issue.title)))
+        .child(div().flex_1().min_w(0).when(open, (e) => e.whitespace_normal()).when(!open, (e) => e.truncate()).text_color(t.foreground).child(issue.title))
+        .when(status.hold, (e) => e.child(badge(t, "On hold", t.blocked))))
       .child(h_flex().pl(21).gap(6).items_center().min_w(0).text_size(11).text_color(t.dim)
         .child(div().id(`issue-n-${issue.number}`).flex_none().text_color(t.muted).rounded(4).px(2).hover((s) => s.bg(t.raised)).tooltip("Copy link")
           .on_click((_e, cx) => { cx.stop_propagation(); this.copy(issue, cx); }).child(`#${issue.number}`))
@@ -168,6 +116,7 @@ export default class Issues extends View {
         .child(div().flex_none().child(`· ${ago(issue.updatedAt)}`))
         .child(div().flex_1())
         .when(issue.labels.length > 0, (e) => e.child(div().min_w(0).truncate().child(issue.labels.slice(0, 2).join(", "))))
+        .child(statusDot(t, t[status.color], status.text))
         .when(Boolean(path), (e) => e.child(div().flex_none().tooltip(space ? `Worktree open in a space: ${tilde(path)}` : `Worktree: ${tilde(path)}`)
           .child(this.icon(space ? "git-branch" : "folder", t.accent, 12))))
         .when(busy, (e) => e.child(this.icon("loader", t.muted, 12))))
@@ -223,25 +172,10 @@ export default class Issues extends View {
     }
   }
 
-  render(cx) {
-    this.takePick(cx);
-    const show = shared("runway.show"); if (show?.kind === "issue" && show.at !== this.showSeen && Date.now() - show.at < 5000) { this.showSeen = show.at; if (this.filter !== "all") { this.filter = "all"; this.limit = PAGE; this.recall(); this.stale = true; } this.expanded = show.number; this.pickingAgent = null; }
-    const bump = shared("ship-it.bump");
-    if (bump !== this.bumpSeen) { this.bumpSeen = bump; if (this.shown()) this.refresh(cx, true, true); else this.stale = true; }
-    this.cx = cx;
-    if (this.shown() && (this.stale || this.key() !== this.context)) this.refresh(cx, false, true);
-    const t = theme(), list = this.issues, where = list.length ? places(this.on) : [];
-    const empty = this.error || (this.loading ? "Loading issues…" : this.filter === "all" ? "No open issues" : "No open issues assigned to you");
-    return panelFrame(t, "ship-it-issues")
-      .child(panelHeader(t, "Issues", { count: `${list.length}${this.more ? "+" : ""} open`, busy: Boolean(this.loading),
-        middle: div().flex_1().text_size(10).text_color(t.dim).whitespace_nowrap().child(FORGE_NAME[this.forge] ?? ""),
-        right: [div().id("issues-refresh").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
-          .on_click((_e, cx) => this.refresh(cx, true)).child(this.icon("refresh-cw", t.dim, 12))] }))
-      .child(h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(FILTERS.map(([id, label]) =>
-        chip(t, `issues-filter-${id}`, label, { selected: this.filter === id, onClick: (_e, cx) => this.pick(id, cx) }))))
-      .child(v_flex().id("issues-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
-        .children(list.map((i) => this.row(i, t, where)))
-        .when(this.more && list.length > 0, (e) => e.child(button(t, "issues-more", `Load ${PAGE} more`, { busy: this.adding(), onClick: (_e, cx) => this.loadMore(cx) }).justify_center().py(4)))
-        .when(!list.length, (e) => e.child(div().p(8).text_color(t.dim).child(empty))));
+  countLabel() { return `${this.issues.length}${this.more ? "+" : ""} open`; }
+  middle(t) { return div().flex_1().text_size(10).text_color(t.dim).whitespace_nowrap().child(FORGE_NAME[this.forge] ?? ""); }
+
+  emptyText() {
+    return this.error || (this.loading ? "Loading issues…" : this.filter === "all" ? "No open issues" : "No open issues assigned to you");
   }
 }

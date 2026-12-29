@@ -2,8 +2,8 @@
 // bin/sync-lib copies this file to mods/<mod>/buvis-lib.js. Edit this one, then run bin/sync-lib.
 // It imports only the host modules, so each copy is a complete unit.
 
-import { exec, run, spaces, panes, focused, home, appHome, layout, window, knownAgents, readTextFile, openOverlay } from "herdr";
-import { div, svg } from "gpui-kit";
+import { exec, run, spaces, panes, focused, home, appHome, layout, window, knownAgents, readTextFile, openOverlay, shared, theme, nextCommand, checking } from "herdr";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
@@ -246,7 +246,219 @@ export const listRow = (t, id, { selected = false, open = false, dim = false, on
 export const statusDot = (_t, color, label) => h_flex().flex_none().gap(4).items_center().text_color(color)
   .child(div().size(6).flex_none().rounded(3).bg(color)).child(div().child(label));
 
+// How much of something is finished: a thin track with its filled part.
+export const meter = (t, id, finished, total, color) => div().id(id).h(3).flex_none().rounded(2).overflow_hidden()
+  .bg(tint(t.foreground, "40")).child(div().h(3).w(`${(100 * finished) / total}%`).bg(color));
+
+// ---- status: one word for a row, the first rule that matches (PRD 00012)
+
+const HOLD = ["blocked", "on hold", "on-hold"];
+export const isHold = (labels) => (labels ?? []).some((l) => HOLD.includes(String(l).trim().toLowerCase()));
+
+const FAILED = ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
+export function checkKind(check) {
+  const v = (check.conclusion || check.state || "").toUpperCase();
+  if ((check.status && check.status.toUpperCase() !== "COMPLETED") || v === "PENDING" || v === "EXPECTED") return "pending";
+  if (FAILED.includes(v)) return "fail";
+  return v === "SUCCESS" ? "pass" : v === "SKIPPED" || v === "NEUTRAL" ? "skip" : v === "CANCELLED" ? "cancel" : "unknown";
+}
+
+const status = (text, color, hold = false) => ({ text, color, hold });
+
+// `checksFailed`: a failed check is known, but the checks themselves are not listed.
+export function prStatus({ labels, checks, checksFailed, reviewDecision, isDraft }) {
+  const kinds = (checks ?? []).map(checkKind);
+  if (isHold(labels)) return status("On hold", "blocked", true);
+  if (checksFailed === true || kinds.includes("fail")) return status("Checks failing", "ansi1");
+  if (reviewDecision === "CHANGES_REQUESTED") return status("Changes requested", "ansi1");
+  if (kinds.includes("pending")) return status("Checks running", "ansi3");
+  if (isDraft) return status("Draft", "muted");
+  if (reviewDecision === "REVIEW_REQUIRED") return status("Review required", "ansi3");
+  if (reviewDecision === "APPROVED") return status("Approved", "ansi2");
+  // A skipped check did not run and did not fail; a canceled or unknown one is no pass.
+  if (kinds.includes("pass") && kinds.every((k) => k === "pass" || k === "skip")) return status("Checks passed", "ansi2");
+  return status("Open", "muted");
+}
+
+// How far a running batch of checks is: null unless one still runs and each state is known.
+export function checkProgress(checks) {
+  const kinds = (checks ?? []).map(checkKind);
+  if (!kinds.includes("pending") || kinds.includes("unknown")) return null;
+  return { finished: kinds.filter((k) => k !== "pending").length, total: kinds.length };
+}
+
+export function issueStatus({ labels, assignees }) {
+  if (isHold(labels)) return status("On hold", "blocked", true);
+  return assignees?.length ? status("Assigned", "accent") : status("Open", "muted");
+}
+
 // Progress in four steps: a ring of four segments, filled clockwise from the top up to `level`.
 export const stepRing = (t, level, color) => div().relative().size(12).flex_none()
   .children([0, 1, 2, 3].map((i) => svg(`mods/runway/icons/ring-${i}.svg`).absolute().top(0).left(0).size(12)
     .text_color(i < level ? color : tint(t.foreground, "40"))));
+
+// ---- the list skeleton of a side panel (PRD 00012)
+
+// One forge list of the focused folder, with filters, pages, rows that open and the jump from Runway.
+// A subclass gives the fields panelId ("ship-it-<name>"), title, page, interval (ms), filters
+// ([[id, label]]) and showKind, and the methods load(), clear(), publish(), away(), takePick(), row(),
+// countLabel() and emptyText().
+//
+// load({ cwd, on, filter, limit, current }) resolves to { root, rows, more, error, extra }. Without
+// `rows` it only reports the error. `extra` is assigned onto the view and kept with the rows. It may
+// resolve to null as soon as current() is false: that answer is dropped.
+export class ListPanel extends View {
+  init(_props, cx) {
+    this.rows = []; this.filter = this.filters[0][0]; this.last = null; this.limit = this.page;
+    this.expanded = null; // the row whose details show
+    // Last list per folder: switching back shows it at once.
+    this.memo = new Recent(12);
+    this.bumpSeen = shared("ship-it.bump"); // the bar saw a PR or an issue appear, merge or close: ask again
+    if (checking()) return;
+    this.refresh(cx);
+    cx.timer.every(this.interval, (cx) => this.refresh(cx));
+    cx.spawn(async (cx) => { for (;;) { this.command(await nextCommand(), cx); cx.notify(); } });
+  }
+
+  // <panelId>.more, .refresh and one for each filter: bindable to keys.
+  command(name, cx) {
+    const c = String(name).replace(new RegExp(`^${this.panelId}[.:]`), "");
+    if (c === "more") { if (this.more) this.loadMore(cx); }
+    else if (c === "refresh") this.refresh(cx, true);
+    else if (this.filters.some(([id]) => id === c)) this.pick(c, cx);
+  }
+
+  key() {
+    this.last = location(this.last);
+    return JSON.stringify([this.last.cwd, this.last.on]);
+  }
+
+  // Hidden, it only notes that it is out of date; showing it catches up.
+  shown() { return panelShown(this.panelId); }
+
+  // From render (rendering), the spinner shows in this same render: a notify
+  // there is refused ("not allowed during the render phase").
+  refresh(cx, force, rendering) {
+    this.cx = cx;
+    if (!this.shown()) { this.stale = true; return; }
+    // A load that never came back (its task dropped) blocks for 30 s at most.
+    if (this.loading && !force && Date.now() - this.loading < 30000) return;
+    const context = this.key(), { cwd, on } = this.last;
+    if (context !== this.context) { this.context = context; this.limit = this.page; this.recall(); }
+    if (!cwd) return;
+    const filter = this.filter, limit = this.limit, memo = this.memoKey();
+    const started = this.loading = Date.now(); this.stale = false;
+    if (!rendering) cx.notify();
+    cx.spawn(async (cx) => {
+      // Dropped for another folder: load again if this one shows, unless a newer load runs.
+      const dropped = () => { this.stale ||= this.loading === started; };
+      try {
+        const answer = await this.load({ cwd, on, filter, limit, current: () => this.key() === context });
+        if (this.key() !== context) return dropped();
+        if (this.filter !== filter || this.limit !== limit) return;
+        const { root, rows, more, error = null, extra } = answer;
+        this.error = error;
+        if (!rows) return;
+        Object.assign(this, extra, { root, rows });
+        if (error) return;
+        this.more = more;
+        this.memo.set(memo, { ...extra, root, rows, more, limit });
+        this.publish(root, on);
+      } catch (e) {
+        if (this.key() !== context) dropped();
+        else if (this.filter === filter && this.limit === limit) this.error = String(e);
+      }
+      finally { if (this.loading === started) this.loading = 0; cx.notify(); }
+    });
+  }
+
+  memoKey() { return `${this.context}#${this.filter}`; }
+
+  // This folder and filter's last list, or nothing: shown while it loads.
+  recall() {
+    this.root = null; this.rows = []; this.error = null; this.more = false;
+    this.clear();
+    Object.assign(this, this.memo.get(this.memoKey()));
+  }
+
+  pick(filter, cx) {
+    if (filter === this.filter) return;
+    this.filter = filter; this.limit = this.page; this.recall();
+    this.refresh(cx, true);
+  }
+
+  // The next page is on its way; a refresh of the rows shown is not that.
+  adding() { return Boolean(this.loading) && this.limit > this.rows.length; }
+
+  // It also works during a refresh: that load has the old limit, so its answer is dropped.
+  loadMore(cx) {
+    if (this.adding()) return;
+    this.limit = this.rows.length + this.page;
+    this.refresh(cx, true);
+  }
+
+  rowKey(item) { return item.number; }
+
+  toggle(key, cx) {
+    this.expanded = this.expanded === key ? null : key;
+    this.away();
+    cx.notify();
+  }
+
+  // A fresh click on a chip in Runway: list everything, then open that row. No pick(), it notifies.
+  takeShow() {
+    const show = shared("runway.show");
+    if (show?.kind !== this.showKind || show.at === this.showSeen || Date.now() - show.at >= 5000) return false;
+    this.showSeen = show.at;
+    // A narrowing filter may not hold the item.
+    if (this.filter !== "all") { this.filter = "all"; this.limit = this.page; this.recall(); this.stale = true; }
+    this.expanded = show.number;
+    this.away();
+    return true;
+  }
+
+  takeBump(cx) {
+    const bump = shared("ship-it.bump");
+    if (bump === this.bumpSeen) return;
+    this.bumpSeen = bump;
+    if (this.shown()) this.refresh(cx, true, true); else this.stale = true;
+  }
+
+  outdated() { return this.key() !== this.context; }
+
+  render(cx) {
+    this.takePick(cx);
+    this.takeShow();
+    this.takeBump(cx);
+    this.cx = cx;
+    if (this.shown() && (this.stale || this.outdated())) this.refresh(cx, false, true);
+    const t = theme();
+    return this.renderPanel(t, this.body(t));
+  }
+
+  running() { return Boolean(this.loading); } // the ring of the header
+  middle() { return undefined; } // of the header
+  body(t) { return this.list(t); }
+
+  renderPanel(t, body) {
+    const name = this.panelId.replace("ship-it-", "");
+    return panelFrame(t, this.panelId)
+      .child(panelHeader(t, this.title, { count: this.countLabel(), busy: this.running(), middle: this.middle(t),
+        right: [div().id(`${name}-refresh`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Refresh")
+          .on_click((_e, cx) => this.refresh(cx, true)).child(svg("mods/ship-it/icons/refresh-cw.svg").size(12).flex_none().text_color(t.dim))] }))
+      .children(body);
+  }
+
+  // The filter chips, then the rows.
+  list(t) {
+    const name = this.panelId.replace("ship-it-", ""), where = this.rows.length ? places(this.on) : [];
+    return [
+      h_flex().flex_none().px(10).py(8).gap(4).border_b(1).border_color(t.border).children(this.filters.map(([id, label]) =>
+        chip(t, `${name}-filter-${id}`, label, { selected: this.filter === id, onClick: (_e, cx) => this.pick(id, cx) }))),
+      v_flex().id(`${name}-list`).flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
+        .children(this.rows.map((item) => this.row(item, t, where)))
+        .when(this.more && this.rows.length > 0, (e) => e.child(button(t, `${name}-more`, `Load ${this.page} more`, { busy: this.adding(), onClick: (_e, cx) => this.loadMore(cx) }).justify_center().py(4)))
+        .when(!this.rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.emptyText()))),
+    ];
+  }
+}

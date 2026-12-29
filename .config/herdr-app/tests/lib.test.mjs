@@ -213,3 +213,91 @@ test("kit_header_shows_count_and_ring", () => {
   const right = ["a", "b"].map((x) => globalThis.__kit.div().child(x));
   assert.equal(norm(header({ busy: true, middle: globalThis.__kit.div().child("label"), right })), "Runway label a b", "the right side is last");
 });
+
+// ---- status (PRD 00012)
+
+const done = (conclusion) => ({ status: "COMPLETED", conclusion });
+const RUNNING = { status: "IN_PROGRESS" }, QUEUED = { status: "QUEUED" };
+const pr = (facts) => Object.values(lib.prStatus(facts));
+
+test("hold_label_matches_whole_name_ignoring_case_and_spaces", () => {
+  for (const label of [" On Hold ", "BLOCKED", "on-hold"]) assert.equal(lib.isHold(["bug", label]), true, label);
+  for (const labels of [["blocked-by-design"], ["hold"], [], undefined]) assert.equal(lib.isHold(labels), false, String(labels));
+});
+
+test("status_pr_each_table_row", () => {
+  assert.deepEqual(pr({ labels: ["on hold"] }), ["On hold", "blocked", true]);
+  assert.deepEqual(pr({ checks: [done("FAILURE")] }), ["Checks failing", "ansi1", false]);
+  assert.deepEqual(pr({ reviewDecision: "CHANGES_REQUESTED" }), ["Changes requested", "ansi1", false]);
+  assert.deepEqual(pr({ checks: [QUEUED] }), ["Checks running", "ansi3", false]);
+  assert.deepEqual(pr({ isDraft: true }), ["Draft", "muted", false]);
+  assert.deepEqual(pr({ reviewDecision: "REVIEW_REQUIRED" }), ["Review required", "ansi3", false]);
+  assert.deepEqual(pr({ reviewDecision: "APPROVED" }), ["Approved", "ansi2", false]);
+  assert.deepEqual(pr({ checks: [done("SUCCESS"), { state: "SUCCESS" }] }), ["Checks passed", "ansi2", false]);
+  assert.deepEqual(pr({ labels: ["bug"], checks: [], reviewDecision: "" }), ["Open", "muted", false]);
+});
+
+test("status_pr_hold_beats_failing_checks", () => {
+  assert.equal(lib.prStatus({ labels: ["Blocked"], checks: [done("FAILURE")], checksFailed: true }).text, "On hold");
+});
+
+test("status_pr_failing_beats_changes_requested_and_running", () => {
+  for (const conclusion of ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]) {
+    assert.equal(lib.prStatus({ checks: [RUNNING, done(conclusion)], reviewDecision: "CHANGES_REQUESTED" }).text, "Checks failing", conclusion);
+  }
+  assert.equal(lib.prStatus({ checks: [RUNNING], reviewDecision: "CHANGES_REQUESTED" }).text, "Changes requested");
+});
+
+test("status_pr_running_beats_draft_and_review", () => {
+  for (const check of [RUNNING, QUEUED, { state: "PENDING" }, { state: "EXPECTED" }]) {
+    assert.equal(lib.prStatus({ checks: [check], isDraft: true, reviewDecision: "APPROVED" }).text, "Checks running", JSON.stringify(check));
+  }
+});
+
+test("status_pr_draft_beats_review_required_and_approved", () => {
+  for (const reviewDecision of ["REVIEW_REQUIRED", "APPROVED"]) assert.equal(lib.prStatus({ isDraft: true, reviewDecision }).text, "Draft");
+});
+
+test("status_pr_unknown_or_canceled_check_is_not_passed", () => {
+  for (const conclusion of ["CANCELLED", "STALE", ""]) assert.equal(lib.prStatus({ checks: [done("SUCCESS"), done(conclusion)] }).text, "Open", conclusion);
+});
+
+test("status_pr_skipped_check_does_not_block_passed", () => {
+  assert.equal(lib.prStatus({ checks: [done("SUCCESS"), done("SKIPPED"), done("NEUTRAL")] }).text, "Checks passed");
+  assert.equal(lib.prStatus({ checks: [done("SKIPPED")] }).text, "Open");
+});
+
+test("status_pr_missing_fields_give_open", () => {
+  assert.deepEqual(lib.prStatus({}), { text: "Open", color: "muted", hold: false });
+});
+
+test("status_pr_bitbucket_failure_flag_gives_failing_without_progress", () => {
+  assert.equal(lib.prStatus({ checksFailed: true }).text, "Checks failing");
+  assert.equal(lib.checkProgress(undefined), null);
+});
+
+test("progress_counts_failed_skipped_and_canceled_as_finished", () => {
+  const five = Array(5).fill(done("SUCCESS"));
+  assert.deepEqual(lib.checkProgress([...five, RUNNING, QUEUED, { state: "PENDING" }]), { finished: 5, total: 8 });
+  assert.deepEqual(lib.checkProgress([done("FAILURE"), done("SKIPPED"), done("CANCELLED"), RUNNING]), { finished: 3, total: 4 });
+});
+
+test("progress_is_hidden_when_empty_unknown_or_all_finished", () => {
+  for (const checks of [[], undefined, [RUNNING, done("STALE")], [done("SUCCESS"), done("FAILURE")]]) assert.equal(lib.checkProgress(checks), null, JSON.stringify(checks));
+});
+
+test("status_issue_each_table_row", () => {
+  const issue = (facts) => Object.values(lib.issueStatus(facts));
+  assert.deepEqual(issue({ labels: ["on-hold"], assignees: ["ann"] }), ["On hold", "blocked", true]);
+  assert.deepEqual(issue({ labels: [], assignees: ["ann"] }), ["Assigned", "accent", false]);
+  assert.deepEqual(issue({}), ["Open", "muted", false]);
+});
+
+test("status_issue_assigned_has_no_progress_bar", () => {
+  assert.deepEqual(Object.keys(lib.issueStatus({ assignees: ["ann"] })), ["text", "color", "hold"], "nothing to draw a bar from");
+});
+
+test("kit_meter_fills_the_finished_part_of_its_track", () => {
+  const node = expand(lib.meter(T, "m", 5, 8, "ansi3"));
+  assert.deepEqual([last(node, "h"), last(node.kids[0], "w"), last(node.kids[0], "bg")], [3, "62.5%", "ansi3"]);
+});

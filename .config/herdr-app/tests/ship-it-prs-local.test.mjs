@@ -1,6 +1,7 @@
 // Local edits to ship-it-prs (a gallery mod), kept through merges by sysup.
 // Run: node --test tests/ship-it-prs-local.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installHost, expand, walk, norm, hasSpinner, makeCx, settle, TASK_ERRORS } from "./harness.mjs";
 
@@ -21,6 +22,7 @@ globalThis.__herdr = new Proxy({}, {
 installHost();
 const { addWorktree } = await import("../mods/ship-it-prs/prs.js");
 const { default: PullRequests } = await import("../mods/ship-it-prs/main.js");
+const { readQueue } = await import("../mods/ship-it-prs/pr-queue.js");
 const worktreeAdd = () => execs.map(([, args]) => args).find((args) => args[0] === "worktree" && args[1] === "add");
 
 test("pr_worktree_uses_configured_directory", async () => {
@@ -381,4 +383,74 @@ test("pr_load_more_shows_the_ring_for_its_own_load_only_and_works_during_a_refre
   await settle();
   assert.equal(view.prs.length, 14, "the refresh that ends late does not take the new rows away");
   assert.deepEqual(TASK_ERRORS, []);
+});
+
+// ---- the status of a row (PRD 00012)
+
+const NAMED = () => new Proxy({}, { get: (_t, name) => `<${String(name)}>` });
+const color = (row, text) => walk(row).find((n) => n.kids.length === 2 && norm(n) === text)?.calls.find(([name]) => name === "text_color")?.[1][0];
+
+test("pr_row_shows_dot_badge_and_bar", (t) => {
+  const { view, find } = panel(t);
+  host.theme = NAMED;
+  const running = [...Array(5).fill({ status: "COMPLETED", conclusion: "SUCCESS" }), ...Array(3).fill({ status: "IN_PROGRESS" })];
+  Object.assign(view, { expanded: null, prs: [pull(7, "feature/x", { statusCheckRollup: running }), pull(8, "feature/y", { labels: [{ name: "on hold" }], reviewDecision: "APPROVED" })] });
+  assert.equal(color(find("pr-7"), "Checks running"), "<ansi3>");
+  assert.match(norm(find("pr-7")), /5 \/ 8 checks$/);
+  assert.equal(walk(find("pr-7")).some((n) => idOf(n) === "pr-progress-7"), true);
+  assert.equal(walk(find("pr-7")).some((n) => idOf(n) === "pr-check-7"), false, "the dot says it: no check icon");
+  assert.equal(color(find("pr-8"), "On hold"), "<blocked>");
+  assert.equal(norm(find("pr-8")).split("On hold").length - 1, 2, "the badge and the dot");
+  assert.doesNotMatch(norm(find("pr-8")), /Approved|checks/);
+  assert.equal(walk(find("pr-8")).some((n) => idOf(n) === "pr-progress-8"), false);
+});
+
+// The queue rows as the panel draws them, from what `readQueue` gives for `answers` (by ghx command).
+async function queue({ view, find }, filter, rows, checks = []) {
+  const result = await readQueue([{ cwd: "/w", on: null, space: "s1" }], filter, {
+    ghx: "ghx", fields: "number", checkState: () => null, isCurrent: () => true,
+    exec: async (command, args) => {
+      const stdout = command === "git" ? "git@bitbucket.org:o/r.git" : args[1] === "checks" ? JSON.stringify(checks) : JSON.stringify(rows);
+      return { code: 0, stdout, stderr: "" };
+    },
+  });
+  Object.assign(view, { scope: "all", queueRows: result.rows, queueFilter: filter, queueErrors: [], shown: () => false });
+  return { find, result };
+}
+
+test("queue_row_carries_the_bitbucket_failure_flag", async (t) => {
+  const { find, result } = await queue(panel(t), "failed", [pull(7, "feature/x", { statusCheckRollup: undefined })], [{ bucket: "fail" }]);
+  assert.equal(result.rows[0].checksFailed, true);
+  const row = find(`queue-${result.rows[0].key}`);
+  assert.match(norm(row), /Checks failing/);
+  assert.doesNotMatch(norm(row), /\/ \d+ checks/, "no counts, no bar");
+});
+
+test("status_pr_same_facts_same_status_in_both_views", async (t) => {
+  const source = readFileSync(new URL("../mods/ship-it-prs/main.js", import.meta.url), "utf8");
+  const fields = (name) => new RegExp(`const ${name} = "([^"]+)"`).exec(source)[1].split(",");
+  const shown = panel(t), { view, find } = shown;
+  // One case for each field a status reads: a missing query field changes the word.
+  for (const [facts, word] of [
+    [{ reviewDecision: "CHANGES_REQUESTED", labels: [{ name: "bug" }], statusCheckRollup: [{ status: "IN_PROGRESS" }] }, /Changes requested/],
+    [{ labels: [{ name: "on hold" }] }, /On hold/],
+    [{ isDraft: true }, /Draft/],
+  ]) {
+    const given = { isDraft: false, reviewDecision: "", labels: [], statusCheckRollup: [], ...facts };
+    const asked = (name) => pull(7, "feature/x", Object.fromEntries(Object.entries(given).filter(([key]) => fields(name).includes(key))));
+    Object.assign(view, { scope: "space", prs: [asked("FIELDS")] });
+    const here = norm(find("pr-7"));
+    const other = await queue(shown, "open", [asked("QUEUE_FIELDS")]);
+    const all = norm(other.find(`queue-${other.result.rows[0].key}`));
+    for (const row of [here, all]) assert.match(row, word);
+  }
+});
+
+test("queue_row_shows_hold_badge_and_bar", async (t) => {
+  const rows = [pull(7, "feature/x", { labels: [{ name: "on hold" }], statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }, { status: "IN_PROGRESS" }] })];
+  const { find, result } = await queue(panel(t), "open", rows);
+  const row = find(`queue-${result.rows[0].key}`);
+  assert.equal(norm(row).split("On hold").length - 1, 2, "the badge and the dot");
+  assert.match(norm(row), /1 \/ 2 checks/);
+  assert.equal(walk(row).some((n) => idOf(n) === `queue-progress-${result.rows[0].key}`), true);
 });

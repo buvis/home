@@ -10,7 +10,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 1. Look for the part that exists already, in this order: the kit
    (`lib/buvis-lib.js`: `panelFrame`, `panelHeader`, `button`, `badge`, `chip`,
-   `listRow`, `statusDot`, `stepRing`, `ring`, `tint`), then the neighbour on the
+   `listRow`, `statusDot`, `stepRing`, `meter`, `ring`, `tint`), then the neighbour on the
    screen, then another mod of this home. Copy its measures. Do not invent a look.
 2. A new thing looks as the thing beside it that has the same job. Two things with
    the same job and two looks are a fault, also when each looks good alone.
@@ -154,6 +154,9 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 ## Lists in a panel
 
+- A forge list (Pull requests, Issues) is a `ListPanel` of the kit. A row says its state with
+  `statusDot` on its second line, a hold with a `badge` on the title line, and running checks
+  with `meter` below (PRD 00012). The rules are `prStatus` and `issueStatus`.
 - Work directly on the row (2026-12-11): a click ticks it, an icon changes one item, and
   the list has an order and a pointer. Styled raw text was rejected.
 - When the panel changes to another project, it shows the current item (2026-12-13). A

@@ -85,7 +85,7 @@ export async function readQueue(targets, filter, { exec, ghx, fields, checkState
     for (const pr of prs) {
       const key = `${repo.key}:${pr.number}`;
       if (byPr.has(key) && byPr.get(key) === null) errors.add(label);
-      if (filter !== "failed" || (byPr.has(key) ? byPr.get(key) : checkState(pr.statusCheckRollup) === "fail")) rows.push({ ...pr, repo, key });
+      if (filter !== "failed" || (byPr.has(key) ? byPr.get(key) : checkState(pr.statusCheckRollup) === "fail")) rows.push({ ...pr, repo, key, ...(byPr.get(key) === true ? { checksFailed: true } : {}) });
     }
   }
   return {

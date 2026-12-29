@@ -74,10 +74,12 @@ of intake 00022 with phone answers for every kind of agent (added by the user 20
   Check: `git --git-dir=$HOME/.buvis show HEAD:.config/herdr-app/mods/runway/ui.test.mjs` contains
   "a wait is gray and not red".
   Order: after the commit of PRD 00011. PRD 00012 changes the same files.
->>> - [ ] Run PRD 00012 panel-status-signals (attended)
+- [x] Run PRD 00012 panel-status-signals (attended)
       PRD: `prds/hold/00012-panel-status-signals-v1.md`. Starts when 00011 is in `prds/done`.
       Build as step 00009.
-- [ ] Run PRD 00013 clone-mods-shared-lib (attended)
+      Commit with it the 3 shortened lines of `~/.claude/AGENTS.md` (`--outlive-parent`, below 32 KiB).
+      Review: `reviews/00012-panel-status-signals-v1-review-01.md`. Fix its "Worth fixing" items first.
+>>> - [ ] Run PRD 00013 clone-mods-shared-lib (attended)
       PRD: `prds/hold/00013-clone-mods-shared-lib-v1.md`. Starts when 00012 is in `prds/done`.
       Build as step 00009.
 - [ ] Run PRD 00014 gallery-mods-shared-lib (attended)

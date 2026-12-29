@@ -147,6 +147,11 @@ Local edit 2026-12-13: strip count badges use the theme's foreground and
 background for legibility. An accent border marks nonzero counts. Keep this
 in `badge` when merging ship-it.
 
+Local edit 2026-12-29: ship-it-prs and ship-it-issues show one status on each row
+(rules: `docs/dev/project-management/prds/done/00012-panel-status-signals-v1.md`).
+The check icon and the inline review word of a PR row are gone. Both panels extend
+`ListPanel` of `buvis-lib.js`: take list behavior from there on a merge.
+
 ## Local fixes (2026-12-23)
 
 Kept by `node --test tests/guide-fixes-local.test.mjs`. Redo after a merge.
