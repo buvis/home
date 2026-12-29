@@ -34,8 +34,17 @@ test("a report that asks, waits or wants to go on keeps its session", () => {
   assert.deepEqual(readReports(["Required:\n1. Press Clean up."]), { word: "asks", text: "1. Press Clean up." });
   assert.deepEqual(readReports(["Required for [step 7](/plan.md:41):\n1. Read the text."]), { word: "asks", text: "1. Read the text." }, "the colon of a link ends nothing");
   assert.equal(word("Required: none now. I ask you when CI is green."), "open");
-  assert.equal(word("Required: none.\nWaiting: the CI run."), "open");
+  assert.equal(word("Waiting: the CI run."), "open", "it does not say that nothing is required");
   assert.equal(word("Required: none.\nSession: keep it open until the loop ends."), "open");
+});
+
+test("a session whose report waits is asked, so one that handed its work to a successor closes", async () => {
+  const handover = "Required: none.\nWaiting: the review runs in the next tab.";
+  assert.equal(word(handover), "waits");
+  for (const [reply, what] of [[YES, "closed"], ["HERDR-CLOSE: no, its result comes back here", "stays"]]) {
+    const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: handover }, { a: reply });
+    assert.deepEqual(await whats(w), [what]);
+  }
 });
 
 test("after a report, a short answer keeps its verdict, and a question asks", () => {
@@ -117,7 +126,10 @@ test("a language server of the agent is no work, and neither is what it starts",
   const pyright = "node /m/npm-pyright/latest/node_modules/.bin/../.mise/pyright@1.1.414/node_modules/pyright/langserver.index.js --stdio", rust = "/r/toolchains/stable-aarch64-apple-darwin/bin/rust-analyzer";
   for (const server of [pyright, rust, "node /m/bin/typescript-language-server --stdio"]) assert.deepEqual(later(server), [], server);
   assert.deepEqual(later(rust, "cargo check --workspace"), [], "its own check");
-  for (const job of ["node build-language-server.js", rust + " analysis-stats .", "cargo check --workspace"]) assert.equal(later(job).length, 1, job);
+  const watch = '/bin/sh -c exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper sh /opt/homebrew/opt/git/bin/git -c protocol.ext.allow=never -c core.fsmonitor=false x';
+  assert.deepEqual(later(watch, "/opt/homebrew/opt/git/bin/git -c protocol.ext.allow=never x"), [], "Claude's own git watcher");
+  assert.equal(later(watch.replace(/\/opt\/homebrew.*/, "npm test")).length, 1, "the wrapper around other work");
+  for (const job of ["node build-language-server.js",rust + " analysis-stats .", "cargo check --workspace"]) assert.equal(later(job).length, 1, job);
 });
 
 // A window with one space. `reports` and `replies` by session id: the last report, and what the
@@ -191,6 +203,14 @@ test("a session with something at work is not even asked", async () => {
   w.running = async () => ["a background command"];
   assert.deepEqual(await whats(w), ["stays"]);
   assert.deepEqual(w.did, []);
+});
+
+test("a successor in a tab of its own that outlives the session does not keep it; any other helper does", async () => {
+  const parent = { ...tabOf(1, "step-7"), terminals: [{ terminal: "t1", sub_agents: ["t2"] }] };
+  for (const [tabs, lifetime, what] of [[[parent, tabOf(2, "step-8")], false, "closed"], [[parent, tabOf(2, "step-8")], true, "stays"], [[parent], false, "stays"]]) {
+    const w = windowOf(tabs, { t1: of("a"), t2: { ...of("b"), die_with_parent: lifetime } }, { a: NONE }, { a: YES });
+    assert.deepEqual(await whats(w), [what]);
+  }
 });
 
 // The prompt of Claude: `typed` hides the suggestion. A key shows on the screen only after a while.

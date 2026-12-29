@@ -32,7 +32,7 @@ export function finishedWork(name, { steps, prds }) {
 }
 
 // The question to the session, and its answer: null when an answer of a turn is no reply to it.
-export const question = (work) => `[Automatic check by Herdr. No person reads this.] The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you, changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
+export const question = (work) => `[Automatic check by Herdr. No person reads this.] The work of this session (${work}) is finished, and the session was quiet for ${QUIET_MS / 60000} minutes. May Herdr close it? Look first for what is left: background commands, subagents, monitors, scheduled wake-ups, sessions or jobs that you wait for or that wait for you (a later session that you started to carry the work on, and that sends nothing back to you, is not one of them: that work is handed over), changes that you did not commit, and things that the person still has to know. Do not start work and do not change files. End with one line: "HERDR-CLOSE: yes" when nothing is left, or "HERDR-CLOSE: no, <what is left>". When you are not sure, answer no.`;
 export function replyOf(answer = "") {
   const last = [...answer.replace(/[*`]/g, "").matchAll(/^\s*HERDR-CLOSE:\s*(yes|no)\b[\s,.:-]*(.*)$/gim)].at(-1);
   return last ? { done: last[1].toLowerCase() === "yes" && !last[2], left: cut(last[2] || "it gave no reason") } : null;
@@ -61,7 +61,8 @@ export function runningTasks(jsonl, { since, now }) {
 // The programs below an agent that started later than the agent itself: work, not its own helpers
 // (MCP servers start with it; its `caffeinate -t` runs no work and outlives a turn by minutes). `all`: { pid, ppid, start, command }.
 // A language server starts with the first file that needs it and stays until the agent ends: it and what it starts are no work.
-const SERVER = /(^|\/)rust-analyzer$|(langserver|language-server)\S* --stdio$/;
+// Claude Code's own git watcher (its hardened git below a shell that ends it with Claude) stays as long.
+const SERVER = /(^|\/)rust-analyzer$|(langserver|language-server)\S* --stdio$|^\/bin\/sh -c exec 3<&0; "\$@" & watcher=.*\/git -c protocol\.ext\.allow=never /s;
 export function laterPrograms(all, pid) {
   const agent = all.find((p) => p.pid === pid);
   if (!agent) return ["its process is not found"];
@@ -84,9 +85,10 @@ export function finalAnswers(agent, jsonl) {
   return out;
 }
 
-// What the reports say: { word: "clear" }, { word: "asks", text }, or { word: "open", text } when
-// the session itself has something left or its reports do not say. A short answer after a report
-// has no "Required" line, so the report before it still counts.
+// What the reports say: { word: "clear" }, { word: "asks", text }, { word: "waits" }, or
+// { word: "open", text } when the session itself has something left or its reports do not say. Only
+// the session knows whether its wait is over or was a hand-over, so "waits" gets the question too.
+// A short answer after a report has no "Required" line, so the report before it still counts.
 export function readReports(answers) {
   for (const answer of [...answers].reverse()) {
     const lines = answer.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").split("\n").map((l) => l.replace(/^[\s>•-]+/, "").trim());
@@ -99,7 +101,7 @@ export function readReports(answers) {
       return { word: "asks", text: cut((count && lines.slice(required.at + 1).find(Boolean)) || required.text || "see its report") };
     }
     if (session && /^keep/i.test(session.text)) return { word: "open", text: cut(session.text) };
-    if (waiting && !none(waiting)) return { word: "open", text: cut("waits: " + waiting.text) };
+    if (waiting && !none(waiting)) return required ? { word: "waits" } : { word: "open", text: cut("waits: " + waiting.text) };
     if (required || lines.some((l) => /^Call to action:\s*none\b/i.test(l))) return { word: "clear" };
     const question = lines.findLast((l) => l.endsWith("?"));
     if (question) return { word: "asks", text: cut(question) };
@@ -138,6 +140,15 @@ async function onlySuggested(host, terminal) {
   } finally { await host.key(terminal, "backspace"); }
 }
 
+// A session that this one started, in a tab of its own and not ending with it, loses nothing when
+// this tab closes: it is a successor, not a helper that the tab holds.
+async function held(host, spaces, tab) {
+  const paned = new Set(spaces.flatMap((s) => s.tabs).flatMap((x) => x.terminals.map((y) => y.terminal)));
+  const [first, ...rest] = tab.terminals, sub_agents = [];
+  for (const child of first.sub_agents ?? []) if (!paned.has(child) || (await host.get(child))?.die_with_parent !== false) sub_agents.push(child);
+  return { ...tab, terminals: [{ ...first, sub_agents }, ...rest] };
+}
+
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
 async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
   const answers = () => { const text = id ? host.transcript(agent, id) : null; return text === null ? null : finalAnswers(agent, text); };
@@ -146,13 +157,13 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work }) {
   const asks = report.word === "asks" ? report.text : null;
   if (act && asks !== (t.labels[ASKS] ?? null)) await host.mark(terminal, ASKS, asks);
   if (asks) return { what: "asks", why: asks };
-  if (report.word !== "clear") return { what: "stays", why: report.text };
+  if (report.word === "open") return { what: "stays", why: report.text };
 
   // Looks again at everything: the window and the session can change at any time.
   const look = async (answered) => {
-    const now = await host.get(terminal), seen = (await host.spaces()).find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
+    const now = await host.get(terminal), spaces = await host.spaces(), seen = spaces.find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
     if (!own || now?.labels?.["revive.session"] !== id) return { why: "it changed" };
-    const state = { t: now, tab: { ...own, shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
+    const state = { t: now, tab: { ...await held(host, spaces, own), shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
       running: await host.running(now, agent, id), answered, now: host.now() };
     // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
     let why = mustStay({ ...state, screen: "" });
