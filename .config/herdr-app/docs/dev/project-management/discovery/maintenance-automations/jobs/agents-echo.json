@@ -1,0 +1,12 @@
+{
+  "name": "agents-echo",
+  "cron": "20 8 1 * *",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Use the audit-echo skill. Change nothing. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/agents-echo.md: the number of fires, the share of false positives, and each tuning change that the skill proposes with its evidence. The status is nothing to do when the skill proposes no tuning change.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 20,
+  "catch_up_minutes": 720
+}

@@ -1,0 +1,12 @@
+{
+  "name": "repos-devtmp",
+  "cron": "30 7 * * 3",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Run this command once, as it stands. It is a dry run, so do not add --apply.\n\npython3 /Users/bob/.agents/skills/purge-devtmp/scripts/purge_devtmp.py --all\n\nThen save as the report to /Users/bob/.local/state/herdr-automations/briefings/repos-devtmp.md: the number of stale paths and of stores, the five stores with the most stale paths, and each warning or refusal that the command prints. The status is nothing to do when fewer than 1000 stale paths wait and the command prints no warning and no refusal. When action is needed, name the purge-devtmp skill as the next step.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 15,
+  "catch_up_minutes": 720
+}

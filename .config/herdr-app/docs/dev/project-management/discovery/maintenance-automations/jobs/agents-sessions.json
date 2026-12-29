@@ -1,0 +1,12 @@
+{
+  "name": "agents-sessions",
+  "cron": "0 8 * * 6",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Use the claude-checkup:audit-sessions skill for the last 7 days. Change nothing. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/agents-sessions.md: the three repeated patterns that cost the most, each anomaly, the skills that no session used, and at most five proposals, each with the file that it changes. The status is nothing to do when the skill finds no anomaly and gives no proposal.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 45,
+  "catch_up_minutes": 720
+}

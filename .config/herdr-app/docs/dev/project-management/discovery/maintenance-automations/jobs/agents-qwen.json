@@ -1,0 +1,12 @@
+{
+  "name": "agents-qwen",
+  "cron": "40 8 1 * *",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Use the audit-qwen skill. Change nothing. Save its report card as the report to /Users/bob/.local/state/herdr-automations/briefings/agents-qwen.md, with the fence verdict in the summary line. The status is nothing to do when the verdict is HOLD.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 20,
+  "catch_up_minutes": 720
+}

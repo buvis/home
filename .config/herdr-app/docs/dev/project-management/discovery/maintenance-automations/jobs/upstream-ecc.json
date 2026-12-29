@@ -1,0 +1,12 @@
+{
+  "name": "upstream-ecc",
+  "cron": "30 7 * * 1",
+  "repo": "/Users/bob/.claude",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Run the catchup-ecc skill, steps 1 to 4. Do not wait for input after step 4. Save the summary table, and a note on each item of class interesting or check, as the report to /Users/bob/.local/state/herdr-automations/briefings/upstream-ecc.md. Then do step 5 of the skill: update the cursor. The status is nothing to do when there are no new commits, or when each commit is of class skip.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 30,
+  "catch_up_minutes": 720
+}

@@ -1,0 +1,12 @@
+{
+  "name": "repos-brush-agent-plugins",
+  "cron": "45 7 * * 4",
+  "repo": "/Users/bob/git/src/github.com/buvis/agent-plugins",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Run the brush skill in dry mode (brush dry) on this repo. Execute no cleanup. The brush report file of the skill in this repo is allowed. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/repos-brush-agent-plugins.md: the number of AUTO, ASK and MANUAL items, the five most important items, each stop reason of the preflight, and the path of the brush report. The status is nothing to do when the preflight stops for a live autopilot batch, or when there is no AUTO item and no ASK item. When action is needed, name brush quick in this repo as the next step.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 45,
+  "catch_up_minutes": 720
+}

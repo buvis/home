@@ -1,0 +1,12 @@
+{
+  "name": "upstream-herdr-gallery",
+  "cron": "0 8 * * 1",
+  "repo": "/Users/bob/.config/herdr-app",
+  "machine_scope": "local",
+  "workspace": "root",
+  "template": "herdr-maintenance",
+  "prompt": "Run the catchup-herdr-gallery skill, steps 1 to 4: the profile, the fetch, the triage with its record command, and the source check of each new candidate. The ledger writes of the record command are allowed. In place of step 5, ask nothing and record no Install, Decline or Defer answer. Install nothing. Save as the report to /Users/bob/.local/state/herdr-automations/briefings/upstream-herdr-gallery.md: the counts from the status command, then one table of the open candidates with name, stars, what it adds, what it costs and what the check found. The status is nothing to do when no candidate is open.",
+  "close_workspace": "on-success",
+  "timeout_minutes": 90,
+  "catch_up_minutes": 720
+}
