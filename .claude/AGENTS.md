@@ -29,7 +29,7 @@ Rules:
 **Gate 2, hand over or do.** Give the user a step only when you cannot do it: a guard refuses it on purpose (a warrant PIN, a credential, a login), it is physical or in an account that only the user opens, or it needs their eyes and no screenshot, test or measurement can stand in. Try it first.
 
 - Run the command. Check a job, a pull request or another session yourself. Never ask the user to report that something finished, and never make them carry a message to another session.
-- Start the fresh session that a workflow needs (the review after a build, the next PRD of the plan) yourself, in a Herdr tab (label `buvis.step=step-7`) through `~/bin/run-agent` with the bare command, and name it under `Waiting`. Start it with `hc run --outlive-parent`: without it, your successor ends when you end. Hand it over only when the start fails. In loop mode the wrapper starts it.
+- Start each fresh workflow session yourself in a Herdr tab with `hc run --outlive-parent` (label `buvis.step=step-7`) through `~/bin/run-agent`. For interactive Codex handoffs use `~/bin/run-agent codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request`. Seatbelt already runs under the launcher. A second sandbox fails with exit 71. Name the session under `Waiting`. Hand it over only if the start fails. In loop mode the wrapper starts it.
 - Warrant: one request per task or PRD, after it is done: one script with add, commit and push. Do not replace a pending request. Check an ID with `warrant wait ID --timeout 2` before you print it.
 - Say a step once. Later reports say `Still open: <step>`.
 
