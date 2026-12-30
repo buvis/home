@@ -696,6 +696,33 @@ test("a PRD step runs one session for each phase, with the model of the phase, a
   assert.equal(w.judged.length, 0);
 });
 
+test("resuming a paused review hands off even when the cycle and phase match launch", async () => {
+  const file = "00231-x.md", review = { prd: file, phase: "review", stamp: "review|4" };
+  const w = world("1. [ ] A\n   run: prd 00231\n", {
+    prds: { "00231": { bucket: "wip", file } }, ap: review, answers: [DONE], limits: { tries: 1 },
+  });
+  w.on.launch = () => { w.ap = { ...review, stamp: "paused|4", pause: "Review limit reached" }; };
+  await w.go(() => w.asked.length);
+  Object.assign(w.asked[0], { state: "answered", reply: "Resume" });
+  w.ap = review;
+  await w.go(() => w.launched.length === 2 || w.asked.length > 1);
+  assert.equal(w.launched.length, 2);
+  assert.equal(w.asked.length, 1);
+  assert.equal(w.judged.length, 0);
+  assert.ok(!actions(w).includes("failed"));
+});
+
+test("the retry question shows the reason and keeps repair instructions for the worker", async () => {
+  const reply = "Repair every output path. ".repeat(100);
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n", {
+    answers: [{ ...DONE, outcome: "retry", why: "The audit failed.", reply }], limits: { tries: 1 },
+  });
+  await w.go(() => w.asked.length);
+  assert.match(w.asked[0].question, /The audit failed/);
+  assert.doesNotMatch(w.asked[0].question, /Repair every/);
+  assert.equal(Object.values(w.r.state.steps)[0].note, reply);
+});
+
 test("the word of the judge does not finish a PRD, and a paused PRD asks the person", async () => {
   const file = "00231-x.md", prds = { "00231": { bucket: "wip", file, hard: false } };
   const w = world("1. [ ] A\n   run: prd 00231\n", { prds, answers: [DONE], limits: { tries: 1 } });

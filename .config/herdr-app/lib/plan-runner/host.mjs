@@ -83,7 +83,10 @@ const project = (plan) => ({
   autopilot() {
     const s = json(join(plan.root, PM, "autopilot/state.json"));
     if (!s) return null;
-    const why = s.pause_reason ?? (s.phase === "paused" ? "paused" : null);
+    const cap = s.phase === "paused" && s.cap_pause_reason;
+    const why = cap && Array.isArray(cap.unresolved_findings)
+      ? `Review ${cap.cycle} of ${cap.cap} ended with ${cap.unresolved_findings.length} open finding${cap.unresolved_findings.length === 1 ? "" : "s"}. Resume or abandon the review`
+      : s.pause_reason ?? (s.phase === "paused" ? "paused" : null);
     return { prd: s.prd || null, phase: s.next_phase || s.phase || "build", pause: why && (typeof why === "string" ? why : JSON.stringify(why)).slice(0, 1500),
       stamp: [s.prd, s.phase, s.next_phase, s.cycle, s.tasks_completed].join("|") };
   },

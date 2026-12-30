@@ -66,6 +66,14 @@ test("a PRD is found by number or file name, with its bucket and its model", asy
   assert.match(host.prds(), /^wip: none\nbacklog: 00009-build\.md\nhold: none$/);
 });
 
+test("a review pause explains the limit and the number of open findings", () => {
+  const { host, put } = hosted();
+  put(`${PM}/autopilot/state.json`, JSON.stringify({
+    phase: "paused", cap_pause_reason: { cycle: 4, cap: 4, unresolved_findings: [{}, {}] },
+  }));
+  assert.equal(host.autopilot().pause, "Review 4 of 4 ended with 2 open findings. Resume or abandon the review");
+});
+
 test("the hand-off of autopilot gives the next phase, and why it paused", async () => {
   const { host, put } = hosted(), file = `${PM}/autopilot/state.json`;
   assert.equal(host.autopilot(), null);

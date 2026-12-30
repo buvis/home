@@ -113,8 +113,12 @@ async function ended(r, a, rec, seen, limit = null) {
   if (a.kind === "prd") {
     const state = r.host.autopilot(), prd = r.host.prd(a.prd);
     if (prd?.bucket === "done") return r.complete(step, `${prd.file} is in prds/done.`);
-    if (!asks && state?.pause) return put(r, a, step, `Autopilot paused ${a.prd}: ${state.pause}. What is your answer?`, "Autopilot paused the PRD.");
-    // The state changed since this session started: autopilot handed off, or put the PRD on hold.
+    if (!asks && state?.pause) {
+      // Resume can return to the same phase and cycle as launch.
+      a.stamp = state.stamp;
+      return put(r, a, step, `Autopilot paused ${a.prd}: ${state.pause}. What is your answer?`, "Autopilot paused the PRD.");
+    }
+    // The state changed since launch or the last pause: autopilot handed off, or put the PRD on hold.
     if (!asks && (prd?.bucket === "hold" || (state && state.stamp !== a.stamp))) {
       r.note(step, "next session", prd?.bucket === "hold" ? `Autopilot put ${a.prd} on hold.` : `Autopilot handed off. Next phase: ${state.phase}.`);
       r.slot.active = null;
@@ -149,7 +153,7 @@ async function review(r, a, step, rec, seen, text, fault = null) {
   if (outcome === "done" && r.job) return put(r, a, step, seen.msg || why, "The session needs an answer before its check.", judge);
   if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
   if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);
-  return drop(r, a, step, rec, answer.reply ?? why, answer.stronger);
+  return drop(r, a, step, rec, why, answer.stronger, answer.reply ?? why);
 }
 
 // Puts a question to the person. The session stays open for the answer. `own`: the run asks it, and the
@@ -194,17 +198,17 @@ async function tell(r, a, step, rec, seen, words, judge = null) {
 }
 
 // Leaves an unfinished session open. Its commits stay, and a new session goes on from them.
-async function drop(r, a, step, rec, why, stronger) {
+async function drop(r, a, step, rec, why, stronger, note = why) {
   await reopen(r, a);
   r.slot.active = null;
   // A model of this machine did not finish the step. That cost nothing, so it is no failed try: the next
   // session is one of the level "light" or above, and it gets the reason.
   if (a.local) {
-    Object.assign(rec, { level: "light", note: why });
+    Object.assign(rec, { level: "light", note });
     return r.note(step, "moved", `The model of this machine did not finish the step, so the next session runs at the level "light" or above: ${why}`);
   }
   rec.stronger ||= Boolean(stronger);
-  await r.failed(step, rec, why);
+  await r.failed(step, rec, why, note);
 }
 
 // A usage limit stopped the session. That is no failed try, and no model judges it: the agent, or its

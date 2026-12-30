@@ -562,10 +562,13 @@ export class Runner {
   }
 
   // A try that gave nothing. The next one starts later, and after the last one the person decides.
-  async failed(step, rec, why) {
-    Object.assign(rec, { tries: rec.tries + 1, note: why, why, retry_at: this.host.now() + MIN });
+  async failed(step, rec, why, note = why) {
+    Object.assign(rec, { tries: rec.tries + 1, note, why, retry_at: this.host.now() + MIN });
     this.note(step, "failed", why);
-    if (rec.tries >= this.config.limits.tries) return this.askPerson(step, rec, `${rec.tries} sessions tried this step and did not finish it. The last reason: ${why}\n\nSay what the next session must do differently, or finish the step yourself and tick it.`, why);
+    if (rec.tries >= this.config.limits.tries) {
+      const count = rec.tries === 1 ? "One session" : `${rec.tries} sessions`;
+      return this.askPerson(step, rec, `What should the next session do differently?\n\n${count} tried this step. It is still open.\n\n${short(why, 240)}`, why);
+    }
     return this.stuck(step, why, { until: rec.retry_at });
   }
 
