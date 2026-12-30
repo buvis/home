@@ -187,7 +187,7 @@ export function helperChoices() {
 
 // The decision inbox's dialog is my-agents'; its poller (the layout's unseen
 // "agents" block) keeps the count in shared "decisions.pending".
-export const openDecisions = () => openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true } });
+export const openDecisions = (request) => openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true, ...(typeof request === "string" ? { request } : {}) } });
 
 // A dialog's button and its labelled input: the folder's dialog and the wait's.
 export const dialogButton = (t, key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()

@@ -233,6 +233,8 @@ remain unchanged because these are partial ports. Regression command:
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
 
+2026-12-30: **Needs you** separates requests, wraps question titles, opens the selected question and groups copy commands with their session.
+
 2026-12-30: `my-space-folders` shows each live Warrant action and copies its host command in **Needs you**. `my-pane` names the action and `my-tabs` keeps the blocked mark during the wait.
 
 2026-12-30: `my-space-folders` groups sessions under the plan runner that started them. A thin line marks one level in the tree. Other tab handoffs stay flat.

@@ -1639,7 +1639,7 @@ test("a blocked helper in the same tab makes its finished parent need you", () =
     const row = find(root, "needs-t2");
     assert.equal(Boolean(row), needs, status);
     if (!needs) continue;
-    assert.equal(text(row.kids[2]), "tb2 › h1");
+    assert.equal(text(row.kids[1]), "tb2 › h1");
     row.on.on_click({}, cx);
     assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "h1" }]);
     view.attend();
@@ -1870,7 +1870,8 @@ test("Needs you shows the space in its color and the session in monospace, with 
   const tab = "prd-00004-certificates-and-renewal";
   const { root } = sidebar([{ ...agent("t2", "s2", "tb2", "blocked", 2), space_name: "beta", tab_name: tab }]);
   const row = find(root, "needs-t2");
-  const [, space, session] = row.kids;
+  const [heading, session] = row.kids;
+  const space = heading.kids[1];
   assert.equal(text(space), "beta");
   assert.ok(style(space).font_semibold);
   assert.deepEqual(style(space).text_color, ["#5b8def"]);
@@ -1888,8 +1889,10 @@ test("a live Warrant wait stays actionable across work reports, with a copy-only
   assert.match(text(find(root, "needs-t2")), /1m/);
   assert.equal(text(find(root, "needs-status")).trim(), "! 1");
   const review = find(root, `warrant-t2-${id}`), reject = find(root, `warrant-t2-${other}`);
-  assert.match(text(review), /Review warrant/);
-  assert.match(text(reject), /Reject.*empty PIN/);
+  assert.equal(find(find(root, "needs-t2"), `warrant-t2-${id}`), review);
+  assert.match(text(review), /Copy warrant review command/);
+  assert.match(text(review), /aaaaaaaa/);
+  assert.match(text(reject), /Copy.*reject.*empty PIN/);
   assert.equal(style(reject).role[0], "button");
   assert.match(style(reject).tooltip[0], new RegExp(other));
   assert.equal(style(reject.kids[0].kids[0]).text_color[0], data.theme.accent);
@@ -1926,6 +1929,7 @@ test("a quiet sidebar drops an interrupted helper's Warrant command without anot
   const root = view.render({ timer: { after(ms, fn) { assert.equal(ms, 35000); wake = fn; } } });
   const action = find(root, `warrant-t2-${id}`);
   assert.ok(action);
+  assert.doesNotMatch(text(action), /cccccccc/);
   clock.mock.mockImplementation(() => now + 35000);
   wake({ notify() { redraw = view.render(); } });
   assert.equal(find(redraw, "needs-t2"), undefined);
@@ -1958,7 +1962,7 @@ test("a blocked step in its own tab asks once and its runner shows the hourglass
   assert.equal(find(root, "needs-t2"), undefined);
   assert.ok(find(root, "on-session-t2"));
   const row = find(root, "needs-t3");
-  assert.equal(text(row.kids[2]), "tb3");
+  assert.equal(text(row.kids[1]), "tb3");
   row.on.on_click({}, cx);
   assert.deepEqual(calls.pop(), ["run", "pane.focus", { pane: "p-t3" }]);
   view.attend();
@@ -1982,7 +1986,7 @@ test(`Needs you and Alt-Shift-Down go straight to the step that needs an answer 
   const { root, view } = sidebar([runner, step], { terminals: [{ address: "t2", state: "live" },
     { address: "t3", state: "live", parent: "t2", labels: { "buvis.step": "step-4" } }] });
   const row = find(root, "needs-t2");
-  assert.equal(text(row.kids[2]), "step-4");
+  assert.equal(text(row.kids[1]), "step-4");
   const focus = ["run", "pane.focus", { terminal: "t3" }];
   row.on.on_click({}, cx);
   assert.deepEqual(calls.pop(), focus);
@@ -2632,7 +2636,7 @@ test("Needs you keeps the question count in the Decisions label and leaves the a
   assert.deepEqual(style(inbox.kids[1]).text_color, [data.theme.accent]);
   assert.ok(style(inbox.kids[1]).font_semibold);
   assert.equal(style(inbox).bg, undefined);
-  assert.deepEqual(style(inbox).h, style(blocked).h);
+  assert.deepEqual(style(inbox).h, style(blocked.kids[0]).h);
   assert.deepEqual(style(inbox).px, style(blocked).px);
   assert.equal(walk(root).filter(node => style(node).id?.[0] === "agent-decisions").length, 1);
   find(root, "needs-t2").on.on_click();
@@ -2656,10 +2660,14 @@ test("each question of the decision inbox is its own row, and a session that ask
   assert.equal(text(header).trim().replace(/ +/g, " "), "Needs you ! 3", "two questions and t4: t3 asks q2, so it is q2's row");
   assert.deepEqual(rows.map((n) => style(n).id?.[0]), ["decision-q1", "decision-q2", "needs-t4"]);
   assert.equal(find(root, "agent-decisions"), undefined, "no group row over them");
-  assert.match(text(find(root, "decision-q1")), /\? claude-checkup step 10 · Run PRD 00040/);
+  const [source, title] = find(root, "decision-q1").kids;
+  assert.equal(text(source), "? claude-checkup Step 10");
+  assert.equal(text(title), "Run PRD 00040");
+  assert.ok(style(title).whitespace_normal);
+  assert.ok(style(find(root, "needs-you")).overflow_y_scroll);
   find(root, "decision-q2").on.on_click();
   assert.equal(calls.at(-1)[0], "openOverlay");
-  assert.deepEqual(calls.at(-1)[1].props, { decisions: true });
+  assert.deepEqual(calls.at(-1)[1].props, { decisions: true, request: "q2" });
   delete data.shared["decisions.list"];
   data.shared["decisions.pending"] = 0;
 });

@@ -104,6 +104,13 @@ export const agentRowViews = {
     if (full) this.ag.scoped = list;
     const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
       .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
+    const item = (id, icon, space, info, detail) => v_flex().id(id).flex_none().py(4).px(8)
+      .border_b(1).border_color(t.border).cursor_pointer().hover(s => s.bg(t.hover))
+      .text_size(11.5 + size().text)
+      .child(h_flex().items_center().gap(6).h(18 + size().row).child(icon)
+        .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle())
+        .child(div().flex_none().text_size(10.5 + size().text).text_color(t.dim).child(info)))
+      .child(detail.ml(20));
     const inbox = `Decisions (${pending})`;
 
     const folded = !full && localStorage.getItem("needs.folded") === "1";
@@ -125,27 +132,27 @@ export const agentRowViews = {
 
     if (folded) return block;
     return block
+      .when(!full, el => el.max_h(340).overflow_y_scroll())
       .when(!asks && pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
-      .children((asks ?? []).map((d) => this.questionRow(row, d, t)))
-      .children((full ? list : list.slice(0, 5)).flatMap((a) => {
+      .children((asks ?? []).map((d) => this.questionRow(item, d, t)))
+      .children((full ? list : list.slice(0, 5)).map((a) => {
         const { space, session } = agentNames(a, t);
         const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
         const names = `Space: ${a.space_name}\nSession: ${label}`;
-        const sessionRow = row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
+        const age = a.at ? duration(Date.now() - a.at) : "";
+        return item(`needs-${a.address}`, sessionIcon(a.asker ?? a, t), space.child(a.space_name), age,
+          session.text_ellipsis_middle().child(label))
+          .tooltip(names).accessibility_label(names)
           .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
-          .child(sessionIcon(a.asker ?? a, t))
-          .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(a.space_name))
-          .child(session.flex_1().text_ellipsis_middle().child(label))
-          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
-        return [sessionRow, ...a.warrants.map(w => this.warrantRow(row, a.address, w, t))];
+          .children(a.warrants.map(w => this.warrantRow(row, a.address, w, t, a.warrants.length > 1)));
       }))
       .when(!full && list.length > 5, el => el.child(row("needs-more").text_color(t.dim).tooltip("Focus Needs you")
         .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
   },
 
-  warrantRow(row, address, w, t) {
+  warrantRow(row, address, w, t, multiple) {
     const tip = `${w.action}\nCopy host command: ${w.command}`;
     return row(`warrant-${address}-${w.id}`).role("button").tooltip(tip).accessibility_label(tip)
       .on_click((_e, cx) => {
@@ -156,20 +163,20 @@ export const agentRowViews = {
       })
       .child(div().size(14).flex_none().flex().items_center().justify_center()
         .child(svg("mods/tab-notes/copy.svg").size(12).text_color(t.accent)))
-      .child(div().min_w(0).truncate().text_color(t.accent).child(w.action))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(w.id.slice(0, 8)));
+      .px(0).h_auto().min_h(18 + size().row)
+      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.accent)
+        .child(w.action === "Review warrant" ? "Copy warrant review command" : "Copy command to reject (empty PIN)"))
+      .when(multiple, el => el.child(div().text_color(t.muted).child(w.id.slice(0, 8))));
   },
 
-  // A question of the decision inbox, in the shape of an agent's row: where it comes from, and what.
-  questionRow(row, d, t) {
+  questionRow(item, d, t) {
     const from = agents().find((a) => d.terminals?.includes(a.address));
-    const where_ = from?.space_name ?? d.project ?? "Plan runner", what = d.step ? `step ${d.step} · ${d.title}` : d.title;
-    const { space, session } = agentNames(from ?? {}, t);
-    const tip = `Decide: ${d.title}${where_ ? `\nIn: ${where_}` : ""}`;
-    return row(`decision-${d.id}`).tooltip(tip).accessibility_label(tip).on_click(openDecisions)
-      .child(questionMark(t))
-      .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(where_))
-      .child(session.flex_1().text_ellipsis_middle().child(what));
+    const project = from?.space_name ?? d.project ?? "Plan runner";
+    const { space } = agentNames(from ?? {}, t);
+    const tip = `Decide: ${d.title}\nIn: ${project}`;
+    return item(`decision-${d.id}`, questionMark(t), space.child(project), d.step ? `Step ${d.step}` : "",
+      div().whitespace_normal().text_color(t.foreground).child(d.title ?? "Open question"))
+      .tooltip(tip).accessibility_label(tip).on_click(() => openDecisions(d.id));
   },
 
   // An agent's helpers fold by its own saved choice, else the layout's; never
