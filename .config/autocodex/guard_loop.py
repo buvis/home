@@ -3,19 +3,42 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import availability
 
 
+class SlotBlocked(Exception):
+    """Leave the installed loop's slot before waiting for a newly reported hold."""
+
+
 def guarded_loop(base):
     class SharedLoop(base):
         def _launch(self, plan, ap_dir, phase):
-            availability.wait_open(
-                "claude", plan.model, ap_dir, self._int("_AUTOPILOT_LIMIT_WAIT_MAX", 21600)
-            )
+            deadline = time.monotonic() + self._int("_AUTOPILOT_LIMIT_WAIT_MAX", 21600)
             self._quota_route = (plan.model, ap_dir / "last-session.log")
-            return super()._launch(plan, ap_dir, phase)
+            while True:
+                availability.wait_open("claude", plan.model, ap_dir, deadline - time.monotonic())
+                if phase != "review" or not self.env.get("_AUTOPILOT_REVIEW_SLOTS_DIR"):
+                    return super()._launch(plan, ap_dir, phase)
+                spawn = self._spawn
+
+                def checked_spawn(*args, **kwargs):
+                    if availability.until("claude", plan.model) > time.time():
+                        raise SlotBlocked
+                    if (ap_dir / "pause-requested").exists():
+                        raise availability.Unavailable("review stopped by operator pause")
+                    return spawn(*args, **kwargs)
+
+                self._spawn = checked_spawn
+                try:
+                    return super()._launch(plan, ap_dir, phase)
+                except SlotBlocked:
+                    if time.monotonic() >= deadline:
+                        raise availability.Unavailable("Claude review wait cap reached") from None
+                finally:
+                    self._spawn = spawn
 
         def _decide_limit_wait(self, decision, reset):
             model = "-"

@@ -77,3 +77,86 @@ def test_installed_loop_preserves_model_only_reset(tmp_path: Path, monkeypatch: 
     assert availability.until("claude", "opus") == reset
     assert availability.until("claude", "sonnet") == 0
     spawn.assert_called_once()
+
+
+def test_hold_during_slot_wait_releases_slot_before_waiting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(driver.skill_root()))
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "test")
+    from cli import loop
+
+    events = []
+    holds = {}
+
+    def acquire(*args, **kwargs):
+        if not events:
+            holds["claude"] = time.time() + 120
+        events.append("acquire")
+        return tmp_path
+
+    def sleep(seconds):
+        events.append("sleep")
+        holds.clear()
+
+    monkeypatch.setattr(loop.wave_slots, "acquire", acquire)
+    monkeypatch.setattr(loop.wave_slots, "release", lambda *_: events.append("release"))
+    monkeypatch.setattr(availability, "until", lambda agent, model: holds.get(agent, 0))
+    monkeypatch.setattr(time, "sleep", sleep)
+    spawn = Mock(side_effect=lambda *a, **k: events.append("spawn"))
+    env = {"_AUTOPILOT_REVIEW_SLOTS_DIR": str(tmp_path)}
+    host = guard_loop.guarded_loop(loop.Loop)(cwd=tmp_path, env=env, spawn_fn=spawn)
+    host._cleanup_orphans = Mock()
+    host._launch(Mock(model="opus"), tmp_path, "review")
+    assert events == ["acquire", "release", "sleep", "acquire", "spawn", "release"]
+
+
+def test_last_reviewer_rejected_waits_for_earliest_eligible_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOCODEX_ANTHROPIC_BACKENDS", "kiro,copilot,claude")
+    holds = {"copilot": time.time() + 900, "claude": time.time() + 1200}
+    monkeypatch.setattr(availability, "until", lambda agent, model: holds.get(agent, 0))
+    monkeypatch.setattr(availability, "remember", lambda *_: holds.update(kiro=time.time() + 60))
+    monkeypatch.setattr(time, "sleep", lambda _: holds.pop("kiro"))
+    failed = driver.Events("kiro", api_status=429, error="quota")
+    good = driver.Events("kiro", success=True, models={"claude-opus-5.5"}, efforts={"xhigh"})
+    run = Mock(side_effect=[driver.Result(1, tmp_path / "bad", failed, False),
+                            driver.Result(0, tmp_path / "ok", good, False)])
+    monkeypatch.setattr(driver, "run_process", run)
+    assert driver.run_reviewer("review", tmp_path / "out", "opus", tmp_path, "claude").ok
+    assert [call.kwargs["provider"] for call in run.call_args_list] == ["kiro", "kiro"]
+
+
+def test_slot_pause_releases_without_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(driver.skill_root()))
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "test")
+    from cli import loop
+
+    def acquire(*args, **kwargs):
+        (tmp_path / "pause-requested").touch()
+        return tmp_path
+
+    release, spawn = Mock(), Mock()
+    monkeypatch.setattr(loop.wave_slots, "acquire", acquire)
+    monkeypatch.setattr(loop.wave_slots, "release", release)
+    env = {"_AUTOPILOT_REVIEW_SLOTS_DIR": str(tmp_path)}
+    host = guard_loop.guarded_loop(loop.Loop)(cwd=tmp_path, env=env, spawn_fn=spawn)
+    with pytest.raises(availability.Unavailable, match="pause"):
+        host._launch(Mock(model="opus"), tmp_path, "review")
+    spawn.assert_not_called()
+    release.assert_called_once_with(tmp_path, host.loop_pid)
+    assert host._spawn is spawn
+
+
+def test_reviewer_rechecks_other_routes_when_earliest_reset_moves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOCODEX_ANTHROPIC_BACKENDS", "kiro,claude")
+    holds = {"kiro": time.time() + 120, "claude": time.time() + 300}
+
+    def change(seconds):
+        assert 0 < seconds <= 60
+        holds["kiro"] += 600
+        del holds["claude"]
+
+    monkeypatch.setattr(availability, "until", lambda agent, model: holds.get(agent, 0))
+    monkeypatch.setattr(time, "sleep", change)
+    run = Mock(return_value=driver.Result(0, tmp_path / "ok", driver.Events("claude", success=True), False))
+    monkeypatch.setattr(driver, "run_process", run)
+    assert driver.run_reviewer("review", tmp_path / "out", "opus", tmp_path, "claude").ok
+    assert [call.kwargs["provider"] for call in run.call_args_list] == ["claude"]

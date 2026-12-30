@@ -57,7 +57,8 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - The runner asks you before anything that cannot be undone, and before a change of direction. It never answers a permission prompt.
 - A usage limit applies across plans, scheduled jobs and restarts. Play keeps the limit until reset. The runner tries another agent at the same level. This costs no try and keeps the work. If no agent is available, the bar shows the first reset.
 - For one named PRD, Codex can take over when drive-autopilot confirms the same PRD and phase. Other Claude slash commands wait for Claude.
-- Use `bin/agent-off.mjs list` to see limits and manual marks. Pi works with your OpenRouter account: log in once with `pi auth login openrouter --api-key`. Until then the runner leaves Pi out.
+- Use `bin/agent-off.mjs list` to see limits and manual marks. When you clear a mark, the runner checks waiting steps again on its next turn. Provider limits still apply.
+- Pi works with your OpenRouter account: log in once with `pi auth login openrouter --api-key`. Until then the runner leaves Pi out.
 - The agents take turns: a step that names no agent goes to Claude, then Codex, then Claude again. A step with a slash command or a PRD stays with Claude. The list is `turns` in `plan-runner.json`: you can add `kiro` there.
 - A small step (a change in one file) goes to a model of this computer first, in Pi: that costs nothing. Its server must run: type `start_qwen` in a terminal. Without the server the step runs on a hosted model, and the list of decisions says so. Pi with OpenRouter costs money, so it is always the last agent that the runner tries.
 - To choose the agent of a step yourself, add a line `agent: claude opus high` to its details. The agent is `claude`, `codex`, `copilot`, `kiro` or `pi`. A line `check: <command>` says how to see that the step is finished.

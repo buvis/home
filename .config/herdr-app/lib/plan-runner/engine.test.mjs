@@ -1170,3 +1170,40 @@ test("a named PRD uses only a preflighted drive-autopilot session when Claude is
     }
   }
 });
+
+test("clearing a manual mark wakes a waiting step on its next turn without bypassing quota", async () => {
+  const w = world("1. [ ] Run /close\n   run: session\n   agent: claude opus high\n", { marks: {claude:{until:null}} });
+  const reset = w.clock + 15 * 60000;
+  w.r.host.limits = () => w.clock < reset ? {claude:{until:reset,why:"weekly limit"}} : {};
+  await w.r.turn();
+  w.marks = {};
+  await w.r.turn();
+  assert.equal(w.launched.length, 0);
+  assert.match(w.r.state.line, /weekly limit/);
+  w.clock = reset;
+  await w.r.turn();
+  assert.equal(w.launched.length, 1);
+  assert.equal(w.judged.length, 0);
+});
+
+test("clearing a mark wakes a named PRD without waiting a day or resuming", async () => {
+  const w = world("1. [ ] A\n   run: prd 00231\n", {prds:PRDS, marks:{claude:{until:null}}});
+  await w.r.turn();
+  assert.equal(w.launched.length, 0);
+  w.marks = {};
+  await w.r.turn();
+  assert.equal(w.launched.length, 1);
+  assert.equal(w.launched[0].argv[0], "claude");
+});
+
+test("a busy checkout after a mark clears cannot revive the old retry time", async () => {
+  const w = world("1. [ ] A\n   run: prd 00231\n", {prds:PRDS, marks:{claude:{until:null}}});
+  await w.r.turn();
+  w.marks = {};
+  w.busy = ["another session"];
+  await w.r.turn();
+  assert.equal(w.launched.length, 0);
+  w.busy = [];
+  await w.r.turn();
+  assert.equal(w.launched.length, 1);
+});

@@ -263,8 +263,8 @@ The person can also lock an agent by hand (asked 2026-12-29): a middle click on 
 sidebar, or `bin/agent-off.mjs off <agent> [hours]`. The mark is in
 `~/.local/state/herdr-app/agents-off.json` (`lib/agent-availability.mjs`). Each turn,
 `applyOff` (`engine.mjs`) turns the marks into locks with `manual: true`, so routing and Dredd
-skip the agent as at a usage limit. Clearing the mark removes the lock at once, and Resume does
-not clear a mark. A mark on `pi` holds all its models but those of this machine (`llamacpp/`).
+skip the agent as at a usage limit. Clearing or shortening a mark makes the runner check the affected
+steps again on its next turn. A provider limit or another wait still applies. Resume keeps marks. A mark on `pi` holds all its models but those of this machine (`llamacpp/`).
 
 A model of Dredd whose agent is locked is not asked. Kiro is the third model of
 Dredd, so a run has a judge while Claude and Codex are both locked. When each of them is locked, the

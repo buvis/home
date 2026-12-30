@@ -339,7 +339,14 @@ export class Runner {
       else if (await this.hear(step, rec, question, reply)) return null;
     }
     if (rec.dismissed) return this.stuck(step, "You dismissed its question. To look at it again, click Pause and then Resume in the Plan panel.", { person: true });
-    if (rec.retry_at > now) return this.stuck(step, rec.why, { until: rec.retry_at });
+    // Only a route wait can end early when a manual mark is cleared or shortened.
+    const changed = rec.wait_marks?.some(([agent, until]) => {
+      const lock = this.state.locked[agent];
+      return !lock?.manual || lock.until < until;
+    });
+    if (rec.retry_at > now && !changed) return this.stuck(step, rec.why, { until: rec.retry_at });
+    if (changed) rec.retry_at = 0;
+    delete rec.wait_marks;
     if (step.wait?.ask && rec.told !== waitMark(step)) return this.askCheck(step, rec);
     if (!step.wait) {
       const others = await this.host.others(this.plan.root, [this.state.terminal], false, this.state.limited);
@@ -488,6 +495,9 @@ export class Runner {
     }
     if (way.until) {
       const at = clock(way.until, now);
+      const candidates = own ? [how.agent, ...(way.both ? ["codex"] : [])]
+        : Object.keys(this.config.profiles[how.level ?? levelOf(this.config.profiles, how)]);
+      rec.wait_marks = candidates.filter(agent => s.locked[agent]?.manual).map(agent => [agent, s.locked[agent].until]);
       Object.assign(rec, { why: `${way.limit}. ${own && !way.both ? `Only ${how.agent} can do this step, so it waits until ${at}` : `Each agent of its level is at a limit, so it waits until the first reset, at ${at}`}.`, retry_at: way.until });
       this.note(step, "wait", rec.why);
       return this.stuck(step, rec.why, { until: way.until });

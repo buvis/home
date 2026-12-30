@@ -526,28 +526,59 @@ def reviewer_env(env: dict[str, str]) -> dict[str, str]:
     return result
 
 
-def wait_for_reviewer_quota(result: Result, cwd: Path, deadline: float) -> bool:
-    reset = result.events.quota_reset
-    if result.ok or result.stalled or result.events.api_status != 429 or reset is None:
-        return False
-    delay = reset - time.time()
-    # Do not spin on stale resets, infer timestamps from prose, or retry early.
-    if delay <= 0 or delay + 5 >= deadline - time.monotonic():
-        return False
-    target = time.monotonic() + delay + 5
-    reset_label = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(reset))
-    print(
-        f"autocodex: Claude quota exhausted; waiting until {reset_label} + 5s; raw={result.log}",
-        flush=True,
-    )
-    pause = cwd / "docs/dev/project-management/autopilot/pause-requested"
+def wait_for_reviewer_quota(
+    choices: dict[str, str], claude_after: float, deadline: float, pause: Path
+) -> bool:
+    # A reset can move or another route can open while we sleep.
     while True:
-        if pause.exists() or time.monotonic() >= deadline:
+        resets = {
+            r: max(availability.until(r, m), claude_after if r == "claude" else 0)
+            for r, m in choices.items()
+        }
+        remaining = deadline - time.monotonic()
+        if pause.exists() or remaining <= 0:
             return False
-        remaining = target - time.monotonic()
-        if remaining <= 0:
+        first = min(resets, key=resets.__getitem__)
+        delay = resets[first] - time.time()
+        if delay <= 0:
             return True
-        time.sleep(min(60, remaining))
+        if delay >= remaining:
+            return False
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(resets[first]))
+        print(f"autocodex: {first.capitalize()} quota exhausted; waiting until {stamp}", flush=True)
+        time.sleep(min(60, delay))
+
+
+def run_reviewer_attempt(
+    route: str, selected: str, prompt: str, output: Path, cwd: Path,
+    binary: str, env: dict[str, str], stall_timeout: float,
+) -> Result:
+    command = (
+        codex_argv(binary, selected, role_effort("review", env), cwd)
+        if route == "codex"
+        else claude_argv(binary, selected)
+        if route == "claude"
+        else anthropic_routes.argv(route, selected, prompt, env)
+    )
+    print(f"autocodex: reviewer backend={route} model={selected}", flush=True)
+    stem = output.parent / f"{output.stem}-{uuid.uuid4().hex}"
+    result = run_process(
+        command,
+        prompt if route in {"codex", "claude"} else "",
+        cwd,
+        env,
+        stem,
+        stall_timeout,
+        provider=route,
+    )
+    if (
+        route in {"kiro", "copilot"}
+        and result.ok
+        and (result.events.models != {selected} or result.events.efforts != {"xhigh"})
+    ):
+        result.events.success = False
+        result.events.error = "review model/effort evidence does not match requested route"
+    return result
 
 
 def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) -> Result:
@@ -562,73 +593,46 @@ def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) 
         route: model if route in {"codex", "claude"} else anthropic_routes.concrete_model(model, env)
         for route in routes
     }
-    ap_dir = cwd / "docs/dev/project-management/autopilot"
-    earliest, first = min((availability.until(r, m), r) for r, m in choices.items())
-    if earliest:
-        availability.wait_open(first, choices[first], ap_dir, wait_deadline - time.monotonic())
-    result: Result | None = None
-    for route, selected in choices.items():
-        if (ap_dir / "pause-requested").exists():
-            raise ValueError("review dispatch stopped by operator pause")
-        reset = availability.until(route, selected)
-        if reset:
-            print(f"autocodex: skipping {route} {selected} until {reset}", file=sys.stderr)
-            continue
-        command = (
-            codex_argv(binary, model, role_effort("review", env), cwd)
-            if is_openai
-            else claude_argv(binary, model)
-            if route == "claude"
-            else anthropic_routes.argv(route, selected, prompt, env)
-        )
-        print(f"autocodex: reviewer backend={route} model={selected}", flush=True)
-        stem = output.parent / f"{output.stem}-{uuid.uuid4().hex}"
-        try:
-            result = run_process(
-                command,
-                prompt if route in {"codex", "claude"} else "",
-                cwd,
-                env,
-                stem,
-                stall_timeout,
-                provider=route,
-            )
-        except FileNotFoundError:
-            print(f"autocodex: {route} executable unavailable", file=sys.stderr)
-            continue
-        if (
-            route in {"kiro", "copilot"}
-            and result.ok
-            and (result.events.models != {selected} or result.events.efforts != {"xhigh"})
-        ):
-            result.events.success = False
-            result.events.error = "review model/effort evidence does not match requested route"
-        if result.ok or result.stalled or result.events.permission_denied:
-            return result
-        availability.remember(result, selected)
-        if result.events.api_status not in {401, 402, 429} and not availability.until(route, selected):
-            return result
-        print(
-            f"autocodex: {route} unavailable ({result.events.api_status}); trying remaining routes; raw={result.log}",
-            flush=True,
-        )
-    if result is None:
-        raise ValueError("no configured reviewer executable is available")
-    # Only the native route has a verified reset parser. Alternatives ran first.
-    while result.events.provider == "claude" and wait_for_reviewer_quota(
-        result, cwd, wait_deadline
-    ):
-        stem = output.parent / f"{output.stem}-{uuid.uuid4().hex}"
-        if availability.until("claude", model):
+    pause = cwd / "docs/dev/project-management/autopilot/pause-requested"
+    result = None
+    claude_after = 0.0
+    while choices:
+        eligible = {}
+        for route, selected in choices.items():
+            if pause.exists():
+                raise ValueError("review dispatch stopped by operator pause")
+            reset = availability.until(route, selected)
+            if reset > time.time() or (route == "claude" and claude_after > time.time()):
+                eligible[route] = selected
+                continue
+            try:
+                result = run_reviewer_attempt(route, selected, prompt, output, cwd, binary, env, stall_timeout)
+            except FileNotFoundError:
+                print(f"autocodex: {route} executable unavailable", file=sys.stderr)
+                continue
+            event = result.events
+            if result.ok or result.stalled or event.permission_denied:
+                return result
+            observed = time.time()
+            availability.remember(result, selected)
+            held = availability.until(route, selected) > observed
+            if event.api_status not in {401, 402, 429} and not held:
+                return result
+            print(f"autocodex: {route} unavailable ({event.api_status}); raw={result.log}", flush=True)
+            if route == "claude":
+                if event.api_status == 429 and event.quota_reset and event.quota_reset > observed:
+                    claude_after = event.quota_reset + 5
+                    eligible[route] = selected
+            elif held and event.api_status not in {401, 402}:
+                eligible[route] = selected
+        choices = eligible
+        if not choices or not wait_for_reviewer_quota(choices, claude_after, wait_deadline, pause):
             break
-        print("autocodex: Claude quota reset reached; retrying reviewer", flush=True)
-        result = run_process(
-            claude_argv(binary, model), prompt, cwd, env, stem, stall_timeout, provider="claude"
-        )
-        availability.remember(result, model)
-        if result.ok:
-            return result
-    return result
+    if result is not None:
+        return result
+    if choices:
+        raise availability.Unavailable("reviewer unavailable, pause or wait cap reached")
+    raise ValueError("no configured reviewer executable is available")
 
 
 def model_provider_for_review(model: str) -> str:

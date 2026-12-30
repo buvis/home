@@ -6,10 +6,13 @@ Codex drives the existing autopilot PRD workflow. Each phase runs in a fresh
 Autocodex and the Autoclaude shell entry points use
 `~/.config/herdr-app/bin/agent-off.mjs list` for the shared list of unavailable
 agents and models. Reviewers try the next approved backend at the same tier.
-When all are held, the first reset can resume dispatch within
+After a rejection, the reviewer checks all remaining routes. When all are
+held, the first reset can resume dispatch within
 `_AUTOPILOT_LIMIT_WAIT_MAX`. A coordinator stays with its host because the
 hosts have different budgets and recovery checks. A pause stops the wait.
-Clearing a manual mark leaves provider limits in force.
+Clearing a manual mark leaves provider limits in force. Autoclaude checks
+again after acquiring a review slot. If a hold appeared, it releases the
+slot before waiting and acquires a new slot before dispatch.
 
 Run from the intended repository root:
 
@@ -144,13 +147,12 @@ or workspace change. Repeated agent `wait` calls do not count as progress. The
 watchdog retains raw evidence, terminates the process group, and reports the
 inactivity duration explicitly.
 
-Usage-limit polling is bounded; reset times are not guessed from prose.
-Only after configured alternatives have been attempted, a final native Claude
-reviewer attempt with a structured API 429 quota rejection waits for the
-reported reset plus five seconds, then retry with a fresh raw log. Waiting is
-bounded by `_AUTOPILOT_LIMIT_WAIT_MAX`; stale or missing resets fail normally.
-An operator pause interrupts the wait within
-60 seconds. Only a successful full D1–D5 review receives an output and receipt.
+Reviewers use one wait budget from `_AUTOPILOT_LIMIT_WAIT_MAX`. They try
+available backends first and check all eligible routes at least once per
+minute during a quota wait. A native Claude retry requires a structured
+429 reset and waits five extra seconds. A stale or missing native reset
+does not authorize a retry. Each attempt gets its own raw log. A pause
+interrupts the wait. Only complete successful reviews get a receipt.
 Existing paused batches still require interactive recovery.
 
 Other unsuccessful sessions get the configured retry budget and then stop with their
