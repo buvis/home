@@ -131,9 +131,9 @@ The Plan panel, wicket and the runner tell each session to run `/close` before i
 - Herdr asks the session to run `/close` again, read-only. Only a fresh receipt with a matching checker call and result closes the tab. A refusal keeps it open. If the check came before the step or PRD finished, Herdr checks again after completion.
 - Herdr can check local Claude, Codex, Copilot and Pi transcripts. A session without a verifiable record stays open.
 
-You can also ask **Can I close this session?** or use `/close` yourself. **SAFE TO CLOSE** means you can leave. **KEEP OPEN** gives the reason. The skill checks the result, simpler solutions, pending actions and the worktree plan. It never closes your tab.
+Enter `$close` or `/close` on its own to request closure of the current tab. Herdr verifies that you entered the command, runs the same read-only review and can close the tab while it is in view. You can also ask **Can I close this session?** for a verdict. **SAFE TO CLOSE** means you can leave. **KEEP OPEN** gives the reason.
 
-A tab without ☰ is yours. Herdr never closes it, also when its name has the number of a step.
+For a tab without ☰, only your standalone close command starts a review for closure.
 
 A space never closes. When the last tab of a space closes, a shell takes its place.
 

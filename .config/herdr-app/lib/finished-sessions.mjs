@@ -3,7 +3,8 @@
 // done, it reports completion, or it handed off to a started successor; and its last report
 // asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
 // the session itself runs /close and returns its fresh receipt. A verified end-of-step
-// request can start that same review as soon as the tab is out of view. A session
+// request can start that same review as soon as the tab is out of view.
+// The user's own close command can request a review of the shown tab. A session
 // that still asks the person something gets a mark. Every doubt keeps the session open. A space
 // never closes.
 
@@ -18,7 +19,7 @@ const ANSWER_MS = 60000, LATER_MS = 60000;
 const cut = (text, max = 160) => { const line = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim(); return line.length > max ? line.slice(0, max - 1) + "…" : line; };
 
 // The mark in front of the name of a tab that works on a step of a plan: "☰ step-7", "☰ 00183-review".
-// The person never uses it (2026-12-27), so a tab without it is their own and nothing here touches it.
+// Only an explicit user command can make a regular tab eligible.
 export const MARK = "☰";
 export const STEP = "buvis.step"; // the terminal label with that name, when the starter cannot name the tab (mods/reaper/step-names.js sets it)
 
@@ -44,11 +45,13 @@ export function finishedWork(name, { steps, prds }) {
 // The question to the session, and its answer: null when an answer of a turn is no reply to it.
 // `next`: the successor, for a step or PRD that is still open. Then nothing says that the work is finished.
 const REPORTED = "reported completion";
+const EXPLICIT = "explicit close";
 export function question(work, next, ticket) {
-  const reason = next ? `A successor started (${next}). The step may still be open. Verify the successor owns all remaining work and owes you no result.`
+  const reason = work === EXPLICIT ? "The person asked to close this tab. Verify that nothing still needs this session."
+    : next ? `A successor started (${next}). The step may still be open. Verify the successor owns all remaining work and owes you no result.`
     : work === REPORTED ? "Your report indicates completion. Verify that your part is complete even if the plan is still open."
     : `The work of this session (${work}) is finished.`;
-  return `[Automatic check by Herdr. No person reads this.] ${reason} Run /close now. Read ~/.agents/skills/close/SKILL.md and follow its automatic instructions with --herdr ${ticket}. Inspect only. Do not start work, change files or contact anyone. Reply only with the checker's successful receipt line or "HERDR-CLOSE: no, <reason>" if anything is missing, uncertain or pending.`;
+  return `[Automatic check by Herdr.] ${reason} Run /close now. Read ~/.agents/skills/close/SKILL.md and follow its automatic instructions with --herdr ${ticket}. Inspect only. Do not start work, change files or contact anyone. Reply only with the checker's successful receipt line or "HERDR-CLOSE: no, <reason>" if anything is missing, uncertain or pending.`;
 }
 export function replyOf(answer = "") {
   const match = /^HERDR-CLOSE: yes ([0-9a-f]{32})$/.exec(answer.trim());
@@ -66,7 +69,7 @@ function readEvent(agent, row) {
   if (row.isSidechain || !Object.hasOwn(endings, agent)) return;
   if (agent === "copilot") {
     const d = row.data;
-    if (row.type === "user.message") return { reset: true };
+    if (row.type === "user.message") return { user: d.content ?? "", reset: true };
     if (row.type === "tool.execution_start") return { call: d.toolCallId, command: d.toolName === "bash" && d.arguments?.command };
     if (row.type === "tool.execution_complete") return { result: d.toolCallId, output: d.success === true && d.result?.content };
     if (row.type === "assistant.message") return d.toolRequests?.length ? { reset: true } : { final: d.content?.trim() };
@@ -78,7 +81,7 @@ function readEvent(agent, row) {
   if (agent === "codex") {
     if (["function_call", "custom_tool_call"].includes(m.type)) return { call: m.call_id, command: ["exec_command", "exec"].includes(m.name) && (m.arguments ?? m.input) };
     if (["function_call_output", "custom_tool_call_output"].includes(m.type)) return { result: m.call_id, output: !m.is_error && m.output };
-    if (m.role === "user") return { reset: true };
+    if (m.role === "user") return { user: body(parts), reset: true };
     if (m.role === "assistant") return m.phase === "final_answer" ? { final: body(parts) } : { commentary: true };
     return;
   }
@@ -87,7 +90,8 @@ function readEvent(agent, row) {
   if (role === "toolResult" && pi) return { result: m.toolCallId, output: m.isError === false && m.content };
   if (role === "user") {
     const result = !pi && parts.find(p => p.type === "tool_result");
-    return result ? { result: result.tool_use_id, output: !result.is_error && result.content } : { reset: true };
+    return result ? { result: result.tool_use_id, output: !result.is_error && result.content }
+      : { user: typeof m.content === "string" ? m.content.trim() : body(parts), reset: true };
   }
   if (role !== "assistant") return;
   const calls = parts.filter(p => p.type === (pi ? "toolCall" : "tool_use"));
@@ -97,20 +101,23 @@ function readEvent(agent, row) {
   return (pi ? m.stopReason === "stop" : m.stop_reason === "end_turn") ? { final: body(parts) } : { commentary: true };
 }
 
-export function ranClose(agent, text, marker, answer, output = answer) {
-  let call, result = false, final = false;
+export function ranClose(agent, text, marker, answer, output = answer, matchesUser) {
+  let call, user, result = false, final = false;
   for (const line of text.trim().split("\n")) {
     let item;
     try { item = readEvent(agent, JSON.parse(line)); } catch { return false; }
     if (!item) continue;
     final = false;
     if (item.commentary) continue;
+    // Codex records the user's skill invocation and the expanded skill in separate rows.
+    if (item.user !== undefined && !/^<skill>\s*<name>close<\/name>[\s\S]*<\/skill>$/.test(item.user)) user = item.user;
     if (item.result) {
       result = Boolean(call && item.result === call && JSON.stringify(item.output)?.includes(output));
       call = null;
       continue;
     }
-    final = result && item.final === answer;
+    final = result && item.final === answer && (!matchesUser || matchesUser(user));
+    if (item.final !== undefined) user = undefined;
     result = false;
     const cmd = item.command;
     call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(marker) && item.call;
@@ -194,11 +201,12 @@ export function readReports(answers) {
 // Why a session must stay whatever its report says, or null. "t": hc get. "tab": of herdr-app ls,
 // with "shown": the person looks at it. "claude": Claude's own state of the session. "running":
 // what it left at work. "answered": a review reply or a verified close request skips the quiet period.
-export function mustStay({ t, tab, claude, screen, running, answered, now }) {
+export function mustStay({ t, tab, claude, screen, running, answered, explicit, now }) {
   const labels = t.labels ?? {}, state = t.status?.state;
   if (t.state !== "live" || !["done", "idle"].includes(state)) return "it is " + (state ?? "not live");
-  if (tab.shown) return "you look at it";
+  if (tab.shown && !explicit) return "you look at it";
   if (tab.terminals.length !== 1 || tab.terminals[0].sub_agents?.length) return "its tab holds more than this session";
+  if (labels.automation) return "it belongs to an automation";
   if (labels["buvis.keep-open"]) return "automatic closure was disabled for this session";
   if (labels["herdr.pinned"]) return "it is pinned";
   if (labels["buvis.waiting"]) return "you put it to wait";
@@ -244,19 +252,38 @@ function completed(answer = "") {
 }
 const safeReport = answer => /^(?:(?:\/close |close )?verdict:\s*)?SAFE TO CLOSE[.!]?(?:\s|$)/im.test(answer.replace(/[*`]/g, ""));
 
+const enteredClose = user => /^(?:\$close|\/close)$/.test(user ?? "")
+  || /^<command-name>\/close<\/command-name>\s*<command-message>close<\/command-message>\s*<command-args>\s*<\/command-args>$/.test(user ?? "");
+
+function explicitRequest(agent, text, token, answer, challenge) {
+  if (challenge) {
+    const lines = text.split("\n");
+    const at = lines.findLastIndex(line => {
+      try { return readEvent(agent, JSON.parse(line))?.user === challenge; } catch { return false; }
+    });
+    if (at < 0) return false;
+    text = lines.slice(0, at).join("\n");
+    answer = finalAnswers(agent, text).at(-1);
+  }
+  return completed(answer) && safeReport(answer)
+    && ranClose(agent, text, "--request-tab-close", answer, "Herdr close requested: " + token, enteredClose);
+}
+
 // Older runner sessions have only the parent terminal. A helper's own checkout can
 // have an unrelated plan. Never interrupt a session that the runner still supervises.
-async function candidate(host, t, terminal, name, last) {
+async function candidate(host, t, terminal, name, last, explicit) {
   const step = t.labels[STEP];
   let root = t.labels["buvis.plan-root"];
   if (!root && step && t.parent) {
     const parent = await host.get(t.parent);
     if (parent?.status?.app === "plan-runner") root = parent.cwd;
   }
-  const state = root && host.runner(root);
-  if (state?.root && state.root !== root) return null;
+  const runnerRoot = root || (explicit ? t.cwd : null);
+  const state = runnerRoot && host.runner(runnerRoot);
+  if (state?.root && state.root !== runnerRoot) return null;
   const owns = a => a && (a.terminal === terminal || (a.name && a.name === t.name));
   if (owns(state?.active) || state?.batch?.jobs.some(j => owns(j) || owns(j.active) || j.cwd === t.cwd)) return null;
+  if (explicit) return { work: EXPLICIT };
   const finished = finishedWork(name, await host.work(root || t.cwd));
   if (!finished && /^☰\s*step[- ]?\d/i.test(name) && completed(last)) return { work: REPORTED, open: true };
   // The next phase is a sibling, not a child of the previous phase.
@@ -275,11 +302,12 @@ async function candidate(host, t, terminal, name, last) {
 }
 
 // Looks again at everything: the window and the session can change at any time.
-async function inspect(host, act, { space, tab, terminal, t, agent, id }, answered) {
+async function inspect(host, act, { space, tab, terminal, t, agent, id, explicit }, answered) {
   const now = await host.get(terminal), spaces = await host.spaces(), seen = spaces.find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
   if (!own || own.name !== tab.name || own.terminals[0]?.terminal !== terminal || now?.cwd !== t.cwd || now.labels?.["buvis.plan-root"] !== t.labels["buvis.plan-root"] || now.labels?.["revive.agent"] !== agent || now.labels?.["revive.session"] !== id) return { why: "it changed" };
+  if (explicit && now.labels[CLOSE_REQUEST] !== t.labels[CLOSE_REQUEST]) return { why: "the close request changed" };
   const state = { t: now, tab: { ...await held(host, spaces, own), shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
-    running: await host.running(now, agent, id), answered, now: host.now() };
+    running: await host.running(now, agent, id), answered, explicit, now: host.now() };
   // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
   let why = mustStay({ ...state, screen: "" });
   if (!why) {
@@ -291,7 +319,7 @@ async function inspect(host, act, { space, tab, terminal, t, agent, id }, answer
 
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
 async function handle(host, act, session, { work, next, open, child }, requested) {
-  const { space, tab, terminal, t, agent, id, answers, reports, initial, text } = session;
+  const { space, tab, terminal, t, agent, id, answers, reports, initial, text, request, explicit } = session;
   let all = initial;
   const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(reports);
   const asks = report.word === "asks" ? report.text : null;
@@ -304,10 +332,9 @@ async function handle(host, act, session, { work, next, open, child }, requested
   const provisional = "buvis.close-open";
   const retry = !open && t.labels[provisional] && t.labels[ASKED]?.endsWith(":" + t.labels[provisional]);
   let reply = retry ? null : replyOf(all.at(-1));
-  const request = closeRequest(t.labels, host.now());
-  const early = request && completed(all.at(-1)) && safeReport(all.at(-1))
-    && ranClose(agent, text, "--request-close", all.at(-1), "Herdr close requested: " + request);
-  if (requested && !reply && !early) return { what: "stays", why: "no matching end-of-step /close request" };
+  const early = explicit || (request && !request.explicit && completed(all.at(-1)) && safeReport(all.at(-1))
+    && ranClose(agent, text, "--request-close", all.at(-1), "Herdr close requested: " + request.token));
+  if (requested && !reply && !early) return { what: "stays", why: "no matching /close request" };
   let seen = await inspect(host, act, session, Boolean(reply || early));
   if (seen.why) return { what: "stays", why: seen.why };
   if (!reply) {
@@ -335,9 +362,15 @@ async function handle(host, act, session, { work, next, open, child }, requested
   const age = host.now() - Number(at), proof = seen.labels["buvis.close-proof"];
   if (count !== String(all.length - 1) || !(age >= 0 && age <= 15 * 60000)
       || proof !== `${ticket}:${id}:${reply.token}`) return { what: "stays", why: "missing or stale /close receipt" };
-  const still = await candidate(host, await host.get(terminal), terminal, tab.name, reports.at(-1));
+  const current = await host.get(terminal);
+  const still = await candidate(host, current, terminal, tab.name, reports.at(-1), explicit);
   const latest = host.transcript(agent, id);
-  if (still?.work !== work || !latest || finalAnswers(agent, latest).length !== all.length || !ranClose(agent, latest, ticket, all.at(-1))) return { what: "stays", why: "work changed or no matching /close execution" };
+  const challenge = explicit ? question(EXPLICIT, null, ticket) : null;
+  const matchesUser = challenge ? user => user === challenge : undefined;
+  if (still?.work !== work || !latest || finalAnswers(agent, latest).length !== all.length
+      || !ranClose(agent, latest, ticket, all.at(-1), all.at(-1), matchesUser)
+      || (explicit && (current.labels[CLOSE_REQUEST] !== t.labels[CLOSE_REQUEST]
+        || !explicitRequest(agent, latest, request.token, null, challenge)))) return { what: "stays", why: "work changed or no matching /close execution" };
   if (!act) return { what: "ready", why: "it passed /close" };
   // A shell takes the place of the last tab, so the space stays.
   await host.close(tab.id, seen.last ? { space: space.id, folder: t.cwd } : null);
@@ -346,22 +379,31 @@ async function handle(host, act, session, { work, next, open, child }, requested
 
 // Looks at each session with a finished step or PRD. `host`: bin/close-finished.mjs.
 // Gives { tab, space, terminal, work, what, why } for each.
-export async function sweep(host, { act = false, requested = false } = {}) {
+export async function sweep(host, { act = false, requested = false, targets } = {}) {
   const out = [];
   for (const space of (await host.spaces()).filter((s) => !s.machine)) {
-    for (const tab of space.tabs.filter((x) => x.name?.startsWith(MARK))) {
+    for (const tab of space.tabs.filter((x) => requested || x.name?.startsWith(MARK))) {
       for (const { terminal } of tab.terminals) {
-        const row = { tab: tab.name, space: space.name, terminal };
+        if (targets && !targets.has(terminal)) continue;
+        const row = { tab: /^\d+$/.test(tab.name) ? "unverified" : tab.name, space: space.name, terminal };
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];
-          if (!Object.hasOwn(endings, agent) || (requested && !closeRequest(t.labels, host.now()))) continue;
+          if (!Object.hasOwn(endings, agent)) continue;
+          const request = closeRequest(t.labels, host.now()), marked = tab.name?.startsWith(MARK);
+          if ((requested && !request) || (!marked && !request?.explicit)) continue;
           const transcript = () => id ? host.transcript(agent, id) : null;
           const parse = text => text === null ? null : finalAnswers(agent, text);
           const text = transcript(), initial = parse(text), reports = initial?.filter(a => !replyOf(a)) ?? [];
-          const reason = await candidate(host, t, terminal, tab.name, reports.at(-1));
+          const receipt = replyOf(initial?.at(-1));
+          const ticket = t.labels[ASKED]?.split(":")[2];
+          const challenge = receipt && ticket ? question(EXPLICIT, null, ticket) : null;
+          const explicit = request?.explicit && text && explicitRequest(agent, text, request.token, initial.at(-1), challenge);
+          if (!marked && !explicit) continue;
+          const reason = await candidate(host, t, terminal, tab.name, reports.at(-1), explicit);
           if (reason) {
-            const session = { space, tab, terminal, t, agent, id, answers: () => parse(transcript()), reports, initial, text };
-            out.push({ ...row, work: reason.work, ...await handle(host, act, session, reason, requested) });
+            const session = { space, tab, terminal, t, agent, id, answers: () => parse(transcript()), reports, initial, text, request, explicit };
+            const title = row.tab === "unverified" ? t.title || row.tab : row.tab;
+            out.push({ ...row, tab: title, work: reason.work, ...await handle(host, act, session, reason, requested) });
           } else if (act && !requested && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
         } catch (e) { out.push({ ...row, what: "failed", why: e.message }); }
       }

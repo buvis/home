@@ -152,6 +152,7 @@ function windowOf(tabs, sessions, reports, replies = {}) {
     spaces: async () => [{ id: "sp1", name: "repo", machine: null, active: true, tabs: open }],
     get: async (t) => sessions[t],
     work: async () => ({ steps: STEPS, prds: PRDS }),
+    runner: () => null,
     transcript: (_agent, id) => said[id]?.map((text) => {
       const t = Object.values(sessions).find((s) => s.labels["revive.session"] === id);
       return text === YES ? claudeRun(t.labels[ASKED]?.split(":")[2]) : claudeLine(text);
@@ -271,6 +272,69 @@ test("a request needs its own final turn and the fresh review can still refuse",
   await sweep(w, { act: true, requested: true });
   assert.ok(w.question);
   assert.deepEqual(closed(w), []);
+});
+
+function currentTabClose({ prompt = "$close", extraUser, reply = YES } = {}) {
+  const sessions = { t1: { ...of("a", {
+    "revive.agent": "codex", [REQUEST]: `${NOW + 60_000}:${TOKEN}:explicit`,
+  }), status_ms: NOW, title: "Current conversation" } };
+  const tab = { ...tabOf(1, "1", ""), active: true };
+  const w = windowOf([tab], sessions, { a: SAFE });
+  const user = text => JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+  const invocation = (id, args, output, answer) => [
+    { type: "function_call", call_id: id, name: "exec_command", arguments: `python3 ~/.agents/skills/close/scripts/check_close.py ${args}` },
+    { type: "function_call_output", call_id: id, output },
+  ].map(payload => JSON.stringify({ type: "response_item", payload })).concat(codexLine(answer, "final_answer"));
+  const rows = [
+    user(prompt), user("<skill>\n<name>close</name>\n</skill>"),
+    ...invocation("request", "--request-tab-close", "Herdr close requested: " + TOKEN, SAFE),
+  ];
+  w.transcript = () => rows.join("\n");
+  w.ask = async (target, words) => {
+    w.question = words;
+    const ticket = sessions[target].labels[ASKED].split(":")[2];
+    sessions[target].labels["buvis.close-proof"] = `${ticket}:a:${TOKEN}`;
+    rows.push(user(words));
+    if (extraUser) rows.push(user(extraUser));
+    if (reply) rows.push(...invocation("review", "--herdr " + ticket, reply, reply));
+  };
+  return { w, sessions };
+}
+
+test("an explicit user close can close the shown regular tab after a fresh receipt", async () => {
+  const { w } = currentTabClose();
+  assert.deepEqual(await sweep(w, { act: true, requested: true }), [
+    { space: "repo", tab: "Current conversation", terminal: "t1", work: "explicit close", what: "closed", why: null },
+  ]);
+  assert.match(w.question, /Inspect only/);
+  assert.deepEqual(closed(w), [["close", "tb1", { space: "sp1", folder: "/repo" }]]);
+});
+
+test("a regular tab requires the user's exact close command and the uninterrupted receipt", async () => {
+  for (const prompt of ["Can I close?", "Before the final report run $close", ""]) {
+    const { w } = currentTabClose({ prompt });
+    await sweep(w, { act: true, requested: true });
+    assert.equal(w.question, undefined);
+    assert.deepEqual(closed(w), []);
+  }
+  for (const change of [{ extraUser: "Wait, keep this open" }, { reply: null }, { reply: "HERDR-CLOSE: no, more work remains" }]) {
+    const { w } = currentTabClose(change);
+    await sweep(w, { act: true, requested: true });
+    assert.ok(w.question);
+    assert.deepEqual(closed(w), []);
+  }
+});
+
+test("an explicit request respects a pin, an automation and active runner ownership", async () => {
+  for (const hold of ["pin", "automation", "runner"]) {
+    const { w, sessions } = currentTabClose();
+    if (hold === "pin") sessions.t1.labels["herdr.pinned"] = "1";
+    else if (hold === "automation") sessions.t1.labels.automation = "maintenance";
+    else w.runner = () => ({ active: { terminal: "t1" } });
+    await sweep(w, { act: true, requested: true });
+    assert.equal(w.question, undefined);
+    assert.deepEqual(closed(w), []);
+  }
 });
 
 test("completion prompts a fresh check even with no tick or plan, and cannot close a tab by itself", async () => {

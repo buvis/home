@@ -24,8 +24,10 @@ export default class Reaper extends View {
       if (this.closing || window()?.visible === false) return;
       const shown = spaces().find(s => s.active)?.tabs.find(t => t.active)?.id;
       const now = Date.now();
-      if (terminals().some(t => ["done", "idle"].includes(t.status)
-        && t.labels?.["herdr.tab"] !== shown && closeRequest(t.labels, now))) {
+      if (terminals().some(t => {
+        const request = closeRequest(t.labels, now);
+        return request && ["done", "idle"].includes(t.status) && (request.explicit || t.labels?.["herdr.tab"] !== shown);
+      })) {
         cx.spawn(async () => this.closeFinished(true));
       }
     });

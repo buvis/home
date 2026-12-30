@@ -482,6 +482,9 @@ led to agents that were still at work.
   agent finds nothing ready). A verified end-of-step `--request-close` starts
   the same read-only review without the quiet period, after the runner releases
   the tab and it is out of view. Reaper checks these requests every five seconds.
+  A standalone `$close` or `/close` from the person (approved 2026-12-30)
+  requests the same review for the current tab, even while it is in view.
+  Verify the person's command in the transcript. A new message cancels the request.
   A report with a `Waiting:` line gets the question too, so a session that handed its
   work on can say yes. A successor in its own tab that does not end with its parent
   is no helper that holds the tab, and Claude's own git watcher is no work
@@ -490,11 +493,11 @@ led to agents that were still at work.
   person 2026-12-29). The proof is an agent session that it started, that does
   not end with it and has started work. For a direct handoff with no completion
   report, the report must say `Waiting:`. The session still answers the question.
-  Automation runs and tabs without `☰` stay (the person did not take those). A
-  session that still asks stays, with `?` on its row (terminal label
+  Automation runs stay open. Other tabs without `☰` are eligible only after the
+  person's standalone close command.
+  A session that still asks stays, with `?` on its row (terminal label
   `buvis.asks=<question>`). `☰` marks a session that works on a step of a plan
-  (`☰ step-7`, `☰ 00183-review`). The person never uses it (2026-12-27): a tab
-  without it is their own and never closes. The plan runner and the play icon of
+  (`☰ step-7`, `☰ 00183-review`). The plan runner and the play icon of
   a step set it, Recall drops it when the person reopens a tab. Agent's notes:
   set it on each tab that you open for a step or PRD of a plan, never on a
   session of the person; from the sandbox give `hc run` the label
