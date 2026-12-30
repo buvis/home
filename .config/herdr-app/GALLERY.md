@@ -230,6 +230,10 @@ remain unchanged because these are partial ports. Regression command:
 `docs/dev/project-management/reviews/herdr-mod-ports-2026-11-24.md`.
 2026-11-29: the unused `my-spaces` clone and its tests were removed.
 
+2026-12-30: The guide explains why agents waiting for Warrant approval appear in **Needs you**.
+
+2026-12-30: `my-space-folders` groups sessions under the plan runner that started them. A thin line marks one level in the tree. Other tab handoffs stay flat.
+
 2026-12-29: `my-space-folders` lists separate tabs at the same level and adds session names to repeated tab names. The buvis layout starts with helpers folded.
 
 2026-12-28: `my-space-folders` gives Needs you the focused terminal's header tint and divider in red.

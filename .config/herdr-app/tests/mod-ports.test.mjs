@@ -1867,6 +1867,53 @@ test("a_waiting_plan_runner_has_the_hourglass_on_its_row_and_no_busy_ring", () =
     }
   }
 });
+test("only direct sessions of a visible plan runner group below it, in age and keyboard order", () => {
+  const runner = { ...agent("run", "s2", "tb2", "working", 2), app: "plan-runner" };
+  const step = (id, age) => agent(id, "s2", id, "idle", age);
+  const { root, view } = sidebar([runner, step("first", 1), step("later", 4), step("handoff", 3)], {
+    terminals: ["first", "later", "handoff"].map(address => ({
+      address, state: "live", parent: address === "handoff" ? "first" : "run",
+    })),
+  });
+  const indent = (tree, id) => style(find(tree, `agent-${id}`)).pl[0];
+  const base = indent(root, "run"), inset = indent(root, "first");
+  assert.deepEqual(view.order, ["handoff", "run", "later", "first"]);
+  assert.equal(indent(root, "handoff"), base);
+  assert.ok(inset > base && inset <= base + 16);
+  assert.equal(indent(root, "later"), inset);
+  assert.equal(find(root, "fold-run"), undefined);
+  find(root, "agent-first").on.on_click();
+  assert.deepEqual(calls.pop(), ["run", "pane.focus", { pane: "p-first" }]);
+  view.oldest = true;
+  view.render();
+  assert.deepEqual(view.order, ["run", "first", "later", "handoff"]);
+  view.off = ["working"];
+  const filtered = view.render();
+  assert.deepEqual(view.order, ["first", "handoff", "later"]);
+  assert.equal(indent(filtered, "first"), base);
+});
+test("repeated runner steps give up detail width before the step number", () => {
+  const step = (id) => ({ ...agent(id, "s2", id, "working", 2), tab_name: "☰ step-12" });
+  const { view } = sidebar([{ ...agent("run", "s2", "run", "working", 1), app: "plan-runner" }, step("tb2"), step("tb3")], {
+    terminals: ["tb2", "tb3"].map(address => ({ address, parent: "run", state: "live", name: `plan-1234567${address}` })),
+  });
+  view.width = 284;
+  const row = find(view.render(), "agent-tb2");
+  const detail = walk(row).find(n => style(n).text_ellipsis_middle);
+  assert.ok(view.width - style(row).pl[0] - style(detail).max_w[0] >= 180);
+  assert.match(text(row), /☰ step-12.*plan-1234567tb2/);
+});
+test("at minimum width a runner step keeps its number and the line uses the margin", () => {
+  const { view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), app: "plan-runner" },
+    { ...agent("t3", "s2", "tb3", "working", 3), tab_name: "☰ step-12" }], {
+    terminals: [{ address: "t3", state: "live", parent: "t2" }],
+  });
+  view.width = 144;
+  const root = view.render(), row = find(root, "agent-t3");
+  assert.deepEqual(style(row).pl, style(find(root, "agent-t2")).pl);
+  assert.ok(walk(row).some(n => style(n).border_l && style(n).border_b));
+  assert.ok(walk(row).some(n => text(n) === "12" && style(n).tooltip?.[0] === "☰ step-12"));
+});
 test("a session with its own tab stays level with its launcher and lights independently", () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2),
     { ...agent("t3", "s2", "tb3", "working", 3), tab_name: "step tb3", focused: true }], {

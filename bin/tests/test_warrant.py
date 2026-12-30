@@ -17,7 +17,7 @@ import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 WARRANT = Path(__file__).resolve().parent.parent / "warrant"
 _spec = importlib.util.spec_from_loader(
@@ -254,6 +254,17 @@ class WarrantCase(unittest.TestCase):
         self.assertEqual(self.approve(path), 0)
         code = warrant.wait_for(self.site, path.stem, timeout=1, out=quiet, poll=0.05)
         self.assertEqual(code, 5)
+
+    def test_wait_reports_to_agent_even_when_tool_has_its_own_tty(self) -> None:
+        with patch.dict(os.environ, GPG_TTY="/dev/ttys061"), patch("builtins.open", mock_open()) as opened:
+            warrant.tell_herdr("codex", "blocked")
+        self.assertEqual(opened.call_args.args[0], "/dev/ttys061")
+        opened().write.assert_called_once_with("\x1b]7501;state=blocked:app=codex\x07")
+
+    def test_invalid_agent_tty_falls_back_without_opening_a_file(self) -> None:
+        with patch.dict(os.environ, GPG_TTY="not a tty"), patch("builtins.open", mock_open()) as opened:
+            warrant.tell_herdr("codex", "working")
+        self.assertEqual([call.args[0] for call in opened.call_args_list], ["/dev/tty"])
 
     def test_wait_tells_herdr_blocked_then_restores_the_agents_own_status(self) -> None:
         self.assertEqual(self.request(["true"], wait=False), 0)

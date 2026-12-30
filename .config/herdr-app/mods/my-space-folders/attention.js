@@ -71,7 +71,7 @@ export const attention = {
     // The plan runner is a loop too. It has no label and no registry entry: its report names it.
     for (const a of raw) if (a.app === "plan-runner") loops.set(a.address, a.app);
     const byAddress = new Map(raw.map((a) => [a.address, a]));
-    const names = new Map(all.map((k) => [k.address, k.name]));
+    const terminalsByAddress = new Map(all.map((k) => [k.address, k]));
     // Stop at the next tab, even through a chain of terminals without panes.
     const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address,
       (k) => !byAddress.has(k.address) || byAddress.get(k.address).tab === a.tab)]));
@@ -123,7 +123,8 @@ export const attention = {
 
       return {
         ...a,
-        sessionName: names.get(a.address),
+        sessionName: terminalsByAddress.get(a.address)?.name,
+        parent: terminalsByAddress.get(a.address)?.parent,
         via: culprit ? culprit.t.name || culprit.t.address : null,
         status: this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
@@ -228,10 +229,23 @@ export const attention = {
     return out;
   },
 
-  // The agents of a space that show: all of them, less those the filter and the search leave out,
-  // by age. Spaces stay where the person put them.
+  // Keep the tree and keyboard in the same order. Only a visible runner groups
+  // its direct sessions. A handoff never adds another level.
   showing(mine) {
-    return byAge(mine.filter((a) => !this.ag.out.has(a.address)), this.oldest);
+    const visible = byAge(mine.filter((a) => !this.ag.out.has(a.address)), this.oldest);
+    const runs = new Map(visible.filter((a) => a.app === "plan-runner").map((a) => [a.address, []]));
+    if (!runs.size) return visible;
+
+    const roots = [];
+    for (const a of visible) {
+      const group = runs.has(a.address) ? roots : runs.get(a.parent) ?? roots;
+      group.push(a);
+    }
+    return roots.flatMap((a) => {
+      const steps = runs.get(a.address);
+      if (!steps?.length) return [a];
+      return [a, ...steps.map((step, i) => ({ ...step, runLine: i === steps.length - 1 ? "└" : "│" }))];
+    });
   },
 
   // With the filter or a search on, a folder or a machine whose spaces all went

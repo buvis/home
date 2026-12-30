@@ -591,8 +591,10 @@ def herdr_status() -> dict | None:
 
 
 def tell_herdr(app: str, state: str) -> None:
-    """Report a status for the agent (OSC 7501). A tool call has no controlling tty, so fall back to GPG_TTY."""
-    for path in ("/dev/tty", os.environ.get("GPG_TTY", "")):
+    """Report to the agent's terminal. A background tool can have its own controlling tty."""
+    for path in (os.environ.get("GPG_TTY", ""), "/dev/tty"):
+        if not re.fullmatch(r"/dev/(?:tty(?:s?\d+)?|pts/\d+)", path):
+            continue
         try:
             with open(path, "w") as tty:
                 tty.write(f"\x1b]7501;state={state}:app={app}\x07")
