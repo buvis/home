@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
-import { spaces, panes, focused, run, openOverlay, hc, layoutOptions, checking } from "herdr";
+import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
@@ -87,15 +87,19 @@ export const agentRowViews = {
     return Math.max(8, Math.floor((this.width - used) / (6.3 + size().text / 2)));
   },
 
-  // Agents stuck on a question, over the list, so none hides below the fold.
+  // Agents stuck on a question, and the questions of the decision inbox, over the list, so none
+  // hides below the fold. A question is one row: the session that asks it is not listed again.
   needs(t, pending) {
     const full = this.focusBlock === "Needs you";
-    const blocked = this.ag.scoped.filter((a) => kind(a) === "blocked");
+    const asks = shared("decisions.list"), asked = new Set((asks ?? []).flatMap((d) => d.terminals ?? []));
+    const blocked = this.ag.scoped.filter((a) => kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask));
     // The plain list starts with blocked agents unless a filter hides one.
     const listed = !full && this.flat && blocked.every((a) => this.order.includes(a.address));
     const list = listed ? [] : byAge(blocked, this.needsOldest);
 
-    const count = list.length + (pending > 0 ? 1 : 0);
+    // Without the list (an older inbox poller), one row says how many questions wait.
+    const questions = asks ? asks.length : pending;
+    const count = list.length + (asks ? questions : questions > 0 ? 1 : 0);
     if (!count) return null;
     if (full) this.ag.scoped = list;
     const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
@@ -117,13 +121,14 @@ export const agentRowViews = {
             .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
           .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you")),
         this.countBadge("needs-status", count, list.length ? "blocked" : "decision", t)
-          .tooltip(pending ? `${list.length} blocked, ${inbox}` : `${list.length} blocked`), folded)));
+          .tooltip(questions ? `${list.length} blocked, ${questions} ${questions === 1 ? "question" : "questions"} to decide` : `${list.length} blocked`), folded)));
 
     if (folded) return block;
     return block
-      .when(pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
+      .when(!asks && pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
+      .children((asks ?? []).map((d) => this.questionRow(row, d, t)))
       .children((full ? list : list.slice(0, 5)).map((a) => {
         const { space, session } = agentNames(a, t);
         const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
@@ -137,6 +142,18 @@ export const agentRowViews = {
       }))
       .when(!full && list.length > 5, el => el.child(row("needs-more").text_color(t.dim).tooltip("Focus Needs you")
         .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
+  },
+
+  // A question of the decision inbox, in the shape of an agent's row: where it comes from, and what.
+  questionRow(row, d, t) {
+    const from = agents().find((a) => d.terminals?.includes(a.address));
+    const where_ = from?.space_name ?? d.project ?? "Plan runner", what = d.step ? `step ${d.step} · ${d.title}` : d.title;
+    const { space, session } = agentNames(from ?? {}, t);
+    const tip = `Decide: ${d.title}${where_ ? `\nIn: ${where_}` : ""}`;
+    return row(`decision-${d.id}`).tooltip(tip).accessibility_label(tip).on_click(openDecisions)
+      .child(questionMark(t))
+      .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(where_))
+      .child(session.flex_1().text_ellipsis_middle().child(what));
   },
 
   // An agent's helpers fold by its own saved choice, else the layout's; never
@@ -252,10 +269,20 @@ export const agentRowViews = {
     // A space dragged onto these rows lands as on their space's own row, not out of its folder.
     const owned = (el) => el.on_mouse_move((_e, cx) => this.dragOver(i, w, cx)).on_mouse_up("left", (_e, cx) => this.dragEnd(i, w, folder, cx));
 
-    return this.showing(mine).flatMap((a) => [
-      ...(mine.length > 0 ? [this.tall(26 + size().row, owned(this.agentRow(a, inset, mine.filter((b) => b.tab === a.tab).length > 1, t)))] : []),
-      ...(this.tucked(a) ? [] : a.helpers.map((h) => this.tall(26 + size().row, owned(this.helperRow(h, inset, t))))),
-    ]);
+    const height = 26 + size().row;
+    const guide = (left, last) => div().absolute().left(left - 9).top(0).w(6).h(last ? height / 2 : height)
+      .border_l(1).border_color(t.dim).opacity(0.6)
+      .when(last, (el) => el.border_b(1).rounded_bl(5));
+    return this.showing(mine).flatMap((a) => {
+      const left = inset + (a.runLine && this.width - inset >= 180 ? 16 : 0);
+      const crowded = mine.filter((b) => b.tab === a.tab).length > 1;
+      const row = (el, line) => this.tall(height, owned(el)
+        .when(Boolean(line), (item) => item.relative().child(guide(left, line === "└"))));
+      return [
+        row(this.agentRow(a, left, crowded, t), a.runLine),
+        ...(this.tucked(a) ? [] : a.helpers.map((h) => row(this.helperRow(h, left, t), a.runLine === "│"))),
+      ];
+    });
   },
 
   // An automation's run on one line: the automation's name, how long ago, its
@@ -322,9 +349,13 @@ export const agentRowViews = {
     // Several handoffs can use the same step name, even after the launcher exits.
     const repeated = a.named && this.ag.bySpace.get(a.space)?.some((b) => b.tab !== a.tab && b.named && b.tab_name === a.tab_name);
     const detail = a.pane_name || (repeated && a.sessionName);
-    const compact = repeated && this.width - inset < 210;
+    const narrowStep = a.runLine && this.width - inset < 164;
+    const compact = (a.runLine || repeated) && this.width - inset < 210;
+    const name = narrowStep ? label.replace(/^(?:☰ )?step-(?=\d)/, "") : label;
     const more = detail && detail !== label && !compact ? detail : "";
-    const used = inset + 106 + (more ? Math.min(84, more.length * 6) + 8 : 0);
+    // Leave room for the step number even with a two-digit age and the working ring.
+    const detailWidth = a.runLine && more ? Math.min(84, this.width - inset - 184) : 84;
+    const used = inset + 106 + (more ? Math.min(detailWidth, more.length * 6) + 8 : 0);
 
     return h_flex().id(`agent-${a.address}`).h(26 + size().row).flex_none().pl(inset).pr(8).gap(8).items_center().rounded(8).text_size(12.5 + size().text).cursor_pointer()
       .when(this.lit(a), (el) => this.highlight(el, t.hover, a.address))
@@ -335,9 +366,10 @@ export const agentRowViews = {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.pin(a); })
       .child(sessionIcon(a, t))
       .child(div().flex_1().min_w(0).truncate().text_color(nameInk(a, t))
-        .when(Boolean(compact && detail), (el) => el.tooltip(`${label} · ${detail}`))
-        .child(middle(label, this.room(used - 22))))
-      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(84).text_ellipsis_middle().tooltip(more).text_size(11).text_color(t.dim).child(more)))
+        .when(Boolean(narrowStep), (el) => el.mx(-4))
+        .when(Boolean(compact && (detail || narrowStep)), (el) => el.tooltip(detail ? `${label} · ${detail}` : label))
+        .child(middle(name, this.room(used - 22))))
+      .when(Boolean(more), (el) => el.child(div().flex_shrink(0).max_w(detailWidth).text_ellipsis_middle().tooltip(more).text_size(11).text_color(t.dim).child(more)))
       .child(this.card(a, t))
       .children(this.agentEnd(a, t, false, true))
       .child(this.stateSlot(a, t));

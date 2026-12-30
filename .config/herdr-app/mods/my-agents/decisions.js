@@ -10,9 +10,16 @@ async function inbox(...args) {
 }
 
 // For the count in the sidebar, and for the Answer button of the Plan panel (null: not read yet).
+// "decisions.list": each question with where it comes from, for the sidebar's rows. `terminals`: the
+// runner that wrote it and the session it names, so a session that asks it is not counted twice.
 export function publish(requests) {
   setShared("decisions.pending", requests?.length ?? 0);
   setShared("decisions.waiting", requests?.map(({ id }) => id) ?? null);
+  setShared("decisions.list", requests?.map((request) => {
+    const from = origin(request);
+    return { id: request.id, title: from.title, step: from.step, project: from.project,
+      terminals: [...new Set([request.terminal, from.terminal].filter(Boolean))] };
+  }) ?? null);
 }
 
 export class DecisionInbox {

@@ -2440,6 +2440,24 @@ test("Needs you keeps the question count in the Decisions label and leaves the a
   data.shared["decisions.pending"] = 0;
   assert.equal(find(view.render(), "needs-you"), undefined);
 });
+test("each question of the decision inbox is its own row, and a session that asks one is not counted again", () => {
+  data.shared["decisions.pending"] = 2;
+  data.shared["decisions.list"] = [
+    { id: "q1", title: "Run PRD 00040", step: "10", project: "claude-checkup", terminals: ["t9"] },
+    { id: "q2", title: "Pick a name", step: "12", project: "claude-checkup", terminals: ["t9", "t3"] },
+  ];
+  const { root } = sidebar([agent("t3", "s2", "tb2", "blocked", 2), agent("t4", "s2", "tb2", "blocked", 2)]);
+  const [header, ...rows] = find(root, "needs-you").kids;
+  assert.equal(text(header).trim().replace(/ +/g, " "), "Needs you ! 3", "two questions and t4: t3 asks q2, so it is q2's row");
+  assert.deepEqual(rows.map((n) => style(n).id?.[0]), ["decision-q1", "decision-q2", "needs-t4"]);
+  assert.equal(find(root, "agent-decisions"), undefined, "no group row over them");
+  assert.match(text(find(root, "decision-q1")), /\? claude-checkup step 10 · Run PRD 00040/);
+  find(root, "decision-q2").on.on_click();
+  assert.equal(calls.at(-1)[0], "openOverlay");
+  assert.deepEqual(calls.at(-1)[1].props, { decisions: true });
+  delete data.shared["decisions.list"];
+  data.shared["decisions.pending"] = 0;
+});
 test("the Decisions row keeps its name in a narrow list and uses the short label on the rail", () => {
   data.shared["decisions.pending"] = 2;
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "blocked", 2)]);
@@ -2472,6 +2490,8 @@ test("the unseen inbox copy of the agents mod keeps the decision count and publi
   await tasks.shift()(context);
   assert.equal(data.shared["decisions.pending"], 1);
   assert.equal(data.shared["decisions.waiting"].length, 1);
+  assert.deepEqual(data.shared["decisions.list"], [{ id: "request", title: undefined, step: null, project: null, terminals: [] }], "the sidebar gets one row for each question");
+  delete data.shared["decisions.list"];
   view.render(context);
   assert.ok(!calls.some(([name]) => name === "setAgentOrder"));
 });
