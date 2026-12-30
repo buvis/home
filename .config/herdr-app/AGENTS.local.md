@@ -479,8 +479,10 @@ led to agents that were still at work.
   (label `buvis.close-asked`). The `reaper` mod runs
   `bin/close-finished.mjs --close` every 5 minutes and keeps the last result in
   shared `reaper.finished` (the agents' sandbox refuses `ps`, so a run from an
-  agent finds nothing ready). A
-  report with a `Waiting:` line gets the question too, so a session that handed its
+  agent finds nothing ready). A verified end-of-step `--request-close` starts
+  the same read-only review without the quiet period, after the runner releases
+  the tab and it is out of view. Reaper checks these requests every five seconds.
+  A report with a `Waiting:` line gets the question too, so a session that handed its
   work on can say yes. A successor in its own tab that does not end with its parent
   is no helper that holds the tab, and Claude's own git watcher is no work
   (2026-12-28). A session that handed its work on closes also with its step or

@@ -120,13 +120,13 @@ A workflow handoff gets its own tab. If a plan agent starts without a tab or spa
 
 Ordinary helpers open in a floating preview. **Finished** means the agent completed a turn. Closing the preview leaves the terminal running.
 
-The Plan panel, wicket and the runner tell each session to run `/close` before its final report. Every 5 minutes, while the window shows, Herdr checks which tabs it can close.
+The Plan panel, wicket and the runner tell each session to run `/close` before its final report. A successful end-of-step check requests a Herdr review. Herdr checks requests every 5 seconds while the window shows. It checks other finished tabs every 5 minutes.
 
 - The tab name starts with ☰. Herdr puts ☰ on a session that works on a step of a plan.
 - Herdr checks a session when it reports completion, when the original plan shows a tick, or when the step's PRD reaches `prds/done`. A missing tick alone does not keep a finished session open.
 - A handoff also counts when an independent successor starts. The session can name it under `Waiting:`, or the runner can start the next session for the same step. Herdr leaves the runner's current session and parallel workers alone.
 - The report asks nothing of you.
-- The session was quiet for 10 minutes, and you do not look at it.
+- The tab is out of view. If the last turn has a verified `/close` request, Herdr can start the review right away. Otherwise the session must be quiet for 10 minutes.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
 - Herdr asks the session to run `/close` again, read-only. Only a fresh receipt with a matching checker call and result closes the tab. A refusal keeps it open. If the check came before the step or PRD finished, Herdr checks again after completion.
 - Herdr can check local Claude, Codex, Copilot and Pi transcripts. A session without a verifiable record stays open.

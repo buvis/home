@@ -353,6 +353,8 @@ Three lanes; `bin/hmod-merge status` shows all of them.
   commits found 2026-11-16 from the mods' versions and dates.
 - Ours, nothing upstream: ship-it-issues, tab-notes, folio, runway, and the
   other local mods. my-* clones of Herdr's own mods: gems PRDs 00156/00160.
+- Reaper checks verified end-of-step close requests within five seconds while
+  the window shows. The tab must be out of view.
 - Ring from `buvis-lib.js` (PRD 00014, 2026-12-29), kept by `tests/<mod>-local.test.mjs`:
   revive, filetree, worktreeinclude, walkthrough, reviewer, on-screen. The
   lib import is a new line after the last import; upstream's import lines stay as they are.

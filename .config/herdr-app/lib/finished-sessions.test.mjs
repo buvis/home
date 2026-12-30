@@ -177,6 +177,13 @@ const tabOf = (n, name, mark = MARK + " ") => ({ id: `tb${n}`, name: mark + name
 const of = (id, labels = {}) => session({ "revive.session": id, ...labels });
 const whats = async (w, act = true) => (await sweep(w, { act })).map((r) => r.what);
 const NONE = "Required: none.", TOKEN = "e".repeat(32), YES = "HERDR-CLOSE: yes " + TOKEN;
+const REQUEST = "buvis.close-request";
+const SAFE = "SAFE TO CLOSE\n" + NONE;
+const requestRun = (answer, proof = TOKEN) => [
+  JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "request", name: "Bash", input: { command: "python3 ~/.agents/skills/close/scripts/check_close.py --request-close" } }] } }),
+  JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "request", content: "Herdr close requested: " + proof + "\nSAFE TO CLOSE" }] } }),
+  claudeLine(answer),
+].join("\n");
 const command = (ticket) => `python3 ~/.agents/skills/close/scripts/check_close.py --herdr ${ticket}`;
 const claudeRun = (ticket) => [
   JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "c", name: "Bash", input: { command: command(ticket) } }] } }),
@@ -197,6 +204,74 @@ function planTab(report, reply = YES, label = "8") {
   };
   return { w, sessions };
 }
+
+function requestedTab({ answer = SAFE, proof = TOKEN, label = `${NOW + 1000}:${TOKEN}`, recent = true } = {}) {
+  const { w, sessions } = planTab(answer);
+  if (label) sessions.t1.labels[REQUEST] = label;
+  if (recent) sessions.t1.status_ms = NOW;
+  const transcript = w.transcript;
+  w.transcript = (agent, id) => w.said.a.length === 1 ? requestRun(answer, proof) : transcript(agent, id);
+  return { w, sessions };
+}
+
+test("a successful end-of-step checker requests an immediate fresh review", async () => {
+  const { w } = requestedTab();
+  assert.deepEqual(await sweep(w, { act: true, requested: true }), [
+    { space: "repo", tab: "☰ step-8", terminal: "t1", work: "reported completion", what: "closed", why: null },
+  ]);
+  assert.match(w.question, /read.only|Inspect only/);
+});
+
+test("the fast check only asks for a recent matching request with a safe final report", async () => {
+  for (const change of [{ label: null }, { label: `${NOW - 1}:${TOKEN}` }, { proof: "different" },
+    { answer: SAFE + "\nKEEP OPEN" }, { answer: "SAFE TO CLOSE\nRequired: approve" }]) {
+    const { w } = requestedTab(change);
+    await sweep(w, { act: true, requested: true });
+    assert.equal(w.question, undefined);
+    assert.deepEqual(closed(w), []);
+  }
+  const { w } = requestedTab({ recent: false, label: null });
+  await sweep(w, { act: true, requested: true });
+  assert.equal(w.question, undefined, "a targeted run does not ask an unrelated finished tab");
+});
+
+test("a requested review waits for runner release and the tab to be out of view", async () => {
+  const { w, sessions } = requestedTab();
+  sessions.t1.labels["buvis.plan-root"] = "/repo";
+  w.runner = () => ({ active: { terminal: "t1" } });
+  await sweep(w, { act: true, requested: true });
+  assert.equal(w.question, undefined);
+
+  w.runner = () => null;
+  const spaces = w.spaces;
+  w.spaces = async () => (await spaces()).map(s => ({ ...s, tabs: s.tabs.map(t => ({ ...t, active: true })) }));
+  await sweep(w, { act: true, requested: true });
+  assert.equal(w.question, undefined);
+
+  w.spaces = spaces;
+  await sweep(w, { act: true, requested: true });
+  assert.ok(w.question);
+  assert.equal(closed(w).length, 1);
+});
+
+test("a request needs its own final turn and the fresh review can still refuse", async () => {
+  const { w } = requestedTab();
+  const transcript = w.transcript;
+  w.transcript = (...args) => transcript(...args) + "\n" + claudeLine(SAFE);
+  await sweep(w, { act: true, requested: true });
+  assert.equal(w.question, undefined, "a later report cannot reuse the checker result");
+  assert.deepEqual(closed(w), []);
+
+  w.transcript = transcript;
+  const ask = w.ask;
+  w.ask = async (...args) => {
+    await ask(...args);
+    w.said.a[w.said.a.length - 1] = "HERDR-CLOSE: no, still waiting for the result";
+  };
+  await sweep(w, { act: true, requested: true });
+  assert.ok(w.question);
+  assert.deepEqual(closed(w), []);
+});
 
 test("completion prompts a fresh check even with no tick or plan, and cannot close a tab by itself", async () => {
   for (const report of ["**SAFE TO CLOSE.**", "Done. Tested.\n" + NONE, "Partly done.\n**Close verdict: SAFE TO CLOSE.**\n" + NONE]) {

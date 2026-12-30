@@ -175,6 +175,11 @@ can each trigger a check after the quiet period. The runner can start the
 successor for the same step. A check before completion sets `buvis.close-open`
 so a later tick or finished PRD can trigger a fresh check.
 
+When the end-of-step checker succeeds with `--request-close`, Reaper can start
+the review within five seconds once the runner releases the tab and it is out
+of view. It verifies the request against the last turn's checker output and
+`SAFE TO CLOSE` report. The regular sweep still runs every five minutes.
+
 Herdr sends a fresh ticket for a read-only `/close` check. The checker
 confirms the checkout and sets `buvis.close-proof` on its own terminal. The
 last turn must contain its tool call, matching result and exact receipt line.

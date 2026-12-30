@@ -2,11 +2,13 @@
 // The rule (the person, 2026-12-27; hand-overs 2026-12-29): a session closes when its step or PRD is
 // done, it reports completion, or it handed off to a started successor; and its last report
 // asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
-// the session itself runs /close and returns its fresh receipt. No person takes part in that question. A session
+// the session itself runs /close and returns its fresh receipt. A verified end-of-step
+// request can start that same review as soon as the tab is out of view. A session
 // that still asks the person something gets a mark. Every doubt keeps the session open. A space
 // never closes.
 
 import { randomBytes } from "node:crypto";
+import { CLOSE_REQUEST, closeRequest } from "../mods/reaper/close-request.js";
 
 export const QUIET_MS = 10 * 60000;
 export const ASKS = "buvis.asks"; // the terminal label that the sidebar shows as a mark
@@ -95,7 +97,7 @@ function readEvent(agent, row) {
   return (pi ? m.stopReason === "stop" : m.stop_reason === "end_turn") ? { final: body(parts) } : { commentary: true };
 }
 
-export function ranClose(agent, text, ticket, answer) {
+export function ranClose(agent, text, marker, answer, output = answer) {
   let call, result = false, final = false;
   for (const line of text.trim().split("\n")) {
     let item;
@@ -104,14 +106,14 @@ export function ranClose(agent, text, ticket, answer) {
     final = false;
     if (item.commentary) continue;
     if (item.result) {
-      result = Boolean(call && item.result === call && JSON.stringify(item.output)?.includes(answer));
+      result = Boolean(call && item.result === call && JSON.stringify(item.output)?.includes(output));
       call = null;
       continue;
     }
     final = result && item.final === answer;
     result = false;
     const cmd = item.command;
-    call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(ticket) && item.call;
+    call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(marker) && item.call;
   }
   return final;
 }
@@ -191,7 +193,7 @@ export function readReports(answers) {
 
 // Why a session must stay whatever its report says, or null. "t": hc get. "tab": of herdr-app ls,
 // with "shown": the person looks at it. "claude": Claude's own state of the session. "running":
-// what it left at work. "answered": it just said that it is done, so it need not be quiet again.
+// what it left at work. "answered": a review reply or a verified close request skips the quiet period.
 export function mustStay({ t, tab, claude, screen, running, answered, now }) {
   const labels = t.labels ?? {}, state = t.status?.state;
   if (t.state !== "live" || !["done", "idle"].includes(state)) return "it is " + (state ?? "not live");
@@ -238,8 +240,9 @@ const started = t => t?.die_with_parent === false && t.labels?.["revive.agent"]
 function completed(answer = "") {
   const plain = answer.replace(/[*`]/g, "").trim();
   return !/\bKEEP OPEN\b/i.test(plain) && (/^Done\./i.test(plain)
-    || /^(?:(?:\/close |close )?verdict:\s*)?SAFE TO CLOSE[.!]?(?:\s|$)/im.test(plain));
+    || safeReport(plain));
 }
+const safeReport = answer => /^(?:(?:\/close |close )?verdict:\s*)?SAFE TO CLOSE[.!]?(?:\s|$)/im.test(answer.replace(/[*`]/g, ""));
 
 // Older runner sessions have only the parent terminal. A helper's own checkout can
 // have an unrelated plan. Never interrupt a session that the runner still supervises.
@@ -287,8 +290,8 @@ async function inspect(host, act, { space, tab, terminal, t, agent, id }, answer
 }
 
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
-async function handle(host, act, session, { work, next, open, child }) {
-  const { space, tab, terminal, t, agent, id, answers, reports, initial } = session;
+async function handle(host, act, session, { work, next, open, child }, requested) {
+  const { space, tab, terminal, t, agent, id, answers, reports, initial, text } = session;
   let all = initial;
   const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(reports);
   const asks = report.word === "asks" ? report.text : null;
@@ -300,7 +303,12 @@ async function handle(host, act, session, { work, next, open, child }) {
   // A refusal before integration should not stick after the plan or PRD is done.
   const provisional = "buvis.close-open";
   const retry = !open && t.labels[provisional] && t.labels[ASKED]?.endsWith(":" + t.labels[provisional]);
-  let reply = retry ? null : replyOf(all.at(-1)), seen = await inspect(host, act, session, Boolean(reply));
+  let reply = retry ? null : replyOf(all.at(-1));
+  const request = closeRequest(t.labels, host.now());
+  const early = request && completed(all.at(-1)) && safeReport(all.at(-1))
+    && ranClose(agent, text, "--request-close", all.at(-1), "Herdr close requested: " + request);
+  if (requested && !reply && !early) return { what: "stays", why: "no matching end-of-step /close request" };
+  let seen = await inspect(host, act, session, Boolean(reply || early));
   if (seen.why) return { what: "stays", why: seen.why };
   if (!reply) {
     if (t.labels[ASKED]?.split(":")[0] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
@@ -318,7 +326,10 @@ async function handle(host, act, session, { work, next, open, child }) {
     if (!reply) return { what: "stays", why: "Herdr asked it, and waits for the answer" };
     seen = await inspect(host, act, session, true);
   }
-  if (!reply.done) return { what: "stays", why: "it says that it is not done: " + reply.left };
+  if (!reply.done) {
+    if (act && request && seen.labels?.[CLOSE_REQUEST] === t.labels[CLOSE_REQUEST]) await host.mark(terminal, CLOSE_REQUEST, null);
+    return { what: "stays", why: "it says that it is not done: " + reply.left };
+  }
   if (seen.why) return { what: "stays", why: seen.why };
   const [, count, at, ticket] = /^(\d+):(\d+):([0-9a-f]{32})$/.exec(seen.labels[ASKED]) ?? [];
   const age = host.now() - Number(at), proof = seen.labels["buvis.close-proof"];
@@ -335,7 +346,7 @@ async function handle(host, act, session, { work, next, open, child }) {
 
 // Looks at each session with a finished step or PRD. `host`: bin/close-finished.mjs.
 // Gives { tab, space, terminal, work, what, why } for each.
-export async function sweep(host, { act = false } = {}) {
+export async function sweep(host, { act = false, requested = false } = {}) {
   const out = [];
   for (const space of (await host.spaces()).filter((s) => !s.machine)) {
     for (const tab of space.tabs.filter((x) => x.name?.startsWith(MARK))) {
@@ -343,17 +354,15 @@ export async function sweep(host, { act = false } = {}) {
         const row = { tab: tab.name, space: space.name, terminal };
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];
-          if (!Object.hasOwn(endings, agent)) continue;
-          const answers = () => {
-            const text = id ? host.transcript(agent, id) : null;
-            return text === null ? null : finalAnswers(agent, text);
-          };
-          const initial = answers(), reports = initial?.filter(a => !replyOf(a)) ?? [];
+          if (!Object.hasOwn(endings, agent) || (requested && !closeRequest(t.labels, host.now()))) continue;
+          const transcript = () => id ? host.transcript(agent, id) : null;
+          const parse = text => text === null ? null : finalAnswers(agent, text);
+          const text = transcript(), initial = parse(text), reports = initial?.filter(a => !replyOf(a)) ?? [];
           const reason = await candidate(host, t, terminal, tab.name, reports.at(-1));
           if (reason) {
-            const session = { space, tab, terminal, t, agent, id, answers, reports, initial };
-            out.push({ ...row, work: reason.work, ...await handle(host, act, session, reason) });
-          } else if (act && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
+            const session = { space, tab, terminal, t, agent, id, answers: () => parse(transcript()), reports, initial, text };
+            out.push({ ...row, work: reason.work, ...await handle(host, act, session, reason, requested) });
+          } else if (act && !requested && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
         } catch (e) { out.push({ ...row, what: "failed", why: e.message }); }
       }
     }

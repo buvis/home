@@ -3,6 +3,7 @@
 //   close-finished.mjs           lists them, with what keeps each one open
 //   close-finished.mjs --close   asks those that are ready, closes the ones that say they are done,
 //                                and marks those that still ask the person something
+//   --requested                  only checks tabs with a recent end-of-step request
 //   --json                       the same as JSON
 // The reaper mod runs it with --close every 5 minutes. A closed tab comes back from Recall, Closed.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -13,7 +14,7 @@ import { openStore } from "../lib/plan-runner/store.mjs";
 import { laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
 
 const args = process.argv.slice(2), HOME = homedir();
-if (args.some((a) => !["--close", "--json"].includes(a))) { console.error("usage: close-finished.mjs [--close] [--json]"); process.exit(2); }
+if (args.some((a) => !["--close", "--requested", "--json"].includes(a))) { console.error("usage: close-finished.mjs [--close] [--requested] [--json]"); process.exit(2); }
 const run = async (cmd, ...a) => {
   const r = await exec(cmd, a);
   if (r.code !== 0) throw new Error(cmd + " " + a.slice(0, 2).join(" ") + ": " + (r.stderr || r.stdout).trim().slice(0, 300));
@@ -83,7 +84,7 @@ const host = {
   },
 };
 
-const found = await sweep(host, { act: args.includes("--close") });
+const found = await sweep(host, { act: args.includes("--close"), requested: args.includes("--requested") });
 if (args.includes("--json")) console.log(JSON.stringify(found));
 else if (!found.length) console.log("No session of a finished step or PRD is open.");
 else for (const f of found) console.log([f.what, f.space + " / " + f.tab, f.work, f.why].filter(Boolean).join("  |  "));

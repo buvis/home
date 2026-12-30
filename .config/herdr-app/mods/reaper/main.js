@@ -11,6 +11,7 @@ import { View, div } from "gpui-kit";
 import { checking, exec, hc, home, appHome, notify, panes, run, setShared, spaces, terminals, window } from "herdr";
 import { checkoutSpace, needsTab, stepNames } from "./step-names.js";
 import { detachedAttachIds } from "./sweep.js";
+import { closeRequest } from "./close-request.js";
 
 export default class Reaper extends View {
   init(_props, cx) {
@@ -19,16 +20,27 @@ export default class Reaper extends View {
     this.checked = new Set();
     cx.timer.every(5 * 60_000, (cx) => cx.spawn(async () => this.sweep()));
     cx.timer.every(5 * 60_000, (cx) => { if (window()?.visible !== false) cx.spawn(async () => this.closeFinished()); });
+    cx.timer.every(5_000, (cx) => {
+      if (this.closing || window()?.visible === false) return;
+      const shown = spaces().find(s => s.active)?.tabs.find(t => t.active)?.id;
+      const now = Date.now();
+      if (terminals().some(t => ["done", "idle"].includes(t.status)
+        && t.labels?.["herdr.tab"] !== shown && closeRequest(t.labels, now))) {
+        cx.spawn(async () => this.closeFinished(true));
+      }
+    });
   }
 
-  async closeFinished() {
+  async closeFinished(requested = false) {
     if (this.closing) return;
     this.closing = true;
     try {
-      const r = await exec("node", [`${appHome()}/bin/close-finished.mjs`, "--close", "--json"], { timeout: 600_000 });
+      const args = [`${appHome()}/bin/close-finished.mjs`, "--close", "--json"];
+      if (requested) args.push("--requested");
+      const r = await exec("node", args, { timeout: 600_000 });
       if (!r.stdout.trim()) throw new Error(r.stderr.trim() || `exit ${r.code}`);
       const found = JSON.parse(r.stdout);
-      setShared("reaper.finished", found); // why each one stays, for an agent that looks into it
+      setShared(requested ? "reaper.requested" : "reaper.finished", found);
       const closed = found.filter((f) => f.what === "closed"), failed = found.filter((f) => f.what === "failed");
       if (closed.length) notify({ title: closed.length === 1 ? "Closed a finished session" : `Closed ${closed.length} finished sessions`, body: `${closed.map((f) => `${f.space} / ${f.tab}`).join(", ")}. Recall, Closed brings them back.`, level: "info" });
       if (failed.length) throw new Error(failed.map((f) => `${f.space} / ${f.tab}: ${f.why}`).join("; "));
