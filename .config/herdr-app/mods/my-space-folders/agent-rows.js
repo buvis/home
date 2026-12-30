@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
-import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify } from "herdr";
+import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify, exec, appHome } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
@@ -11,6 +11,9 @@ import { indent, where, helperChoices, openDecisions } from "./model.js";
 // A state that is a character. It has one look in rows, headings and filters: plain, in its color.
 const letterMark = (char, color) => div().w(14).flex_none().text_center().text_size(12).font_bold().text_color(color).child(char);
 const questionMark = (t) => letterMark("?", t.accent);
+
+const actionRow = (id, t) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
+  .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
 
 export const agentRowViews = {
   hover(address, over, cx) {
@@ -92,18 +95,16 @@ export const agentRowViews = {
   needs(t, pending) {
     const full = this.focusBlock === "Needs you";
     const asks = shared("decisions.list"), asked = new Set((asks ?? []).flatMap((d) => d.terminals ?? []));
-    const blocked = this.ag.scoped.filter((a) => a.warrants.length || (kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask)));
+    const blocked = this.ag.scoped.filter((a) => !a.warrants.length && (kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask)));
     // The plain list starts with blocked agents unless a filter hides one.
     const listed = !full && this.flat && blocked.every((a) => this.order.includes(a.address));
-    const list = byAge(listed ? blocked.filter(a => a.warrants.length) : blocked, this.needsOldest);
+    const list = byAge(listed ? [] : blocked, this.needsOldest);
 
     // Without the list (an older inbox poller), one row says how many questions wait.
     const questions = asks ? asks.length : pending;
     const count = list.length + (asks ? questions : questions > 0 ? 1 : 0);
     if (!count) return null;
     if (full) this.ag.scoped = list;
-    const row = (id) => h_flex().id(id).h(18 + size().row).flex_none().px(8).gap(6).items_center().rounded(5)
-      .text_size(11.5 + size().text).cursor_pointer().hover((s) => s.bg(t.hover));
     const item = (id, icon, space, info, detail) => v_flex().id(id).flex_none().py(4).px(8)
       .border_b(1).border_color(t.border).cursor_pointer().hover(s => s.bg(t.hover))
       .text_size(11.5 + size().text)
@@ -113,27 +114,13 @@ export const agentRowViews = {
       .child(detail.ml(20));
     const inbox = `Decisions (${pending})`;
 
-    const folded = !full && localStorage.getItem("needs.folded") === "1";
-    // The frame and its margin share the same 8 px as the other headings.
-    const block = v_flex().id("needs-you").flex_none().mx(7).mt(4).pb(folded ? 0 : 4)
-      .rounded(8).border_1().border_color(t.blocked)
-      .when(!full, el => el.child(this.blockHeading(t, "needs-focus", "Needs you",
-        h_flex().id("needs-fold").h(31).flex_none().px(8).gap(9).items_center().rounded(8).text_color(t.foreground)
-          .cursor_pointer().hover(s => s.bg(t.hover))
-          .tooltip(folded ? "Show Needs you" : "Fold Needs you")
-          .bg(t.blocked + "33")
-          .when(!folded, el => el.rounded_bl(0).rounded_br(0).border_b(1).border_color(t.blocked))
-          .on_click((_e, cx) => { localStorage.setItem("needs.folded", folded ? "0" : "1"); cx.notify(); })
-          .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
-            .child(svg("mods/my-space-folders/bell.svg").size(14).text_color("#ffffff")))
-          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child("Needs you")),
-        this.countBadge("needs-status", count, list.length ? "blocked" : "decision", t)
-          .tooltip(questions ? `${list.length} blocked, ${questions} ${questions === 1 ? "question" : "questions"} to decide` : `${list.length} blocked`), folded)));
-
+    const badge = this.countBadge("needs-status", count, list.length ? "blocked" : "decision", t)
+      .tooltip(questions ? `${list.length} blocked, ${questions} ${questions === 1 ? "question" : "questions"} to decide` : `${list.length} blocked`);
+    const { block, folded } = this.attentionFrame(t, "needs", "Needs you", "bell", t.blocked, badge);
     if (folded) return block;
     return block
       .when(!full, el => el.max_h(340).overflow_y_scroll())
-      .when(!asks && pending > 0, el => el.child(row("agent-decisions").accessibility_label(inbox).on_click(openDecisions)
+      .when(!asks && pending > 0, el => el.child(actionRow("agent-decisions", t).accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
       .children((asks ?? []).map((d) => this.questionRow(item, d, t)))
@@ -145,28 +132,87 @@ export const agentRowViews = {
         return item(`needs-${a.address}`, sessionIcon(a.asker ?? a, t), space.child(a.space_name), age,
           session.text_ellipsis_middle().child(label))
           .tooltip(names).accessibility_label(names)
-          .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
-          .children(a.warrants.map(w => this.warrantRow(row, a.address, w, t, a.warrants.length > 1)));
+          .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }));
       }))
-      .when(!full && list.length > 5, el => el.child(row("needs-more").text_color(t.dim).tooltip("Focus Needs you")
+      .when(!full && list.length > 5, el => el.child(actionRow("needs-more", t).text_color(t.dim).tooltip("Focus Needs you")
         .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
   },
 
-  warrantRow(row, address, w, t, multiple) {
-    const tip = `${w.action}\nCopy host command: ${w.command}`;
-    return row(`warrant-${address}-${w.id}`).role("button").tooltip(tip).accessibility_label(tip)
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
+  attentionFrame(t, key, title, icon, color, badge) {
+    const full = this.focusBlock === title;
+    const folded = !full && localStorage.getItem(key + ".folded") === "1";
+    // The frame and its margin share the same 8 px as the other headings.
+    const block = v_flex().id(key === "needs" ? "needs-you" : key).flex_none().mx(7).mt(4).pb(folded ? 0 : 4)
+      .rounded(8).border_1().border_color(color)
+      .when(!full, el => el.child(this.blockHeading(t, key + "-focus", title,
+        h_flex().id(key + "-fold").h(31).flex_none().px(8).gap(this.width < 170 ? 2 : 9).items_center().rounded(8).text_color(t.foreground)
+          .cursor_pointer().hover(s => s.bg(t.hover))
+          .tooltip((folded ? "Show " : "Fold ") + title)
+          .bg(color + "33")
+          .when(!folded, el => el.rounded_bl(0).rounded_br(0).border_b(1).border_color(color))
+          .on_click((_e, cx) => { localStorage.setItem(key + ".folded", folded ? "0" : "1"); cx.notify(); })
+          .child(h_flex().size(20).flex_none().rounded(5).items_center().justify_center().bg(t.dim)
+            .child(svg(`mods/my-space-folders/${icon}.svg`).size(14).text_color("#ffffff")))
+          .child(div().flex_1().min_w(0).truncate().font_bold().text_size(12 + size().text).child(title)),
+        badge, folded)));
+    return { block, folded };
+  },
+
+  loadPreviews(cx, list) {
+    if (!cx?.spawn) return;
+    const ids = list.flatMap(a => a.warrants).filter(w => !w.source.includes("/")).map(w => w.id).sort();
+    const key = ids.join(",");
+    if (key === this.previewKey) return;
+    this.previewKey = key;
+    this.previews = {};
+    if (!ids.length) return;
+    cx.spawn(async next => {
+      try {
+        const result = await exec("node", [`${appHome()}/mods/my-space-folders/preview-warrants.mjs`, ...ids], { timeout: 5000 });
+        if (key !== this.previewKey) return;
+        if (result.code !== 0) throw new Error(result.stderr || "Cannot read request details");
+        this.previews = JSON.parse(result.stdout);
+        next.notify();
+      } catch (error) {
+        notify({ level: "error", title: "Warrant preview unavailable", body: String(error) });
+      }
+    });
+  },
+
+  warrants(t) {
+    const list = this.ag.scoped.filter(a => a.warrants.length);
+    if (!list.length) return null;
+    const full = this.focusBlock === "Warrants";
+    if (full) this.ag.scoped = list;
+    const requests = list.flatMap(a => a.warrants.map(w => ({ a, w })))
+      .sort((x, y) => (x.w.at - y.w.at) * (this.needsOldest ? 1 : -1));
+    const badge = this.countBadge("warrants-status", requests.length, "blocked", t).tooltip("Requests outside the sandbox");
+    const { block, folded } = this.attentionFrame(t, "warrants", "Warrants", "shield", t.ansi3, badge);
+    if (folded) return block;
+    return block.child(v_flex().id("warrant-list").when(!full, el => el.max_h(252).overflow_y_scroll())
+      .children(requests.map(({ a, w }) => this.requestRow(a, w, t, full))));
+  },
+
+  requestRow(a, w, t, full) {
+    const hint = !w.source.includes("/") && this.previews?.[w.id];
+    const reason = hint?.reason || agentLabel(a);
+    const short = !full && reason.length > 78 ? reason.slice(0, 77) + "…" : reason;
+    const reject = w.action !== "Review warrant";
+    const tip = [w.action, a.space_name, agentLabel(a), reason, w.id].filter(Boolean).join("\n");
+    const { space, session } = agentNames(a, t);
+    return v_flex().id(`warrant-${a.address}-${w.id}`).flex_none().py(4).px(8).border_b(1).border_color(t.border)
+      .cursor_pointer().hover(s => s.bg(t.hover)).role("button").tooltip(tip).accessibility_label(tip)
+      .text_size(11.5 + size().text).on_click((_e, cx) => {
         if (Date.now() >= w.expires) return cx.notify();
-        cx.write_to_clipboard(w.command);
-        notify({ title: "Host command copied", body: w.action });
+        openOverlay({ mod: "my-space-folders", kind: "dialog", width: 680, height: 620,
+          props: { warrant: { source: w.source, id: w.id, pane: a.pane, space: a.space_name, session: agentLabel(a) } } });
       })
-      .child(div().size(14).flex_none().flex().items_center().justify_center()
-        .child(svg("mods/tab-notes/copy.svg").size(12).text_color(t.accent)))
-      .px(0).h_auto().min_h(18 + size().row)
-      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.accent)
-        .child(w.action === "Review warrant" ? "Copy warrant review command" : "Copy command to reject (empty PIN)"))
-      .when(multiple, el => el.child(div().text_color(t.muted).child(w.id.slice(0, 8))));
+      .child(h_flex().items_center().gap(6).h(18 + size().row).child(sessionIcon(a, t))
+        .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle().child(a.space_name))
+        .child(div().flex_none().text_size(10.5 + size().text).text_color(t.dim).child(duration(Date.now() - w.at))))
+      .child(div().ml(20).whitespace_normal().text_color(t.foreground).child(short))
+      .child(session.ml(20).text_ellipsis_middle().text_color(reject ? t.ansi3 : t.muted)
+        .child([reject ? "Reject" : hint?.program, w.id.slice(0, 8)].filter(Boolean).join(" · ")));
   },
 
   questionRow(item, d, t) {

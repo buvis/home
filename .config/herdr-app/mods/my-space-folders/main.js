@@ -25,6 +25,7 @@ import { topHead } from "./comfort.js";
 import { spaces, panes, focused, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
 import { QUIET, STATES } from "./agents.js";
 import { remembered } from "./space-focus.js";
+import { startReview, showReview } from "./warrant-review.js";
 import { expireWarrants } from "./warrant-waits.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
@@ -47,6 +48,8 @@ export default class Spaces extends View {
     this.scroll = ScrollHandle.new(); // keeps the list's offset across re-renders (wheel scroll jumped to top without it)
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
     const { folderMenu, edit, wait, machine = null, fresh = false, overlay } = props() ?? {};
+
+    if (props()?.warrant) return startReview(this, cx);
 
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
 
@@ -308,6 +311,7 @@ export default class Spaces extends View {
     // Dim text is too faint to read on this list: it takes the muted color.
     const base = theme(), t = { ...base, dim: base.muted };
 
+    if (this.review) return showReview(this, cx, t);
     if (this.folderMenu) return this.folderMenuView(t);
 
     if (this.editing) return this.editView(t);
@@ -344,13 +348,15 @@ export default class Spaces extends View {
     this.heads = new Map();
     this.highlighted = null;
     const tree = this.grouped(t, collapsed, seen);
+    this.loadPreviews(cx, this.ag.list);
     expireWarrants(this, cx, this.ag.list.flatMap(a => a.warrants));
     const sidebar = v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text);
     const pending = shared("decisions.pending") ?? 0;
     const divider = () => div().h(9).flex_none().flex().items_center().px(12).child(div().w_full().h(1).bg(t.border));
     const showBlocks = !collapsed && this.focusFolder?.id !== AUTOMATIONS.id;
     if (this.focusBlock) {
-      const block = !collapsed && (this.focusBlock === "Loops" ? this.loopBlock(t) : this.needs(t, pending));
+      const block = !collapsed && (this.focusBlock === "Loops" ? this.loopBlock(t) :
+        this.focusBlock === "Warrants" ? this.warrants(t) : this.needs(t, pending));
       if (block) {
         this.order = this.ag.scoped.map(a => a.ask ?? a.address);
         setAgentOrder(this.order);
@@ -421,6 +427,7 @@ export default class Spaces extends View {
       .when(collapsed && pending > 0, el => el.child(h_flex().flex_none().pb(2).justify_center()
         .child(div().id("agent-decisions").px(7).py(3).rounded(5).text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground)
           .tooltip(`Decisions (${pending})`).cursor_pointer().hover(s => s.opacity(0.88)).on_click(openDecisions).child(`! ${pending}`))))
+      .when(showBlocks, el => { const block = this.warrants(t); return block ? el.child(block).child(divider()) : el; })
       .when(showBlocks, el => { const block = this.needs(t, pending); return block ? el.child(block).child(divider()) : el; })
       // Every loop, together (loops.js).
       .when(showBlocks, el => { const block = this.loopBlock(t); return block ? el.child(block) : el; })

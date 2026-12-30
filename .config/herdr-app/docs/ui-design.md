@@ -125,6 +125,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 ## The sidebar
 
+- Keep **Warrants** above **Needs you** (2026-12-30, "We need a section for warrants").
+  Use an amber frame and shield for requests to run outside the sandbox. Count requests.
+  List requests only. Open the assessment and host review action in a dialog.
+
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
   "styling should correspond to automations").
 - Keep a thin red frame (`t.blocked`) around "Needs you", open or folded

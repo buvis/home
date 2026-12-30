@@ -141,15 +141,19 @@ The flat list groups agents by state. Each row shows the space above the session
 
 The list keys need a visible sidebar.
 
+## Warrants
+
+- The amber shield counts requests. Click a row to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
+- The check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. It never approves a request.
+- Click **Copy for host review**. Run the command on the host. Check the ID, folder, command and file contents before you enter your PIN.
+- For **Copy to reject (empty PIN)**, leave the PIN empty and press Enter to reject the obsolete request.
+
 ## Needs you
 
 - The red frame stays visible even when the list is folded. Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
 - **Needs you** at the top lists blocked agents. Click a row to go to its tab. A helper without its own tab shows as `parent › helper`. A blocked helper of a working agent comes here only after 5 minutes. Plan runner sessions come at once.
 - Each item shows the space above the question or session. Point at a session for its full name. Scroll inside a long list.
 - Click a **?** item to answer that question. If only **Decisions (n)** appears, click it to open the inbox. On the rail, click **! n**.
-- Click **Copy warrant review command** under a session. Run the command on the host. Check the request before you enter a PIN. Copying alone leaves the request open.
-- For **Copy command to reject (empty PIN)**, check the ID and press Enter with the PIN field empty. This rejects the request. Both commands start with `warrant approve`.
-- Point at a command for its full ID. Short IDs distinguish multiple requests in one session. The badge counts each session once and each question once.
 - When the Plan panel says **Answer in its tab**, click the step in **Needs you** to go straight to the session. Alt-Shift-Down goes there too when that step is next. You can still open the runner from its tab.
 
 ## Loops

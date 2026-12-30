@@ -1879,33 +1879,78 @@ test("Needs you shows the space in its color and the session in monospace, with 
   assert.deepEqual(style(row).tooltip, [`Space: beta\nSession: ${tab}`]);
   assert.deepEqual(style(row).accessibility_label, style(row).tooltip);
 });
-test("a live Warrant wait stays actionable across work reports, with a copy-only host command", () => {
+test("a live Warrant wait stays actionable across work reports, with a copy-only host command", async () => {
   const now = Date.now(), id = "a".repeat(32), other = "b".repeat(32);
   const labels = { "buvis.waiting": "old note", [`buvis.warrant.${id}`]: `review:${now - 60000}:${now}`,
     [`buvis.warrant.${other}`]: `reject:${now}:${now}` };
   const { root, view } = sidebar([agent("t2", "s2", "tb2", "working", 1)], {
     terminals: [{ address: "t2", state: "live", labels }], hc: async () => ({}),
   });
-  assert.match(text(find(root, "needs-t2")), /1m/);
-  assert.equal(text(find(root, "needs-status")).trim(), "! 1");
+  assert.equal(find(root, "needs-you"), undefined);
+  assert.match(text(find(root, "warrants")), /1m/);
+  assert.match(text(find(root, "warrants-status")), /2/);
   const review = find(root, `warrant-t2-${id}`), reject = find(root, `warrant-t2-${other}`);
-  assert.equal(find(find(root, "needs-t2"), `warrant-t2-${id}`), review);
-  assert.match(text(review), /Copy warrant review command/);
-  assert.match(text(review), /aaaaaaaa/);
-  assert.match(text(reject), /Copy.*reject.*empty PIN/);
+  assert.equal(find(find(root, "warrants"), `warrant-t2-${id}`), review);
+  assert.doesNotMatch(text(find(root, "warrants")), /Copy|sandbox|PIN/);
+  assert.match(text(find(root, "warrants")), /aaaaaaaa/);
+  assert.match(text(reject), /Reject/);
   assert.equal(style(reject).role[0], "button");
   assert.match(style(reject).tooltip[0], new RegExp(other));
-  assert.equal(style(reject.kids[0].kids[0]).text_color[0], data.theme.accent);
+  calls.length = 0;
+  reject.on.on_click({}, cx);
+  const overlay = calls.find(([name]) => name === "openOverlay")[1];
+  assert.equal(overlay.kind, "dialog");
+  assert.equal(overlay.props.warrant.id, other);
+  data.props = overlay.props;
+  data.exec = async (_, args) => {
+    assert.deepEqual(args.slice(1), ["--review", other]);
+    return { code: 0, stdout: JSON.stringify({ [other]: { reason: "Publish", effects: ["Check branch"], scope: "Command only",
+      exe: "/bin/bash", program: "bash", cwd: "/notes" } }) };
+  };
+  const tasks = [];
+  const dialog = start(Folders, { ...cx, spawn: task => tasks.push(task(cx)) });
+  assert.equal(find(dialog.render(), "review-copy"), undefined);
+  await Promise.all(tasks);
+  const body = dialog.render(), copy = find(body, "review-copy");
+  assert.match(text(body), /Reject this obsolete request.*Publish.*Check branch.*Local keyword check/);
+  assert.match(text(copy), /Copy to reject.*empty PIN/);
   let copied;
   calls.length = 0;
-  reject.on.on_click({}, { stop_propagation() {}, write_to_clipboard(s) { copied = s; } });
+  copy.on.on_click({}, { write_to_clipboard(s) { copied = s; } });
   assert.equal(copied, `~/bin/warrant approve ${other}`);
-  assert.ok(calls.every(([name]) => name === "notify"));
+  assert.ok(calls.every(([name]) => ["notify", "closeOverlay"].includes(name)));
   delete labels[`buvis.warrant.${other}`];
+  copy.on.on_click({}, { ...cx, write_to_clipboard: assert.fail });
+  assert.equal(find(dialog.render(), "review-copy"), undefined);
+  data.props = {};
   view.flat = true;
   assert.ok(find(view.render(), `warrant-t2-${id}`));
   delete labels[`buvis.warrant.${id}`];
   assert.equal(find(view.render(), "needs-t2"), undefined);
+});
+test("Warrants fold and focus separately from ordinary blocks and show the request preview", async () => {
+  const now = Date.now(), id = "c".repeat(32);
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 1), agent("t3", "s2", "tb3", "blocked", 2)], {
+    terminals: [{ address: "t2", state: "live", labels: { [`buvis.warrant.${id}`]: `review:${now}:${now}` } }],
+    exec: async (_, args) => {
+      assert.deepEqual(args.slice(1), [id]);
+      return { code: 0, stdout: JSON.stringify({ [id]: { reason: "Push notes", program: "bash push.sh", cwd: "/notes" } }) };
+    },
+  });
+  assert.equal(text(find(root, "needs-status")).trim(), "! 1");
+  assert.ok(find(root, "needs-t3"));
+  assert.equal(find(root, "needs-t2"), undefined);
+  const tasks = [];
+  view.render({ ...cx, spawn: task => tasks.push(task(cx)) });
+  await Promise.all(tasks);
+  assert.match(text(find(view.render(), "warrants")), /Push notes.*bash push.sh/);
+  find(root, "warrants-fold").on.on_click({}, cx);
+  assert.equal(find(view.render(), `warrant-t2-${id}`), undefined);
+  assert.ok(find(view.render(), "needs-t3"));
+  view.focusSection("Warrants", cx);
+  const full = view.render();
+  assert.ok(find(full, `warrant-t2-${id}`));
+  assert.equal(find(full, "needs-you"), undefined);
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
   const now = Date.now(), old = now - 60000, id = "b".repeat(32);
@@ -1929,9 +1974,10 @@ test("a quiet sidebar drops an interrupted helper's Warrant command without anot
   const root = view.render({ timer: { after(ms, fn) { assert.equal(ms, 35000); wake = fn; } } });
   const action = find(root, `warrant-t2-${id}`);
   assert.ok(action);
-  assert.doesNotMatch(text(action), /cccccccc/);
+  assert.match(text(action), /cccccccc/);
   clock.mock.mockImplementation(() => now + 35000);
   wake({ notify() { redraw = view.render(); } });
+  assert.equal(find(redraw, "warrants"), undefined);
   assert.equal(find(redraw, "needs-t2"), undefined);
   action.on.on_click({}, { stop_propagation() {}, notify() {}, write_to_clipboard: assert.fail });
 });

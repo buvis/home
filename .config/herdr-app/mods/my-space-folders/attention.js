@@ -109,7 +109,8 @@ export const attention = {
       // A parent at work gets HELPER_GRACE to deal with its blocked helper. The plan runner can't answer one.
       const hushed = (h) => a.status === "working" && a.app !== "plan-runner" && now - jams.get(h.t.address) < HELPER_GRACE;
       const mine = kids.get(a.address), asking = mine.filter((h) => !hushed(h));
-      const waits = [a.address, ...mine.map(h => h.t.address)].flatMap(k => warrants.get(k) ?? []);
+      const waits = [a.address, ...mine.map(h => h.t.address)].flatMap(k =>
+        (warrants.get(k) ?? []).map(w => ({ ...w, source: k })));
       const jammed = asking.some((h) => helperStatus(h.t, listed) === "blocked");
       // A finished parent with a blocked helper asks through that helper, not itself.
       const own = a.status === "blocked" || (a.status === "done" && !jammed);
