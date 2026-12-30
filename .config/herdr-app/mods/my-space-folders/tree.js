@@ -178,7 +178,7 @@ export const treeViews = {
     const states = inside.flatMap(({ w }) => {
       const mine = this.ag.bySpace.get(w.id);
       const own = mine?.length ? (inbox ? this.showing(mine) : mine).map(kind) : [w.status];
-      const visible = own.filter((state) => !(state === "working" && this.off.includes("working")));
+      const visible = own.filter((state) => !(state === "working" && !this.filtersPaused && this.off.includes("working")));
       return inbox ? visible : [urgent(visible)];
     });
     const badge = inbox ? this.automationsBadge(needs, states, t) : f.folded && this.statusBadge(`folder-status-${f.id}`, states, "Spaces", t);
@@ -713,7 +713,7 @@ export const treeViews = {
     // With work filtered out, it is not news.
     // A space whose only "work" is a runner that waits is not at work.
     const mine = this.ag.list.filter((a) => a.space === w.id), seen = mine.some((a) => a.rests) ? urgent(mine.map(kind)) : w.status;
-    const status = this.off.includes("working") && seen === "working" ? null : seen;
+    const status = !this.filtersPaused && this.off.includes("working") && seen === "working" ? null : seen;
 
     return h_flex()
       .id(`space-${w.id}`)

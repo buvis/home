@@ -7,19 +7,39 @@ import { QUIET, STATES, automationNames, exempt, hiddenApp, kind, outsideAutomat
 import { isOld, outByAge } from "./comfort.js";
 
 export const filterRow = {
+  get filterRowHidden() {
+    return this.filtersPaused ? !this.showPausedFilters : this.noChips;
+  },
+
   toggleFilterRow() {
+    if (this.filtersPaused) {
+      this.showPausedFilters = !this.showPausedFilters;
+      return;
+    }
     this.noChips = !this.noChips;
     localStorage.setItem("agents.filters", this.noChips ? "hidden" : "shown");
   },
 
+  toggleFilters() {
+    if (!this.hasFilters) return;
+    this.filtersPaused = !this.filtersPaused;
+    this.showPausedFilters = false;
+  },
+
+  startFilterEdit() {
+    if (this.filtersPaused) this.resetStates();
+  },
+
   // A filter set by hand: nothing left to go back to from a right-click.
   setOff(off) {
+    this.filtersPaused = false;
     this.off = off;
     localStorage.setItem("hide.states", off.join(","));
     localStorage.removeItem("hide.before");
   },
 
   toggleState(state) {
+    this.startFilterEdit();
     this.setOff(this.off.includes(state) ? this.off.filter((s) => s !== state) : [...this.off, state]);
   },
 
@@ -30,6 +50,7 @@ export const filterRow = {
   },
 
   setOld(old) {
+    this.filtersPaused = false;
     this.old = old;
     localStorage.setItem("agents.old", old);
   },
@@ -38,6 +59,7 @@ export const filterRow = {
   // right-click). "hide.before" keeps the filter to go back to, also across
   // right-clicks on other states.
   soloState(state) {
+    this.startFilterEdit();
     const others = STATES.filter((s) => s !== state);
 
     if (!this.off.includes(state) && others.every((s) => this.off.includes(s))) return this.back();
@@ -62,9 +84,12 @@ export const filterRow = {
       .child(div().flex_none().text_color(t.accent).child("Back ↩"));
   },
 
-  // With every state and age on, nothing is filtered: all spaces and folders show.
-  get filtering() {
+  get hasFilters() {
     return this.off.length > 0 || this.old !== "" || this.hideApps.length > 0;
+  },
+
+  get filtering() {
+    return !this.filtersPaused && this.hasFilters;
   },
 
   // Under the header: a toggle for each state, with its
@@ -79,29 +104,31 @@ export const filterRow = {
 
     // Programs left out by the chips below do not count in the state chips or the clock.
     // Like the list (attention.js), an agent you are on, hold or pinned is exempt from every filter.
-    const now = Date.now(), inAge = (a) => exempt(a) || !outByAge(a, this.old, now);
-    const byApp = counted.filter((a) => !hiddenApp(a, this.hideApps));
-    const olds = byApp.filter((a) => isOld(a, Date.now())).length;
+    const { off, old, hideApps } = this.filtersPaused ? { off: [], old: "", hideApps: [] } : this;
+    const now = Date.now(), inAge = (a) => exempt(a) || !outByAge(a, old, now);
+    const byApp = counted.filter((a) => !hiddenApp(a, hideApps));
+    const olds = byApp.filter((a) => isOld(a, now)).length;
     // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
-    const only = this.old === "only", hidden = this.old === "hide";
+    const only = old === "only", hidden = old === "hide";
+    const setAge = (mode, cx) => { this.startFilterEdit(); this.setOld(mode); cx.notify(); };
     const clock = div().id("agents-old").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
       .border_1().border_color(only ? t.accent : t.border).text_color(only ? t.accent : hidden ? t.dim : t.foreground)
       .when(only, (el) => el.bg(t.accent + "26"))
       .when(hidden, (el) => el.opacity(0.5))
       .hover((s) => s.bg(t.hover))
       .tooltip(`Older than 4 hours (${olds}): ${only ? "only these. Click to show all." : hidden ? "hidden. Click to show." : "shown. Click to hide."} Right-click: only these.`)
-      .on_click((_e, cx) => { this.setOld(this.old ? "" : "hide"); cx.notify(); })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.setOld(only ? "" : "only"); cx.notify(); })
+      .on_click((_e, cx) => setAge(old ? "" : "hide", cx))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); setAge(only ? "" : "only", cx); })
       .child(svg("mods/workspace-chrome/clock.svg").size(12).flex_none());
 
     // The program chips count what the state and age toggles leave in view; they still list every program.
-    const inView = counted.filter((a) => stays(a, this.off) && inAge(a));
-    const apps = this.appChips(t, counted, inView);
+    const inView = counted.filter((a) => stays(a, off) && inAge(a));
+    const apps = this.appChips(t, counted, inView, hideApps);
     const states = h_flex().id("agents-states").flex_none().flex_wrap().px(10).pb(4).gap(4).children(STATES.map((state) => {
-      const on = !this.off.includes(state), count = byApp.filter((a) => kind(a) === state && inAge(a)).length;
+      const on = !off.includes(state), count = byApp.filter((a) => kind(a) === state && inAge(a)).length;
 
       // Lit like the clock when it is the only one shown.
-      const solo = on && this.off.length === STATES.length - 1;
+      const solo = on && off.length === STATES.length - 1;
 
       return h_flex().id(`show-${state}`).flex_1().min_w(34).h(22).gap(2).items_center().justify_center().rounded(6).cursor_pointer()
         .text_size(11).border_1().border_color(solo ? t.accent : t.border).text_color(solo ? t.accent : on ? t.foreground : t.dim)

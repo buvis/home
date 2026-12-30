@@ -11,17 +11,20 @@ const isMarked = (mark, now) => mark && (mark.until === null || mark.until > now
 
 export const appFilter = {
   setApps(hidden) {
+    this.filtersPaused = false;
     this.hideApps = hidden;
     localStorage.setItem("hide.apps", hidden.join(","));
     localStorage.removeItem("hide.apps.before");
   },
 
   toggleApp(app) {
+    this.startFilterEdit();
     this.setApps(this.hideApps.includes(app) ? this.hideApps.filter((x) => x !== app) : [...this.hideApps, app]);
   },
 
   // Right-click: only this program, until a second right-click on it.
   soloApp(app, all) {
+    this.startFilterEdit();
     const others = all.filter((x) => x !== app);
 
     if (!this.hideApps.includes(app) && others.every((x) => this.hideApps.includes(x))) return this.setApps([]);
@@ -59,21 +62,21 @@ export const appFilter = {
 
   // Under the state toggles: one chip for each agent program in view, and one for the rest (two or more).
   // Click shows or hides it, right-click leaves only it, middle click marks it unavailable.
-  appChips(t, counted, inView = counted) {
+  appChips(t, counted, inView, hideApps) {
     const present = new Map();
 
     for (const a of counted) if (appOf(a)) present.set(appOf(a), present.get(appOf(a)) ?? a.program);
     // A program the filters leave none of drops out, unless it is hidden or marked: those stay to be shown or cleared.
-    const keys = appsOf([...present.keys(), ...this.marked, ...this.hideApps])
-      .filter((app) => this.hideApps.includes(app) || this.marked.includes(app) || inView.some((a) => appOf(a) === app));
+    const keys = appsOf([...present.keys(), ...this.marked, ...hideApps])
+      .filter((app) => hideApps.includes(app) || this.marked.includes(app) || inView.some((a) => appOf(a) === app));
 
     const others = inView.filter((a) => !appOf(a));
 
     if (keys.length + (others.length > 0) < 2) return null;
 
     return h_flex().id("agents-apps").flex_none().flex_wrap().px(10).pb(4).gap(4).children(keys.map((app) => {
-      const on = !this.hideApps.includes(app), off = this.marked.includes(app), count = inView.filter((a) => appOf(a) === app).length;
-      const solo = on && keys.filter((x) => x !== app).every((x) => this.hideApps.includes(x)) && keys.length > 1;
+      const on = !hideApps.includes(app), off = this.marked.includes(app), count = inView.filter((a) => appOf(a) === app).length;
+      const solo = on && keys.filter((x) => x !== app).every((x) => hideApps.includes(x)) && keys.length > 1;
       const ink = off ? t.blocked : solo ? t.accent : on ? t.foreground : t.dim;
 
       return h_flex().id(`app-${app}`).flex_1().min_w(36).h(22).gap(4).items_center().justify_center().rounded(6).cursor_pointer()

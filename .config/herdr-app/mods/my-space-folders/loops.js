@@ -272,7 +272,7 @@ export const loopViews = {
     }));
 
     // Filter the displayed state, including waits and loops with no tab.
-    return [...rows, ...bare].filter((x) => !this.off?.includes(x.status))
+    return [...rows, ...bare].filter((x) => this.filtersPaused || !this.off?.includes(x.status))
       .sort((x, y) => ORDER[x.status] - ORDER[y.status] || (x.since ?? 0) - (y.since ?? 0));
   },
 

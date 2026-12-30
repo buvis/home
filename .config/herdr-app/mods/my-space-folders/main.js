@@ -138,6 +138,7 @@ export default class Spaces extends View {
     this.oldest = localStorage.getItem("agents.age") === "oldest"; // else youngest first, in both views
     this.needsOldest = localStorage.getItem("needs.age") !== "youngest"; // "Needs you": the longest wait first, until a click on the age button
     this.old = ["hide", "only"].find((m) => m === localStorage.getItem("agents.old")) ?? ""; // the clock filter, see outByAge
+    this.filtersPaused = false;
     // Finished agents you are on stay "done" until you leave (see agentState).
     this.reading = new Set();
     this.was = new Map();
@@ -390,28 +391,32 @@ export default class Spaces extends View {
     const toggle = (id, icon, tip, flip) => h_flex().id(id).flex_none().h(22).px(5).items_center().rounded(6).cursor_pointer()
       .border_1().border_color(t.border).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip)
+      .tooltip(tip).accessibility_label(tip).role("button")
       .on_click((_e, cx) => { flip(); cx.notify(); })
-      .child(svg(`mods/my-space-folders/${icon}.svg`).size(13).flex_none());
-    // Puts the filter row away or back; lit while something is filtered, so a hidden row is not forgotten.
-    const chips = toggle("agents-filters", "filter", `${this.noChips ? "Show" : "Hide"} the filters${this.filtering ? " (filtering now). Right-click: reset." : "."}`, () => this.toggleFilterRow())
+      .child(svg(icon).size(13).flex_none());
+    const filterTip = this.filtersPaused ? "Resume filters. Right-click to reset." :
+      this.filtering ? "Pause filters. Right-click to reset." : "No filters set";
+    const filters = toggle("agents-filters", "mods/my-space-folders/filter.svg", filterTip, () => this.toggleFilters())
+      .disabled(!this.hasFilters)
       .when(this.filtering, (el) => el.border_color(t.accent).text_color(t.accent).bg(t.accent + "26"))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.resetStates(); cx.notify(); });
+    const chips = toggle("agents-filter-row", `mods/workspace-chrome/chevron-${this.filterRowHidden ? "right" : "down"}.svg`,
+      this.filterRowHidden ? "Show filter controls" : "Hide filter controls", () => this.toggleFilterRow());
     // The view's icon is where a click goes; the order's is the order now.
-    const view = toggle("agents-view", this.flat ? "view-tabs" : "view-list", this.flat ? "Switch to spaces and tabs" : "Switch to the agent list", () => this.toggleView());
-    const age = toggle("agents-age", this.oldest ? "sort-oldest" : "sort-youngest",
+    const view = toggle("agents-view", `mods/my-space-folders/${this.flat ? "view-tabs" : "view-list"}.svg`, this.flat ? "Switch to spaces and tabs" : "Switch to the agent list", () => this.toggleView());
+    const age = toggle("agents-age", `mods/my-space-folders/${this.oldest ? "sort-oldest" : "sort-youngest"}.svg`,
       this.oldest ? "Oldest first. Click for youngest first." : "Youngest first. Click for oldest first.", () => this.toggleAge());
 
     return sidebar
-      .child(h_flex().flex_none().min_h(31).flex_wrap().px(collapsed ? 6 : 10).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(chips)).child(search))
+      .child(h_flex().flex_none().min_h(31).flex_wrap().px(collapsed ? 6 : 10).gap(5).items_center().text_size(11.5).text_color(t.dim)
+        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(filters).child(chips)).child(search))
         .child(h_flex().flex_none().gap(2)
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
-      .when(!collapsed && !this.noChips, el => el.child(this.stateToggles(t)))
-      .when(!collapsed && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
+      .when(!collapsed && !this.filterRowHidden, el => el.child(this.stateToggles(t)))
+      .when(!collapsed && this.filtering && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(collapsed && pending > 0, el => el.child(h_flex().flex_none().pb(2).justify_center()
         .child(div().id("agent-decisions").px(7).py(3).rounded(5).text_size(11).font_medium().bg(t.solid).text_color(t.solid_foreground)

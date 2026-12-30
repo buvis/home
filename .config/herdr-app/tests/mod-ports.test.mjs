@@ -904,6 +904,21 @@ test("the narrowest open sidebar wraps controls before search, counts or reset d
   assert.ok(style(find(states, "show-done")).min_w[0] >= 32, "room for the mark and two digits");
 });
 
+test("the filter controls, search and add buttons fit the default sidebar header", () => {
+  const { root } = sidebar([]);
+  const search = find(root, "agents-search");
+  const header = walk(root).find((n) => n.kids.includes(search));
+  const [controls, , add] = header.kids;
+  assert.ok(find(controls, "agents-filters") && find(controls, "agents-filter-row"));
+  assert.ok(find(add, "folder-new") && find(add, "space-new"));
+  const width = (group, size) => group.kids.reduce((sum, item) => sum +
+    (style(item)[size]?.[0] ?? 2 * style(item).px[0] + 2 + style(item.kids[0]).size[0]), 0)
+    + (group.kids.length - 1) * style(group).gap[0];
+  const minimum = 2 * style(header).px[0] + 2 * style(header).gap[0] + width(controls, "w")
+    + style(search).min_w[0] + width(add, "size");
+  assert.ok(minimum <= data.layout.size.px, `header requires ${minimum} px at the default width`);
+});
+
 test("program filters wrap at 160 px and reset brings hidden agents back", () => {
   data.layout = { id: "sidebar", size: { px: 160 } };
   const list = ["claude", "codex", "kiro", "copilot", "pi"].map((key, i) => ({
@@ -1005,19 +1020,90 @@ test("the clock filter hides agents older than 4 hours, or on right-click keeps 
   press(view.render(), "agents-view");
 });
 
-test("the filter button puts the filter row away, keeps filtering, and resets on right-click", () => {
-  const { view, root } = sidebar([agent("t1", "s1", "tb1", "done", 1), agent("t2", "s2", "tb2", "done", Date.now())]);
-  const order = () => calls.findLast(([name]) => name === "setAgentOrder")[1];
-  const press = (from, id, event = "on_click") => find(from, id).on[event]({}, { notify() {}, stop_propagation() {} });
-  press(root, "agents-old");
-  press(view.render(), "agents-filters");
-  assert.ok(!find(view.render(), "agents-states"));
-  assert.equal(order().length, 1);
-  press(view.render(), "agents-filters", "on_mouse_down");
-  view.render();
-  assert.equal(order().length, 2);
-  press(view.render(), "agents-filters");
+test("the funnel reveals working-only spaces and resumes the same state, age and program filters", () => {
+  const now = Date.now();
+  stored["hide.states"] = "working";
+  stored["agents.old"] = "hide";
+  stored["hide.apps"] = "codex";
+  stored["agents.filters"] = "hidden";
+  const { view, root } = sidebar([
+    agent("t1", "s2", "tb2", "working", now),
+    agent("t2", "s3", "tb4", "done", now - 5 * 60 * 60 * 1000),
+    { ...agent("t3", "s3", "tb4", "idle", now), program: { agent: true, key: "codex" } },
+  ]);
+  const press = (from, id, event = "on_click") => find(from, id).on[event]({}, { ...cx, stop_propagation() {} });
+  const visible = (tree) => ["space-s2", "agent-t1", "agent-t2", "agent-t3"].map((id) => Boolean(find(tree, id)));
+  const filterPrefs = { ...stored };
+  assert.deepEqual(visible(root), [false, false, false, false]);
+
+  press(root, "agents-filters");
+  const paused = view.render();
+  assert.deepEqual(visible(paused), [true, true, true, true]);
+  assert.equal(find(paused, "agents-states"), undefined);
+  assert.match(style(find(paused, "agents-filters")).tooltip[0], /Resume/);
+  assert.deepEqual(stored, filterPrefs);
+
+  press(paused, "agents-filters");
+  const resumed = view.render();
+  assert.deepEqual(visible(resumed), [false, false, false, false]);
+  assert.deepEqual(stored, filterPrefs);
+
+  press(resumed, "agents-filter-row");
   assert.ok(find(view.render(), "agents-states"));
+  assert.deepEqual(visible(view.render()), [false, false, false, false]);
+  press(view.render(), "agents-filters");
+  press(view.render(), "agents-filters", "on_mouse_down");
+  assert.deepEqual(visible(view.render()), [true, true, true, true]);
+  assert.equal(find(view.render(), "states-reset"), undefined);
+  press(view.render(), "show-working");
+  assert.equal(find(view.render(), "space-s2"), undefined);
+});
+
+test("pausing folds both filter rows until resume or an explicit preview with the chevron", () => {
+  const now = Date.now();
+  Object.assign(stored, { "hide.states": "working", "agents.old": "only", "hide.apps": "codex" });
+  const { view, root } = sidebar([
+    { ...agent("t1", "s2", "tb2", "working", now), program: { agent: true, key: "codex" } },
+    { ...agent("t2", "s3", "tb4", "done", now - 5 * 60 * 60 * 1000), program: { agent: true, key: "claude" } },
+  ]);
+  const press = (from, id) => find(from, id).on.on_click({}, cx);
+  const chip = (from, id) => style(find(from, id));
+  assert.equal(chip(root, "show-working").opacity[0], 0.5);
+  assert.equal(chip(root, "app-codex").opacity[0], 0.5);
+  assert.equal(chip(root, "agents-old").border_color[0], "blue");
+
+  press(root, "agents-filters");
+  const folded = view.render();
+  assert.equal(find(folded, "agents-states"), undefined);
+  assert.equal(find(folded, "agents-apps"), undefined);
+  assert.equal(chip(folded, "agents-filter-row").tooltip[0], "Show filter controls");
+  press(folded, "agents-filters");
+  assert.ok(find(view.render(), "agents-states") && find(view.render(), "agents-apps"));
+  press(view.render(), "agents-filters");
+  press(view.render(), "agents-filter-row");
+  const paused = view.render();
+  for (const id of ["show-working", "app-codex", "agents-old"]) {
+    assert.equal(chip(paused, id).opacity, undefined);
+    assert.match(chip(paused, id).tooltip[0], /shown\. Click to hide/);
+  }
+  assert.equal(find(paused, "show-working").kids.at(-1), "1");
+  assert.equal(find(paused, "app-codex").kids.at(-1), "1");
+  assert.equal(find(paused, "states-reset"), undefined);
+
+  press(paused, "agents-filters");
+  const resumed = view.render();
+  assert.equal(chip(resumed, "show-working").opacity[0], 0.5);
+  assert.equal(chip(resumed, "app-codex").opacity[0], 0.5);
+  assert.equal(chip(resumed, "agents-old").border_color[0], "blue");
+  press(resumed, "agents-filters");
+  assert.equal(find(view.render(), "agents-states"), undefined);
+  press(view.render(), "agents-filter-row");
+  press(view.render(), "show-done");
+  assert.equal(stored["hide.states"], "done");
+  assert.equal(stored["hide.apps"], "");
+  assert.equal(stored["agents.old"], "");
+  assert.ok(find(view.render(), "agent-t1"));
+  assert.equal(find(view.render(), "agent-t2"), undefined);
 });
 
 test("the flat list keeps space and session on separate lines even when it scrolls", () => {

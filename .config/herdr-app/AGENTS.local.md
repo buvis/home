@@ -279,8 +279,10 @@ led to agents that were still at work.
   youngest or oldest first (both views), the funnel. Row 2 filters. "Needs you"
   is oldest first by default, and follows that button once it is clicked (asked
   2026-12-27): `needs.age` holds its order, apart from `agents.age`.
-- The funnel hides or shows row 2; hidden filters still apply. It is lit while
-  something is filtered. A right-click on it resets all filters.
+- The funnel pauses and resumes the state, age and program filters with their
+  settings intact. It is lit while filters apply. A right-click resets them.
+  Pausing folds both rows. Resuming restores their previous visibility.
+  The chevron can show unfiltered counts while paused. A chip edit starts a new filter.
 - The same looks mean the same on every filter: normal is shown, dim is hidden,
   lit is "only this".
 - Row 2 has a toggle for each state: blocked, done, idle, working, waiting. A

@@ -197,7 +197,7 @@ export const attention = {
     }
     // The clock filter works on top of the states, with the same exceptions.
     const now = Date.now();
-    const quiet = this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !exempt(a)) || hiddenApp(a, this.hideApps));
+    const quiet = this.filtering ? this.ag.scoped.filter((a) => !stays(a, this.off) || (outByAge(a, this.old, now) && !exempt(a)) || hiddenApp(a, this.hideApps)) : [];
     this.ag.out = new Set(quiet.map((a) => a.address));
     this.ag.missed = new Set(); // what the search leaves out
     let folder = "", main = null;

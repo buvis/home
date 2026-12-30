@@ -99,7 +99,9 @@ A machine header shows when a remote machine has spaces that are not in a local 
 
 - The first header button switches between the tree and the flat agent list.
 - The second button switches between youngest first and oldest first. It also sorts **Needs you**, which shows the longest wait first until you click the button.
-- The funnel hides or shows the filter row. It is lit when a filter is on. Right-click it to show everything.
+- Click the lit funnel to pause the state, age and program filters. Click again to resume with the same settings. Right-click to reset the filters.
+- Click the chevron beside the funnel to show or hide the filter controls.
+- Pausing hides both filter rows. Resuming restores their previous visibility. While paused, open the chevron to see unfiltered counts or start a new filter.
 
 In the filter row:
 
@@ -111,7 +113,7 @@ In the filter row:
 - Click **×** to show all states, ages and programs. This leaves availability marks unchanged.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
-While a filter is on, the tree hides spaces with no matching sessions. It keeps the current space, the spaces in a focused project, and the checkout above any visible worktree. Clear the filters to see every space again.
+While a filter is on, the tree hides spaces with no matching sessions. It keeps the current space, the spaces in a focused project, and the checkout above any visible worktree. Pause the filters to show spaces that the filters hid.
 A live agent program or revived agent session with no status report shows as working until it reports a state.
 
 The flat list groups agents by state. Each row shows the space above the session name, even when the list scrolls. Long names keep both ends. Point at the row and click **i** below the age to see the full names. Click the row to go to the agent. Right-click to pin it.
