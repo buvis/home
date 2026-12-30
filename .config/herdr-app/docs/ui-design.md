@@ -127,7 +127,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 - Keep **Warrants** above **Needs you** (2026-12-30, "We need a section for warrants").
   Use an amber frame and shield for requests to run outside the sandbox. Count requests.
-  List requests only. Open the assessment and host review action in a dialog.
+  Keep each row to the space and session (2026-12-31, "I won't read that before I see dialog").
+  Show the reason in the dialog. Open the broker’s terminal there for the PIN.
 
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
   "styling should correspond to automations").

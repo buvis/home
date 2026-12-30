@@ -246,7 +246,7 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-30: **Warrants** and **Needs you** each show one item. **Show N more** opens the full section. The Decisions dialog puts the retry question first and keeps the original note under **Show details**.
 
-2026-12-30: `my-space-folders` separates **Warrants** from **Needs you**, previews the reason and program, and copies the host review command. `my-pane` names the action and `my-tabs` keeps the blocked mark during the wait.
+2026-12-30: `my-space-folders` separates **Warrants** from **Needs you**, shows the space and session, and opens Warrant’s PIN prompt in a terminal dialog. `my-pane` names the action and `my-tabs` keeps the blocked mark during the wait.
 
 2026-12-30: `my-space-folders` groups sessions under the plan runner that started them. A thin line marks one level in the tree. Other tab handoffs stay flat.
 

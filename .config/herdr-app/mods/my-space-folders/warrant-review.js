@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, notify, props, run, terminals } from "herdr";
+import { appHome, closeOverlay, exec, hc, home, notify, openOverlay, props, run, terminals } from "herdr";
 import { dialogButton } from "./model.js";
 import { programIcon } from "./look.js";
 import { expireWarrants, warrantWaits } from "./warrant-waits.js";
@@ -52,6 +52,40 @@ function findings(view, wait, t) {
     .child(section("Host review command", wait.command));
 }
 
+// The broker owns the terminal and reads the PIN. Never send input from the mod.
+function openApproval(view, wait, cx) {
+  const request = view.review;
+  if (view.opening || request.source.includes("/") || live(request)?.action !== wait.action) return cx.notify();
+  view.opening = true;
+  view.openError = null;
+  cx.notify();
+  cx.spawn(async next => {
+    let terminal;
+    try {
+      const dir = home() + "/bin";
+      const result = await hc(["run", "--bg", "--json", "--rm", "--no-parent", "--no-notify", "--cwd", dir,
+        "--", "/opt/homebrew/opt/python3/bin/python3", "-I", dir + "/warrant", "approve", wait.id]);
+      if (result.code !== 0) throw new Error(result.stderr || "Cannot start Warrant");
+      terminal = JSON.parse(result.stdout).address;
+      if (!terminal) throw new Error("Missing approval terminal");
+      if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
+      openOverlay({ kind: "dialog", modal: true, width: 920, height: 0.8, layout: {
+        type: "column", resizable: false, children: [
+          { type: "block", content: { terminal } },
+        ],
+      } });
+      terminal = null;
+      closeOverlay(props().overlay);
+    } catch (error) {
+      view.opening = false;
+      view.openError = "Cannot open the PIN prompt. Use the copy button.";
+      notify({ level: "error", title: view.openError, body: String(error) });
+      next.notify();
+      if (terminal) run("terminal.kill", { terminal });
+    }
+  });
+}
+
 export function showReview(view, cx, t) {
   const r = view.review, wait = live(r), close = () => closeOverlay(props().overlay);
   const program = terminals().find(k => k.address === r.source)?.program;
@@ -73,10 +107,15 @@ export function showReview(view, cx, t) {
         .child(div().truncate().text_color(t.muted).child(r.session))))
     .child(!wait || view.loading ? div().flex_1().child(wait ? "Checking the request…" : "This request is no longer active.")
       : findings(view, wait, t))
+    .when(!!view.openError, el => el.child(div().text_color(t.blocked).child(view.openError)))
     .child(h_flex().flex_none().items_center().gap(8)
       .child(dialogButton(t, "review-session", "Open session", false, () => { close(); run("pane.focus", { pane: r.pane }); }))
       .child(div().flex_1())
       .child(dialogButton(t, "review-close", "Close", false, close))
-      .when(!!wait && !view.loading, el => el.child(dialogButton(t, "review-copy",
-        wait.action === "Review warrant" ? "Copy for host review" : "Copy to reject (empty PIN)", true, copy))));
+      .when(!!view.opening, el => el.child(div().text_color(t.muted).child("Opening Warrant…")))
+      .when(!!wait && !view.loading && !view.opening, el => el
+        .child(dialogButton(t, "review-copy", wait.action === "Review warrant" ? "Copy command" : "Copy to reject (empty PIN)", false, copy))
+        .when(!r.source.includes("/"), row => row.child(dialogButton(t, "review-approve",
+          wait.action === "Review warrant" ? "Continue to PIN" : "Review rejection", true,
+          (_event, context) => openApproval(view, wait, context))))));
 }

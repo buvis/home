@@ -144,10 +144,10 @@ The list keys need a visible sidebar.
 
 ## Warrants
 
-- The amber shield counts requests. The sidebar shows the first request. Point at it for the program, age and ID. Click **Review** to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
+- The amber shield counts requests. The sidebar shows the space and session. Point at the row for the reason, program, age and ID. Click **Review** to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
 - The check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. It never approves a request.
-- Click **Copy for host review**. Run the command on the host. Check the ID, folder, command and file contents before you enter your PIN.
-- For **Copy to reject (empty PIN)**, leave the PIN empty and press Enter to reject the obsolete request.
+- Click **Continue to PIN** for a local request. Warrant opens in a terminal dialog. Check the ID, folder, command and file contents. Enter your PIN there to run the command. Ctrl-C leaves the request pending. **Copy command** lets you review in a separate host terminal.
+- For **Review rejection**, leave the PIN empty and press Enter to reject the obsolete request.
 
 ## Needs you
 

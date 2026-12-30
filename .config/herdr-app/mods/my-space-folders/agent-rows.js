@@ -204,7 +204,6 @@ export const agentRowViews = {
   requestRow(a, w, t, full) {
     const hint = !w.source.includes("/") && this.previews?.[w.id];
     const reason = hint?.reason || agentLabel(a);
-    const summary = full ? reason : reason.split(/(?<=[.!?])\s+/, 1)[0];
     const reject = w.action !== "Review warrant";
     const age = duration(Date.now() - w.at);
     const tip = [w.action, a.space_name, agentLabel(a), reason, hint?.program, age, w.id].filter(Boolean).join("\n");
@@ -220,9 +219,10 @@ export const agentRowViews = {
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle().child(a.space_name))
         .child(div().flex_none().text_size(10.5 + size().text).text_color(full ? t.dim : t.accent)
           .child(full ? age : reject ? "Review rejection" : "Review")))
-      .child(div().ml(20).whitespace_normal().text_color(t.foreground).child(summary))
-      .when(full, el => el.child(session.ml(20).text_ellipsis_middle().text_color(reject ? t.ansi3 : t.muted)
-        .child([reject ? "Reject" : hint?.program, w.id.slice(0, 8)].filter(Boolean).join(" · "))));
+      .child(h_flex().ml(20).gap(4).items_center()
+        .child(session.flex_1().text_ellipsis_middle().child(agentLabel(a)))
+        .when(full, el => el.child(div().flex_none().text_color(reject ? t.ansi3 : t.muted)
+          .child((reject ? "Reject · " : "") + w.id.slice(0, 8)))));
   },
 
   questionRow(item, d, t, full, sessions) {

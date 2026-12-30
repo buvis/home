@@ -2075,7 +2075,7 @@ test("Needs you shows the space in its color and the session in monospace, with 
   assert.deepEqual(style(row).tooltip, [`Space: beta\nSession: ${tab}`]);
   assert.deepEqual(style(row).accessibility_label, style(row).tooltip);
 });
-test("a live Warrant wait stays actionable across work reports, with a copy-only host command", async () => {
+test("a live Warrant wait stays actionable across work reports, with a host command fallback", async () => {
   const now = Date.now(), id = "a".repeat(32), other = "b".repeat(32);
   const labels = { "buvis.waiting": "old note", [`buvis.warrant.${id}`]: `review:${now - 60000}:${now}`,
     [`buvis.warrant.${other}`]: `reject:${now}:${now}` };
@@ -2129,7 +2129,7 @@ test("a live Warrant wait stays actionable across work reports, with a copy-only
   delete labels[`buvis.warrant.${id}`];
   assert.equal(find(view.render(), "needs-t2"), undefined);
 });
-test("Warrants fold and focus separately from ordinary blocks and show the request preview", async () => {
+test("Warrants show the session instead of wrapping the reason in the sidebar", async () => {
   const now = Date.now(), id = "c".repeat(32);
   const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 1), agent("t3", "s2", "tb3", "blocked", 2)], {
     terminals: [{ address: "t2", state: "live", labels: { [`buvis.warrant.${id}`]: `review:${now}:${now}` } }],
@@ -2145,15 +2145,54 @@ test("Warrants fold and focus separately from ordinary blocks and show the reque
   view.render({ ...cx, spawn: task => tasks.push(task(cx)) });
   await Promise.all(tasks);
   const compact = text(find(view.render(), "warrants"));
-  assert.match(compact, /Review.*Push notes/);
+  assert.match(compact, /Review.*tb2/);
+  assert.doesNotMatch(compact, /Push notes/);
   assert.doesNotMatch(compact, /bash push.sh/);
   find(root, "warrants-fold").on.on_click({}, cx);
   assert.equal(find(view.render(), `warrant-t2-${id}`), undefined);
   assert.ok(find(view.render(), "needs-t3"));
   view.focusSection("Warrants", cx);
   const full = view.render();
-  assert.match(text(find(full, `warrant-t2-${id}`)), /Push notes.*bash push.sh/);
+  const row = find(full, `warrant-t2-${id}`);
+  assert.match(text(row), /tb2/);
+  assert.doesNotMatch(text(row), /Push notes/);
+  assert.match(style(row).tooltip[0], /Push notes.*bash push.sh/s);
   assert.equal(find(full, "needs-you"), undefined);
+});
+test("only a click for a live local warrant opens its broker in a native terminal dialog", async () => {
+  const id = "e".repeat(32), now = Date.now(), key = "buvis.warrant." + id;
+  const labels = { [key]: `review:${now}:${now}` };
+  const jobs = [], starts = [], context = { ...cx, spawn: fn => jobs.push(fn(cx)) };
+  data.terminals = [{ address: "t2", state: "live", labels }];
+  data.props = { warrant: { source: "t2", id, pane: "p2", session: "test" }, overlay: "review" };
+  data.home = "/home";
+  data.exec = async () => ({ code: 0, stdout: "{}" });
+  data.hc = async args => {
+    starts.push(args);
+    return { code: 0, stdout: JSON.stringify({ address: "t42" }) };
+  };
+  const dialog = start(Folders, context);
+  await Promise.all(jobs);
+  assert.deepEqual(starts, []);
+  const button = find(dialog.render(), "review-approve");
+  assert.ok(button);
+  delete labels[key];
+  button.on.on_click({}, context);
+  assert.deepEqual(starts, []);
+  labels[key] = `review:${now}:${now}`;
+  button.on.on_click({}, context);
+  button.on.on_click({}, context);
+  await Promise.all(jobs);
+  assert.equal(starts.length, 1);
+  assert.deepEqual(starts[0].slice(starts[0].indexOf("--") + 1),
+    ["/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", id]);
+  const spec = calls.find(([name]) => name === "openOverlay")[1];
+  assert.equal(spec.kind, "dialog");
+  assert.equal(spec.modal, true);
+  assert.equal(spec.layout.children.at(-1).content.terminal, "t42");
+  data.props.warrant = { source: "remote/t2", id };
+  data.terminals = [{ address: "remote/t2", state: "live", labels }];
+  assert.equal(find(start(Folders, context).render(), "review-approve"), undefined);
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
   const now = Date.now(), old = now - 60000, id = "b".repeat(32);
