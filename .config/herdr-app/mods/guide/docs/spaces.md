@@ -111,7 +111,8 @@ In the filter row:
 - Click **×** to show all states, ages and programs. This leaves availability marks unchanged.
 
 At first, working and waiting agents are hidden. The agent you are on always shows. When a filter would hide it, its row is dim.
-Spaces with a live terminal stay visible when agent filters are on, even if the agent row is hidden. A live agent program or revived agent session with no status report shows as working until it reports a state.
+While a filter is on, the tree hides spaces with no matching sessions. It keeps the current space, the spaces in a focused project, and the checkout above any visible worktree. Clear the filters to see every space again.
+A live agent program or revived agent session with no status report shows as working until it reports a state.
 
 The flat list groups agents by state. Each row shows the space above the session name, even when the list scrolls. Long names keep both ends. Point at the row and click **i** below the age to see the full names. Click the row to go to the agent. Right-click to pin it.
 

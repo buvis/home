@@ -184,15 +184,12 @@ export const attention = {
   // spaces). With the filter on, agents in a state that is off go (stays in
   // agents.js). The search keeps what has every typed word: a space by its own
   // words (`hit`: its name, repo, branch, machine, folder), with all its
-  // agents; an agent by its own words and its space's. A space with no agent
-  // left to show goes, but not one the search hits, nor, with the filter on,
-  // any but the one in front. A checkout stays while a worktree of it shows.
+  // agents; an agent by its own words and its space's. With a filter on,
+  // spaces need a visible agent or a matching current or focused space.
+  // A checkout stays while a worktree of it shows.
   sift(rows, all) {
     this.ag = this.agentState(rows, all);
     const query = this.query, ps = panes();
-    const live = new Set(all.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address));
-    const livePaneSpaces = new Set(ps.filter((pane) => pane.terminal && live.has(pane.terminal))
-      .map((pane) => spaces().find((space) => space.tabs?.some((tab) => tab.id === pane.tab))?.id).filter(Boolean));
     this.ag.scoped = this.ag.list;
     if (this.focusSpace) {
       const ids = new Set(rows.map((r) => r.w.id));
@@ -221,10 +218,7 @@ export const attention = {
       const hit = matches(query, words);
       for (const a of mine) if (!matches(query, `${words} ${agentText(a)}`)) { this.ag.out.add(a.address); this.ag.missed.add(a.address); }
 
-      // Every open automation run shows in the Automations folder, and nowhere else.
-
-      const hasLivePane = livePaneSpaces.has(r.w.id) && (!query || hit);
-      return { ...r, hit, gone: (!this.showing(mine).length && !hasLivePane && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
+      return { ...r, hit, gone: !this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering)) };
     });
     for (const r of out) {
 

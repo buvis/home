@@ -217,7 +217,7 @@ window model, so `terminal.keep` can no longer find them.
 
 2026-12-29: `my-space-folders` wraps search, state and program filters at small widths. A failed availability change logs once and reloads the marks. A folded folder counts each space once. Automations counts failures and reviews first, then working runs. Plan and Automations give shared icon buttons an accessible name. Automations uses stronger contrast for section names and counts.
 
-2026-12-30: `my-space-folders` keeps live terminal spaces visible under agent filters and shows live agent programs and revived sessions without status reports as working rows.
+2026-12-30: `my-space-folders` hides spaces with no matching sessions while agent filters are on. Live agent programs and revived sessions without status reports show as working rows.
 
 2026-12-28: `automations` remembers the selected list filter. All shows the full list. Inbox, Sessions and Plans each show one section.
 

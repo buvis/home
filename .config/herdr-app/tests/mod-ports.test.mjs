@@ -1583,11 +1583,15 @@ test("the filter keeps an agent at work while its helper's pane is in front, a h
 });
 test("the filter leaves out an agent at work, and a space without an agent that shows", () => {
   delete stored["hide.states"];
-  const { root } = sidebar([
+  const list = [
     { ...agent("t1", "s1", "tb1", "working", 1), focused: true },
     agent("t2", "s2", "tb2", "working", 2), agent("t3", "s2", "tb3", "done", 3),
     agent("t4", "s3", "tb4", "working", 4),
-  ]);
+  ];
+  const { view, root } = sidebar(list, {
+    terminals: list.map(({ address }) => ({ address, state: "live" })),
+    panes: list.map(({ address, pane, tab }) => ({ terminal: address, pane, tab })),
+  });
   // The agent you look at stays, whatever it does.
   assert.ok(find(root, "agent-t1"));
   // A space with an agent that needs you stays, without the rows of its other agents.
@@ -1596,6 +1600,8 @@ test("the filter leaves out an agent at work, and a space without an agent that 
   assert.equal(find(root, "space-s3"), undefined);
   // agent.next and agent.prev go to the agents that show first.
   assert.deepEqual(calls.find(([name]) => name === "setAgentOrder")?.[1], ["t1", "t3"]);
+  find(root, "show-working").on.on_click({}, cx);
+  assert.ok(find(view.render(), "space-s3"));
 });
 test("a toggle per state shows and hides its agents, counts them, and is kept", () => {
   delete stored["hide.states"];
@@ -2049,6 +2055,7 @@ test("the filter keeps an idle agent, which can take new work, but not one that 
   delete stored["hide.states"];
   const { root } = sidebar([agent("t2", "s2", "tb2", "idle", 2), agent("t3", "s2", "tb3", "working", 3), agent("t4", "s3", "tb4", "idle", 4)], {
     terminals: [{ address: "t4", state: "live", labels: { "buvis.waiting": "PR 252" } }],
+    panes: [{ terminal: "t4", pane: "p-t4", tab: "tb4" }],
   });
   assert.ok(find(root, "agent-t2"));
   assert.equal(find(root, "agent-t3"), undefined);
@@ -2084,7 +2091,8 @@ test("a live revive-labeled pane without status gets an agent row and follows th
   assert.ok(find(root, "agent-t4"));
   view.setOff(["working"]);
   const filtered = view.render();
-  assert.ok(find(filtered, "space-s3"));
+  assert.equal(find(filtered, "space-s2"), undefined);
+  assert.equal(find(filtered, "space-s3"), undefined);
   assert.equal(find(filtered, "agent-t4"), undefined);
 });
 test("the filter and the search together: a space the search finds shows only when an agent in it shows", () => {
