@@ -130,3 +130,6 @@ Also review cost and quality for the remaining Claude Code automations (user req
   or false alarms, and the same permissions, stop rules and evidence checks. Never replay writes.
   Measure cost per accepted report, including rejected attempts, retries and fallbacks.
   Keep Kiro credits and Codex tokens separate. Report unknown costs and document each decision.
+- [ ] Run PRD 00024 agent-dispatch in a fresh attended session with independent review
+- [ ] Run PRD 00025 agent-recovery in a fresh attended session with independent review (waiting for PRD 00024)
+  Wait check: `test -f docs/dev/project-management/prds/done/00024-agent-dispatch-v1.md`
