@@ -191,16 +191,28 @@ Test the fact that ends the wait, not a sign that is near it:
 
 ## Lines for the plan runner
 
-The plan runner (`docs/plan-runner.md`) starts a session for each open step. Four
+The plan runner (`docs/plan-runner.md`) starts a session for each open step. Five
 optional lines in the details of a step steer it, in lower case, one of each:
 
 ```text
 run: session                 or  run: prd 00231
-agent: claude opus high      agent, model, and low, medium, high or xhigh
+profile: standard            local, light, standard or deep
+agent: codex gpt-6-luna medium   instead of profile, pin agent, model and effort
 check: npm test              exit code 0 shows that the step is finished
 parallel: panels src/list    group name followed by the paths this step can change
 ```
 
+- When planning a session, choose the least costly profile likely to finish it.
+  Use `profile: local` for one simple edit with a clear check, `light` for other
+  mechanical work, `standard` for normal implementation and `deep` for design,
+  difficult diagnosis, high risk or review. Keep PRD phase settings separate.
+  If the work is still unclear, omit the line and let Dredd choose at run time.
+  State any required model family or native Claude tools in the step so Dredd
+  can restrict which agents take it.
+- Use `agent:` instead only when a specific agent and model are needed.
+  Effort is `low`, `medium`, `high` or `xhigh`. Keep the model names in
+  `~/.config/herdr-app/plan-runner.json` out of the plan unless pinning one.
+  A manual start shows the selected pair per agent. A click changes only this launch.
 - Write a `check:` when a command can show the result: it is better evidence than a
   report. It follows rules 2 and 4 of "A step that waits", but it can write and
   can take 10 minutes.

@@ -70,8 +70,8 @@ function panel(t) {
   const find = (id) => walk(draw()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === id));
   const click = async (id) => { find(id).on.on_click({}, makeCx()); await settle(); };
   // The popup's answer, `age` ms old; the write redraws the panel, as Herdr does.
-  const answer = async (key, unbound = false, { to = "roster.pick.prs", age = 0 } = {}) => {
-    seen.values.set(to, { key, unbound, at: Date.now() - age });
+  const answer = async (key, unbound = false, { to = "roster.pick.prs", age = 0, model, effort } = {}) => {
+    seen.values.set(to, { key, unbound, model, effort, at: Date.now() - age });
     draw();
     await settle();
   };
@@ -96,7 +96,7 @@ test("review_opens_roster_with_a_fresh_agent_list", async (t) => {
   list([CODEX, CLAUDE]);
   await settle();
   assert.ok(!hasSpinner(find("pr-review-7")));
-  assert.deepEqual(seen.opened, [{ mod: "roster", kind: "popup", width: 280, height: 40 + 2 * 31 + 38, props: {
+  assert.deepEqual(seen.opened, [{ mod: "roster", kind: "popup", width: 470, height: 40 + 2 * 31 + 38, props: {
     title: "Review #7 with", tips: [], reply: "roster.pick.prs", folder: null, on: null, paths: [],
     choices: [{ key: "claude", name: "Claude", icon: "icons/claude.svg", tint: false, via: "" }, { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, via: "" }] } }]);
 
@@ -141,8 +141,8 @@ test("review_reply_starts_the_agent_in_the_pr_checkout", async (t) => {
 
   t.mock.timers.setTime(200_000);
   await click("pr-review-7");
-  await answer("codex", true);
-  assert.deepEqual(started(seen.ran)[1].argv, ["run-agent", "--no-sandbox", "codex", "--no-daemon"], "the No sandbox switch");
+  await answer("codex", true, { model: "gpt-6.3-astra", effort: "high" });
+  assert.deepEqual(started(seen.ran)[1].argv, ["run-agent", "--no-sandbox", "codex", "--no-daemon", "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="high"'], "the No sandbox switch");
   assert.deepEqual(TASK_ERRORS, []);
 });
 
@@ -221,10 +221,10 @@ test("a fix without the sandbox starts its own agent, and neither kind takes the
         statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: "test", status: "COMPLETED", conclusion: "FAILURE" }] } } } } } });
     return { code: 0, stdout, stderr: "" };
   };
-  const fix = async (unbound, at) => {
+  const fix = async (unbound, at, selection) => {
     t.mock.timers.setTime(at);
     await click("pr-fix-checks-7");
-    await answer("codex", unbound);
+    await answer("codex", unbound, selection);
   };
   const SANDBOXED = ["run-agent", "codex", "--no-daemon"], UNBOUND = ["run-agent", "--no-sandbox", "codex", "--no-daemon"];
   await fix(false, 200_000);
@@ -238,6 +238,11 @@ test("a fix without the sandbox starts its own agent, and neither kind takes the
   tabs.shift();
   await fix(false, 230_000);
   assert.deepEqual(fixes(), [UNBOUND, SANDBOXED], "an agent without the sandbox does not take a sandboxed fix");
+  await fix(false, 240_000, { model: "gpt-6.2-sol", effort: "medium" });
+  await fix(false, 250_000, { model: "gpt-6.2-sol", effort: "high" });
+  await fix(false, 260_000, { model: "gpt-6.2-sol", effort: "high" });
+  assert.equal(tabs.length, 4, "only an identical model and effort can reuse the tab");
+  assert.deepEqual(fixes()[3].slice(-4), ["-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="high"']);
   assert.deepEqual([seen.alerts, view.opening], [[], null]);
 });
 

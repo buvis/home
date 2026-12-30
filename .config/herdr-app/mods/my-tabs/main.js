@@ -195,7 +195,7 @@ export default class Tabs extends View {
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item))))
       .when(hiddenRight > 0, el => el.child(count("tabs-hidden-right", `${hiddenRight} ›`, hiddenRight, shown.length - hiddenRight)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 450, height: 512 })))
       .child(div().flex_1())
       // Files, Changes and Runway open from the ship-it strip.
       .when(!focusMode, el => el

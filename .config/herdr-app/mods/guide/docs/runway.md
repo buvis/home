@@ -46,6 +46,7 @@ Runway shows the planned work of a repository: PRDs, specs and ideas. From a car
 
 Runway, Issues, Pull requests and the Notes panel open the same picker.
 
+- Click a model or effort to cycle through the choices for this start. Use `m` or `e` on the highlighted row. The next popup starts fresh. Pi starts with its local setting. OpenRouter choices cost money. Queue drivers manage their own sessions.
 - Choose a row. In Runway, the label says which workflow runs, or "direct".
 - Keys: `1` to `9` choose that row. `Up` and `Down` move the highlight, and `Enter` chooses it. `Esc` closes the picker and starts nothing.
 - A greyed row cannot start. Its reason shows below the row, or the row says "sandbox only".

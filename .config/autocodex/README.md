@@ -46,10 +46,13 @@ review from being retried with its now-stale expected HEAD.
 This launcher uses that root's `docs/dev/project-management/autopilot` tree, including existing
 autoclaude batches. It does not import OVCAQ state or choose a handoff PRD for you.
 
-The coordinator uses `gpt-6.1-sol` / low. Native worker mappings remain
-Haiku → `gpt-6-luna` / low, Sonnet → `gpt-6.1-sol` / medium, and
-Opus → `gpt-6.1-sol` / high; bounded failed Opus work may escalate to
-`gpt-6-astra` / high under the source policy.
+Herdr's `plan-runner.json` supplies model IDs and effort through
+`bin/agent-model.mjs`. Each loop reads one snapshot at startup. The
+`autoclaude.*` roles also cover `autopilot loop` and `autopilot review-once`.
+They require the 1M window. Autopilot still chooses the tier, promotions,
+rework and caps. The low-effort Autocodex Haiku worker is separate from
+the interactive Light profile. Escalation still requires failed Opus work.
+Explicit environment settings below take precedence.
 
 Before implementation dispatch, a source route without independent review
 support falls back to the mapped native worker at the task's existing tier.
@@ -118,16 +121,16 @@ Configuration:
 | Environment variable | Default |
 |---|---|
 | `AUTOCODEX_SKILL_ROOT` | Latest installed autopilot `skills/run-autopilot` |
-| `AUTOCODEX_SONNET_MODEL` / `AUTOCODEX_SONNET_EFFORT` | `gpt-6.1-sol` / `medium` |
-| `AUTOCODEX_OPUS_MODEL` / `AUTOCODEX_OPUS_EFFORT` | `gpt-6.1-sol` / `high` |
-| `AUTOCODEX_HAIKU_MODEL` / `AUTOCODEX_HAIKU_EFFORT` | `gpt-6-luna` / `low` |
+| `AUTOCODEX_SONNET_MODEL` / `AUTOCODEX_SONNET_EFFORT` | `autocodex.sonnet` |
+| `AUTOCODEX_OPUS_MODEL` / `AUTOCODEX_OPUS_EFFORT` | `autocodex.opus` |
+| `AUTOCODEX_HAIKU_MODEL` / `AUTOCODEX_HAIKU_EFFORT` | `autocodex.haiku` |
 | `AUTOCODEX_REVIEWER_MODEL` | `opus` (Claude) |
 | `AUTOCODEX_ANTHROPIC_BACKENDS` | `kiro,copilot,claude`; explicit order, no duplicate routes |
-| `AUTOCODEX_ANTHROPIC_OPUS_MODEL` / `AUTOCODEX_ANTHROPIC_SONNET_MODEL` / `AUTOCODEX_ANTHROPIC_HAIKU_MODEL` | `claude-<tier>-5.5` for Kiro/Copilot; must retain the requested tier |
+| `AUTOCODEX_ANTHROPIC_OPUS_MODEL` / `AUTOCODEX_ANTHROPIC_SONNET_MODEL` / `AUTOCODEX_ANTHROPIC_HAIKU_MODEL` | `kiro.<tier>` or `copilot.<tier>`; must retain the requested tier |
 | `AUTOCODEX_KIRO_BIN` / `AUTOCODEX_COPILOT_BIN` | `kiro-cli` / `copilot` |
-| `AUTOCODEX_COORDINATOR_MODEL` / `AUTOCODEX_COORDINATOR_EFFORT` | `gpt-6.1-sol` / `low` |
-| `AUTOCODEX_REVIEW_MODEL` / `AUTOCODEX_REVIEW_EFFORT` | `gpt-6.1-sol` / `high` (OpenAI reviewer lanes) |
-| `AUTOCODEX_ESCALATION_MODEL` / `AUTOCODEX_ESCALATION_EFFORT` | `gpt-6-astra` / `high` |
+| `AUTOCODEX_COORDINATOR_MODEL` / `AUTOCODEX_COORDINATOR_EFFORT` | `autocodex.coordinator` |
+| `AUTOCODEX_REVIEW_MODEL` / `AUTOCODEX_REVIEW_EFFORT` | `autocodex.review` |
+| `AUTOCODEX_ESCALATION_MODEL` / `AUTOCODEX_ESCALATION_EFFORT` | `autocodex.escalation` |
 | `AUTOCODEX_RETRY_DELAY` | 15 seconds |
 | `AUTOCODEX_LIMIT_POLL` | 300 seconds |
 | `AUTOCODEX_STALL_TIMEOUT` | 1800 seconds without substantive activity |

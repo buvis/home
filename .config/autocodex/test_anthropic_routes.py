@@ -179,12 +179,13 @@ def test_alternate_review_process_and_receipt(
     import sys
 
     text = "\n".join(f"D{n}: pass" for n in range(1, 6))
+    expected = "claude-opus-5.6" if route == "copilot" else "claude-opus-5.5"
     rows = (
         kiro_events(text)
         if route == "kiro"
         else [
             {"type": "user.message", "data": {"responsesReasoning": {"effort": "xhigh"}}},
-            {"type": "model.call_start", "data": {"model": "claude-opus-5.5"}},
+            {"type": "model.call_start", "data": {"model": expected}},
             {"type": "assistant.message", "data": {"content": text}},
             {"type": "result", "exitCode": 0, "sessionId": "review"},
         ]
@@ -192,7 +193,7 @@ def test_alternate_review_process_and_receipt(
     fake = tmp_path / "backend"
     fake.write_text(
         f"#!{sys.executable}\nimport json,sys,pathlib\n"
-        "assert '--model' in sys.argv and 'claude-opus-5.5' in sys.argv\n"
+        f"assert '--model' in sys.argv and {expected!r} in sys.argv\n"
         "assert 'xhigh' in sys.argv\n"
         "assert sys.stdin.read() == ''\n"
         "assert sys.argv[-1] == 'Review with `quotes` and $literal'\n"
@@ -208,7 +209,7 @@ def test_alternate_review_process_and_receipt(
     receipt = json.loads((tmp_path / "review.md.receipt.json").read_text())
     assert receipt["provider"] == route
     assert receipt["model_provider"] == "anthropic"
-    assert receipt["model"] == "claude-opus-5.5"
+    assert receipt["model"] == expected
     assert receipt["effort"] == "xhigh"
     assert out.read_text() == text
     # The completion gate must accept authentic alternative evidence and reject tampering.

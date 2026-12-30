@@ -1,10 +1,10 @@
 // node --test lib/plan-runner/settings.test.mjs: which settings the runner starts with.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { loadModels } from "../load-models.mjs";
 import { test } from "node:test";
 import { checkSettings } from "./settings.mjs";
 
-const CONFIG = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
+const CONFIG = loadModels();
 const levels = (change) => ({ ...CONFIG, profiles: { ...CONFIG.profiles, standard: change({ ...CONFIG.profiles.standard }) } });
 
 test("the settings of this machine are right, and so are settings that name Claude and Codex only", () => {

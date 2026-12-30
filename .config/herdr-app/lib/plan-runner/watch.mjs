@@ -206,7 +206,7 @@ async function limited(r, a, step, rec, limit, turn) {
   if (a.session && Number.isInteger(turn)) r.state.limited[a.terminal] = { name: a.name, agent: a.agent, session: a.session, cwd: a.cwd, turn };
   r.remember(a, limit);
   // `limited` goes to the next session (facts.mjs, task). `note` stays: it is the reason of a failed try.
-  Object.assign(rec, { level: a.local ? "light" : levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
+  Object.assign(rec, { level: a.local ? "light" : a.level ?? levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
   r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);
   await reopen(r, a);
   r.slot.active = null;

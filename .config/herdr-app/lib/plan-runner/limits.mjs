@@ -1,6 +1,7 @@
 // A usage limit: an agent, or one of its models, takes no work until a reset. Code finds it, because
 // the notice is fixed text. The runner locks that route and starts the step again on the route of the
 // same level that is open. No model is asked: a limit is no judgment.
+import { makerOf } from "./agents.mjs";
 import { EFFORTS } from "./plan.mjs";
 
 const LEVELS = ["light", "standard", "deep"], HOUR = 3600000, MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
@@ -160,7 +161,8 @@ export function routeFor(profiles, locked, how, now, own) {
   if (lockedUntil(locked, how) <= now) return how;
   const level = how.level ?? levelOf(profiles, how), named = profiles[level], limit = holds(locked, how).find(l => l.until > now).why;
   const others = own ? [] : Object.keys(named).filter((a) => a !== how.agent), order = how.agent === "pi" ? [...others, "pi"] : [how.agent, ...others];
-  const ways = order.filter((agent) => named[agent]).map((agent) => ({ agent, model: named[agent][0], effort: named[agent][1] }));
+  const candidates = order.filter((agent) => named[agent]).map((agent) => ({ agent, model: named[agent][0], effort: named[agent][1] }));
+  const ways = how.anthropic ? candidates.filter(w => w.agent !== "pi" && makerOf(w) === makerOf(how)) : candidates;
   const open = ways.find((w) => lockedUntil(locked, w) <= now);
   return open ? { ...how, ...open, from: `${how.agent} ${how.model} ${how.effort}`, level, limit } : { until: Math.min(lockedUntil(locked, how), ...ways.map((w) => lockedUntil(locked, w))), limit };
 }

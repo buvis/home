@@ -1,3 +1,4 @@
+import { reportPair } from "../lib/load-models.mjs";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -20,15 +21,16 @@ export function resolveJob(args, task) {
   const bim = Object.keys(digests).find(key=>task.trimEnd().endsWith("digest "+digests[key]+" in "+
     (key==="weekly-superpowers"?"activity-digest":"curated-list")+" mode."));
   const name = briefingForPrompt(home, task) ?? (task.includes("Summarize commits on master from the last seven days.") ? digest : bim);
-  if (web.includes(name) || name && name===bim) {
-    if (args.join(" ") !== "--codex --model gpt-6.2-sol --effort medium") throw Error("Incorrect Codex template");
-    return { name, model:"gpt-6.2-sol", effort:"medium", backend:"codex" };
-  }
-  const model = light.includes(name) ? "claude-haiku-5.5" : "claude-sonnet-5.5";
-  const expected = local.includes(name) ? "--local" : "--model " + model + " --effort medium";
-  if (![...local,...light,"agents-warden-decisions","agents-model-review"].includes(name) || args.join(" ") !== expected)
-    throw Error("Unknown job or incorrect briefing template");
-  return { name, model, effort: "medium" };
+  const codex = web.includes(name) || Boolean(name && name === bim);
+  if (!codex && ![...local,...light,"agents-warden-decisions","agents-model-review"].includes(name))
+    throw Error("Unknown briefing job");
+  const role = codex ? "briefing.codex" : light.includes(name) ? "briefing.kiro-light" : "briefing.kiro";
+  const [model,effort] = reportPair(role);
+  const prefix = codex ? "--codex " : "";
+  const templates = local.includes(name) ? ["--local"] :
+    [prefix + "--role " + role, prefix + "--model " + model + " --effort " + effort];
+  if (!templates.includes(args.join(" "))) throw Error("Incorrect briefing template for " + name);
+  return { name, model, effort, ...(codex ? { backend: "codex" } : {}) };
 }
 
 export function parseTurn(events, job) {

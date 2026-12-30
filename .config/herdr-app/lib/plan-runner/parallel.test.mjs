@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { loadModels } from "../load-models.mjs";
 import { Runner } from "./engine.mjs";
 import { openHost } from "./host.mjs";
 import { openStore } from "./store.mjs";
@@ -32,7 +33,7 @@ test("only adjacent, checked sessions with disjoint paths can run together", () 
   assert.deepEqual(changedSteps(snapshot(pair), pair.replace("panels left", "panels left\n   More work")), ["Build left"]);
 });
 
-const config = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url)));
+const config = loadModels();
 const named = (text) => text.replaceAll("run: session", "run: session\n   agent: codex sample high");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 function commit(cwd, path, body = "ok") {

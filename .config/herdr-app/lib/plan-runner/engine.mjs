@@ -10,7 +10,7 @@ import { bound, clock, levelOf, lockKey, lockedUntil, routeFor } from "./limits.
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 import * as parallel from "./parallel.mjs";
-import { RECORDED, START } from "./agents.mjs";
+import { RECORDED, START, makerOf } from "./agents.mjs";
 
 export const MIN = 60000, POLL = 5000;
 const RECHECK = 5 * MIN, ASK_AGAIN = 60 * MIN, LOGGED = 40, LEVELS = ["local", "light", "standard", "deep"];
@@ -396,25 +396,41 @@ export class Runner {
     }
     // `rec.level`: a usage limit stopped a session of that level, and the next one is never below it.
     // `stronger` comes from a session of "light" or above (watch.mjs, drop), so one level more starts there.
-    const asked = rec.stronger ? LEVELS[Math.min(LEVELS.length - 1, Math.max(1, LEVELS.indexOf(answer.profile)) + 1)] : answer.profile;
+    const profile = step.decl.profile ?? answer.profile;
+    const asked = rec.stronger ? LEVELS[Math.min(LEVELS.length - 1, Math.max(1, LEVELS.indexOf(profile)) + 1)] : profile;
     const level = LEVELS[Math.max(LEVELS.indexOf(asked), LEVELS.indexOf(rec.level))], how = { kind: "session", repo: foreign, note: answer.note, why, judge };
-    const local = level === "local" ? await this.local(step) : null, hosted = level === "local" ? "light" : level;
+    const named = step.decl.agent, native = (!named || named.agent === "claude") && (slash(step) || answer.agent === "claude-only");
+    const anthropic = answer.agent === "anthropic" && (!named || makerOf(named) === makerOf({ agent: "claude" }));
+    const local = level === "local" && !native && !anthropic ? await this.local(step) : null;
+    const hosted = level === "local" ? "light" : level;
     if (local) return this.start(step, rec, { ...how, ...local });
-    // The agent line of the step wins. Then the agent that the judge names, because the step needs it.
-    // Then Claude for a slash command. Each other step goes to the agent whose turn it is.
-    const named = step.decl.agent, turn = named || answer.agent !== "any" || slash(step) ? null : this.nextTurn(hosted);
-    const agent = named ? named.agent : turn ?? (answer.agent === "any" ? "claude" : answer.agent);
+    // A preference changes one ordinary session. A hold uses that session’s planned level.
+    const specialist = ({ visual: "copilot", independent: "kiro" })[answer.agent];
+    const pair = specialist && this.config.roles?.[answer.agent + "." + level];
+    if (pair && !named && !native && (level === "standard" || level === "deep")) {
+      const [model, effort] = pair;
+      return this.start(step, rec, { ...how, agent: specialist, model, effort, level });
+    }
+    const turn = !named && !native && (answer.agent === "any" || specialist) ? this.nextTurn(hosted) : null;
+    const agent = named?.agent ?? turn?.agent ?? (native || anthropic ? "claude" : answer.agent);
     const [model, effort] = named ? [named.model, named.effort] : this.config.profiles[hosted][agent];
-    return this.start(step, rec, { ...how, agent, model, effort, turn });
+    return this.start(step, rec, { ...how, agent, model, effort, turn: turn?.slot, native, anthropic });
   }
 
-  // The agent whose turn it is: the agents of `turns` in the settings, one after the other, so that no
-  // agent does all the steps that name none (the person, 2026-12-28: Claude got each of them). An agent
-  // that a usage limit locks loses its turn. The state keeps the last one (`start`), also for the next run.
+  // A substitute takes the original agent's turn. Keep the model family when possible.
+  // Pi uses paid OpenRouter here, so only the last-resort routing in start() may pick it.
   nextTurn(level) {
     const all = this.config.turns, from = all.indexOf(this.state.turn) + 1, order = all.map((_, i) => all[(from + i) % all.length]);
-    const open = (agent) => { const [model, effort] = this.config.profiles[level][agent]; return lockedUntil(this.state.locked, { agent, model, effort }) <= this.host.now(); };
-    return order.find(open) ?? order[0];
+    const named = this.config.profiles[level], now = this.host.now();
+    const way = (agent) => ({ agent, model: named[agent][0] });
+    const open = (agent) => lockedUntil(this.state.locked, way(agent)) <= now;
+    const spares = Object.keys(named).filter(a => a !== "pi" && !all.includes(a) && open(a));
+    for (const slot of order) {
+      if (open(slot)) return { slot, agent: slot };
+      const agent = spares.find(a => makerOf(way(a)) === makerOf(way(slot)));
+      if (agent) return { slot, agent };
+    }
+    return { slot: order[0], agent: order[0] };
   }
 
   // The level "local": Pi with a model of this machine. It costs nothing, so a step that such a model is
@@ -473,7 +489,7 @@ export class Runner {
     if (now - s.started_at > limits.hours * 60 * MIN) throw new Halt(`The run is older than ${limits.hours} hours, which is its limit. Resume starts the time again.`);
     // A usage limit locks an agent, or one of its models. The step goes to the open route of the same
     // level, or it waits for the reset: that asks no judge and counts no try.
-    const own = bound(how, `${step.title}\n${step.details}`), route = () => routeFor(this.config.profiles, s.locked, how, now, own);
+    const own = how.native || bound(how, `${step.title}\n${step.details}`), route = () => routeFor(this.config.profiles, s.locked, how, now, own);
     let way = route();
     // Only the single-PRD adapter can replace Claude here. A batch loop would take other PRDs.
     if (way.until && how.kind === "prd" && this.host.canDrive) {
@@ -523,11 +539,13 @@ export class Runner {
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
-    this.slot.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, local: how.local === model, why: how.why, started_at: now,
+    this.slot.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, level: how.level, local: how.local === model, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;
     // The turn is taken here, where a session starts: a step that waits or halts above keeps it.
+    if (how.turn && how.turn !== agent && !how.from)
+      this.note(step, "moved", `${agent} ${model} ${effort} takes the turn of ${how.turn} while its route is unavailable.`);
     if (how.turn) s.turn = how.turn;
     // Saved before the start: a runner that dies here finds the session again by its name.
     this.show("running", `Step ${step.label}: starting ${agent} ${model}`);

@@ -45,7 +45,7 @@ test("the two templates give the same instructions and differ in the model only"
   const full = template("herdr-maintenance"), light = template("herdr-maintenance-light");
   assert.equal(light.body, full.body);
   assert.notEqual(light.command, full.command);
-  assert.equal(light.command, full.command.replace("--model sonnet", "--model haiku"));
+  assert.equal(light.command, full.command.replace("--role maintenance.claude", "--role maintenance.claude-light"));
 });
 
 // The scanner now tests detached HEADs and counts repos directly (test_check_repos.py).

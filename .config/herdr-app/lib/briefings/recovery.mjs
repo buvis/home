@@ -1,3 +1,4 @@
+import { reportPair } from "../load-models.mjs";
 import { globSync } from "node:fs";
 import { readLimits, readOff, recordLimitUntil } from "../agent-availability.mjs";
 import { limitOf, lockedUntil, lockKey, recordLimit } from "../plan-runner/limits.mjs";
@@ -9,9 +10,9 @@ const summaries=["agents-guards","weekly-gems-commit-digest","agents-model-revie
 function routes(job,trial) {
   if (trial || job.effort!=="medium") return [job];
   if (job.backend==="kiro" && summaries.includes(job.name))
-    return [job,{...job,backend:"codex",model:"gpt-6.2-sol"}];
+    return [job,{...job,backend:"codex",model:reportPair("briefing.codex")[0]}];
   if (job.backend==="codex" && Object.hasOwn(digests,job.name))
-    return [job,{...job,backend:"kiro",model:"claude-sonnet-5.5"}];
+    return [job,{...job,backend:"kiro",model:reportPair("briefing.kiro")[0]}];
   return [job];
 }
 

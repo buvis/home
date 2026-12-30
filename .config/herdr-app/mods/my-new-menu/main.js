@@ -2,6 +2,9 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, panes, machines, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, hc } from "herdr";
 
+import { resolveModels } from "./agent-models.js";
+import { ModelPicker, withModel } from "./model-picker.js";
+
 // The last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";
 // The last machine list from herdr-core, so the picker can show instantly next time.
@@ -44,6 +47,7 @@ export default class NewMenu extends View {
     if (props()?.pick) return; // machine picker variant: no agents to load
     const machine = spaces().find(s => s.active)?.machine;
     const where = machine ?? "";
+    this.models = new ModelPicker(resolveModels, cx, machine);
     this.agents = shared(KNOWN)?.[where] ?? [];
     cx.spawn(async cx => {
       try {
@@ -54,12 +58,12 @@ export default class NewMenu extends View {
       cx.notify();
     });
   }
-  row(id, icon, name, action, hint = "", enabled = true) {
+  row(id, icon, name, action, hint = "", enabled = true, controls = []) {
     const t = theme();
     return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()
       .text_color(enabled ? t.foreground : t.dim).when(enabled, el => el.hover(s => s.bg(t.selected)))
       .on_click(() => { if (enabled) { closeOverlay(props().overlay); action(); } })
-      .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint));
+      .child(icon).child(div().flex_1().child(name)).children(controls).child(div().text_size(11).text_color(t.dim).child(hint));
   }
   // Every known machine, this computer first. Sources merged so an empty remote
   // still appears: herdr-core's machine list, machines() layout docs, and any
@@ -104,23 +108,27 @@ export default class NewMenu extends View {
     const t = theme();
     if (props()?.pick || this.picking) return this.renderPicker(t);
     const space = spaces().find(s => s.active);
-    const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
+    const startAgent = agent => run("tab.new", { space: space?.id, argv: withModel(agent.key, agent.run, this.models.value(agent.key) ?? {}) });
     const installed = this.agents.filter(a => a.installed);
     const choices = installed;
-    return v_flex().min_h(0).w_full().h(Math.min(460, 136 +Math.max(1, choices.length) * 31)).bg(t.popover).p(5).text_size(12.8)
+    return v_flex().min_h(0).w_full().h(Math.min(460, 146 + Math.max(1, choices.length) * 31)).bg(t.popover).p(5).text_size(12.8)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e) => {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
         const agent = /^[1-9]$/.test(e.key) ? installed[Number(e.key) - 1] : null;
-        if (!agent) return;
+        if (!agent || !this.models.ready(agent.key)) return;
         closeOverlay(props().overlay);
         startAgent(agent);
       })
       .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
-      .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
+      .child(h_flex().px(9).pt(8).pb(4).gap(10).text_size(11).text_color(t.muted)
+        .child(div().flex_1().min_w(0).child("Start an agent"))
+        .child(h_flex().flex_none().w(205).justify_center().child("Model"))
+        .child(h_flex().flex_none().w(68).justify_center().child("Effort"))
+        .child(div().flex_none().w(7)))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .children(choices.map((a, i) => this.row(a.key, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.name,
-          () => startAgent(a), i < 9 ? String(i + 1) : "", true)))
+          () => startAgent(a), i < 9 ? String(i + 1) : "", this.models.ready(a.key), this.models.controls(a.key, t, false))))
         .when(this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not load agents" : "Checking installed agents…"))))
       .child(div().h(1).mx(4).my(5).bg(t.border))
       .child(h_flex().id("space").h(31).px(9).gap(10).rounded(7).items_center().flex_none()

@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, focused, window, readTextFile, writeTextFile, appHome, home, theme, settings, exec, notify } from "herdr";
 import * as fs from "fs/promises";
-import { locate, state, parse, outline, parallel, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
+import { locate, state, parse, outline, parallel, runnerLines, stepModels, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
 import { stepTask } from "./step-task.js";
 import { agentArgv, button as panelButton, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
@@ -542,6 +542,7 @@ export default class Notes extends View {
         // The person looks at another plan by now: a popup for a step of this one would start an agent in the wrong project.
         if (place(this.at) !== place(at)) return;
         openRoster({ title: `Run step ${n} with`, folder: plan.root, on: plan.on, paths,
+          models: stepModels(runnerLines(r.details ?? "")),
           choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ Step ${n} ${a.name}`, argv: agentArgv(a, { prompt: true }), task })) });
       } finally { this.listing = false; }
     });

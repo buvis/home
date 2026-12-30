@@ -1,14 +1,14 @@
 // node --test lib/plan-runner/engine.test.mjs: the rules of the plan runner, on a stand-in for the
 // machine with its own clock. `answers` holds what the judge says, in order.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { loadModels } from "../load-models.mjs";
 import { test } from "node:test";
 import { byTitle, changedSteps, declare, faultsOf, snapshot, stepsOf } from "./plan.mjs";
 import { SCHEMAS, ask, fits } from "./judge.mjs";
 import { Runner } from "./engine.mjs";
 import { choices, origin } from "../../mods/my-agents/question.js";
 
-const CONFIG = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
+const CONFIG = loadModels();
 const RUN = { action: "run", kind: "session", prd: null, repo: null, profile: "standard", agent: "claude", note: null, minutes: null, question: null, irreversible: false, direction_change: false, why: "ready" };
 const DONE = { outcome: "done", reply: null, minutes: null, stronger: false, question: null, irreversible: false, direction_change: false, why: "the tests pass in commit abc" };
 const NONE = { steps: [], why: "all depend on it" };
@@ -56,6 +56,35 @@ test("a step declares its run, check and agent in lower-case detail lines, and p
   assert.deepEqual(declare("a", "Check: the PRD is in done/\nRun: the tests\n```\nrun: session\n```"), { kind: null, prd: null, check: null, agent: null, faults: [] });
   assert.deepEqual(declare("a", "agent: pi openrouter/anthropic/claude-opus-5.6 xhigh").agent, { agent: "pi", model: "openrouter/anthropic/claude-opus-5.6", effort: "xhigh" }, "a model of Pi has its provider in front");
   for (const bad of ["run: loop", "run: session\nrun: session", "agent: gemini pro high", "agent: claude opus", "check:", "run: prd 00071\ncheck: true"]) assert.equal(declare("a", bad).faults.length, 1, bad);
+});
+
+test("planned profiles pick the Codex pair and leave unplanned sessions to Dredd", async () => {
+  for (const [profile, model, effort] of [["light", "gpt-6-luna", "medium"], ["standard", "gpt-6.2-sol", "medium"],
+    ["deep", "gpt-6.3-astra", "high"], [null, "gpt-6.3-astra", "high"]]) {
+    const w = world("1. A\n" + (profile ? "   profile: " + profile + "\n" : ""), { answers: [{ ...RUN, agent: "codex", profile: "deep" }, DONE] });
+    await w.go();
+    assert.deepEqual(w.launched[0].argv.slice(6, 10), ["-m", model, "-c", 'model_reasoning_effort="' + effort + '"']);
+  }
+  const plan = "1. A\n   profile: light\n";
+  assert.deepEqual(changedSteps(snapshot(plan), plan.replace("light", "deep")), ["A"]);
+  for (const bad of ["profile: typo", "profile: deep", "agent: claude opus high", "run: prd 00001"])
+    assert.equal(faultsOf(plan + "   " + bad).length, 1, bad);
+});
+
+test("the runner uses updated profile pairs across providers, including the last fallback", async () => {
+  const light = {
+    claude: ["sonnet-next", "high"], codex: ["gpt-next", "medium"], kiro: ["claude-next", "xhigh"],
+    copilot: ["claude-next", "high"], pi: ["openrouter/anthropic/claude-next", "high"],
+  };
+  const config = { profiles: { ...CONFIG.profiles, light } };
+  const locked = {};
+  for (const [agent, [model, effort]] of Object.entries(light)) {
+    const w = world("1. Update headings\n   profile: light\n", { config, saved: { locked }, answers: [RUN] });
+    await w.r.turn();
+    const a = w.r.state.active;
+    assert.deepEqual([a.agent, a.model, a.effort], [agent, model, effort]);
+    locked[agent + " " + model] = { until: 2e12, why: "quota" };
+  }
 });
 
 test("a step keeps its title when it is ticked in either style and when its wait ends", () => {
@@ -886,7 +915,7 @@ test("a usage limit is no failed try: the step starts again on the other agent, 
   const s = await w.go();
   assert.equal(s.status, "finished");
   assert.deepEqual(w.launched.map((l) => l.argv[0]), ["claude", "codex"]);
-  assert.deepEqual([w.launched[1].argv[7], w.launched[1].argv[9]], ["gpt-6.3-astra", 'model_reasoning_effort="medium"'], "the level of the stopped session, though the judge said light then");
+  assert.deepEqual([w.launched[1].argv[7], w.launched[1].argv[9]], ["gpt-6.2-sol", 'model_reasoning_effort="medium"'], "the level of the stopped session, though the judge said light then");
   assert.match(w.launched[1].argv.at(-1), /A usage limit stopped an earlier session of this step \(claude opus\)\. Its commits and its changes in the work tree are still there/, "the next session knows of the work that is there");
   assert.deepEqual(w.ended, [], "a usage limit is no permission to close");
   assert.match(w.launched[0].argv.at(-1), /^[0-9a-f-]{36}$/);
@@ -1006,7 +1035,7 @@ test("with no model of this machine ready, such a step runs at the level light, 
   // The agent that the judge named does the step.
   const other = world("1. [ ] A\n", { answers: [{ ...SMALL, agent: "codex" }, DONE] });
   await other.go();
-  assert.deepEqual(other.launched[0].argv.slice(6, 10), ["-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="low"']);
+  assert.deepEqual(other.launched[0].argv.slice(6, 10), ["-m", "gpt-6-luna", "-c", 'model_reasoning_effort="medium"']);
   // Settings with no probe: nothing is asked, and nothing is said.
   const off = world("1. [ ] A\n", { answers: [SMALL, DONE], local: { model: LOCAL }, config: { local: undefined } });
   await off.go();
@@ -1096,7 +1125,7 @@ test("a step that needs one agent takes no turn: a slash command, an agent line,
   // No model of this machine is ready: the agent whose turn it is does the step at "light".
   const off = world("1. [ ] A\n2. [ ] B\n", { answers: [{ ...SMALL, agent: "any" }, DONE, { ...SMALL, agent: "any" }, DONE], config: THREE });
   await off.go();
-  assert.deepEqual([claude(off), off.launched[1].argv.slice(6, 10)], [SONNET, ["-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="low"']]);
+  assert.deepEqual([claude(off), off.launched[1].argv.slice(6, 10)], [SONNET, ["-m", "gpt-6-luna", "-c", 'model_reasoning_effort="medium"']]);
 });
 
 test("an agent that a usage limit locks loses its turn, so that the step does not go to the first agent of the settings", async () => {
@@ -1113,6 +1142,35 @@ test("an agent that a usage limit locks loses its turn, so that the step does no
   const all = world("1. [ ] A\n", { answers: [light, DONE], saved: { locked }, config: THREE });
   await all.go();
   assert.deepEqual(who(all), ["copilot"]);
+});
+
+test("Claude turns keep an available Anthropic model at the planned tier during a hold", async () => {
+  const lock = { until: 2e12, why: "quota" };
+  const text = "1. A\n   profile: light\n2. B\n   profile: light\n3. C\n   profile: deep\n";
+  const run = async (extra) => {
+    const w = world(text, { answers: [ANY, DONE, ANY, DONE, ANY, DONE], saved: { locked: { claude: lock, ...extra } } });
+    await w.go();
+    return w;
+  };
+  const w = await run({});
+  assert.deepEqual(who(w), ["kiro-cli", "codex", "kiro-cli"]);
+  assert.deepEqual(w.launched[0].argv.slice(3, 7), ["--model", "claude-sonnet-5.5", "--effort", "high"]);
+  assert.equal(w.launched[1].argv[7], "gpt-6-luna");
+  assert.deepEqual(w.launched[2].argv.slice(3, 7), ["--model", "claude-opus-5.5", "--effort", "xhigh"]);
+  assert.equal(w.r.state.turn, "claude");
+  assert.deepEqual(who(await run({ "kiro claude-sonnet-5.5": lock })), ["copilot", "codex", "kiro-cli"]);
+  assert.deepEqual(who(await run({ kiro: lock, copilot: lock })), ["codex", "codex", "codex"], "OpenRouter stays last");
+});
+
+test("Dredd can require an Anthropic model or native Claude tools even for a planned local step", async () => {
+  const plan = "1. Review the change\n   profile: local\n";
+  for (const agent of ["anthropic", "claude-only"]) {
+    const w = world(plan, { answers: [{ ...RUN, agent }], marks: { claude: { until: null } }, local: { model: LOCAL } });
+    await w.r.turn();
+    assert.deepEqual(w.probed, []);
+    assert.deepEqual(who(w), agent === "anthropic" ? ["kiro-cli"] : []);
+    if (agent === "claude-only") assert.match(w.r.state.line, /Only claude/);
+  }
 });
 
 test("a step that does not start takes no turn: the same agent has the turn when the run goes on", async () => {
@@ -1206,4 +1264,34 @@ test("a busy checkout after a mark clears cannot revive the old retry time", asy
   w.busy = [];
   await w.r.turn();
   assert.equal(w.launched.length, 1);
+});
+
+test("Dredd can choose a visual or independent session at its planned level", async () => {
+  for (const [agent, backend, model, effort, profile] of [
+    ["visual","copilot","gemini-4-carbon","medium","standard"],
+    ["visual","copilot","gemini-4-carbon","high","deep"],
+    ["independent","kiro-cli","grok-4.7","high","standard"],
+    ["independent","kiro-cli","grok-4.7","xhigh","deep"],
+  ]) {
+    const w = world("1. Check work\n   profile: " + profile + "\n", { answers: [{ ...RUN, agent }] });
+    await w.r.turn();
+    assert.deepEqual(who(w), [backend]);
+    const argv = w.launched[0].argv;
+    assert.ok(argv.includes(model) && argv.includes(effort));
+    assert.equal(w.r.state.active.level, profile);
+  }
+});
+
+test("specialist preferences respect holds, native workflows and cheaper plans", async () => {
+  for (const [title, agent, marks, expected] of [
+    ["Review a layout", "visual", {copilot:{until:null}}, "opus"],
+    ["Check a patch", "independent", {kiro:{until:null}}, "opus"],
+    ["/autopilot:plan-tasks", "visual", {}, "opus"],
+    ["Make an edit\n   profile: light", "independent", {}, "sonnet"],
+  ]) {
+    const w = world("1. " + title + "\n", { answers: [{ ...RUN, agent }], marks });
+    await w.r.turn();
+    assert.ok(w.launched[0].argv.includes(expected), title);
+    assert.ok(!w.launched[0].argv.some(word => word.startsWith("openrouter/")));
+  }
 });

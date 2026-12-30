@@ -164,7 +164,7 @@ test("remote cards offer neither Create worktree nor the loop", async () => {
       continue;
     }
     assert.ok(await choose("Claude"), "the popup offers Claude");
-    assert.ok(runsOf(calls, "tab.new").some((a) => JSON.stringify(a.argv) === JSON.stringify(["run-agent", ...CLAUDE.run])),
+    assert.ok(runsOf(calls, "tab.new").some((a) => JSON.stringify(a.argv) === JSON.stringify(["run-agent", ...CLAUDE.run, "--model", "opus", "--effort", "medium"])),
       `the Claude control starts Claude: ${JSON.stringify(calls.run)}`);
     clean();
   }
@@ -198,7 +198,7 @@ test("Implement offers both queue drivers and warns when the checkout is off the
     const {calls} = world({...LOCAL, checkouts: [{...LOCAL.checkouts[0], branch}, LOCAL.checkouts[1]], agents: WITH_CLAUDE});
     const panel = await openPanel();
     await click(labelled(panel.render(), LOOP));
-    const picker = popup();
+    const picker = await popup();
     const text = norm(picker);
     assert.match(text, /Claude autoclaude/);
     assert.match(text, /Codex autocodex/);

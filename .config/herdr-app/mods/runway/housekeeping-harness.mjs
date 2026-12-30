@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {TASK_ERRORS, expand, hasSpinner, installHost, makeCx, norm, settle, walk} from "../../tests/harness.mjs";
 
@@ -175,7 +176,8 @@ export function world({on = null, checkouts, spaces, focusedPane, agents, specfl
       const real = () => handle(w, command, args, options);
       return (await intercept?.({command, args, options, real, fs: w.fs})) ?? real();
     },
-    readTextFile: async (path, options) => ((options?.on ?? null) === on ? w.fs.get(path) ?? null : null),
+    readTextFile: async (path, options) => path.endsWith("/plan-runner.json")
+      ? readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8") : ((options?.on ?? null) === on ? w.fs.get(path) ?? null : null),
     writeTextFile: async (path, text, expected) => {
       if ((w.fs.get(path) ?? null) !== expected) throw new Error("Stale file snapshot");
       w.fs.set(path, text);
@@ -203,7 +205,7 @@ const isHint = (n) => Boolean(n.calls?.some(([m, a]) => m === "id" && String(a[0
 const unhinted = (n) => (typeof n === "string" ? n : {...n, kids: n.kids.filter((k) => !isHint(k)).map(unhinted)});
 // The agent popup the last step button opened (the roster mod with the overlay's props),
 // or null when no popup is waiting.
-export function popup() {
+export async function popup() {
   const spec = globalThis.__calls.overlay.pop();
   if (!spec) return null;
   assert.equal(spec.mod, "roster");
@@ -211,6 +213,7 @@ export function popup() {
   globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
   const view = new Roster();
   view.init({}, makeCx());
+  await settle();
   const tree = unhinted(expand(view.render(makeCx())));
   globalThis.__herdr.props = props;
   return tree;
@@ -219,7 +222,7 @@ export function popup() {
 export const rowOf = (tree, name) => walk(tree).slice(1).find((n) => n.on.on_click && norm(n).split(" ")[0] === name);
 // Clicks that agent in the waiting popup; false when there is no popup or no such agent.
 export async function choose(name) {
-  const row = rowOf(popup(), name);
+  const row = rowOf(await popup(), name);
   return row ? click(row) : false;
 }
 

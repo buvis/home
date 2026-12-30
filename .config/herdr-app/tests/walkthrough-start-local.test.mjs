@@ -3,6 +3,7 @@
 // silent task: a command that did not answer, a throw, or Herdr stopping a long piece
 // of work (it gives no error) left the first screen there for good.
 // Run: node --test tests/walkthrough-start-local.test.mjs
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { expand, installHost, norm, walk } from "./harness.mjs";
@@ -66,7 +67,7 @@ async function open(m, props = {}) {
     settings: () => ({ zoom: 1 }), shared: () => undefined, setShared() {},
     watchFolder: () => new Promise(() => {}), notify: (n) => alerts.push(n),
     home: () => "/home/me", appHome: () => "/app-home", checking: () => false,
-    readTextFile: () => Promise.reject(new Error("no such file")), writeTextFile: async () => {},
+    readTextFile: path => path === "/app-home/plan-runner.json" ? Promise.resolve(readFileSync(new URL("../plan-runner.json", import.meta.url), "utf8")) : Promise.reject(new Error("no such file")), writeTextFile: async () => {},
   };
   if (!Walkthrough) {
     const host = installHost();

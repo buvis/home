@@ -5,6 +5,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, exec, hc, appHome, run, theme, props, closeOverlay } from "herdr";
+import { resolveModels } from "./agent-models.js";
 import * as fs from "fs/promises";
 import { SYSTEM, SCHEMA, digest, isNew, cards, readBaseline, buildPrompt, readResults, nextBaseline } from "./summary.js";
 
@@ -77,7 +78,9 @@ export default class AgentSummary extends View {
     cx.notify();
 
     await fs.mkdir(this.dir, { recursive: true });
-    const args = ["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
+    const config = JSON.parse(await fs.readFile(appHome() + "/plan-runner.json", "utf8"));
+    const [model, effort] = resolveModels(config).roles["helper.haiku"];
+    const args = ["-p", "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
       "--output-format", "json", "--system-prompt", SYSTEM, "--json-schema", JSON.stringify(SCHEMA), buildPrompt(changed, baseline)];
     // Local edit: bin/run-claude-pat gives claude the setup token; a bare claude started by Herdr has none.
     const results = readResults(await exec(`${appHome()}/bin/run-claude-pat`, args, { cwd: this.dir, timeout: 120000 }), changed);

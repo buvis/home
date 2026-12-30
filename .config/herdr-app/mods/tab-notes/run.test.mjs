@@ -3,6 +3,7 @@
 // "run plan step in new agent session from the sidebar plan. I need agents selection. Do not
 // reinvent that." So the panel opens the agent popup that Runway and the Issues panel open, with
 // the step as the task, and that popup starts the agent.
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { finishedWork } from "../../lib/finished-sessions.mjs";
@@ -108,7 +109,7 @@ test("run opens the agent popup with the installed agents, and each choice start
   assert.deepEqual(asked, [{ on: null }], "the agents of the machine of the plan, listed at the click");
   assert.equal(opened.length, 1);
   const [{ props, ...frame }] = opened;
-  assert.deepEqual(frame, { mod: "roster", kind: "popup", width: 280, height: 78 + 2 * 31 }, "the popup of Runway and Issues: title, two rows, the No sandbox switch");
+  assert.deepEqual(frame, { mod: "roster", kind: "popup", width: 470, height: 78 + 2 * 31 }, "the popup of Runway and Issues: title, two rows, the No sandbox switch");
   const { choices, ...rest } = props;
   assert.deepEqual(rest, { title: "Run step 2 with", tips: [], reply: null, folder: "/repo", on: null, paths: [] }, "no reply key: the popup starts the agent, in the space of the checkout");
   const task = choices[0].task;
@@ -220,12 +221,16 @@ test("plan_step_opens_roster", async (t) => {
     run: (name, args) => events.push([name, args]), spaces: () => [{ id: "s1", folder: "/repo", tabs: [] }] };
   t.after(() => { globalThis.__herdr = host; });
   const popup = new Roster();
-  popup.init({}, { focus_handle: () => ({ focus() {} }), timer: { after() {} } });
+  files["/home/plan-runner.json"] = readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8");
+  globalThis.__herdr.home = () => "/home";
+  let ready;
+  popup.init({}, { spawn: (fn) => { ready = fn({ notify() {} }); }, focus_handle: () => ({ focus() {} }), timer: { after() {} } });
+  await ready;
   clicks = new Map();
   popup.render();
   clicks.get("pick-claude")({}, {});
   assert.deepEqual(events, [["close", "o1"], ["space.select", { id: "s1" }], ["tab.new", { space: "s1", folder: "/repo", name: "☰ Step 2 Claude",
-    argv: ["run-agent", "claude"], task: props.choices[0].task }]], "a new tab in the space of the plan's checkout");
+    argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"], task: props.choices[0].task }]], "a new tab in the space of the plan's checkout");
   assert.match(props.choices[0].task, /^Work on step 2 of the worktree plan /);
 });
 
@@ -261,4 +266,19 @@ test("plan_step_sends_checkout_paths", async (t) => {
     assert.deepEqual(alerts.map((a) => [a.level, a.title, a.body]), [["error", "Listing agents: failed", body]]);
     assert.equal(failed.view.listing, false);
   }
+});
+
+test("the step sends its own profile or exact pin, ignoring fenced examples and the next step", async () => {
+  for (const [line, models] of [["profile: light", { profile: "light" }],
+    ["agent: codex gpt-6.3-astra high", { agent: { agent: "codex", model: "gpt-6.3-astra", effort: "high" } }]]) {
+    const { click, settle } = show("1. Test\n   " + line + "\n   ~~~\n   profile: deep\n   ~~~\n2. Next\n   profile: standard\n");
+    click("notes-row-0-run");
+    await settle();
+    assert.deepEqual(opened.pop().props.models, models);
+  }
+  const bad = show("1. Test\n   profile: huge\n");
+  bad.click("notes-row-0-run");
+  await bad.settle();
+  assert.equal(opened.length, 0);
+  assert.match(alerts[0].body, /profile/);
 });

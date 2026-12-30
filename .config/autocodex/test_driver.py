@@ -18,8 +18,8 @@ import driver
 @pytest.mark.parametrize(
     ("tier", "expected"),
     [
-        ("sonnet", "gpt-6.1-sol"),
-        ("claude-opus-5[1m]", "gpt-6.1-sol"),
+        ("sonnet", "gpt-6.2-sol"),
+        ("claude-opus-5[1m]", "gpt-6.2-sol"),
         ("haiku", "gpt-6-luna"),
         ("gpt-5.6-terra", "gpt-5.6-terra"),
     ],

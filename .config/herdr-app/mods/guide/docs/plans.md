@@ -30,6 +30,8 @@ The header says "Plan" in a project, else "Notes".
 ## Run a step
 
 - Click the **green play icon** at the end of an open step. The agent picker opens, the same one as in Runway, Issues and Pull requests.
+- Each row shows the model and effort. Click either value to cycle it for this launch. Or highlight a row with the arrow keys, press `m` for model or `e` for effort, then press Enter.
+- The picker reads `profile:` or highlights the exact `agent:` choice in the step. Without either line it uses **standard**. A local step highlights Pi and shows light settings for hosted agents. Changing a value leaves the plan and future sessions alone.
 - Choose an agent: click it or press its digit. It starts in a new tab named `☰ step-N`, in the space of the checkout. Wicket uses the same name when you run a step from your phone. Herdr closes a tab with ☰ by itself when its work is finished (see Finished sessions). With no space there, a new space opens.
 - The agent gets the step and its details as its task. The first line names the plan file and the step.
 - Autopilot handoff tabs show the step and phase, such as `☰ step-11 · review 4`. Both build and review tabs can belong to the same plan step.
@@ -59,10 +61,12 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - For one named PRD, Codex can take over when drive-autopilot confirms the same PRD and phase. Other Claude slash commands wait for Claude.
 - Use `bin/agent-off.mjs list` to see limits and manual marks. When you clear a mark, the runner checks waiting steps again on its next turn. Provider limits still apply.
 - Pi works with your OpenRouter account: log in once with `pi auth login openrouter --api-key`. Until then the runner leaves Pi out.
-- The agents take turns: a step that names no agent goes to Claude, then Codex, then Claude again. A step with a slash command or a PRD stays with Claude. The list is `turns` in `plan-runner.json`: you can add `kiro` there.
+- Click the Copilot model for Gemini or Kimi. Click the Kiro model for Grok. Check the effort after changing models. Dredd can prefer Gemini for visual work or Grok for a second opinion on Standard and Deep steps. Required review families stay fixed.
+- For ordinary steps, Claude and Codex take turns. When Claude is unavailable, Kiro or Copilot can take its turn with an Anthropic model at the same level. Steps that require native Claude tools wait for Claude.
 - A small step (a change in one file) goes to a model of this computer first, in Pi: that costs nothing. Its server must run: type `start_qwen` in a terminal. Without the server the step runs on a hosted model, and the list of decisions says so. Pi with OpenRouter costs money, so it is always the last agent that the runner tries.
-- To choose the agent of a step yourself, add a line `agent: claude opus high` to its details. The agent is `claude`, `codex`, `copilot`, `kiro` or `pi`. A line `check: <command>` says how to see that the step is finished.
-- Models and limits are in `plan-runner.json`. For all rules, see `docs/plan-runner.md`.
+- Add `profile: light` for mechanical work, `profile: standard` for normal work, or `profile: deep` for difficult work. Click the model to change it for one launch, for example from Luna to Terra for visual work. Use `profile: local` for a simple edit. Dredd picks a profile for sessions without a plan choice.
+- To choose the agent of a step yourself instead, add a line `agent: claude opus high` to its details. The agent is `claude`, `codex`, `copilot`, `kiro` or `pi`. A line `check: <command>` says how to see that the step is finished.
+- In `plan-runner.json`, edit a model ID once under `models`. Use `profiles` for interactive effort and `roles` for helpers, loops and reports. The next picker and the next plan run read the change. Local Pi uses the target computer's model. See `docs/plan-runner.md` for all rules.
 
 ## Run independent steps together
 

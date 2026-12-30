@@ -3,7 +3,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
-import { AGENTS } from "./agents.mjs";
 
 // Runs a program in a session of its own (`detached`), so a wait check that an agent wrote gets no
 // controlling terminal. A program that does not start, or that is out of time, throws.
@@ -37,25 +36,21 @@ const COMMAND = /^`?\/autopilot:run-autopilot\s+(\d{5}[\w.-]*)/;
 const PRD = /^\d{5}[\w.-]*$/;
 export const EFFORTS = ["low", "medium", "high", "xhigh"];
 
-// The declarations of a step: lines `run:`, `check:` and `agent:` of its details, in lower case at
+// The declarations of a step: run, check, agent, profile and parallel lines, in lower case at
 // the outer indent. `Check: the PRD is in done/` is prose, so the case counts. Lines of a code
 // fence declare nothing. `run:` and `check:` are the syntax of OVCAQ PRD 00071.
 export function declare(title, details) {
   const found = P.runnerLines(details), faults = [];
-  for (const [key, list] of Object.entries(found)) if (list.length > 1) faults.push(`has ${list.length} "${key}:" lines: keep one`);
-  const [run] = found.run, [check = null] = found.check, [agent] = found.agent, out = { kind: null, prd: null, check, agent: null, faults };
+  for (const [key, list] of Object.entries(found)) if (key !== "agent" && key !== "profile" && list.length > 1) faults.push(`has ${list.length} "${key}:" lines: keep one`);
+  const [run] = found.run, [check = null] = found.check, out = { kind: null, prd: null, check, agent: null, faults };
   if (run === "session") out.kind = "session";
   else if (/^prd\s+/.test(run ?? "") && PRD.test(run.replace(/^prd\s+/, ""))) [out.kind, out.prd] = ["prd", run.replace(/^prd\s+/, "")];
   else if (run !== undefined) faults.push('has an unknown "run:" value: write "run: session" or "run: prd <number>"');
   else if (COMMAND.test(title)) [out.kind, out.prd] = ["prd", COMMAND.exec(title)[1]];
   if (check !== null && out.kind === "prd") faults.push('has a "check:" line on a PRD step: the PRD itself is the evidence');
   if (check !== null && (!check || P.unfit(check))) faults.push(`has a "check:" line that cannot run: it ${check ? P.unfit(check) : "is empty"}`);
-  if (agent !== undefined) {
-    const [name, model, effort, ...rest] = agent.split(/\s+/);
-    // A model of Pi has its provider in front: openrouter/anthropic/claude-opus-5.6, llamacpp/<id>:<quant>.
-    if (AGENTS.includes(name) && /^[\w.[\]/:-]+$/.test(model ?? "") && EFFORTS.includes(effort) && !rest.length) out.agent = { agent: name, model, effort };
-    else faults.push(`has an unknown "agent:" value: write "agent: claude opus high" (one of ${AGENTS.join(", ")}; a model; one of ${EFFORTS.join(", ")})`);
-  }
+  try { Object.assign(out, P.stepModels(found)); }
+  catch (e) { faults.push(e.message); }
   if (found.parallel.length) out.parallel = P.parallel(details);
   return out;
 }
@@ -73,7 +68,7 @@ export const stepsOf = (text) => P.outline(text).filter((r) => r.step).map((r) =
 // What stops a run. The runner knows a step by its title, so an open step needs a title of its own.
 export function faultsOf(text) {
   const all = stepsOf(text), twice = (s) => all.filter((x) => x.title === s.title).length > 1;
-  return [...P.lint(text), ...all.filter((s) => !s.done).flatMap((s) => [...s.decl.faults, ...(twice(s) ? ["has the same text as another step: change one"] : [])].map((f) => `line ${s.line + 1}: step ${s.label} ${f}`))];
+  return [...P.lint(text, { models: false }), ...all.filter((s) => !s.done).flatMap((s) => [...s.decl.faults, ...(twice(s) ? ["has the same text as another step: change one"] : [])].map((f) => `line ${s.line + 1}: step ${s.label} ${f}`))];
 }
 
 // The step of a title, or null when the title is gone or stands there twice.
@@ -84,7 +79,7 @@ export function byTitle(text, title) {
 
 // What must not change under the runner without the person: the title, the declarations, and the
 // check of a wait. Details can change: sessions write their progress there.
-const mark = (s) => JSON.stringify([s.title, s.decl.kind, s.decl.prd, s.decl.check, s.decl.agent, ...(s.decl.parallel ? [s.details] : [])]);
+const mark = (s) => JSON.stringify([s.title, s.decl.kind, s.decl.prd, s.decl.check, s.decl.agent, ...(s.decl.profile ? [s.decl.profile] : []), ...(s.decl.parallel ? [s.details] : [])]);
 export const waitMark = (s) => (s.wait ? `${s.wait.who}\n${s.wait.check}` : null);
 export const snapshot = (text) => stepsOf(text).map((s) => ({ title: s.title, mark: mark(s), done: s.done, wait: waitMark(s) }));
 

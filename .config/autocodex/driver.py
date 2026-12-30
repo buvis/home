@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import agent_models
 import anthropic_routes
 import availability
 
@@ -138,13 +139,9 @@ def review_rules(lens: str) -> list[str]:
 
 
 def codex_model(model: str, env: dict[str, str]) -> str:
-    for tier, default in (
-        ("sonnet", "gpt-6.1-sol"),
-        ("opus", "gpt-6.1-sol"),
-        ("haiku", "gpt-6-luna"),
-    ):
+    for tier in ("sonnet", "opus", "haiku"):
         if model == tier or model.startswith(f"claude-{tier}-"):
-            return env.get(f"AUTOCODEX_{tier.upper()}_MODEL", default)
+            return env.get(f"AUTOCODEX_{tier.upper()}_MODEL") or agent_models.pair(f"autocodex.{tier}")[0]
     if model.startswith("gpt-"):
         return model
     raise ValueError(f"no Codex mapping for {model!r}; configure an explicit supported model")
@@ -201,15 +198,7 @@ def role_effort(role: str, env: dict[str, str]) -> str:
             "AUTOCODEX_EFFORT is no longer supported; use AUTOCODEX_COORDINATOR_EFFORT "
             "and role-specific AUTOCODEX_<ROLE>_EFFORT settings"
         )
-    defaults = {
-        "coordinator": "low",
-        "haiku": "low",
-        "sonnet": "medium",
-        "opus": "high",
-        "review": "high",
-        "escalation": "high",
-    }
-    effort = env.get(f"AUTOCODEX_{role.upper()}_EFFORT") or defaults[role]
+    effort = env.get(f"AUTOCODEX_{role.upper()}_EFFORT") or agent_models.pair(f"autocodex.{role}")[1]
     if effort not in {"low", "medium", "high", "xhigh", "max"}:
         raise ValueError(f"invalid {role} effort: {effort!r}")
     return effort
@@ -218,7 +207,7 @@ def role_effort(role: str, env: dict[str, str]) -> str:
 def coordinator_model(source_model: str, env: dict[str, str]) -> str:
     # Explicit provider-native phase overrides remain deliberate overrides.
     return env.get("AUTOCODEX_COORDINATOR_MODEL") or (
-        source_model if source_model.startswith("gpt-") else "gpt-6.1-sol"
+        source_model if source_model.startswith("gpt-") else agent_models.pair("autocodex.coordinator")[0]
     )
 
 
@@ -234,7 +223,7 @@ def claude_argv(binary: str, model: str) -> list[str]:
         "--model",
         model,
         "--effort",
-        "xhigh",
+        agent_models.pair("claude.opus")[1],
         "--permission-mode",
         "auto",
         "--permission-prompts",
@@ -589,8 +578,10 @@ def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) 
     wait_deadline = time.monotonic() + int(env.get("_AUTOPILOT_LIMIT_WAIT_MAX", "21600"))
     is_openai = model_provider_for_review(model) == "openai"
     routes = ["codex"] if is_openai else anthropic_routes.backends(env)
+    native = agent_models.pair("claude.opus")[0] if model == "opus" else model
     choices = {
-        route: model if route in {"codex", "claude"} else anthropic_routes.concrete_model(model, env)
+        route: native if route in {"codex", "claude"}
+        else anthropic_routes.concrete_model(model, env, route)
         for route in routes
     }
     pause = cwd / "docs/dev/project-management/autopilot/pause-requested"
@@ -656,15 +647,17 @@ def review(
     # A previous cycle's output must never silently become this cycle's result.
     with output.open("x") as file:
         file.write(result.events.text)
+    native = result.events.provider == "claude"
+    selected = agent_models.pair("claude.opus")[0] if native and model == "opus" else model
     receipt = {
         "provider": result.events.provider,
         "model_provider": model_provider_for_review(model),
         "lens": lens,
         "model": next(iter(result.events.models))
         if result.events.provider in {"kiro", "copilot"}
-        else model,
+        else selected,
         "requested_model": model,
-        "effort": "xhigh" if result.events.provider in {"kiro", "copilot"} else None,
+        "effort": role_effort("review", dict(os.environ)) if result.events.provider == "codex" else "xhigh",
         "started": started,
         "completed": time.time(),
         "output": str(output.resolve()),
@@ -719,11 +712,11 @@ def host_prompt(
         for tier in ("haiku", "sonnet", "opus")
     )
     review = (
-        f"{effective_env.get('AUTOCODEX_REVIEW_MODEL') or 'gpt-6.1-sol'} / "
+        f"{effective_env.get('AUTOCODEX_REVIEW_MODEL') or agent_models.pair('autocodex.review')[0]} / "
         f"{role_effort('review', effective_env)}"
     )
     escalation = (
-        f"{effective_env.get('AUTOCODEX_ESCALATION_MODEL') or 'gpt-6-astra'} / "
+        f"{effective_env.get('AUTOCODEX_ESCALATION_MODEL') or agent_models.pair('autocodex.escalation')[0]} / "
         f"{role_effort('escalation', effective_env)}"
     )
     return (HERE / "host.md").read_text().replace("{ROLE_MAPPING}", mapping).replace(
@@ -759,7 +752,7 @@ def parser() -> argparse.ArgumentParser:
     reviewer.add_argument("-f", "--prompt", type=Path, required=True)
     reviewer.add_argument("-o", "--output", type=Path, required=True)
     reviewer.add_argument(
-        "-m", "--model", default=os.environ.get("AUTOCODEX_REVIEWER_MODEL", "opus")
+        "-m", "--model", default=os.environ.get("AUTOCODEX_REVIEWER_MODEL")
     )
     return result
 
@@ -798,7 +791,7 @@ def print_dry_run(args: argparse.Namespace, cwd: Path, root: Path, routing: Any)
         "state": str(ap_dir / "state.json"),
         "phase": phase or "bootstrap",
         "argv": codex_argv("codex", model, codex_effort(phase, model, dict(os.environ)), cwd),
-        "reviewer": claude_argv("claude", "opus"),
+        "reviewer": claude_argv("claude", agent_models.pair("claude.opus")[0]),
     }
     print(json.dumps(payload, indent=2))
     print(host_prompt(root, cwd, phase, args.scope.read_text() if args.scope else ""))
@@ -818,6 +811,7 @@ def main() -> int:
         print(json.dumps({"review_providers": providers}))
         return 0
     if args.command == "reviewer":
+        args.model = args.model or "opus"
         provider = model_provider_for_review(args.model)
         return review(
             args.prompt.resolve(),

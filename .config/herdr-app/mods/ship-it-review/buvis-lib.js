@@ -1,4 +1,4 @@
-// sync-lib: copy of lib/buvis-lib.js sha256:26615473d1ebb7bb4767498e5c2911ab25f089f9983ac9ac26b00a003fdf487b. Edit the source, then run bin/sync-lib.
+// sync-lib: copy of lib/buvis-lib.js sha256:12362f51ab0ebcced6bc8143c61e03c83949b1adff3bdecdb9e118aebd4b93c0. Edit the source, then run bin/sync-lib.
 // Helpers that several of our mods repeat. A mod cannot import from outside its folder, so
 // bin/sync-lib copies this file to mods/<mod>/buvis-lib.js. Edit this one, then run bin/sync-lib.
 // It imports only the host modules, so each copy is a complete unit.
@@ -142,12 +142,12 @@ export function agentArgv(agent, { argv = agent.run, unbound = false, prompt = f
 export const rosterHeight = (choices, tips) => 40 + Math.max(1, choices.length) * 31 + tips.length * 34 + 38;
 
 // Opens the agent popup at the pointer. A choice is { key, name, icon, tint, via, disabled, tip, name_tab,
-// argv, task }. With `reply`, the popup answers in that shared key: { key, unbound, at }. Without it, the
+// argv, task }. With `reply`, the popup answers in that shared key: { key, unbound, model, effort, at }. Without it, the
 // popup starts the chosen agent itself, in the space on `folder`.
 export function openRoster({ title, choices, tips = [...new Set(choices.map((c) => c.tip).filter(Boolean))],
-  reply = null, folder = null, on = null, paths = [] }) {
-  return openOverlay({ mod: "roster", kind: "popup", width: 280, height: rosterHeight(choices, tips),
-    props: { title, tips, choices, reply, folder, on, paths } });
+  reply = null, folder = null, on = null, paths = [], models = null }) {
+  return openOverlay({ mod: "roster", kind: "popup", width: choices.some((c) => c.via) ? 550 : 470, height: rosterHeight(choices, tips),
+    props: { title, tips, choices, reply, folder, on, paths, ...(models && Object.keys(models).length ? { models } : {}) } });
 }
 
 // ---- worktrees

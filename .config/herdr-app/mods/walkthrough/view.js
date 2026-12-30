@@ -18,7 +18,8 @@ import { TASK_MODES, taskChoice, resolveTask, taskKey, taskCacheKey, clip, MAX_T
 import { numberLines, hunkLabel, numberDigits } from "./lib/hunks.js";
 import { tokenize } from "./lib/highlight.js";
 import { LANGUAGES, languageOf, fromLocale } from "./lib/languages.js";
-import { BACKENDS, DEFAULT_BACKEND, backendOf, modelsOf, modelFor, modelOf } from "./lib/job.js";
+import { BACKENDS, DEFAULT_BACKEND, backendOf, walkthroughModels } from "./lib/job.js";
+import { resolveModels } from "./agent-models.js";
 import { estimateTokens, codeKey, placeKey, MAX_PROMPT_CHARS } from "./lib/cache.js";
 import { formatComments, addComment, sameSpot } from "./lib/comments.js";
 import { toMarkdown, recapMarkdown } from "./lib/export.js";
@@ -106,7 +107,8 @@ export class Walkthrough {
     this.scope = SCOPES.some((s) => s.key === p.scope) ? p.scope : SCOPES.some((s) => s.key === saved.scope) ? saved.scope : "uncommitted";
     this.backend = BACKENDS.some((b) => b.key === saved.backend) ? saved.backend : DEFAULT_BACKEND;
     // A model saved for another backend (or no longer offered) gives way to this backend's default, as the model picker shows.
-    this.model = modelFor(this.backend, saved.model);
+    this.models = walkthroughModels();
+    this.model = saved.model;
     this.language = saved.language ?? null; // null until the system's is read
     this.repo = undefined; // undefined: looking, null: not in git
     this.base = null;
@@ -199,6 +201,9 @@ export class Walkthrough {
     // and drawn; a start that fails or does not end says so and can run again. Upstream: one unnamed `cx.spawn`.
     this.startUp = async (cx, at) => {
       if (!this.folder || this.remote) { this.repo = null; cx.notify(); return; }
+      const config = JSON.parse(await herdr.readTextFile(herdr.appHome() + "/plan-runner.json"));
+      this.models = walkthroughModels(resolveModels(config));
+      this.model = this.models.modelFor(this.backend, this.model);
       // local: `seen(` marks each command, so that a stage with no answer names the command.
       const [repo, cli, locale] = await Promise.all([seen(this, "git rev-parse", repoAt(exec, this.folder).catch(() => null)), seen(this, `${this.backend} --version`, backendVersion(this.backend)), this.language ? null : seen(this, "defaults read", systemLocale())]);
       this.repo = repo;
@@ -565,7 +570,7 @@ export class Walkthrough {
       const key = keyFor(repo, diff, model, language, preferences, task);
       // The hunks of what is shown now: whatever of them was read and is gone has changed since.
       const before = (this.shown?.entry.walkthrough.parts ?? []).flatMap((p) => p.steps.flatMap((st) => st.hunkIds));
-      this.setJob(await startJob(repo, diff, { key, model, language, prompt, source, before, task }));
+      this.setJob(await startJob(repo, diff, { key, choice: this.models.modelOf(model), language, prompt, source, before, task }));
     } catch (err) {
       this.genError = `Couldn't start ${backendOf(this.backend).program}: ${String(err?.message ?? err)}`;
     }
@@ -810,7 +815,7 @@ export class Walkthrough {
     }
     if (kind === "backend") {
       this.backend = value;
-      this.model = modelFor(value, this.model);
+      this.model = this.models.modelFor(value, this.model);
       this.cli = undefined;
       savePrefs({ backend: value, model: this.model });
       cx.spawn(async (cx) => { this.cli = await backendVersion(value); cx.notify(); });
@@ -909,7 +914,7 @@ export class Walkthrough {
     const e = this.shown?.entry;
     if (!e || !this.view || !this.diff?.files.length) return null;
     const task = this.taskView && (!forPost || e.task?.from === "pr") ? this.taskView : null;
-    return toMarkdown(this.view, e.walkthrough, { what: this.diff?.what, model: modelOf(e.model).name, language: languageOf(e.language).name, cost: e.cost }, task, e.task?.label ?? "");
+    return toMarkdown(this.view, e.walkthrough, { what: this.diff?.what, model: this.models.modelOf(e.model).name, language: languageOf(e.language).name, cost: e.cost }, task, e.task?.label ?? "");
   }
 
   /** The walkthrough as a comment on the pull request it is of. Asked first: everyone on the pull request sees it. */
@@ -1052,7 +1057,7 @@ export class Walkthrough {
       .child(h_flex().flex_none().items_center().rounded(8).border_1().border_color(t.border)
         .child(picker(t, "pick-backend", backendOf(this.backend).name, open("backend"), { tooltip: "Who writes the walkthrough", kind: "ghost" }))
         .child(div().w(1).h(14).bg(t.border))
-        .child(picker(t, "pick-model", modelOf(this.model).name, open("model"), { tooltip: "Model", kind: "ghost" }))
+        .child(picker(t, "pick-model", this.models.modelOf(this.model).name, open("model"), { tooltip: "Model", kind: "ghost" }))
         .child(div().w(1).h(14).bg(t.border))
         .child(picker(t, "pick-language", languageOf(this.language).name, open("language"), { tooltip: "Language of the explanations", kind: "ghost" })));
     return (narrow ? v_flex().items_start() : h_flex().items_center()).id("toolbar-options").flex_none().px(14).py(8).gap(8).border_b(1).border_color(t.border)
@@ -1082,7 +1087,7 @@ export class Walkthrough {
         return { side: "right", width: 360, items: TASK_MODES.map((m) => ({ label: m.key === "own" ? "Your own…" : m.name, hint: hint(m), value: m.key, selected: m.key === choice.mode })) };
       }
       case "backend": return { side: "right", width: 300, items: BACKENDS.filter((b) => !this.started || this.started.has(b.key) || b.key === this.backend).map((b) => ({ label: b.name, hint: b.about, value: b.key, selected: b.key === this.backend })) };
-      case "model": return { side: "right", width: 280, items: modelsOf(this.backend).map((m) => ({ label: m.name, hint: m.about, value: m.key, selected: m.key === this.model })) };
+      case "model": return { side: "right", width: 280, items: this.models.modelsOf(this.backend).map((m) => ({ label: m.name, hint: m.about, value: m.key, selected: m.key === this.model })) };
       case "language": return { side: "right", width: 220, items: LANGUAGES.map((l) => ({ label: l.name, right: l.english === l.name ? "" : l.english, value: l.tag, selected: l.tag === this.language })) };
       case "agent": {
         const current = this.agent();
@@ -1256,7 +1261,7 @@ export class Walkthrough {
         .when(d.hunkCount === 0 && d.files.length > 0, (e) => e.child(this.notice(t, t.muted, d.generatedPaths.length ? "Only generated files changed; they aren't sent to the model." : "No changed lines to read: binary files, renames or mode changes only.")))
         .when(Boolean(this.genError), (e) => e.child(this.notice(t, t.ansi1, this.genError)))
         .child(h_flex().gap(10).items_center()
-          .child(button(t, "start", `Generate walkthrough with ${modelOf(this.model).name}`, (_e, cx) => cx.spawn(async (cx) => this.generate(cx)), { kind: "solid", disabled: !this.canGenerate() || tooBig }))
+          .child(button(t, "start", `Generate walkthrough with ${this.models.modelOf(this.model).name}`, (_e, cx) => cx.spawn(async (cx) => this.generate(cx)), { kind: "solid", disabled: !this.canGenerate() || tooBig }))
           .child(div().text_size(11.5).text_color(t.dim).child(`in ${languageOf(this.language).name}`)))
         .child(v_flex().mt(6).rounded(12).overflow_hidden().border_1().border_color(t.border).bg(t.surface ?? t.raised).children(totals.map(({ f, added, deleted }, i) =>
           h_flex().h(32).px(12).gap(8).items_center().when(i > 0, (e) => e.border_t(1).border_color(t.border)).text_size(12)
@@ -1285,7 +1290,7 @@ export class Walkthrough {
     return v_flex().size_full().items_center().justify_center().gap(12)
       .child(v_flex().gap(10)
         .child(row("done", "Read the diff", `${j.hunkCount} hunk${j.hunkCount === 1 ? "" : "s"}`))
-        .child(row(this.job.done ? "done" : "run", `Asking ${backendOf(modelOf(j.model).backend).writer} (${modelOf(j.model).name})`, formatElapsed(Date.now() - j.started)))
+        .child(row(this.job.done ? "done" : "run", `Asking ${backendOf(this.models.modelOf(j.model).backend).writer} (${this.models.modelOf(j.model).name})`, formatElapsed(Date.now() - j.started)))
         .child(row(this.job.done ? "run" : "wait", "Putting the steps together")))
       .child(div().mt(8).max_w(480).text_center().text_size(11.5).text_color(t.dim).child("It runs in the background: close this and come back, the walkthrough will be waiting."))
       .child(button(t, "cancel-run", "Cancel", (_e, cx) => cx.spawn(async (cx) => this.cancel(cx)), { small: true }));
@@ -1304,7 +1309,7 @@ export class Walkthrough {
       .when(Boolean(action), (e) => e.child(action));
     const regen = (label) => button(t, `banner-${label}`, label, (_e, cx) => cx.spawn(async (cx) => this.generate(cx)), { small: true, disabled: !this.canGenerate() });
     if (this.job) {
-      out.push(bar("b-job", t.accent, ring(t), `Writing a new walkthrough with ${modelOf(this.job.meta.model).name}… ${formatElapsed(Date.now() - this.job.meta.started)}`,
+      out.push(bar("b-job", t.accent, ring(t), `Writing a new walkthrough with ${this.models.modelOf(this.job.meta.model).name}… ${formatElapsed(Date.now() - this.job.meta.started)}`,
         button(t, "b-cancel", "Cancel", (_e, cx) => cx.spawn(async (cx) => this.cancel(cx)), { small: true })));
     }
     if (this.genError) out.push(bar("b-error", t.ansi1, "!", this.genError, null));
@@ -1322,7 +1327,7 @@ export class Walkthrough {
     if (e && !this.shown.exact && !this.job) {
       const otherModel = e.model !== this.model, otherLanguage = e.language !== this.language;
       if (otherModel || otherLanguage) {
-        out.push(bar("b-other", null, "i", `Showing the ${languageOf(e.language).name} walkthrough by ${modelOf(e.model).name}. There's none in ${languageOf(this.language).name} by ${modelOf(this.model).name} for this code yet.`, regen("Generate")));
+        out.push(bar("b-other", null, "i", `Showing the ${languageOf(e.language).name} walkthrough by ${this.models.modelOf(e.model).name}. There's none in ${languageOf(this.language).name} by ${this.models.modelOf(this.model).name} for this code yet.`, regen("Generate")));
       } else {
         const n = this.view.outdated, fresh = this.view.uncovered.reduce((s, u) => s + u.hunks.length, 0);
         // Same code, other key: it was written for another task, under other preferences, or by an older version of this mod.
@@ -1418,7 +1423,7 @@ export class Walkthrough {
   meta() {
     const e = this.shown.entry;
     const when = new Date(e.generatedAt);
-    const parts = [`${modelOf(e.model).name} · ${languageOf(e.language).name}`, `${when.toLocaleDateString()} ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`];
+    const parts = [`${this.models.modelOf(e.model).name} · ${languageOf(e.language).name}`, `${when.toLocaleDateString()} ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`];
     if (typeof e.cost === "number") parts.push(`$${e.cost.toFixed(e.cost < 0.1 ? 3 : 2)}`);
     return parts.join(" · ");
   }

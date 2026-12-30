@@ -19,7 +19,7 @@ import { schemaFor, normalize, VERSION } from "./lib/walkthrough.js";
 import { cacheKey, codeKey, placeKey, deadline, MAX_PROMPT_CHARS } from "./lib/cache.js";
 import { longHash } from "./lib/hash.js";
 import { mergeRead } from "./lib/read.js";
-import { jobScript, readOutcome, isRunCommand, backendOf, modelOf } from "./lib/job.js";
+import { jobScript, readOutcome, isRunCommand, backendOf } from "./lib/job.js";
 import { parseListing, resolveEnds, LISTING, RECORDER_LOCK } from "./lib/turns.js";
 import { taskKey, taskCacheKey, parseTranscript, projectSlug, jsonPath, TRANSCRIPTS } from "./lib/task.js";
 import { parseSessionHeads, parsePiSession, parseCodexSession, parseOpencode, mergePrompts, inRepo, SESSION_HEADS } from "./lib/agents.js";
@@ -365,9 +365,10 @@ export async function jobOf(repo, sk) {
 }
 
 /** Starts a generation in the background and returns its job. */
-export async function startJob(repo, diff, { key, model, language, prompt, source, auto = false, before = [], task = null }) {
+export async function startJob(repo, diff, { key, choice, language, prompt, source, auto = false, before = [], task = null }) {
   // The model decides the backend: its key is unique across them (lib/job.js).
-  const { backend, model: runModel } = modelOf(model);
+  const { key: model, backend, model: runModel, effort } = choice;
+  if (!backend) throw Error("Select an available model.");
   await ensureDirs();
   const dir = jobDir(placeKey(repo.top, diff.sk));
   // A run still going there (another window started it) is stopped, not orphaned.
@@ -389,7 +390,7 @@ export async function startJob(repo, diff, { key, model, language, prompt, sourc
   const input = backend === "codex" ? `${system}\n\n${prompt.prompt}` : prompt.prompt;
   await writeTextFile(`${dir}/prompt.txt`, input, null);
   await writeTextFile(`${dir}/schema.json`, JSON.stringify(schema), null);
-  await writeTextFile(`${dir}/run.sh`, jobScript(backend), null);
+  await writeTextFile(`${dir}/run.sh`, jobScript(backend, effort), null);
   await writeTextFile(`${dir}/meta.json`, JSON.stringify(meta), null);
   // Detached: exec returns at once, and the run outlives this window.
   // run.sh stops the run itself at the deadline, so a hung run ends even with no window open.

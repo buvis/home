@@ -3,11 +3,11 @@
 // records and screens of this machine; those of Codex, of Kiro and of a rate limit of Copilot are the
 // words in their programs. The times of Claude and Codex are local, as their notices are.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { loadModels } from "../load-models.mjs";
 import { test } from "node:test";
 import { bound, clock, copilotLimit, levelOf, limitOf, lockKey, lockedUntil, recordLimit, routeFor } from "./limits.mjs";
 
-const { profiles } = JSON.parse(readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8"));
+const { profiles } = loadModels();
 const at = (...parts) => new Date(...parts).getTime(), HOUR = 3600000;
 const WEEKLY = "You've hit your weekly limit · resets 10am (Europe/Prague) · out of usage credits";
 const CODEX = "■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:05 PM.";
@@ -150,7 +150,8 @@ test("a session that went on after a limit, and a session that ended its turn, d
 test("the level of a session is the lowest level of the settings that is not weaker than it", () => {
   const level = (agent, model, effort) => levelOf(profiles, { agent, model, effort });
   assert.deepEqual([level("claude", "sonnet", "medium"), level("claude", "opus", "medium"), level("claude", "opus", "high"), level("claude", "opus", "xhigh")], ["light", "standard", "deep", "deep"]);
-  assert.deepEqual(["low", "medium", "high"].map((e) => level("codex", "gpt-6.3-astra", e)), ["light", "standard", "deep"]);
+  assert.equal(level("codex", "gpt-6-luna", "medium"), "light");
+  assert.deepEqual(["low", "medium", "high"].map((e) => level("codex", "gpt-6.2-sol", e)), ["standard", "standard", "deep"]);
   assert.equal(level("claude", "fable", "low"), "deep", "a model that the settings do not name never goes to a weaker route");
   // Kiro takes no "medium" (tried on this machine, 2026-12-27), so its routes have "high" there: never weaker than the level.
   assert.deepEqual([level("kiro", "claude-sonnet-5.5", "high"), level("kiro", "claude-opus-5.5", "high"), level("kiro", "claude-opus-5.5", "xhigh"), level("copilot", "claude-opus-5.6", "xhigh"), level("pi", "openrouter/anthropic/claude-opus-5.6", "medium")], ["light", "standard", "deep", "deep", "standard"]);
@@ -189,9 +190,18 @@ test("a locked agent gives its step to the other agent at the same level, and an
   assert.equal(routeFor(profiles, {}, how, now, false), how);
   assert.equal(routeFor(profiles, { claude: { until: now - 1, why: WEEKLY } }, how, now, false), how, "a lock that is over locks nothing");
   const moved = routeFor(profiles, { claude: { until: now + HOUR, why: WEEKLY } }, how, now, false);
-  assert.deepEqual(moved, { ...how, agent: "codex", model: "gpt-6.3-astra", effort: "medium", from: "claude opus medium", level: "standard", limit: WEEKLY });
+  assert.deepEqual(moved, { ...how, agent: "codex", model: "gpt-6.2-sol", effort: "medium", from: "claude opus medium", level: "standard", limit: WEEKLY });
   const back = routeFor(profiles, { codex: { until: now + HOUR, why: CODEX } }, { agent: "codex", model: "gpt-6.3-astra", effort: "high" }, now, false);
   assert.deepEqual([back.agent, back.model, back.effort], ["claude", "opus", "xhigh"]);
+});
+
+test("an Anthropic review never moves to Codex, a different family or paid Pi", () => {
+  const locked = { claude: { until: 30, why: "quota" }, kiro: { until: 20, why: "quota" } };
+  const how = { agent: "claude", model: "opus", effort: "medium", anthropic: true };
+  const next = routeFor(profiles, locked, how, 10, false);
+  assert.deepEqual([next.agent, next.model, next.effort], ["copilot", "claude-opus-5.6", "medium"]);
+  const other = { ...profiles, standard: { ...profiles.standard, copilot: ["gpt-6.2-sol", "medium"] } };
+  assert.deepEqual(routeFor(other, locked, how, 10, false), { until: 20, limit: "quota" });
 });
 
 test("a limit of one model moves the step to the model of the same level on the same agent", () => {

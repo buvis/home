@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {NODE, TASK_ERRORS, expand, hasSpinner, installHost, makeCx, norm, settle, textOf, walk} from "../../tests/harness.mjs";
@@ -76,6 +77,8 @@ function world({on = null, checkouts, spaces, focusedPane, agents, specflowDirs 
       return {code: 128, stdout: "", stderr: `fatal: not handled: ${command} ${args.join(" ")}`};
     },
     readTextFile: async (path, options) => {
+      if (path.endsWith("/plan-runner.json")) return readFileSync(new URL("../../plan-runner.json", import.meta.url), "utf8");
+      if (path.endsWith("/.pi/agent/settings.json")) return JSON.stringify({defaultProvider: "llamacpp", defaultModel: "local"});
       calls.readTextFile.push({path, options});
       return here(options) ? files[path] ?? null : null;
     },
@@ -113,19 +116,20 @@ async function openPanel() {
   return {render: () => expand(view.render(makeCx())), Runway};
 }
 // The popup's key hints (1-9, s) are left out of the tree: mods/roster/roster.test.mjs tests them.
-const isHint = (n) => Boolean(n.calls?.some(([m, a]) => m === "id" && String(a[0]).startsWith("pick-key-")));
+const isHint = (n) => Boolean(n.calls?.some(([m, a]) => m === "id" && /^pick-(key-|.+-(model|effort)$)/.test(a[0])));
 const unhinted = (n) => (typeof n === "string" ? n : {...n, kids: n.kids.filter((k) => !isHint(k)).map(unhinted)});
 // The popup an openOverlay spec opens: the roster mod, given the spec's props.
-function popupViewOf(spec) {
+async function popupViewOf(spec) {
   assert.equal(spec.mod, "roster");
   const props = globalThis.__herdr.props;
   globalThis.__herdr.props = () => ({...spec.props, overlay: "o1"});
   const view = new Roster();
   view.init({}, makeCx());
+  await settle();
   globalThis.__herdr.props = props;
   return {render: () => unhinted(expand(view.render(makeCx())))};
 }
-const popupOf = (spec) => popupViewOf(spec).render();
+const popupOf = async (spec) => (await popupViewOf(spec)).render();
 
 const agent = (key, name, run) => ({key, name, run, installed: true, icon: null, tint: false, tile: null,
   color: null, shell: false, agent: true});
@@ -217,7 +221,7 @@ test("runway_start_opens_roster", async () => {
   const {props, height, ...frame} = calls.overlay.at(-1);
   const {choices, ...rest} = props;
   const tip = "autopilot 0.10.0 starts 00010-alpha.md first";
-  assert.deepEqual(frame, {mod: "roster", kind: "popup", width: 280});
+  assert.deepEqual(frame, {mod: "roster", kind: "popup", width: 550});
   assert.deepEqual(rest, {title: "Start build · 00011", tips: [tip], reply: null, folder: "/work/app", on: null,
     paths: ["/work/app", "/wt/gamma"]}, "no reply key: the popup starts the agent in the card's checkout");
   assert.deepEqual(choices.map((c) => [c.key, c.via, c.disabled, c.tip]), [["claude", "autopilot", true, tip],
@@ -259,7 +263,7 @@ test("the No sandbox switch starts the chosen agent through run-agent --no-sandb
   const panel = await openPanel();
   const switchOf = (tree) => walk(tree).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound"));
   await pickAgent(panel, "Queue alpha");
-  const popup = popupViewOf(calls.overlay.at(-1));
+  const popup = await popupViewOf(calls.overlay.at(-1));
   assert.equal(norm(switchOf(popup.render())), "No sandbox");
   await click(switchOf(popup.render()));
   const on = popup.render();
@@ -267,13 +271,13 @@ test("the No sandbox switch starts the chosen agent through run-agent --no-sandb
   await click(buttonOf(on, "Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00010 Claude", argv: ["run-agent", "--no-sandbox", "claude"],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00010 Claude", argv: ["run-agent", "--no-sandbox", "claude", "--model", "opus", "--effort", "medium"],
       task: "/autopilot:run-autopilot 00010-alpha.md"}],
   ]);
   calls.run.length = 0;
   // A new popup is sandboxed again.
   await click(buttonOf(await pickAgent(panel, "Queue alpha"), "Pi"));
-  assert.deepEqual(calls.run[1][1].argv, ["run-agent", "pi"]);
+  assert.deepEqual(calls.run[1][1].argv, ["run-agent", "pi", "--model", "llamacpp/local", "--thinking", "medium"]);
   clean();
 });
 
@@ -375,13 +379,13 @@ test("button in a checkout with a space selects it and opens the agent tab there
   await click(buttonOf(await pickAgent(panel, "Queue alpha"), "Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00010 Claude", argv: ["run-agent", "claude"],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00010 Claude", argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"],
       task: "/autopilot:run-autopilot 00010-alpha.md"}],
   ]);
   calls.run.length = 0;
   // Codex on a card starts direct on this PRD, never the queue-draining autocodex.
   await click(buttonOf(await pickAgent(panel, "Queue alpha"), "Codex"));
-  assert.deepEqual(calls.run[1][1].argv, ["run-agent", "codex", "--no-daemon"]);
+  assert.deepEqual(calls.run[1][1].argv, ["run-agent", "codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"']);
   assert.match(calls.run[1][1].task, /^Work on PRD 00010 /);
   clean();
 });
@@ -417,7 +421,7 @@ test("a waiting PRD folds into Waiting, the next one becomes the pick, and a con
   const direct = walk(beta).slice(1).find((n) => norm(n) === "Claude direct");
   assert.ok(direct, `Claude has a direct row: ${norm(beta)}`);
   await click(direct);
-  assert.deepEqual(calls.run[1], ["tab.new", {space: "s1", folder: "/work/app", name: "00011 Claude", argv: ["run-agent", "claude"],
+  assert.deepEqual(calls.run[1], ["tab.new", {space: "s1", folder: "/work/app", name: "00011 Claude", argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"],
     task: plain("00011", "Queue beta", `${PM}/prds/backlog/00011-beta.md`, "backlog", "Start build")}]);
   clean();
 });
@@ -476,7 +480,7 @@ test("stale done-on-main wip name still blocks gated starts, because autopilot r
   await click(buttonOf(gamma, "Claude"), gamma);
   assert.deepEqual(calls.run, [], "a gated start off the raw pick runs nothing");
   await click(buttonOf(gamma, "Pi"), gamma);
-  assert.deepEqual(calls.run, [["space.new", {folder: "/wt/gamma", tab: "00012 Pi", machine: "", argv: ["run-agent", "pi"],
+  assert.deepEqual(calls.run, [["space.new", {folder: "/wt/gamma", tab: "00012 Pi", machine: "", argv: ["run-agent", "pi", "--model", "llamacpp/local", "--thinking", "medium"],
     task: plain("00012", "Gamma work", `${PM}/prds/wip/00012-gamma.md`, "wip", "Start build")}]]);
   assert.equal(calls.run[0][1].machine, "", "explicitly target this computer");
   clean();
@@ -492,13 +496,13 @@ test("remote cards list agents on their machine and start there, Codex with a pl
   const rel = `${PM}/prds/backlog/00020-remote.md`;
   assert.deepEqual(calls.run, [
     ["space.select", {id: "vps/r1"}],
-    ["tab.new", {space: "vps/r1", folder: "/srv/app", name: "00020 Codex", argv: ["run-agent", "codex", "--no-daemon"],
+    ["tab.new", {space: "vps/r1", folder: "/srv/app", name: "00020 Codex", argv: ["run-agent", "codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"'],
       task: plain("00020", "Remote thing", rel, "backlog", "Start build")}],
   ]);
   calls.run.length = 0;
   await click(buttonOf(await pickAgent(panel, "Delta work"), "Claude"));
   assert.deepEqual(calls.run, [["space.new", {folder: "/srv/wt/delta", tab: "00021 Claude", machine: "vps",
-    argv: ["run-agent", "claude"], task: "/autopilot:run-autopilot 00021-delta.md"}]]);
+    argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"], task: "/autopilot:run-autopilot 00021-delta.md"}]]);
   assert.deepEqual(calls.knownAgents.map((o) => o?.on), ["vps", "vps"], "each popup lists on vps");
   clean();
 });
@@ -519,7 +523,7 @@ test("All repos starts a local card locally while a remote space is focused", as
   assert.deepEqual(calls.knownAgents, [{on: null}], "All repos discovers local agents");
   await click(buttonOf(alpha, "Claude"));
   assert.deepEqual(calls.run, [["space.new", {folder: "/work/app", tab: "00010 Claude", machine: "",
-    argv: ["run-agent", "claude"], task: "/autopilot:run-autopilot 00010-alpha.md"}]]);
+    argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"], task: "/autopilot:run-autopilot 00010-alpha.md"}]]);
   clean();
 });
 
@@ -543,7 +547,7 @@ test("spec card starts specflow only where it is installed, and tells which agen
   await click(buttonOf(card, "Claude"), card);
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", "claude"],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", "claude", "--model", "opus", "--effort", "medium"],
       task: "/specflow:spec-workflow Continue spec 00009-cross-host-validation"}],
   ]);
   clean();
@@ -683,7 +687,7 @@ test("the Issues panel's Solve opens the agent popup and starts the agent chosen
   assert.equal(spec.mod, "roster");
   assert.equal(spec.kind, "popup");
 
-  const popup = popupOf(spec);
+  const popup = await popupOf(spec);
   assert.match(norm(popup), /^Solve #294 with Codex No sandbox$/, "title, agents and the sandbox switch");
   const row = buttonOf(popup, "Codex");
   assert.deepEqual(walk(row).filter((n) => n.path).map((n) => n.path), ["icons/codex.svg"]);
@@ -691,7 +695,7 @@ test("the Issues panel's Solve opens the agent popup and starts the agent chosen
   assert.deepEqual(calls.run, [], "the popup starts nothing itself: the Issues panel does");
   view.takePick(makeCx());
   await settle();
-  assert.deepEqual(sent, [[issue, {...agent, run: ["run-agent", "codex", "--no-daemon"]}]]);
+  assert.deepEqual(sent, [[issue, {...agent, run: ["run-agent", "codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"']}]]);
   view.takePick(makeCx());
   await settle();
   assert.equal(sent.length, 1, "an answer is used once");
@@ -701,12 +705,12 @@ test("the Issues panel's Solve opens the agent popup and starts the agent chosen
   action("send-to-agent").on.on_click(null, makeCx());
   await settle();
   assert.equal(calls.knownAgents.length, 2, "each Solve lists the agents again");
-  const second = popupViewOf(calls.overlay.at(-1));
+  const second = await popupViewOf(calls.overlay.at(-1));
   await click(walk(second.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "pick-unbound")));
   await click(buttonOf(second.render(), "Codex"));
   view.takePick(makeCx());
   await settle();
-  assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex", "--no-daemon"]}]);
+  assert.deepEqual(sent[1], [issue, {...agent, run: ["run-agent", "--no-sandbox", "codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"']}]);
   assert.deepEqual(agent.run, ["run-agent", "codex"], "the listed agent is not changed");
 
   // One word per action button.

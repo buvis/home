@@ -122,8 +122,8 @@ def test_cli_runs_fresh_phases_and_swaps_external_reviewer(
         timeout=20,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "gpt-6.1-sol/low" in result.stdout
-    assert "gpt-6.1-sol/low" in result.stdout
+    assert "gpt-6.2-sol/low" in result.stdout
+    assert "gpt-6.2-sol/low" in result.stdout
     assert "claude-sonnet" not in result.stdout
     assert "claude-opus" not in result.stdout
     launches = [
@@ -131,11 +131,11 @@ def test_cli_runs_fresh_phases_and_swaps_external_reviewer(
     ]
     assert len(launches) == 6 + int(tail_sweep)
     assert len({launch["pid"] for launch in launches}) == len(launches)
-    assert "gpt-6.1-sol" in launches[0]["argv"]
-    assert "gpt-6.1-sol" in launches[1]["argv"]
+    assert "gpt-6.2-sol" in launches[0]["argv"]
+    assert "gpt-6.2-sol" in launches[1]["argv"]
     assert "opus" in launches[2]["argv"]
     assert "--print" in launches[2]["argv"]
-    assert "gpt-6.1-sol" in launches[5]["argv"]
+    assert "gpt-6.2-sol" in launches[5]["argv"]
     assert not (ap / "state.json").exists()
     archived = list((ap / "reports").glob("autocodex-*-state-final.json"))
     assert len(archived) == 1

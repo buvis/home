@@ -1,21 +1,56 @@
 {
+  "models": {
+    "luna": "gpt-6-luna", "terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra",
+    "kiroHaiku": "claude-haiku-5.5", "kiroSonnet": "claude-sonnet-5.5", "kiroOpus": "claude-opus-5.5",
+    "copilotHaiku": "claude-haiku-5.5", "copilotSonnet": "claude-sonnet-5.5", "copilotOpus": "claude-opus-5.6",
+    "copilotGPT": "gpt-5.4", "copilotGemini": "gemini-4-carbon", "copilotKimi": "kimi-k3.1-pro",
+    "kiroGrok": "grok-4.7",
+    "openrouterSonnet": "openrouter/anthropic/claude-sonnet-5.6", "openrouterOpus": "openrouter/anthropic/claude-opus-5.6",
+    "haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "fable",
+    "loopSonnet": "claude-sonnet-5[1m]", "loopOpus": "claude-opus-5[1m]"
+  },
+  "roles": {
+    "helper.codex": "standard.codex", "helper.copilot": ["$copilotGPT", "medium"],
+    "helper.gemini": ["$copilotGemini", "medium"],
+    "visual.standard": ["$copilotGemini", "medium"], "visual.deep": ["$copilotGemini", "high"],
+    "independent.standard": ["$kiroGrok", "high"], "independent.deep": ["$kiroGrok", "xhigh"],
+    "helper.haiku": ["$haiku", "low"], "helper.sonnet": "light.claude",
+    "helper.opus": ["$opus", "high"], "helper.fable": ["$fable", "xhigh"],
+    "autocodex.coordinator": ["$sol", "low"], "autocodex.haiku": ["$luna", "low"],
+    "autocodex.sonnet": "standard.codex", "autocodex.opus": ["$sol", "high"],
+    "autocodex.review": ["$sol", "high"], "autocodex.escalation": "deep.codex",
+    "autoclaude.sonnet": ["$loopSonnet", "low"], "autoclaude.opus": ["$loopOpus", "low"],
+    "claude.opus": ["$opus", "xhigh"],
+    "kiro.haiku": ["$kiroHaiku", "xhigh"], "kiro.sonnet": ["$kiroSonnet", "xhigh"], "kiro.opus": "deep.kiro",
+    "copilot.haiku": ["$copilotHaiku", "xhigh"], "copilot.sonnet": ["$copilotSonnet", "xhigh"], "copilot.opus": "deep.copilot",
+    "briefing.codex": ["$sol", "medium"], "briefing.kiro": ["$kiroSonnet", "medium"],
+    "briefing.kiro-light": ["$kiroHaiku", "medium"],
+    "maintenance.claude": ["$sonnet", "medium"], "maintenance.claude-light": ["$haiku", "medium"]
+  },
   "judge": [
-    { "agent": "claude", "model": "opus", "effort": "high" },
-    { "agent": "codex", "model": "gpt-6.3-astra", "effort": "high" },
-    { "agent": "kiro", "model": "claude-opus-5.5", "effort": "high" }
+    { "agent": "claude", "model": "$opus", "effort": "high" },
+    { "agent": "codex", "model": "$astra", "effort": "high" },
+    { "agent": "kiro", "model": "$kiroOpus", "effort": "high" }
   ],
   "profiles": {
-    "light": { "claude": ["sonnet", "medium"], "codex": ["gpt-6.3-astra", "low"], "kiro": ["claude-sonnet-5.5", "high"], "copilot": ["claude-sonnet-5.5", "medium"], "pi": ["openrouter/anthropic/claude-sonnet-5.6", "medium"] },
-    "standard": { "claude": ["opus", "medium"], "codex": ["gpt-6.3-astra", "medium"], "kiro": ["claude-opus-5.5", "high"], "copilot": ["claude-opus-5.6", "medium"], "pi": ["openrouter/anthropic/claude-opus-5.6", "medium"] },
-    "deep": { "claude": ["opus", "xhigh"], "codex": ["gpt-6.3-astra", "high"], "kiro": ["claude-opus-5.5", "xhigh"], "copilot": ["claude-opus-5.6", "xhigh"], "pi": ["openrouter/anthropic/claude-opus-5.6", "xhigh"] }
+    "light": { "claude": ["$sonnet", "medium"], "codex": ["$luna", "medium"], "kiro": ["$kiroSonnet", "high"], "copilot": ["$copilotSonnet", "medium"], "pi": ["$openrouterSonnet", "medium"] },
+    "standard": { "claude": ["$opus", "medium"], "codex": ["$sol", "medium"], "kiro": ["$kiroOpus", "high"], "copilot": ["$copilotOpus", "medium"], "pi": ["$openrouterOpus", "medium"] },
+    "deep": { "claude": ["$opus", "xhigh"], "codex": ["$astra", "high"], "kiro": ["$kiroOpus", "xhigh"], "copilot": ["$copilotOpus", "xhigh"], "pi": ["$openrouterOpus", "xhigh"] }
+  },
+  "walkthrough_pi": ["deepseek/deepseek-flash", "deepseek/deepseek-v4-pro", "deepseek/deepseek-chat"],
+  "picker_models": { "codex": ["$terra"], "copilot": ["$copilotGemini", "$copilotKimi"], "kiro": ["$kiroGrok"] },
+  "picker_efforts": {
+    "$copilotGemini": ["low", "medium", "high"],
+    "$copilotKimi": ["low", "high"],
+    "$kiroGrok": ["low", "medium", "high", "xhigh"]
   },
   "turns": ["claude", "codex"],
   "local": { "probe": ["~/.agents/skills/use-qwen/scripts/qwen-run.sh", "--approved-only", "--preflight"], "effort": "medium" },
   "prd": {
-    "build": ["sonnet", "medium"],
-    "build_hard": ["opus", "medium"],
-    "review": ["opus", "high"],
-    "done": ["sonnet", "medium"]
+    "build": ["$sonnet", "medium"],
+    "build_hard": ["$opus", "medium"],
+    "review": ["$opus", "high"],
+    "done": ["$sonnet", "medium"]
   },
   "limits": { "parallel": 2, "sessions": 20, "hours": 24, "tries": 2, "replies": 3, "prd_sessions": 12, "session_hours": 4, "judge_calls": 120 },
   "refuse_repos": ["claude-autopilot"],

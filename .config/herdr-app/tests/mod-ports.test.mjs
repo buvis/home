@@ -221,13 +221,15 @@ test("unnamed tabs follow the running agent and return to the shell after exit",
 
 test("agent launches by click and number both leave the tab unnamed", () => {
   data.spaces = [{ active: true, id: "s1" }];
-  const menu = new NewMenu();
+  const menu = start(NewMenu, { ...cx, focus_handle: () => ({ focus() {} }) });
+  menu.models.local = "llamacpp/local";
+  menu.models.localEffort = "medium";
   menu.agents = [{ key: "pi", name: "Pi", installed: true, run: ["pi"] }];
   const root = menu.render();
   find(root, "pi").on.on_click();
   root.on.on_key_down({ key: "1", modifiers: {} });
   assert.deepEqual(calls.filter(([cmd]) => cmd === "run"), Array(2).fill(
-    ["run", "tab.new", { space: "s1", argv: ["pi"] }]));
+    ["run", "tab.new", { space: "s1", argv: ["pi", "--model", "llamacpp/local", "--thinking", "medium"] }]));
 });
 
 test("status age uses the core time even for transitions missed while away", () => {

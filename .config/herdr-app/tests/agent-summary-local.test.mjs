@@ -10,6 +10,8 @@ const main = readFileSync(fileURLToPath(new URL("../mods/agent-summary/main.js",
 
 // A bare `claude` started by Herdr has no setup token, and its OAuth login expires.
 test("agent-summary asks Claude through run-claude-pat, never a bare claude", () => {
+  assert.ok(main.includes('resolveModels(config).roles["helper.haiku"]'));
+  assert.ok(main.includes('"--model", model, "--effort", effort'));
   assert.ok(main.includes("exec(`${appHome()}/bin/run-claude-pat`, args,"), "the wrapper call is gone");
   assert.ok(!/exec\(\s*["'`]claude["'`]/.test(main), "a bare claude is started");
 });

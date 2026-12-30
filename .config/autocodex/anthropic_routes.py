@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import agent_models
+
 
 def backends(env: dict[str, str]) -> list[str]:
     names = env.get("AUTOCODEX_ANTHROPIC_BACKENDS", "kiro,copilot,claude").split(",")
@@ -17,9 +19,9 @@ def backends(env: dict[str, str]) -> list[str]:
     return names
 
 
-def concrete_model(model: str, env: dict[str, str]) -> str:
+def concrete_model(model: str, env: dict[str, str], backend: str = "kiro") -> str:
     if model in {"opus", "sonnet", "haiku"}:
-        selected = env.get(f"AUTOCODEX_ANTHROPIC_{model.upper()}_MODEL", f"claude-{model}-5.5")
+        selected = env.get(f"AUTOCODEX_ANTHROPIC_{model.upper()}_MODEL") or agent_models.pair(f"{backend}.{model}")[0]
         if not re.fullmatch(rf"claude-{model}-[0-9][a-z0-9.-]*", selected):
             raise ValueError(
                 f"review route requires an explicit Claude {model} model: {selected!r}"
@@ -32,6 +34,8 @@ def concrete_model(model: str, env: dict[str, str]) -> str:
 
 def argv(backend: str, model: str, prompt: str, env: dict[str, str]) -> list[str]:
     """Only read tools are authorized; no shell, edits, resume or permission bypass."""
+    tier = model.split("-")[1]
+    effort = agent_models.pair(f"{backend}.{tier}")[1]
     if backend == "kiro":
         return [
             env.get("AUTOCODEX_KIRO_BIN", "kiro-cli"),
@@ -40,7 +44,7 @@ def argv(backend: str, model: str, prompt: str, env: dict[str, str]) -> list[str
             "--model",
             model,
             "--effort",
-            "xhigh",
+            effort,
             "--output-format",
             "stream-json",
             "--trust-tools=fs_read,read_file,glob,grep",
@@ -51,7 +55,7 @@ def argv(backend: str, model: str, prompt: str, env: dict[str, str]) -> list[str
         "--model",
         model,
         "--reasoning-effort",
-        "xhigh",
+        effort,
         "--output-format",
         "json",
         "--no-ask-user",

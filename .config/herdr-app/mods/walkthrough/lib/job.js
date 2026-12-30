@@ -16,39 +16,32 @@ export const DEFAULT_BACKEND = "claude";
 export const backendOf = (key) => BACKENDS.find((b) => b.key === key) ?? BACKENDS[0];
 
 // Model keys are unique across backends: a walkthrough's cache key names its model, and so its backend.
-// An empty `model` runs the backend's own default model.
-export const MODELS = {
-  claude: [
-    { key: "haiku", model: "haiku", name: "Haiku", about: "Fast and cheap; fine for most changes" },
-    { key: "sonnet", model: "sonnet", name: "Sonnet", about: "Better grouping on large or subtle changes" },
-    { key: "opus", model: "opus", name: "Opus", about: "The most careful reading, the highest cost" },
-  ],
-  codex: [
-    { key: "gpt-6-luna", model: "gpt-6-luna", name: "GPT-6 Luna", about: "Budget · Quick summaries of small changes" },
-    { key: "gpt-6.2-sol", model: "gpt-6.2-sol", name: "GPT-6.2 Sol", about: "Balanced · Everyday code changes" },
-    { key: "gpt-6.3-astra", model: "gpt-6.3-astra", name: "GPT-6.3 Astra", about: "High · Complex changes across files" },
-    { key: "codex-default", model: "", name: "Codex default", about: "The CLI default without user config" },
-  ],
-  pi: [
-    { key: "pi-default", model: "", name: "pi's default", about: "The model pi is set up to use" },
-    { key: "deepseek/deepseek-flash", model: "deepseek/deepseek-flash", name: "deepseek-flash", about: "Fast and cheap; 1M context, fine for most changes" },
-    { key: "deepseek/deepseek-v4-pro", model: "deepseek/deepseek-v4-pro", name: "deepseek-v4-pro", about: "More careful on large or subtle changes" },
-    { key: "deepseek/deepseek-chat", model: "deepseek/deepseek-chat", name: "deepseek-chat", about: "64K context: small changes only" },
-  ],
-};
-const ALL_MODELS = Object.entries(MODELS).flatMap(([backend, list]) => list.map((m) => ({ ...m, backend })));
-export const DEFAULT_MODEL = { claude: "haiku", codex: "gpt-6-luna", pi: "pi-default" };
-// Model for automatic Last turn reports.
-export const AUTO_MODEL = { ...DEFAULT_MODEL };
-
-export const modelsOf = (backend) => MODELS[backendOf(backend).key];
-/** A model by its key, whichever backend has it; an unknown key is Claude's default. */
-export const modelOf = (key) => ALL_MODELS.find((m) => m.key === key) ?? ALL_MODELS[0];
-/** The model a backend uses: `key` when it is one of its own, else its default. */
-export const modelFor = (backend, key) => {
-  const b = backendOf(backend).key;
-  return MODELS[b].some((m) => m.key === key) ? key : DEFAULT_MODEL[b];
-};
+export function walkthroughModels(config) {
+  const pair = ([model, effort], backend, about) => ({
+    key: model + "/" + effort, name: model + " · " + effort, model, effort, backend, about,
+  });
+  const choices = config ? {
+    claude: ["haiku", "sonnet", "opus"].map(tier => pair(config.roles["helper." + tier], "claude", tier)),
+    codex: [
+      ...["light", "standard", "deep"].map(level => pair(config.profiles[level].codex, "codex", level)),
+      { key: "codex-default", backend: "codex", model: "", name: "Codex default", about: "The CLI default without user config" },
+    ],
+    pi: [
+      { key: "pi-default", backend: "pi", model: "", name: "pi's default", about: "The model pi is set up to use" },
+      ...config.walkthrough_pi.map(model => ({ key: model, model, backend: "pi", name: model.split("/").pop(), about: model })),
+    ],
+  } : {};
+  const modelsOf = backend => choices[backend] ?? [];
+  const all = Object.values(choices).flat();
+  return {
+    modelsOf,
+    modelOf: key => all.find(m => m.key === key || m.model === key) ?? { name: key || "Loading…" },
+    modelFor: (backend, key) => {
+      const models = modelsOf(backend);
+      return (models.find(m => m.key === key || m.model === key || (m.effort && key?.startsWith(m.model + "/"))) ?? models[0])?.key;
+    },
+  };
+}
 
 // No tools, no MCP servers, no settings, hooks or skills: the model reads the
 // prompt and answers. Each of those would otherwise ride along on every call
@@ -76,14 +69,15 @@ export const isRunCommand = (command) =>
 const shellQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 /** The command line of a run, in run.sh: $1 the program, $2 the model ("" for the default). */
-function command(backend) {
+function command(backend, effort) {
+  const flags = effort ? " --effort " + shellQuote(effort) : "";
   if (backend === "codex") {
-    return `"$1" ${CODEX_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} - < prompt.txt > /dev/null 2> err.txt &`;
+    return `"$1" ${CODEX_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"}${flags} - < prompt.txt > /dev/null 2> err.txt &`;
   }
   if (backend === "pi") {
     return `"$1" ${PI_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} --system-prompt "$(cat system.txt)" < prompt.txt > out.json 2> err.txt &`;
   }
-  return `"$1" ${CLAUDE_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"} --json-schema "$(cat schema.json)" --system-prompt "$(cat system.txt)" < prompt.txt > out.json 2> err.txt &`;
+  return `"$1" ${CLAUDE_FLAGS.map(shellQuote).join(" ")} \${2:+--model "$2"}${flags} --json-schema "$(cat schema.json)" --system-prompt "$(cat system.txt)" < prompt.txt > out.json 2> err.txt &`;
 }
 
 /**
@@ -93,11 +87,11 @@ function command(backend) {
  * The run's start time is recorded beside its pid: pi rewrites its process
  * title, so the pid alone can't tell it from a process that reused the number.
  */
-export function jobScript(backend = DEFAULT_BACKEND) {
+export function jobScript(backend = DEFAULT_BACKEND, effort) {
   return `#!/bin/sh
 # One walkthrough generation. Written by the walkthrough mod for Herdr.
 cd "$(dirname "$0")" || exit 1
-${command(backend)}
+${command(backend, effort)}
 pid=$!
 echo $pid > pid
 ps -o lstart= -p "$pid" > started.tmp 2>/dev/null && mv -f started.tmp started

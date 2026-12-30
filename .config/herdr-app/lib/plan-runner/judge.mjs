@@ -10,7 +10,7 @@ const shape = (properties) => ({ type: "object", properties, required: Object.ke
 export const SCHEMAS = {
   decide: shape({
     action: { type: "string", enum: ["run", "wait", "person"] }, kind: { type: "string", enum: ["session", "prd"] }, prd: maybe, repo: maybe,
-    profile: { type: "string", enum: ["local", "light", "standard", "deep"] }, agent: { type: "string", enum: ["any", "claude", "codex"] },
+    profile: { type: "string", enum: ["local", "light", "standard", "deep"] }, agent: { type: "string", enum: ["any", "claude", "codex", "anthropic", "claude-only", "visual", "independent"] },
     note: maybe, minutes: { type: ["integer", "null"] }, question: maybe, irreversible: flag, direction_change: flag, why: text,
   }),
   review: shape({
@@ -36,7 +36,7 @@ Answer fields:
 - kind: "prd" when the step means: run one PRD with autopilot from build to done. Put its number or file name in prd. "session" for all other work, also for review, repair or closing work on a PRD.
 - repo: null when the work is in this checkout. When the work belongs in another repository, its name from the list of registered repositories. A step that waits for "a session in <repo>" can run now with that repo: the runner makes a worktree there and starts the session.
 - profile: the intelligence that the step needs. "local": a small change in one file with a clear result, which a model on this machine is likely to finish without issues (a typo, a rename, one function, one test, a short documentation change). It costs nothing, so take it when the step fits, and take "light" when you doubt. "light": other mechanical work with a clear result (tick, move, a change of one kind in several files). "standard": normal implementation or investigation. "deep": design, unclear cause, security, data loss, concurrency, review of other work. Do not pay for more than the step needs.
-- agent: "any" by default: the runner then gives the step to the agent whose turn it is, so that no agent does all the work. "claude" only when the step needs what only Claude has: a slash command, a skill of a plugin (a name with a colon), a subagent or a workflow. "codex" only when the text of the step asks for Codex. Do not name an agent because you think that it does better work: the settings make the agents of one level equal.
+- agent: "any" by default: the runner then gives the step to the agent whose turn it is, so that no agent does all the work. Use "anthropic" when a required model family or independent review calls for an Anthropic model on any supported agent. Use "claude-only" when a command, plugin, subagent or workflow requires native Claude Code. Use "claude" or "codex" only for an explicit agent preference that permits fallback. For standard and deep sessions without a required family or tool, use "visual" for UI layout, screenshot analysis or visual comparisons, and "independent" for a second opinion on a proposed fix or test design. These are preferences for one session. Never use them for mandatory review lanes or to replace required tools, isolation or model families.
 - note: null, or a short instruction for the session that the step does not say and that these facts prove (for example what an earlier try missed).
 - ${ASK} null when action is not "person".
 - why: one sentence.

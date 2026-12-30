@@ -155,6 +155,12 @@ test("a native Claude check keeps the CLI options, and a known hold prevents sta
   const ok=exec("start-maintenance",args);
   assert.equal(ok.status,0,ok.stderr);
   assert.equal(ok.stdout.trim(),name+" sonnet "+args.slice(1).join(" "));
+  const byRole=exec("start-maintenance",[args[0],"--role","maintenance.claude",...args.slice(5)]);
+  assert.equal(byRole.status,0,byRole.stderr);
+  assert.equal(byRole.stdout,ok.stdout);
+  const wrong=exec("start-maintenance",[args[0],"--role","briefing.codex",...args.slice(5)]);
+  assert.notEqual(wrong.status,0);
+  assert.doesNotMatch(wrong.stdout,/--permission-mode/);
   const transcript_path=home+"/session.jsonl";
   const reset=Math.ceil(Date.now()/1000)+900;
   const refusal={type:"assistant",isApiErrorMessage:true,error:"rate_limit",quotaLimits:{resetsAt:reset}};

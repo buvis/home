@@ -6,6 +6,7 @@
 // Its logic (checks, worktrees, spaces) is in prs.js. data.js is a managed
 // copy: edit mods/ship-it/data.js, then run bin/sync-lib.
 
+import { withModel } from "./model-picker.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, shared, setShared, notify, theme, run, spaces, panes, machines } from "herdr";
@@ -22,7 +23,7 @@ const QUEUE_FIELDS = "number,title,url,updatedAt,headRefOid,statusCheckRollup,is
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["review", "To review"]];
 const SEARCH = { all: "sort:updated-desc", mine: "author:@me sort:updated-desc", review: "review-requested:@me sort:updated-desc" };
 const PAGE = 10;
-const PICK = "roster.pick.prs"; // shared: the agent chosen in the popup (mods/roster), { key, unbound, at }
+const PICK = "roster.pick.prs"; // shared: the agent chosen in the popup (mods/roster), { key, unbound, model, effort, at }
 // All open PRs, counted without fetching them (gh fills in {owner} and {repo}).
 const TOTAL = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN){totalCount}}}";
 
@@ -208,7 +209,7 @@ export default class PullRequests extends ListPanel {
         const agents = await installedAgents(on);
         if (this.opening || this.pickingFor !== pr.number) return; // while a worktree opens, an answer would start nothing
         this.picks = { agents, fix };
-        openRoster({ title: `${FIX_ACTIONS[fix] ?? "Review"} #${pr.number} with`, reply: PICK,
+        openRoster({ title: `${FIX_ACTIONS[fix] ?? "Review"} #${pr.number} with`, reply: PICK, on,
           choices: agents.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "" })) });
       } catch (e) { notify({ title: "Couldn't list agents", body: String(e?.message ?? e) || "The agent check failed", level: "error", timeout: 8000, ...back }); }
       finally { this.asking = null; cx.notify(); }
@@ -228,8 +229,9 @@ export default class PullRequests extends ListPanel {
     // The reply is read during render. Start work on the next tick so it can notify.
     cx.timer.after(0, (cx) => {
       if (this.context !== context) return;
-      if (picks.fix) this.startFix(pr, picks.fix, agent, cx, pick.unbound);
-      else this.worktree(pr, cx, agent, pick.unbound);
+      const chosen = { ...agent, run: withModel(agent.key, agent.run, pick), settings: pick.model ? ` · ${pick.model} ${pick.effort}` : "" };
+      if (picks.fix) this.startFix(pr, picks.fix, chosen, cx, pick.unbound);
+      else this.worktree(pr, cx, chosen, pick.unbound);
     });
   }
 
@@ -257,7 +259,7 @@ export default class PullRequests extends ListPanel {
     const root = this.root, on = this.on, back = backTo(), label = FIX_ACTIONS[action];
     // A repeat goes to the tab with this name. The name tells the two kinds of start apart, so a fix
     // without the sandbox never goes to a sandboxed agent, or the other way round.
-    const tab = `#${pr.number} ${label} · ${agent.name} · ${pr.headRefOid.slice(0, 12)}${unbound ? " · no sandbox" : ""}`;
+    const tab = `#${pr.number} ${label} · ${agent.name}${agent.settings ?? ""} · ${pr.headRefOid.slice(0, 12)}${unbound ? " · no sandbox" : ""}`;
     const argv = agentArgv(agent, { unbound, prompt: true });
     this.opening = pr.number;
     cx.notify();

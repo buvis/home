@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import re
 import sys
 import time
 from pathlib import Path
 
+import agent_models
 import availability
 
 
@@ -56,14 +59,81 @@ def guarded_loop(base):
     return SharedLoop
 
 
+def configure_claude(routing, env: dict[str, str]) -> None:
+    """Supply defaults before upstream chooses its phase, promotion, rework and cap."""
+    sonnet, effort = agent_models.pair("autoclaude.sonnet")
+    opus, opus_effort = agent_models.pair("autoclaude.opus")
+    for tier, model in (("sonnet", sonnet), ("opus", opus)):
+        if not re.fullmatch(rf"claude-{tier}-[0-9][a-z0-9.-]*\[1m\]", model):
+            raise ValueError(f"Autopilot requires a 1M Claude {tier} model: {model}")
+    if effort != opus_effort:
+        raise ValueError("Autopilot uses one coordinator effort across both model tiers")
+    routing.SONNET, routing.OPUS = sonnet, opus
+    env.setdefault("_AUTOPILOT_COORDINATOR_EFFORT", effort)
+
+
+def guarded_spawn(runner):
+    prompt = dispatch_prompt(runner.DEFAULT_PROMPT)
+
+    def spawn(model, effort, *, env, **kwargs):
+        # The plugin's built-in fallback is a fixed Sonnet version, even on Opus.
+        fallback = env.get("_AUTOPILOT_FALLBACK_MODEL", agent_models.pair("autoclaude.sonnet")[0])
+        if fallback == model or ("opus" in model and "opus" not in fallback):
+            fallback = ""
+        if fallback and availability.until("claude", fallback):
+            fallback = ""
+        return runner.spawn(
+            model,
+            effort,
+            prompt=prompt,
+            env={**env, "_AUTOPILOT_FALLBACK_MODEL": fallback},
+            **kwargs,
+        )
+
+    return spawn
+
+
+def dispatch_prompt(prompt: str) -> str:
+    """Pass the same snapshot to the coordinator for isolated nested dispatches."""
+    names = (
+        "helper.haiku",
+        "helper.sonnet",
+        "helper.opus",
+        "helper.codex",
+        "helper.copilot",
+        "helper.gemini",
+        "visual.standard",
+        "visual.deep",
+        "independent.standard",
+        "independent.deep",
+        "autocodex.review",
+        "claude.opus",
+        "kiro.opus",
+        "copilot.opus",
+    )
+    pairs = ", ".join(f"{name} = {' '.join(agent_models.pair(name))}" for name in names)
+    return (
+        prompt + "\nLoad ~/.claude/AGENTS.md. For worker and reviewer dispatch, use these "
+        "host defaults unless the task requires a specific setting. Where the workflow "
+        "already permits it, prefer visual roles on Copilot for UI work and independent "
+        "roles on Kiro for second opinions. Never replace mandatory reviewers or add "
+        "dispatches for variety. Preserve tier, family, "
+        "effort floors, guards, review evidence and explicit overrides. Pass both model "
+        "and effort when supported. Use the matching ~/.agents/skills/use-*/scripts "
+        "launcher when it supports the required guards and flags. " + pairs + "."
+    )
+
+
 def main(root: Path, verb: str) -> int:
     sys.path.insert(0, str(root))
     from cli import loop
 
     if verb not in {"loop", "review-once"}:
         raise ValueError(f"unknown loop command {verb}")
+    configure_claude(loop.routing, os.environ)
     availability.registry("sync")
-    host = guarded_loop(loop.Loop)()
+    spawn = guarded_spawn(loop.runner)
+    host = guarded_loop(loop.Loop)(spawn_fn=spawn)
     try:
         return host.run_once() if verb == "review-once" else host.run()
     except (OSError, ValueError):

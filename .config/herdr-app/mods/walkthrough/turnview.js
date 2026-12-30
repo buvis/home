@@ -8,7 +8,6 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, notify, settings, watchFolder } from "herdr";
 import { turnSource, pickTurn, keepTurn, lastFinished, isOpen, autoWritable, firstLine, ago, hookSettings, HOOK_WAIT } from "./lib/turns.js";
 import { recorderState, recorderStep, lookSince, RECORD_EVERY } from "./lib/recorder.js";
-import { AUTO_MODEL } from "./lib/job.js";
 import { turnsFolder, listTurns, closeTurn, readDiff, readPreferences, keyFor, hasEntry, jobOf, preparePrompt, fits, startJob, finished, finishJob, copyText, hookScript, startTurn, endTurn, agentSessions, claimRecorder } from "./engine.js";
 import { button, formatElapsed } from "./ui.js";
 
@@ -221,7 +220,7 @@ export async function autoGenerate(v, cx, turn) {
     // Matched against the turn's prompt, as a click on Generate would be: the same task, the same key.
     const [preferences, task] = await Promise.all([readPreferences(), v.taskFor(source)]);
     // One by the model picked here counts too: it is the one that would be shown.
-    const autoModel = AUTO_MODEL[v.backend] ?? AUTO_MODEL.claude;
+    const autoModel = v.models.modelFor(v.backend);
     const key = keyFor(v.repo, diff, autoModel, v.language, preferences, task);
     if (await hasEntry(key) || await hasEntry(keyFor(v.repo, diff, v.model, v.language, preferences, task))) return;
     // One written before tasks were matched (or with the task off) is shown with a Regenerate banner; it isn't paid for twice unasked.
@@ -229,7 +228,7 @@ export async function autoGenerate(v, cx, turn) {
     if (await jobOf(v.repo, diff.sk)) return;
     const prompt = preparePrompt(diff, { language: v.language, previous: null, preferences, task });
     if (!fits(prompt)) return;
-    const job = await startJob(v.repo, diff, { key, model: autoModel, language: v.language, prompt, source, auto: true, task });
+    const job = await startJob(v.repo, diff, { key, choice: v.models.modelOf(autoModel), language: v.language, prompt, source, auto: true, task });
     // Followed here as well as by the view while the turn is shown, so switching away doesn't orphan it.
     v.background.push({ job });
     if (v.diff?.sk === diff.sk) v.setJob(job);

@@ -182,7 +182,7 @@ test("a parked main spec offers Resume, which asks for an agent and starts Claud
   assert.ok(await choose("Claude"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", ...CLAUDE.run],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00009 Claude", argv: ["run-agent", ...CLAUDE.run, "--model", "opus", "--effort", "medium"],
       task: "/specflow:spec-workflow Resume 00009-cross-host-validation"}],
   ]);
   assert.deepEqual(mutations(calls), [], "Resume moves no file");
@@ -203,7 +203,7 @@ async function startIdeas(fixture, label, taskOf) {
     assert.ok(await choose("Claude"), `${title}: ${label} asks which agent`);
     assert.deepEqual(calls.run, [
       ["space.select", {id: "s1"}],
-      ["tab.new", {space: "s1", folder: "/work/app", name: `${name.slice(0, 5)} Claude`, argv: ["run-agent", ...CLAUDE.run],
+      ["tab.new", {space: "s1", folder: "/work/app", name: `${name.slice(0, 5)} Claude`, argv: ["run-agent", ...CLAUDE.run, "--model", "opus", "--effort", "medium"],
         task: taskOf(name)}],
     ], `${title}: select then tab, card click stopped`);
   }
@@ -248,7 +248,7 @@ test("Resume, Elicit and Create spec without a space for main open a new space o
     const spaces = runsOf(calls, "space.new");
     assert.equal(spaces.length, 1, `${c.label}: one new space: ${JSON.stringify(calls.run)}`);
     const {folder, machine, argv, task} = spaces[0];
-    assert.deepEqual({folder, machine, argv, task}, {folder: "/work/app", machine: "", argv: ["run-agent", ...CLAUDE.run], task: c.task});
+    assert.deepEqual({folder, machine, argv, task}, {folder: "/work/app", machine: "", argv: ["run-agent", ...CLAUDE.run, "--model", "opus", "--effort", "medium"], task: c.task});
     assert.deepEqual(runsOf(calls, "tab.new"), [], `${c.label}: no tab in another space`);
     notBubbled(calls);
     clean();
@@ -262,13 +262,13 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   await unfoldIdeas(panel);
   assert.doesNotMatch(norm(cardOf(panel.render(), "Late idea")), /Needs Claude Code/);
   await press(panel, "Late idea", ELICIT);
-  const tree = popup();
+  const tree = await popup();
   assert.match(norm(tree), /^Elicit · 00022/, "the popup says what it starts");
   assert.equal(rowOf(tree, "Claude"), undefined, "Claude is not installed");
   await click(rowOf(tree, "Codex"));
   assert.deepEqual(calls.run, [
     ["space.select", {id: "s1"}],
-    ["tab.new", {space: "s1", folder: "/work/app", name: "00022 Codex", argv: ["run-agent", ...CODEX.run],
+    ["tab.new", {space: "s1", folder: "/work/app", name: "00022 Codex", argv: ["run-agent", ...CODEX.run, "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="medium"'],
       task: "Use the elicit-requirements skill for idea 00022."}],
   ]);
   clean();
@@ -278,7 +278,7 @@ test("the intake control offers every installed agent: without Claude, Elicit go
   const bare = await openPanel();
   await unfoldIdeas(bare);
   await press(bare, "Late idea", ELICIT);
-  const nothing = popup();
+  const nothing = await popup();
   assert.match(norm(nothing), /No agents available/);
   for (const node of walk(nothing).filter((n) => n.on.on_click)) await click(node);
   assert.deepEqual(started(empty.calls), [], "no agent tab");

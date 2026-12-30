@@ -32,13 +32,16 @@ All are optional, in lower case, one for each line, in the details of the step:
 ```text
 3. [ ] Build the importer
    run: session
-   agent: claude opus high
+   profile: standard
    check: npm test
 ```
 
 - `run: session`: one agent session does the step. `run: prd 00231`: autopilot
   does the PRD. A step that starts with `/autopilot:run-autopilot <file>` is a
   PRD step too.
+- `profile: local|light|standard|deep` selects the starting level of a session.
+  Use one profile or one exact agent line. The agent rotation, retry rules
+  and usage limits still apply. A change to the profile needs acceptance.
 - `agent: <claude, codex, copilot, kiro or pi> <model> <low, medium, high or xhigh>`:
   the agent. A model of Pi has its provider in front: `openrouter/anthropic/claude-opus-5.6`,
   or `llamacpp/<id>` for a model of this machine.
@@ -99,19 +102,26 @@ guarantee that independent edits work together beyond the checks supplied.
    in another registered repository, in a worktree of its own. Dredd cannot end
    a wait that its check still sees, and it cannot end a manual check.
 3. **Choose the agent.** The `agent:` line wins. For a PRD, the phase decides
-   (`prd` in the settings). Else Dredd picks a profile (local, light, standard,
-   deep) from the settings. It cannot name another model.
-   - **The agents take turns** (the person, 2026-12-28: "Claude being selected
-     in all the cases. You seem biased". The prompt of Dredd said "claude by
-     default"). The code decides, not a model: a step that names no agent goes
-     to the next agent of `turns` in the settings. The state keeps the last
-     one, also for the next run. An agent that a usage limit locks loses its
-     turn.
-   - Dredd names an agent only when the step needs that one: Claude for a
-     skill of a plugin, a subagent or a workflow, Codex when the text of the
-     step asks for it. A step with a slash command goes to Claude. These steps
-     take no turn. Kiro, Copilot and Pi do a step that names them in its
-     `agent:` line, and a step that a usage limit moves to them.
+   (`prd` in the settings). For a session, use its planned profile. If it has
+   none, Dredd picks the profile. Code selects the pair from `plan-runner.json`.
+   Dredd cannot name another model.
+   - For Standard and Deep sessions, Dredd can prefer Gemini via Copilot for
+     visual work or Grok via Kiro for a second opinion. A usage limit keeps
+     the planned level. These preferences take no turn. A named agent,
+     native workflow or required review family takes precedence. PRD review
+     rules still apply. The runner starts one session per step.
+   - To choose a model in the picker, click the model on the Copilot row
+     for Gemini or Kimi, or the Kiro row for Grok. Check the displayed
+     effort before launching. The picker skips unsupported efforts.
+   - **The agents take turns.** The runner remembers the last turn across runs.
+     If a limit blocks an agent, an available substitute of the same model
+     family and level can take its turn. For Claude, the runner tries Kiro,
+     then Copilot. With no substitute it skips that turn. If all turns are
+     blocked, the usual usage limit rules apply.
+   - Steps with specific requirements take no turn. Dredd can require an
+     Anthropic model for a review. Only native Claude, Kiro or Copilot with
+     an Anthropic model can take it. A native Claude workflow or slash
+     command waits for Claude. Explicit preferences permit ordinary fallback.
    - **A model of this machine goes first** (the person, 2026-12-28: it costs
      nothing, so it is preferred for a task that it is likely to finish without
      issues). Dredd picks `local` for a small change in one file with a clear
@@ -335,7 +345,28 @@ from the sandbox of a project it has no way to Herdr.
 
 ## Settings
 
-`plan-runner.json`. A wrong value stops the start, with the reason.
+Edit `plan-runner.json` to change the models in Plan, Runway, Issues, Pull
+requests and the new tab menu. Each picker reads it when it opens. The runner
+reads it at startup. An explicit `agent:` line keeps its own model. A wrong
+runner setting stops the start and shows the reason.
+
+Change a version once in `models`. A reference such as `$sol` uses that ID
+everywhere. Kiro and Copilot have separate IDs because releases can differ.
+A role can use a whole profile pair (`standard.codex`) or set its own effort
+(`["$sol", "low"]`). Run `bin/agent-model.mjs` to inspect all resolved
+roles or `bin/agent-model.mjs autocodex.coordinator` for one pair.
+
+- `helper.*` supplies standalone skills and the Claude choices in Walkthrough.
+  Agent summary uses `helper.haiku`. Walkthrough uses the three Codex profiles.
+- `autocodex.*` separates coordinator, workers, review and bounded escalation.
+  Interactive Light uses Luna medium. The mechanical Haiku worker keeps low effort.
+- `autoclaude.*` supplies 1M models for Autoclaude, `autopilot loop` and
+  `autopilot review-once`. Autopilot still selects the phase and handles promotions.
+  The loop reads defaults on startup. Explicit phase and environment settings win.
+- `claude.*`, `kiro.*` and `copilot.*` supply Anthropic review routes.
+  Keep the requested tier and xhigh review effort.
+- `briefing.*` and `maintenance.*` keep the tested report tiers and medium effort.
+  An explicit trial stays on its selected route.
 
 - `judge`: the models of Dredd, in order. When one fails, the next one answers. An
   agent of claude, codex or kiro: each can answer in one call with no tool. No such
@@ -348,6 +379,10 @@ from the sandbox of a project it has no way to Herdr.
   name models of OpenRouter (the person, 2026-12-27: Pi takes local models or
   OpenRouter, not the usage of GitHub Copilot). OpenRouter bills each token, so
   write no model of OpenRouter in an `agent:` line unless the person asks for it.
+- `picker_models` adds manual choices after the Light model. Terra is available
+  for visual work. `picker_efforts` lists supported choices in ascending order.
+  The `visual.*` and `independent.*` roles select the automatic pairs for
+  Copilot and Kiro. Kimi is manual only.
 - `turns`: the agents that take turns for a step that names no agent, in this
   order. Each level names each of them. Pi is refused there: its models of the
   settings cost money. The list is Claude and Codex: each one finished steps

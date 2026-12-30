@@ -5,6 +5,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, props, setShared, theme } from "herdr";
 import { openIn, rosterHeight } from "./buvis-lib.js";
+import { resolveModels } from "./agent-models.js";
+import { ModelPicker, withModel } from "./model-picker.js";
 
 const idOf = (s) => s.replace(/[^A-Za-z0-9_-]/g, "_");
 const LAUNCHER = /(^|[/\\])run-agent$/;
@@ -13,7 +15,11 @@ export default class Roster extends View {
   init(_props, cx) {
     this.spec = { title: "", tips: [], choices: [], ...props() };
     this.unbound = false; // "No sandbox" is off each time the popup opens
-    this.at = this.first(); // the highlighted row; -1: none
+    this.models = new ModelPicker(resolveModels, cx, this.spec.on, this.spec.models, this.spec.choices.some((c) => c.key === "pi"));
+    const pin = this.spec.models?.agent?.agent ?? (this.spec.models?.profile === "local" ? "pi" : null);
+    const named = this.spec.choices.findIndex((c) => c.key === pin && !this.off(c));
+    this.via = this.spec.choices.some((c) => c.via);
+    this.at = named >= 0 ? named : this.first(); // the highlighted row; -1: none
     this.handle = cx.focus_handle();
     this.handle.focus();
     cx.timer.after(600, () => this.handle.focus());
@@ -27,13 +33,14 @@ export default class Roster extends View {
 
   choose(i) {
     const c = this.spec.choices[i];
-    if (!c || this.off(c) || this.chosen) return;
+    if (!c || this.off(c) || this.chosen || !this.models.ready(c.key)) return;
+    const selection = this.models.value(c.key);
     this.chosen = true; // one answer per popup: a double click must not start two agents
     const { reply, folder, on, paths } = this.spec, unbound = this.unbound;
     closeOverlay(props().overlay);
-    if (reply) setShared(reply, { key: c.key, unbound, at: Date.now() });
+    if (reply) setShared(reply, { key: c.key, unbound, ...selection, at: Date.now() });
     else openIn({ folder, on, paths, name: c.name_tab, task: c.task,
-      argv: unbound ? [c.argv[0], "--no-sandbox", ...c.argv.slice(1)] : c.argv });
+      argv: withModel(c.key, unbound ? [c.argv[0], "--no-sandbox", ...c.argv.slice(1)] : c.argv, selection ?? {}) });
   }
 
   move(step) {
@@ -52,6 +59,8 @@ export default class Roster extends View {
 
   action(key) {
     if (/^[1-9]$/.test(key)) return () => this.choose(Number(key) - 1);
+    if ((key === "m" || key === "e") && this.at >= 0)
+      return () => this.models.cycle(this.spec.choices[this.at].key, key === "m" ? "model" : "effort");
     return { down: () => this.move(1), up: () => this.move(-1), enter: () => this.choose(this.at), s: () => this.flip() }[key];
   }
 
@@ -79,7 +88,9 @@ export default class Roster extends View {
       .child(!c.icon ? div().w(14).flex_none()
         : c.tint ? svg(c.icon).size(14).flex_none().text_color(t.foreground) : image(c.icon).size(14).flex_none())
       .child(div().flex_1().min_w(0).truncate().child(c.name))
-      .child(div().flex_none().text_size(11).text_color(this.unbound ? t.blocked : t.accent).child(fixed ? "sandbox only" : c.via));
+      .children(this.models.controls(c.key, t, off, () => { this.at = i; }))
+      .when(this.via, (e) => e.child(div().flex_none().w(84).text_size(11).text_color(this.unbound ? t.blocked : t.accent)
+        .child(fixed ? "sandbox only" : c.via)));
   }
 
   render() {
@@ -90,7 +101,13 @@ export default class Roster extends View {
     // A popup is as tall as its content: without a fixed height the scrolling list collapses to nothing.
     return v_flex().id("roster").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .w_full().h(rosterHeight(choices, tips)).min_h(0).bg(t.popover).p(5).text_size(12.8)
-      .child(div().flex_none().px(9).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(title))
+      .child(h_flex().flex_none().px(9).pt(4).pb(6).gap(10).text_size(11).text_color(t.muted)
+        .child(div().flex_1().min_w(0).truncate().child(title))
+        .when(choices.some((c) => !c.argv || LAUNCHER.test(c.argv[0])), (e) => e
+          .child(h_flex().id("pick-key-models").flex_none().gap(10)
+            .child(h_flex().w(205).justify_center().child("m Model"))
+            .child(h_flex().w(68).justify_center().child("e Effort")))
+          .when(this.via, (h) => h.child(div().flex_none().w(84)))))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .when(!choices.length, (e) => e.child(div().px(9).py(6).text_color(t.dim).child("No agents available")))
         .children(choices.flatMap((c, i) => [this.row(c, i, t), ...tips.filter((tip) => last.get(tip) === i).map(note)])))

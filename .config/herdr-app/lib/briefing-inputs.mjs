@@ -1,3 +1,4 @@
+import { loadModels, reportPair } from "./load-models.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -144,14 +145,17 @@ export function collectInput(name) {
 }
 
 export function inventory(jobs, history, usage, models, template, codexModels=[]) {
+  const { roles } = loadModels();
   return jobs.filter(j => !j.disabled).map(j => {
     const command = j.template ? template(j.template) : "";
     const backend = command.includes("run-briefing.mjs --local") ? "local" :
       command.includes("run-briefing.mjs --codex") ? "codex" :
       command.includes("run-briefing.mjs") || command.includes("kiro-cli") ? "kiro" :
       command.includes("/claude ") ? "claude" : j.agent || "unknown";
-    const model = command.match(/--model (\S+)/)?.[1] || j.model;
-    const effort = command.match(/--effort (\w+)/)?.[1] || [].concat(j.agent_args ?? []).join(" ").match(/--effort (\w+)/)?.[1];
+    const role = command.match(/--role ((?:maintenance|briefing)\.[\w.-]+)/)?.[1];
+    const pair = role && reportPair(role, roles);
+    const model = pair?.[0] || command.match(/--model (\S+)/)?.[1] || j.model;
+    const effort = pair?.[1] || command.match(/--effort (\w+)/)?.[1] || [].concat(j.agent_args ?? []).join(" ").match(/--effort (\w+)/)?.[1];
     const runs = history.filter(r => r.automation === j.name && r.status !== "running");
     const records = usage.filter(r => !r.fallback && backend === (r.backend ?? "kiro") && r.name === j.name && r.model === model && r.effort === effort);
     const tokens = records.flatMap(r=>r.usage ?? []).filter(Boolean);

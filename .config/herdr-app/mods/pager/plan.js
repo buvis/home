@@ -249,16 +249,33 @@ export function current(text) {
 
 // The panel, pager and runner must agree on which lines declare work. A fenced example is prose.
 export function runnerLines(details) {
-  const found = { run: [], check: [], agent: [], parallel: [] };
+  const found = { run: [], check: [], agent: [], profile: [], parallel: [] };
   let fence = null;
   for (const line of details.split("\n")) {
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (mark && !fence) { fence = mark; continue; }
     if (fence) { if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = null; continue; }
-    const [, key, value] = /^(run|check|agent|parallel):[ \t]*(.*)$/.exec(line) ?? [];
+    const [, key, value] = /^(run|check|agent|profile|parallel):[ \t]*(.*)$/.exec(line) ?? [];
     if (key) found[key].push(value.trim().replace(/^`(.*)`$/, "$1").trim());
   }
   return found;
+}
+
+// The runner and the single-step picker read the same model instructions.
+export function stepModels({ agent, profile, run }) {
+  if (agent.length > 1 || profile.length > 1 || (agent.length && profile.length))
+    throw new Error('use only one "agent:" or "profile:" line');
+  if (agent.length) {
+    const [key, model, effort, ...rest] = agent[0].split(/\s+/);
+    if (!["claude", "codex", "kiro", "copilot", "pi"].includes(key) || !/^\w[\w.[\]/:-]*$/.test(model ?? "")
+      || !["low", "medium", "high", "xhigh"].includes(effort) || rest.length)
+      throw new Error('has an unknown "agent:" value: write "agent: codex gpt-6.2-sol medium"');
+    return { agent: { agent: key, model, effort } };
+  }
+  if (!profile.length) return {};
+  if (!["local", "light", "standard", "deep"].includes(profile[0]) || /^prd\s/.test(run[0]))
+    throw new Error('use "profile: local", "light", "standard" or "deep" on a session step only');
+  return { profile: profile[0] };
 }
 
 export function parallel(details) {
@@ -307,7 +324,7 @@ function parallelFaults(text) {
 // faults. The Notes panel uses the sentences for its tooltip and the Ask agent button.
 // The lines of a code fence are not judged. ponytail: a list line of the details that starts
 // with `>>>` or `[-]` on purpose, outside a fence, is reported too.
-export function lint(text) {
+export function lint(text, { models = true } = {}) {
   const lines = text.split("\n"), rows = parse(text), out = [], { had, keep } = strays(lines, rows), stray = new Set(had);
   lines.forEach((line, i) => {
     if (rows[i].code) return;
@@ -352,6 +369,11 @@ export function lint(text) {
     else if (told(rows[r.checks[0]].check) === "") out.push(`line ${at[0]}: "Wait check: ask:" needs instructions: what the person looks at, and what shows that the wait is over`);
     else if (told(rows[r.checks[0]].check) === null && unfit(rows[r.checks[0]].check)) out.push(`line ${at[0]}: the wait check ${unfit(rows[r.checks[0]].check)}: write one short command in printable ASCII characters (longer work goes in a script that the check calls)`);
   });
+  if (models && /\b(agent|profile):/.test(text)) for (const row of outline(text)) {
+    if (!row.step || row.done) continue;
+    try { stepModels(runnerLines(row.details)); }
+    catch (e) { out.push('line ' + (row.line + 1) + ': ' + e.message); }
+  }
   return text.includes("parallel:") ? out.concat(parallelFaults(text)) : out;
 }
 

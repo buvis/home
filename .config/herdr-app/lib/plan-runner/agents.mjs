@@ -15,7 +15,7 @@ export const AGENTS = Object.keys(START);
 // Who made the model of a session or of a judge: { agent, model }. Claude runs models of Anthropic and
 // Codex models of OpenAI, whatever the name. Kiro, Copilot and Pi run models of other makers, so there the
 // name says it. A name that says nothing stands for itself.
-const MAKERS = [/claude|opus|sonnet|haiku|fable/i, /gpt|codex/i, /gemini/i];
+const MAKERS = [/claude|opus|sonnet|haiku|fable/i, /gpt|codex/i, /gemini/i, /grok/i, /kimi/i];
 export const makerOf = ({ agent, model }) => ({ claude: 1, codex: 2 })[agent] ?? (MAKERS.findIndex((names) => names.test(model)) + 1 || String(model));
 // These write a record of the session under an id that the runner gives. A usage limit that stopped
 // the session is an entry there (limits.mjs). The other agents show it on the screen only.

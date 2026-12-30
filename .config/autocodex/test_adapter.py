@@ -147,8 +147,8 @@ def test_once_really_runs_only_one_phase(harness: tuple, monkeypatch: pytest.Mon
     )
     assert one.run() == 0
     assert len(launches) == 1
-    assert "gpt-6.1-sol" in launches[0]
-    assert "gpt-6.1-sol/low" in out.getvalue()
+    assert "gpt-6.2-sol" in launches[0]
+    assert "gpt-6.2-sol/low" in out.getvalue()
     assert "claude-sonnet" not in out.getvalue()
     assert out.getvalue().splitlines()[-1] == (
         "autocodex: stopping because --once is active; workflow state advanced, "
@@ -165,7 +165,7 @@ def test_inherited_routes_are_translated_before_display(tmp_path: Path) -> None:
 
     route = adapter.codex_route("build", ap, env)
 
-    assert route.model == "gpt-6.1-sol"
+    assert route.model == "gpt-6.2-sol"
     assert route.effort == "low"
 
 
@@ -249,7 +249,7 @@ def test_review_pause_records_metrics_before_exit(
         json.loads(line) for line in (ap / "autocodex-metrics.jsonl").read_text().splitlines()
     ]
     assert metrics["effort"] == effort
-    assert metrics["model"] == "gpt-6.1-sol"
+    assert metrics["model"] == "gpt-6.2-sol"
     assert metrics["phase_launched"] == "review"
     assert metrics["phase_end"] == "paused"
     assert metrics["signal"] == "paused"

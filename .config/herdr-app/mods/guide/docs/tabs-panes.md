@@ -27,6 +27,7 @@ Keys:
 Click **+** in the tab bar.
 
 - **Terminal** opens a shell tab.
+- Click the model or effort to change it for one start. The next menu uses the standard profile again. Pi starts with its local model.
 - Click an agent to start it in a new tab. Keys 1 to 9 start installed agents.
 - **New space** asks for a machine. Press 1 to 9 or click.
 - **Worktrees** opens the worktree dialog for the current repo.

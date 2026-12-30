@@ -65,7 +65,7 @@ test("open_roster_sends_height_and_props", () => {
   const row = (key, tip = null) => ({ key, name: key, tip });
   const choices = [row("claude", "not ready"), row("codex"), row("pi", "not ready")];
   assert.equal(lib.openRoster({ title: "Build", choices, folder: "/repo", on: "vps", paths: ["/repo", "/wt"] }), "o7", "the overlay id");
-  assert.deepEqual(opened[0], { mod: "roster", kind: "popup", width: 280, height: 40 + 3 * 31 + 34 + 38,
+  assert.deepEqual(opened[0], { mod: "roster", kind: "popup", width: 470, height: 40 + 3 * 31 + 34 + 38,
     props: { title: "Build", tips: ["not ready"], choices, reply: null, folder: "/repo", on: "vps", paths: ["/repo", "/wt"] } },
     "a tip that two rows share counts once");
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // The plan runner from a shell and from the Notes panel: node ~/.config/herdr-app/bin/plan-run.mjs
 // <command>, in a checkout with a worktree plan. How it works: docs/plan-runner.md.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { P, exec, hash } from "../lib/plan-runner/plan.mjs";
 import { Runner } from "../lib/plan-runner/engine.mjs";
 import { openHost } from "../lib/plan-runner/host.mjs";
 import { clock } from "../lib/plan-runner/limits.mjs";
+import { loadModels } from "../lib/load-models.mjs";
 import { checkSettings } from "../lib/plan-runner/settings.mjs";
 import { live, openStore } from "../lib/plan-runner/store.mjs";
 import { route } from "./sandbox.mjs";
@@ -35,7 +36,7 @@ if (!existsSync(plan.file) && !store.read()?.batch) fail(`plan-run: no plan at $
 
 // The settings. A wrong one stops the start, not a run in the night.
 function settings() {
-  const file = join(import.meta.dirname, "../plan-runner.json"), config = JSON.parse(readFileSync(file, "utf8")), wrong = checkSettings(config);
+  const file = join(import.meta.dirname, "../plan-runner.json"), config = loadModels(), wrong = checkSettings(config);
   if (wrong.length) fail(`plan-run: ${file} is not right:\n${wrong.join("\n")}`);
   return config;
 }

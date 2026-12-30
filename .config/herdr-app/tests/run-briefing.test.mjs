@@ -43,10 +43,15 @@ test("the seven new routes bind the sandboxed command to the intended job", () =
     const job = JSON.parse(file("jobs/" + name + ".json"));
     const template = file(job.template + ".md");
     const args = template.match(/^command: .*\/bin\/run-agent .*\/node .*\/run-briefing\.mjs (.*)'$/m)[1].split(" ");
-    assert.deepEqual(args,model ? ["--model",model,"--effort","medium"] : ["--local"]);
+    assert.deepEqual(args,model ? ["--role",model === haiku ? "briefing.kiro-light" : "briefing.kiro"] : ["--local"]);
     assert.equal(resolveJob(args,job.prompt).name,name);
     if (name === "agents-model-review") assert.equal(job.cron,"30 9 * * 6");
-    if (model) assert.throws(() => resolveJob(["--local"],job.prompt));
+    if (model) {
+      assert.equal(resolveJob(args,job.prompt).model,model);
+      assert.throws(() => resolveJob(["--local"],job.prompt));
+      assert.throws(() => resolveJob(["--role","briefing.codex"],job.prompt));
+      assert.throws(() => resolveJob(["--role",model === haiku ? "briefing.kiro" : "briefing.kiro-light"],job.prompt));
+    }
   }
   assert.throws(() => resolveJob(["--local"],"run anything"));
   const agent = JSON.parse(file("kiro/herdr-report.json"));
