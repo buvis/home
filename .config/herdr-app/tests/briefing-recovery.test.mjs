@@ -242,9 +242,21 @@ for (const event of [{type:"thread.started",thread_id:"test"},{type:"turn.starte
     assert.equal(result.status,bad?1:0,result.stderr);
     assert.equal(readFileSync(file,"utf8").trim(),bad?"old":answer);
     const usage=JSON.parse(readFileSync(state+"/codex-usage.jsonl"));
+    const first=JSON.parse(readFileSync(state+"/kiro-usage.jsonl"));
+    assert.equal(first.terminal,"t2");
+    assert.equal(usage.terminal,first.terminal);
+    assert.equal(first.issues,undefined);
+    assert.equal(first.credits,undefined);
     assert.deepEqual(usage.issues,bad?["omission"]:[]);
     assert.equal(usage.fallback,true);
     assert.equal(usage.usage[0].input_tokens,11);
     assert.equal(usage.model,"gpt-6.2-sol");
   }
+});
+
+test("a failed provider response keeps its measured credits",()=>{
+  const stdout=JSON.stringify({type:"metadata",data:{meteringUsage:[{unit:"credit",value:0.03}]}});
+  const measured=[];
+  assert.throws(()=>kiroAnswer({status:1,stdout,stderr:"failed"},guards,n=>measured.push(n)),/failed/);
+  assert.deepEqual(measured,[0.03]);
 });

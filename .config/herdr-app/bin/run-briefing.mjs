@@ -1,4 +1,5 @@
 import { reportPair } from "../lib/load-models.mjs";
+import { readScheduledTask } from "../lib/briefings/task.mjs";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -33,10 +34,12 @@ export function resolveJob(args, task) {
   return { name, model, effort, ...(codex ? { backend: "codex" } : {}) };
 }
 
+const readCredits = events => events.findLast(e => e.type === "metadata")?.data.meteringUsage?.find(m => m.unit === "credit")?.value;
+
 export function parseTurn(events, job) {
   const options = Object.fromEntries(events.flatMap(e => e.data.update?.configOptions ?? []).map(o => [o.id,o.currentValue]));
   const result = events.findLast(e => e.type === "runFinished")?.data;
-  const credits = events.findLast(e => e.type === "metadata")?.data.meteringUsage?.find(m => m.unit === "credit")?.value;
+  const credits = readCredits(events);
   if (options.mode !== "herdr-report" || options.model !== job.model || options.effortLevel !== job.effort)
     throw Error("Kiro did not confirm the requested agent, model and effort");
   if (events.some(e => e.data.update?.sessionUpdate === "tool_call")) throw Error("Unexpected Kiro tool call");
@@ -103,8 +106,10 @@ export function reviewReport(input, text) {
       (r.credits??"unknown")+" credits"].join(" ")),
     "Codex tokens over 28 days, including cached input. No conversion to credits or dollars.",
     ...jobs.filter(j=>j.tokens).map(({name,tokens:t})=>name+": "+t.calls+" calls, "+t.input+" input ("+t.cached+" cached), "+t.output+" output"),
+    "Cost per checked, completed report over 28 days, including rejected attempts, retries and fallbacks.",
+    ...jobs.filter(j=>j.cost).map(j=>j.name+": "+j.cost),
     "Current choices and recent job history. Earlier runs may use another model.",
-    "| Job | Launcher | Model | Effort | Done / failed / missed | Avg accepted Kiro credits (samples) |",
+    "| Job | Launcher | Model | Effort | Done / failed / missed | Avg non-rejected Kiro sample (credits, count) |",
     "|---|---|---|---|---|---|",
     ...jobs.map(j => "| " + [j.name,j.backend,j.model || "-",j.effort || "-",
       [j.completed,j.failed,j.missed].join(" / "),j.samples ? j.averageCredits + " (" + j.samples + ")" : "-"].join(" | ") + " |"),
@@ -163,9 +168,10 @@ function summaryPrompt(job, task, input, previous, feedback) {
   ].join("\n");
 }
 
-export function kiroAnswer(stream,job) {
+export function kiroAnswer(stream,job,record) {
   if (stream.error) throw stream.error;
   const events=stream.stdout.trim().split("\n").filter(Boolean).map(line=>JSON.parse(line));
+  record?.(readCredits(events));
   const failed=events.findLast(e=>e.type==="runFinished")?.data;
   if (stream.status!==0 || failed?.status==="error" || failed?.status==="failed") {
     if (events.some(e=>e.data?.update?.sessionUpdate==="tool_call")) throw Error("Unexpected Kiro tool call");
@@ -176,16 +182,25 @@ export function kiroAnswer(stream,job) {
 }
 
 async function askModel(job,prompt,search,records) {
+  let measurement;
+  try {
+    return await requestAnswer(job,prompt,search,usage=>{ measurement=usage; });
+  } finally {
+    const cost=job.backend==="codex" ? {usage:[measurement]} : {credits:measurement};
+    records.push({...job,...cost});
+  }
+}
+
+async function requestAnswer(job,prompt,search,record) {
   if (job.backend==="codex") {
     const {askCodex}=await import("../lib/briefings/codex.mjs");
-    return (await askCodex(job,prompt,search,usage=>records.push({...job,usage:[usage]}))).text;
+    return (await askCodex(job,prompt,search,record)).text;
   }
   if (search || job.backend!=="kiro") throw Error("Unsupported briefing route");
   const stream=spawnSync(kiro,["chat","--v3","--agent","herdr-report","--workspace-trust=untrusted","--no-interactive",
     "--model",job.model,"--effort",job.effort,"--output-format","stream-json",prompt],
     {encoding:"utf8",timeout:240000,maxBuffer:16<<20});
-  const result=kiroAnswer(stream,job);
-  records.push({...job,credits:result.credits});
+  const result=kiroAnswer(stream,job,record);
   if (!Number.isFinite(result.credits)) console.error("Kiro did not report credits for this run");
   return result.text;
 }
@@ -235,9 +250,13 @@ async function modelReport(job,task,file,feedback,trial) {
     for (const [backend,rows] of Object.entries(Object.groupBy(records,r=>r.backend))) {
       const metrics=backend==="codex" ? {usage:rows.flatMap(r=>r.usage)} : {credits:rows.every(r=>Number.isFinite(r.credits)) ?
         rows.reduce((sum,r)=>sum+r.credits,0) : undefined};
-      const record=JSON.stringify({...rows[0],...metrics,at:new Date().toISOString(),issues,fallback:backend!==job.backend});
+      const record=JSON.stringify({...rows[0],...metrics,at:new Date().toISOString(),terminal:process.env.HC_TERMINAL_ID,
+        issues:backend===records.at(-1).backend ? issues : undefined,fallback:backend!==job.backend});
       if (trial) console.error(record);
-      else appendFileSync(state+"/"+backend+"-usage.jsonl",record+"\n",{mode:0o600});
+      else {
+        mkdirSync(state,{recursive:true,mode:0o700});
+        appendFileSync(state+"/"+backend+"-usage.jsonl",record+"\n",{mode:0o600});
+      }
     }
   }
 }
@@ -259,11 +278,12 @@ const signal = status => process.stdout.write("\x1b]7501;state=" + status + ":ap
 
 async function main(argv) {
   const trial = argv[0] === "--trial";
-  const args = argv.slice(trial ? 1 : 0,-1);
-  const task = argv.at(-1);
-  if (!trial) signal("working");
   let job;
   try {
+    const scheduled = !trial && (argv.at(-1) === "--local" || argv.at(-2) === "--role");
+    const task = scheduled ? await readScheduledTask() : argv.at(-1);
+    const args = scheduled ? argv : argv.slice(trial ? 1 : 0,-1);
+    if (!trial) signal("working");
     job=resolveJob(args,task);
     const { text, baseline } = await generate(job, task, trial);
     const name = briefingForPrompt(home,task);
@@ -283,7 +303,7 @@ async function main(argv) {
   // The scheduler treats exit as a crash, even on exit 0. Keep the report open until dismissed.
   if (!trial && process.stdin.isTTY) {
     console.log("Press Enter to close.");
-    await once(process.stdin,"data");
+    await once(process.stdin.resume(),"data");
     process.stdin.pause();
   }
 }

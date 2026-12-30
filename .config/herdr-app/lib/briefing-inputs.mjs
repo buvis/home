@@ -144,6 +144,30 @@ export function collectInput(name) {
   };
 }
 
+// A retry has a new terminal. A fallback shares the first attempt's terminal.
+// Only a completed run with a checked result counts once in the denominator.
+function costPerReport(history, rows) {
+  const runs = history.filter(r => ["done", "failed"].includes(r.status));
+  const byRun = Map.groupBy(rows, r => r.terminal);
+  const accepted = runs.filter(r => r.status === "done" && r.terminal &&
+    byRun.get(r.terminal)?.some(row => Array.isArray(row.issues) && !row.issues.length)).length;
+  const summary = accepted + " accepted";
+  if (!accepted || runs.some(r => !r.terminal || !byRun.has(r.terminal)) ||
+      rows.some(row => !runs.some(r => r.terminal === row.terminal)))
+    return summary + ", cost unknown";
+  const kiro = rows.filter(r => r.backend === "kiro");
+  const codex = rows.filter(r => r.backend === "codex");
+  const tokens = codex.flatMap(r => r.usage?.length ? r.usage : [null]);
+  const valid = n => Number.isFinite(n) && n >= 0;
+  const mean = key => tokens.every(t => valid(t?.[key])) ?
+    Number((tokens.reduce((sum,t) => sum + t[key], 0) / accepted).toFixed(2)) : "unknown";
+  const credits = kiro.every(r => valid(r.credits)) ?
+    (kiro.reduce((sum,r) => sum + r.credits, 0) / accepted).toFixed(4) : "unknown";
+  return [summary, kiro.length && credits + " Kiro credits",
+    codex.length && "Codex " + mean("input_tokens") + " input (" + mean("cached_input_tokens") +
+      " cached), " + mean("output_tokens") + " output"].filter(Boolean).join(", ");
+}
+
 export function inventory(jobs, history, usage, models, template, codexModels=[]) {
   const { roles } = loadModels();
   return jobs.filter(j => !j.disabled).map(j => {
@@ -166,6 +190,7 @@ export function inventory(jobs, history, usage, models, template, codexModels=[]
     const samples = records.filter(r => !r.issues?.length && Number.isFinite(r.credits));
     const count = issue => checked.filter(r => r.issues.includes(issue)).length;
     return { name:j.name, cron:j.cron, backend, model, effort,
+      cost:backend === "local" ? null : costPerReport(runs, usage.filter(r => r.name === j.name)),
       quality: { checked:checked.length, rejected:rejected.length,
         rejectedCredits:measured.reduce((sum,r) => sum + r.credits,0).toFixed(4), metered:measured.length,
         accuracyErrors:count("accuracy"), omissions:count("omission"), falsePositives:count("false positive") },

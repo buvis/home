@@ -9,6 +9,15 @@ import { test } from "node:test";
 const JOBS = new URL("../docs/dev/project-management/discovery/maintenance-automations/jobs/", import.meta.url);
 const jobs = readdirSync(JOBS).filter((file) => file.endsWith(".json")).map((file) => JSON.parse(readFileSync(new URL(file, JOBS), "utf8")));
 
+test("backlog review reads Postup lists as counts and excludes empty backlogs", () => {
+  const { prompt } = jobs.find(job => job.name === "repos-backlog-review");
+  const filter = prompt.match(/^jq -c "([^"]+)" /m)[1];
+  const repos = [[], ["one", "two"]].map((backlog,i) => ({path:"repo"+i, prds:{backlog}}));
+  const result = spawnSync("jq", ["-c", filter], {input:JSON.stringify({repos}), encoding:"utf8"});
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '[2,"repo1"]');
+});
+
 // The person corrected this on 2026-12-29: three jobs ran single audits, so no run made the
 // dashboard or the remediation plan of the checkup.
 test("the Claude checkup is one job that starts its orchestrator, and no job runs a single audit of it", () => {

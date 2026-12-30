@@ -190,3 +190,19 @@ test("require every Warden timestamp for inspection and each frequent command wi
   assert.deepEqual(checkReport(input,report.replace("action needed","nothing to do")),["accuracy"]);
   assert.deepEqual(checkReport({allowed:[],frequent:[]},report),["false positive"]);
 });
+
+test("cost per accepted report counts retries, failures and both routes once per finished report", () => {
+  const name = "guards";
+  const history = ["failed","done","done"].map((status,i) => ({automation:name,terminal:"t"+i,status}));
+  const credits = (terminal,amount,issues) => ({name,backend:"kiro",model:sonnet,effort:"medium",terminal,credits:amount,issues});
+  const usage = [credits("t0",0.4,["omission"]),credits("t1",0.1,undefined),credits("t2",0.5,[]),
+    {name,backend:"codex",terminal:"t1",fallback:true,issues:[],usage:[
+      {input_tokens:40,cached_input_tokens:10,output_tokens:2},
+      {input_tokens:20,cached_input_tokens:8,output_tokens:4}]}];
+  const report = rows => reviewReport({jobs:inventory([{name,template:"herdr-kiro"}],
+    history,rows,[],key => file(key+".md"))},"[]");
+  assert.match(report(usage),/guards: 2 accepted.*0.5000 Kiro credits.*30 input \(9 cached\), 3 output/);
+  assert.match(report(usage.slice(1)),/guards: 2 accepted.*unknown/);
+  assert.match(report([...usage,credits("t2",undefined,[])]),/guards: 2 accepted.*unknown/);
+  assert.match(report([usage[0]]),/guards: 0 accepted.*unknown/);
+});

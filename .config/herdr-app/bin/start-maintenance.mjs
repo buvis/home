@@ -5,8 +5,10 @@ import { briefingForPrompt } from "../mods/automations/briefing-reviews.mjs";
 import { blocked, claudeStop, Deferred } from "../lib/briefings/recovery.mjs";
 import { enqueue } from "./retry-briefings.mjs";
 import { reportPair } from "../lib/load-models.mjs";
+import { readScheduledTask } from "../lib/briefings/task.mjs";
 
-const raw=process.argv.slice(2);
+const argv=process.argv.slice(2);
+const raw=argv.at(-2)==="--mcp-config" ? [...argv,await readScheduledTask()] : argv;
 const index=raw.indexOf("--role");
 const role=raw[index+1];
 const allowed=["maintenance.claude","maintenance.claude-light"];

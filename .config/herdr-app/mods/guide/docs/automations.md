@@ -99,6 +99,10 @@ The form shows the next run times, or the problem to fix. Click Save. "Check tar
 
 ## Jobs that save a report
 
+Herdr sends the task when the launcher is ready. The launcher checks the folder, template and full message before it runs a scheduled job. If these differ, check the job and template before you retry.
+
+The backlog review counts each repo's PRDs in the last Postup collection. It skips repos reviewed in the last 28 days. The first eligible repo wins a tie. Check the files in that repo for the current count.
+
 A job gets a report to review when its prompt names its own report file: `~/.local/state/herdr-automations/briefings/<job name>.md`, written as a full path. The prompt must name no report file of another job.
 
 - Herdr keeps a copy of each report by run.
@@ -116,6 +120,8 @@ A job gets a report to review when its prompt names its own report file: `~/.loc
 - `herdr-kiro` uses Sonnet 5.5 at medium effort for Warden decisions and the model review. Warden gives the type of removal target when it can. Inspect temporary and withheld targets locally by timestamp.
 
 The launcher checks commit hashes, guard failures and counts, Warden timestamps and labels, and trial choices. The review counts rejected reports and shows their measured credits separately. One report can have several errors. These checks cover specific facts. A job without checks has unknown quality.
+
+The cost per report includes failed calls, rejected reports, retries and fallbacks. Each completed run that passes the report checks counts once. Missing measurements or no checked completions give an unknown cost. The Kiro sample average alone excludes rejected reports.
 
 Keep the current model until repeated trials on the same inputs match its accuracy, miss no additional findings, add no false alarms and preserve permissions and checks. The review proposes up to two trials. It spends no credits running them.
 
