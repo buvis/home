@@ -25,6 +25,9 @@ Also review cost and quality for the remaining Claude Code automations (user req
   or false alarms, and the same permissions, stop rules and evidence checks. Never replay writes.
   Measure cost per accepted report, including rejected attempts, retries and fallbacks.
   Keep Kiro credits and Codex tokens separate. Report unknown costs and document each decision.
+  2026-12-30: see docs/dev/project-management/reviews/automation-costs-2026-12-30.md.
+  All five starts failed. Fixed task input and backlog counts. No route change or replay.
+  No new sessions allowed here. The January review and paired trials belong to step 28.
 
 26. [ ] Set up Waypoint on the Mac and iPhone (waiting for a gems release with PRD 00290)
   Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00290-`
@@ -40,3 +43,13 @@ Also review cost and quality for the remaining Claude Code automations (user req
   Wait check: `cd ~/git/src/github.com/buvis/gems && git ls-tree -r --name-only "$(git describe --tags --abbrev=0 --match "gems-v*" origin/master)" | grep -q prds/done/00296-`
   Why: the plan format, the decision store and the wait check exist twice until then.
   Do: intake 00022, phase 2. Move one caller at a time, each with its tests.
+
+28. [ ] Check the January review and compare seven automation jobs (waiting for 2027-01-02)
+    Wait check: `herdr-automations history agents-model-review --json | jq -e 'any(.[]; .automation=="agents-model-review" and .trigger=="cron" and (.at | startswith("2027-01-02")) and (.status!="running"))'`
+    Read docs/dev/project-management/reviews/automation-costs-2026-12-30.md for pins and cases.
+    Verify natural launches and the January 2 archive. Check holds before any model test.
+    Use only authorized report trials. Compare Brush first, then upstream, then backlog high.
+    Repeat on identical frozen inputs. Never replay writes. Keep checkup and hygiene on Claude.
+    Require equal accuracy, no new omissions or false alarms and unchanged controls and proof.
+    Record each outcome and cost per accepted report with rejects, retries and fallbacks.
+    Keep credits and tokens separate. Leave routes unchanged where evidence is incomplete.
