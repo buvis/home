@@ -6,9 +6,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { exec, hc, home, theme, terminals, machines, spaces, panes, run, notify, pickFolder, watchFolder, knownAgents, window, readTextFile, writeTextFile, shared, setShared } from "herdr";
+import { exec, hc, home, theme, agents, terminals, machines, spaces, panes, run, notify, pickFolder, watchFolder, knownAgents, window, readTextFile, writeTextFile, shared, setShared } from "herdr";
 import { archiveFile, readReviews, recordReview, reviewLedger, savesReport } from "./briefing-reviews.mjs";
-import { OTHER, assignGroup, failed, finished, groupJobs, groupOf, groupsFile, newestReports, readGroups, readHeader, reviewable, sortInbox } from "./inbox.mjs";
+import { OTHER, SESSION_STATES, assignGroup, automationSpaces, failed, finished, groupJobs, groupOf, groupsFile, newestReports, readGroups, readHeader, reviewable, sessionRun, sessionState, sortInbox } from "./inbox.mjs";
 import { button, chip, panelFrame, ring, tint } from "./buvis-lib.js";
 import { createPanelIcons } from "./panel-icons.js";
 
@@ -26,7 +26,9 @@ const PRESETS = [
 const AGENTS = ["claude", "codex", "pi", "copilot"];
 const WORKSPACES = [["worktree", "New worktree"], ["root", "Repo root"], ["existing", "Existing space"]];
 const MACHINE_SCOPES = [["local", "This machine"], ["all", "All machines"]];
-const FILTERS = [["all", "All"], ["inbox", "Inbox"], ["sessions", "Sessions"], ["plans", "Plans"]];
+// Three views that never mix: the results that wait for you, the agents still open, the schedules.
+const FILTERS = [["inbox", "Inbox"], ["sessions", "Sessions"], ["schedules", "Schedules"]];
+const OLD_FILTERS = { all: "inbox", plans: "schedules" }; // saved by an earlier version
 const focusAction = (terminal) => terminal ? { action: { name: "pane.focus", args: { terminal } } } : {};
 // The herdr API names no platform; a Windows home starts with a drive letter.
 const windows = () => /^[A-Za-z]:[\\/]/.test(home());
@@ -68,9 +70,8 @@ export default class Automations extends View {
     this.groups = { order: [], jobs: {} }; // the groups file
     this.folded = new Set(JSON.parse(localStorage.getItem("groups.folded") ?? "[]"));
     this.unread = false; // the unread runs stay folded until asked for
-    const saved = localStorage.getItem("list.filter");
-    this.filter = FILTERS.some(([id]) => id === saved) ? saved : "all";
-    this.sessions = this.filter === "sessions";
+    const saved = OLD_FILTERS[localStorage.getItem("list.filter")] ?? localStorage.getItem("list.filter");
+    this.filter = FILTERS.some(([id]) => id === saved) ? saved : "inbox";
     this.closing = null; // "Close read" was clicked once for these runs: the next click closes them
     this.told = new Set(); // problems already said (tell)
     this.view = { kind: "list" };
@@ -191,16 +192,24 @@ export default class Automations extends View {
     });
   }
 
-  // The sessions that are still open: the runs whose terminal has a pane. `read`: its run is
-  // finished, was opened or marked read, and does not wait under Needs you. The terminal must
-  // carry the job's name, as the scheduler labels it: an address alone could name a terminal
-  // of the person (a run of another machine has an address of that machine).
+  // The sessions that are still open: the agents in the spaces that the scheduler made, the
+  // same agents that the sidebar counts as automations. Each has its run when the history
+  // names its terminal. `closable`: it does not work or ask, and its run does not wait under
+  // Needs you.
   openSessions(needs) {
-    const live = new Map(terminals().filter((t) => t.state === "live").map((t) => [t.address, t.labels?.automation]));
-    const shown = new Map(panes().filter((p) => p.terminal).map((p) => [p.terminal, p]));
+    const { spaces, shared } = automationSpaces(this.list?.automations ?? [], this.runs);
+    const jobs = new Map(spaces.filter(([space]) => !shared.includes(space)));
+    for (const { address, labels } of terminals()) {
+      const space = labels?.["herdr.space"], name = labels?.automation;
+      if (space && name && !shared.includes(space)) jobs.set(address.slice(0, address.lastIndexOf("/") + 1) + space, name);
+    }
     const waits = new Set(needs.map((r) => r.run_id));
-    return this.runs.filter((r) => r.terminal && live.get(r.terminal) === r.automation && shown.has(r.terminal))
-      .map((r) => ({ r, pane: shown.get(r.terminal), read: finished(r) && Boolean(r.seen) && !waits.has(r.run_id) }));
+    return agents().filter((a) => jobs.has(a.space)).map((a) => {
+      const r = sessionRun(this.runs, a), state = sessionState(a.status, r, this.runs), inbox = Boolean(r && waits.has(r.run_id));
+      const busy = a.status === "working" || a.status === "blocked";
+      return { a, r, state, inbox, name: r?.automation ?? jobs.get(a.space),
+        pane: { pane: a.pane, tab: a.tab }, closable: !busy && !inbox };
+    });
   }
 
   // Ends sessions: the pane of each run, or its tab when the pane is alone there. A space goes
@@ -430,6 +439,7 @@ export default class Automations extends View {
       this.filter = "inbox";
       this.closing = null;
     }
+    const needs = this.list ? this.inbox().needs : [];
     const t = theme();
     const body = this.view.kind === "form" && this.form ? this.renderForm(t, cx)
       : this.view.kind === "review" ? this.renderReview(t)
@@ -437,16 +447,22 @@ export default class Automations extends View {
     return panelFrame(t, "automations").track_focus(this.handle)
       .child(this.header(t, cx))
       .when(this.view.kind === "list", (el) => el.child(
-        this.pills("filter", FILTERS, this.filter, t, (filter, cx) => {
+        this.pills("filter", this.filterLabels(needs), this.filter, t, (filter, cx) => {
           if (filter === this.filter) return;
           this.filter = filter;
-          this.sessions = filter === "sessions";
           this.closing = null;
           localStorage.setItem("list.filter", filter);
           cx.notify();
         }).flex_none().px(14).py(8).border_b(1).border_color(t.border)))
       .child(div().id(`automations-body-${this.view.kind === "list" ? this.filter : this.view.kind}`)
         .flex_1().min_h(0).overflow_y_scrollbar().child(body));
+  }
+
+  // Each view says how many it holds: the runs that need you or are unread, the open sessions, the schedules.
+  filterLabels(needs) {
+    if (!this.list) return FILTERS;
+    const n = { inbox: needs.length + this.inbox().rest.length, sessions: this.openSessions(needs).length, schedules: this.list.automations.length };
+    return FILTERS.map(([id, label]) => [id, n[id] ? `${label} ${n[id]}` : label]);
   }
 
   pills(id, options, value, t, pick) {
@@ -488,13 +504,10 @@ export default class Automations extends View {
   renderList(t, cx) {
     if (!this.list) return h_flex().p(14).gap(6).text_color(t.dim)
       .when(!this.error, (el) => el.child(ring(t))).child(this.error ? "Unavailable. See notifications." : "Loading…");
-    const col = v_flex().pb(10);
-    if (this.filter !== "plans") {
-      const { needs, rest } = this.inbox();
-      if (this.filter !== "sessions") this.addInbox(col, t, needs, rest);
-      if (this.filter !== "inbox") this.addSessions(col, t, needs);
-    }
-    if (this.filter === "all" || this.filter === "plans") this.addPlans(col, t);
+    const col = v_flex().pb(10), { needs, rest } = this.inbox();
+    if (this.filter === "inbox") this.addInbox(col, t, needs, rest);
+    else if (this.filter === "sessions") this.addSessions(col, t, needs);
+    else this.addPlans(col, t);
     return col;
   }
 
@@ -516,27 +529,30 @@ export default class Automations extends View {
     if (this.unread) for (const r of rest.slice(0, 30)) col.child(this.inboxRow(r, t, false));
   }
 
+  // The open sessions under their state, the most urgent first: what each agent does now.
   addSessions(col, t, needs) {
-    const open = this.openSessions(needs), read = open.filter((s) => s.read);
-    if (!open.length && this.filter === "sessions")
-      col.child(div().px(14).py(12).text_size(12).text_color(t.dim).child("No open sessions."));
-    // A session stays open after its run when the job keeps it.
+    const open = this.openSessions(needs), idle = open.filter((s) => s.closable);
+    if (!open.length) return col.child(div().px(14).py(12).text_size(12).text_color(t.dim).child("No open sessions."));
     // The first click arms these sessions and no others: when the list changes before the
     // second click, that click arms again and closes nothing.
-    const these = read.map((s) => s.r.run_id).join(" "), armed = read.length > 0 && this.closing === these;
-    if (open.length) col.child(this.fold("sessions", "SESSIONS", open.length, !this.sessions, t, (cx) => { this.sessions = !this.sessions; cx.notify(); })
-      .child(div().flex_1())
-      .when(read.length > 0, (el) => el.child(div().id("close-read").font_normal().cursor_pointer().hover((s) => s.text_color(t.foreground))
-        .text_color(armed ? t.blocked : t.muted).tooltip(`Terminates the ${read.length === 1 ? "session of the run" : `sessions of the ${read.length} runs`} that you read`)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    const these = idle.map((s) => s.a.address).join(" "), armed = idle.length > 0 && this.closing === these;
+    col.child(h_flex().px(14).pt(10).text_size(11).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child("All still open."))
+      .child(div().id("close-idle").cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .text_color(armed ? t.blocked : t.muted).tooltip(`Terminates the ${idle.length === 1 ? "session that does" : `${idle.length} sessions that do`} not work, ask or wait in the Inbox`)
         .on_click((_e, cx) => {
-          if (armed) this.closeSessions(read, true);
+          if (armed) this.closeSessions(idle, true);
           else cx.timer.after(5000, (cx) => { if (this.closing === these) { this.closing = null; cx.notify(); } });
           this.closing = armed ? null : these;
           cx.notify();
         })
-        .child(armed ? `Terminate ${read.length}? Click again` : `Close ${read.length} read`))));
-    if (this.sessions) for (const s of open) col.child(this.sessionRow(s, t));
+        .when(idle.length > 0, (el) => el.child(armed ? `Terminate ${idle.length}? Click again` : `Close ${idle.length} that wait for nothing`))));
+    for (const [state, label] of SESSION_STATES) {
+      const list = open.filter((s) => s.state === state);
+      if (!list.length) continue;
+      col.child(this.heading(t, label, list.length).id(`sessions-${state}`));
+      for (const s of list) col.child(this.sessionRow(s, t));
+    }
   }
 
   addPlans(col, t) {
@@ -587,24 +603,33 @@ export default class Automations extends View {
       .when(Boolean(more), (el) => el.child(div().pl(13).text_size(11).text_color(t.muted).truncate().child(more)));
   }
 
-  // An open session: a click goes there, and × closes it. A run that still works has no ×.
+  // The mark of a session's state, in the colors of the sidebar.
+  stateMark(state, t) {
+    if (state === "failed") return div().w(12).flex_none().text_center().font_bold().text_color(t.ansi1).child("×");
+    if (state === "working") return ring(t);
+    if (state === "blocked") return div().w(12).flex_none().text_center().font_bold().text_color(t.blocked).child("!");
+    if (state === "done") return div().size(8).mx(2).flex_none().rounded(4).bg(t.done);
+    return div().size(8).mx(2).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+  }
+
+  // An open session: its job, what its agent does and since when. A click goes there, × closes it.
   sessionRow(s, t) {
-    const r = s.r, busy = !finished(r);
-    const color = failed(r) ? t.ansi1 : r.status === "done" ? t.ansi2 : t.dim;
-    return h_flex().id(`session-${r.run_id}`).mx(8).px(8).h(26).flex_none().gap(6).items_center().rounded(7).cursor_pointer().hover((s_) => s_.bg(t.hover))
+    const { a, r, state } = s;
+    return h_flex().id(`session-${a.address}`).mx(8).px(8).h(28).flex_none().gap(8).items_center().rounded(7).cursor_pointer().hover((s_) => s_.bg(t.hover))
+      .tooltip([s.name, a.space_name, r ? `run ${r.status}${r.error ? `: ${r.error}` : ""}` : "",
+        s.inbox ? "waits in the Inbox" : ""].filter(Boolean).join(" · "))
       .on_click((_e, cx) => {
-        if (!r.seen && !busy) this.act(cx, ["seen", r.run_id]);
-        run("pane.focus", { terminal: r.terminal });
+        if (r && !r.seen && finished(r)) this.act(cx, ["seen", r.run_id]);
+        run("pane.focus", { terminal: a.address });
       })
-      .child(div().size(7).rounded(4).flex_none().bg(color))
-      .child(div().flex_1().min_w(0).truncate().text_color(s.read || busy ? t.muted : t.foreground).child(r.automation))
-      .when(busy, (el) => el.child(ring(t)))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(r.at)))
-      .when(!busy, (el) => el.child(div().id(`session-close-${r.run_id}`).flex_none().px(4).rounded(4).text_color(t.dim).tooltip("Close the session")
-        .hover((s_) => s_.bg(t.raised).text_color(t.foreground))
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); this.closeSessions([s], false); })
-        .child("×")));
+      .child(this.stateMark(state, t))
+      .child(div().flex_1().min_w(0).truncate().text_color(state === "idle" ? t.muted : t.foreground).child(s.name))
+      .child(div().w(52).flex_none().text_size(11).text_color(t.dim).text_right().child(a.since ? ago(new Date(a.since).toISOString()) : ""))
+      .child(s.closable ? div().id(`session-close-${a.address}`).w(14).flex_none().rounded(4).text_center().text_color(t.dim).tooltip("Close the session")
+          .hover((s_) => s_.bg(t.raised).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); this.closeSessions([s], false); })
+          .child("×") : div().w(14).flex_none());
   }
 
   // One line per job. The schedule and the agent are in the tooltip and on the detail page.

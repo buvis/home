@@ -79,6 +79,7 @@ function start(Class, given = cx) {
   // The count of the Automations panel comes from a script: its test takes this stand-in off.
   if (view.refreshAutomations) view.refreshAutomations = () => {};
   view.init?.({}, given);
+  if (view.refreshAutomations) view.autoSharedSpaces = [];
   return view;
 }
 
@@ -1124,12 +1125,58 @@ const automationAttention = (failed, reports) => [
 
 const scheduled = () => ({ terminals: [{ address: "t2", state: "live", labels: { "herdr.space": "s2", automation: "Morning" } }] });
 
+test("only the recorded automation space moves into Automations when sessions share a name and folder", async () => {
+  const cwd = "/home/bob/briefings";
+  const { view } = sidebar([
+    agent("t2", "s2", "tb2", "done", Date.now()),
+    agent("t3", "s3", "tb4", "done", Date.now()),
+  ], {
+    spaces: [
+      { id: "s2", name: "briefings", folder: cwd, tabs: [{ id: "tb2" }] },
+      { id: "s3", name: "briefings", folder: cwd, tabs: [{ id: "tb4" }] },
+    ],
+    terminals: [
+      { address: "t2", cwd, state: "live", labels: { "herdr.space": "s2" } },
+      { address: "t3", cwd, state: "live", labels: { "herdr.space": "s3" } },
+    ],
+  });
+  assert.ok(find(view.render(), "agent-t2"));
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify({ needs: [], spaces: [["s2", "Morning"]], sharedSpaces: [] }), stderr: "" });
+  await view.readAutomations(cx);
+  let root = view.render();
+  assert.ok(find(root, "folder-automations"));
+  if (!find(root, "run-s2")) {
+    find(root, "folder-automations").on.on_click();
+    root = view.render();
+  }
+  assert.match(text(find(root, "run-s2")), /Morning/);
+  assert.equal(find(root, "agent-t2"), undefined);
+  assert.ok(find(root, "agent-t3"));
+  assert.equal(find(root, "run-s3"), undefined);
+});
+
+test("a run in a configured existing project space leaves that space in the project tree", async () => {
+  const { view } = sidebar([
+    agent("t2", "s2", "tb2", "done", Date.now()),
+    agent("t3", "s2", "tb3", "done", Date.now()),
+  ], scheduled());
+  delete view.autoSharedSpaces;
+  assert.equal(find(view.render(), "folder-automations"), undefined);
+  data.exec = async () => ({
+    code: 0, stdout: JSON.stringify({ needs: [], spaces: [["s2", "Morning"]], sharedSpaces: ["s2"] }),
+  });
+  await view.readAutomations(cx);
+  const root = view.render();
+  assert.ok(find(root, "agent-t2") && find(root, "agent-t3"));
+  assert.equal(find(root, "folder-automations"), undefined);
+});
+
 test("expanding Automations shows the items counted by its badge before the open sessions", async () => {
   const { view } = sidebar([agent("t2", "s2", "tb2", "done", Date.now())], scheduled());
-  data.exec = async () => ({ code: 0, stdout: JSON.stringify([
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify({ needs: [
     { id: "night-1", name: "Night", status: "failed" },
     { id: "morning-1", name: "Morning", status: "review" },
-  ]) });
+  ], spaces: [], sharedSpaces: [] }) });
   await view.readAutomations(cx);
   let root = view.render();
   assert.equal(text(find(root, "folder-status-automations")).trim(), "! 2");
@@ -1186,13 +1233,13 @@ test("the Automations heading counts what its panel lists under Needs you, also 
   delete view.refreshAutomations;
   const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
   const read = async (answer) => { data.exec = async (...ran) => { read.ran = ran; return answer; }; view.refreshAutomations(work); await Promise.all(tasks); };
-  await read({ code: 0, stdout: JSON.stringify(automationAttention(0, 2)), stderr: "" });
+  await read({ code: 0, stdout: JSON.stringify({ needs: automationAttention(0, 2), spaces: [], sharedSpaces: [] }), stderr: "" });
   assert.deepEqual([read.ran[0], ...read.ran[1].map((path) => path.replace(/^.*\/mods\//, "mods/"))], ["node", "mods/automations/needs-you.mjs"]);
   const reports = find(view.render(), "folder-status-automations");
   assert.equal(text(reports).trim(), "? 2");
   assert.deepEqual(style(reports).text_color, ["blue"]);
   assert.equal(style(reports).tooltip[0], "Automations need you: 2 to review");
-  await read({ code: 0, stdout: JSON.stringify(automationAttention(1, 2)), stderr: "" });
+  await read({ code: 0, stdout: JSON.stringify({ needs: automationAttention(1, 2), spaces: [], sharedSpaces: [] }), stderr: "" });
   const failed = find(view.render(), "folder-status-automations");
   assert.equal(text(failed).trim(), "! 3", "the count of the panel: failures and reports");
   assert.deepEqual(style(failed).text_color, ["red"]);
@@ -1201,7 +1248,7 @@ test("the Automations heading counts what its panel lists under Needs you, also 
   await read({ code: 1, stdout: "", stderr: "Error: no scheduler\n" });
   assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["Error: no scheduler"], "a failed read is said once");
   assert.equal(text(find(view.render(), "folder-status-automations")).trim(), "! 3", "and the last count stays");
-  await read({ code: 0, stdout: "[]", stderr: "" });
+  await read({ code: 0, stdout: '{"needs":[],"spaces":[],"sharedSpaces":[]}', stderr: "" });
   assert.equal(find(view.render(), "folder-automations"), undefined);
 });
 
@@ -1244,7 +1291,7 @@ test("a request for the Automations count during a read makes one more read afte
   const tasks = [], work = { ...cx, spawn: (task) => { tasks.push(task(work)); } };
   const answers = [], settled = () => new Promise((done) => setImmediate(done));
   data.exec = () => new Promise((answer) => answers.push(answer));
-  const say = (failed) => answers.shift()({ code: 0, stdout: JSON.stringify(automationAttention(failed, 0)), stderr: "" });
+  const say = (failed) => answers.shift()({ code: 0, stdout: JSON.stringify({ needs: automationAttention(failed, 0), spaces: [], sharedSpaces: [] }), stderr: "" });
   view.refreshAutomations(work);
   view.refreshAutomations(work); // the panel signals a change while the first read is out
   view.refreshAutomations(work);
@@ -1263,7 +1310,7 @@ test("a request for the Automations count during a read makes one more read afte
   await Promise.all(tasks);
   assert.deepEqual(calls.filter(([name]) => name === "notify").map(([, note]) => note.body), ["no answer", "The count script ended with code 3"],
     "each reason is said, also for a script that ends with no word");
-  data.exec = async () => ({ code: 0, stdout: JSON.stringify(automationAttention(0, 1)), stderr: "" });
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify({ needs: automationAttention(0, 1), spaces: [], sharedSpaces: [] }), stderr: "" });
   view.refreshAutomations(work);
   await Promise.all(tasks);
   assert.deepEqual(view.autoNeeds, automationAttention(0, 1), "a failed read does not block the next one");

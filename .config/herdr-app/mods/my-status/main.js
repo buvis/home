@@ -46,6 +46,7 @@ export default class WorkspaceStatus extends View {
     const space = spaces().find(s => s.active);
     const list = agents();
     const needs = list.filter(a => a.status === "blocked").length;
+    const split = shared("agents.split") ?? { agents: list.length, automations: 0 }; // written by my-space-folders: what its state chips count, and the automation runs they leave out
     const alerts = shared("alerts.log") ?? []; // written by my-toast
     const counts = SEVERITIES.map(([level, icon, color, label]) => ({
       level, icon, color, label, count: alerts.filter(a => (a.level ?? "info") === level).length,
@@ -54,7 +55,8 @@ export default class WorkspaceStatus extends View {
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), el => el.child(label("branch", space.branch)))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
+      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${split.agents} agents`)
+        .when(split.automations > 0, el => el.child(`· ${split.automations} automations`))
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
       .children(counts.filter(a => a.count > 0).map(a => h_flex().id(`alerts-${a.level}`).gap(5).items_center().cursor_pointer()

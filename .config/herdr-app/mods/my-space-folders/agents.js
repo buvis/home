@@ -18,12 +18,13 @@ export const NO_NOTE = "-";
 export const ASKS = "buvis.asks";
 
 // The scheduler writes machine-local space IDs into its terminal labels.
-export function automationNames(terminals) {
-  const names = new Map();
+export function automationNames(terminals, recordedSpaces, sharedSpaces = []) {
+  const names = new Map(recordedSpaces);
   for (const { address, labels } of terminals) {
     const space = labels?.["herdr.space"], name = labels?.automation;
     if (space && name) names.set(address.slice(0, address.lastIndexOf("/") + 1) + space, name);
   }
+  for (const space of sharedSpaces) names.delete(space);
   return names;
 }
 

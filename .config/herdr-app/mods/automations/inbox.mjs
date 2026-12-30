@@ -68,6 +68,45 @@ export async function needsYou(home, automations, runs, read) {
   return sortInbox(runs, { reviewable: waits, reviewed: (run) => Boolean(reviews[run.run_id]), quiet: (run) => quiet.has(run.run_id) }).needs;
 }
 
+// The space a run ran in, as Herdr names it: a space of another machine carries its name.
+export const runSpace = ({ space, machine }) => (machine && space && !space.startsWith(`${machine}/`) ? `${machine}/${space}` : space);
+
+// The spaces that the scheduler made for its runs, each with its job: [space, job] pairs.
+// A job that runs in an existing space shares it with ordinary work (`shared`), so its space is not one.
+export function automationSpaces(automations, runs) {
+  const dedicated = new Set(automations.filter((job) => ["root", "worktree"].includes(job.workspace)).map((job) => job.name));
+  const shared = [...new Set(automations.filter((job) => job.workspace === "existing" && job.workspace_id).map((job) => job.workspace_id))];
+  const spaces = new Map();
+  for (const run of runs) {
+    if (!run.space || !run.terminal || !dedicated.has(run.automation)) continue;
+    const id = runSpace(run);
+    if (!spaces.has(id)) spaces.set(id, run.automation);
+  }
+  return { spaces: [...spaces], shared };
+}
+
+// The groups of the Sessions view, the most urgent first: [key, heading]. A session whose run
+// failed goes under Failed, whatever its agent does now, unless a later run of its job made it good. The others go by their agent's state:
+// "done" is Herdr's word for an agent that finished while you were not looking.
+export const SESSION_STATES = [
+  ["failed", "FAILED"],
+  ["blocked", "NEEDS INPUT"],
+  ["working", "WORKING"],
+  ["done", "DONE, NOT SEEN"],
+  ["idle", "IDLE"],
+];
+export const sessionState = (status, run, runs) => (run && failed(run) && !rerunOk(runs, run) ? "failed"
+  : ["blocked", "working", "done", "idle"].includes(status) ? status : "working");
+
+// The run of an open session: the one that names its terminal, else the newest run in its space
+// (a terminal that ended and came back in the same space keeps its space, not its address).
+export const sessionRun = (runs, agent) => runs.find((run) => run.terminal === agent.address)
+  ?? runs.find((run) => run.space && runSpace(run) === agent.space) ?? null;
+
+// A failed run that a later run of its job on that machine replaced with one that finished well.
+export const rerunOk = (runs, run) => runs.some((other) => other.automation === run.automation && (other.machine ?? "") === (run.machine ?? "")
+  && other.status === "done" && Date.parse(other.at) > Date.parse(run.at));
+
 const word = (value) => (typeof value === "string" ? value.trim() : "");
 
 // The groups file: `order` lists the groups top to bottom, `jobs` maps a job to its group.

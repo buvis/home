@@ -176,7 +176,7 @@ test("saving a job moves it to its group, and a rename takes the old name out", 
 // ---- the panel, on the shared harness ----
 
 const files = {};
-const host = { home: "/home", theme: {}, terminals: [], machines: [], panes: [], window: { visible: true }, written: [], notes: [], stale: 0, ran: [], shared: {} };
+const host = { home: "/home", theme: {}, agents: [], terminals: [], machines: [], panes: [], window: { visible: true }, written: [], notes: [], stale: 0, ran: [], shared: {} };
 globalThis.__herdr = new Proxy({}, { get: (_t, call) => (...args) => {
   if (call === "run") { host.ran.push(args); return undefined; }
   if (call === "shared") return host.shared[args[0]];
@@ -192,7 +192,7 @@ globalThis.__herdr = new Proxy({}, { get: (_t, call) => (...args) => {
 } });
 const reset = () => {
   for (const key of Object.keys(files)) delete files[key];
-  Object.assign(host, { terminals: [], panes: [], shared: {}, stale: 0 });
+  Object.assign(host, { agents: [], terminals: [], panes: [], shared: {}, stale: 0 });
   host.written.length = 0; host.notes.length = 0; host.ran.length = 0;
 };
 const stored = new Map();
@@ -215,15 +215,21 @@ function panel(automations, runs = []) {
   view.runs = runs;
   return view;
 }
+// A panel on one view: "inbox", "sessions" or "schedules".
+function on(filter, automations, runs) {
+  const view = panel(automations, runs);
+  view.filter = filter;
+  return view;
+}
 const idOf = (node) => node.calls?.find(([call]) => call === "id")?.[1][0];
 const shown = (view) => walk(expand(view.renderList({}, cx))).map(idOf).filter((id) => /^(group|auto|inbox)-|^unread$/.test(id ?? ""));
 const press = (view, id, with_ = cx) => walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === id).on.on_click({}, with_);
 const saving = (n) => `Save the report to ${briefingFile("/home", n)}.`;
 
-test("the sidebar opens the Inbox even when the panel shows Plans", () => {
+test("the sidebar opens the Inbox even when the panel shows Schedules", () => {
   reset();
   const view = panel([job("ecc")], [done("ecc", 27, { status: "failed" })]);
-  view.filter = "plans";
+  view.filter = "schedules";
   view.view = { kind: "detail", name: "ecc" };
   host.shared["automations.open-inbox"] = true;
   assert.ok(walk(expand(view.render(cx))).some((node) => idOf(node) === "inbox-ecc-27"));
@@ -266,39 +272,44 @@ test("job actions use green for run, resume and retry, yellow for changes and re
   }
 });
 
-test("filters separate the inbox, open sessions and plans without changing any runs", () => {
+test("the views never mix: the inbox, the open sessions and the schedules each stand alone, with their counts", () => {
   reset();
   stored.clear();
-  const runs = [done("ecc", 27, { status: "failed" }), done("digest", 27, { terminal: "t1", seen: true }), done("digest", 26)];
-  host.terminals = [{ address: "t1", state: "live", labels: { automation: "digest" } }];
-  host.panes = [{ pane: "p1", tab: "tb1", terminal: "t1" }];
+  const runs = [done("ecc", 27, { status: "failed" }), done("digest", 27, { space: "sp1", terminal: "t1", seen: true }), done("digest", 26)];
+  host.agents = [{ address: "t1", pane: "p1", tab: "tb1", space: "sp1", status: "idle", since: Date.now() }];
   const view = panel([job("digest")], runs);
   view.list.invalid = [{ name: "broken", message: "Invalid schedule" }];
   const pick = (filter) => walk(expand(view.render(cx))).find((n) => idOf(n) === `filter-${filter}`).on.on_click({}, cx);
+  const pills = () => walk(expand(view.render(cx))).filter((n) => /^filter-/.test(idOf(n) ?? "")).map(norm);
   const rows = (v = view) => walk(expand(v.renderList({}, cx))).map(idOf)
-    .filter((id) => /^(inbox-|unread$|sessions$|session-digest|group-|auto-)/.test(id ?? ""));
-  pick("inbox");
+    .filter((id) => /^(inbox-|unread$|sessions-|session-t|group-|auto-)/.test(id ?? ""));
+  assert.equal(view.filter, "inbox", "the inbox comes first");
+  assert.deepEqual(pills(), ["Inbox 2", "Sessions 1", "Schedules 1"], "the inbox counts what needs you and what is unread");
   assert.deepEqual(rows(), ["inbox-ecc-27", "unread"]);
-  assert.doesNotMatch(norm(expand(view.renderList({}, cx))), /Invalid schedule/);
-  press(view, "unread");
+  assert.doesNotMatch(norm(expand(view.renderList({}, cx))), /Invalid schedule|SESSIONS|OTHER/);
   pick("sessions");
-  assert.deepEqual(rows(), ["sessions", "session-digest-27"]);
-  assert.deepEqual(rows(panel(view.list.automations, runs)), rows(), "reopening restores the filter");
-  assert.match(norm(expand(panel([]).renderList({}, cx))), /No open sessions/);
-  press(view, "close-read");
-  pick("plans");
+  assert.deepEqual(rows(), ["sessions-idle", "session-t1"]);
+  assert.doesNotMatch(norm(expand(view.renderList({}, cx))), /NEEDS YOU|OTHER/);
+  assert.deepEqual(rows(panel(view.list.automations, runs)), rows(), "reopening restores the view");
+  assert.match(norm(expand(on("sessions", []).renderList({}, cx))), /No open sessions/);
+  press(view, "close-idle");
+  pick("schedules");
   assert.deepEqual(rows(), ["group-Other", "auto-digest"]);
   assert.match(norm(expand(view.renderList({}, cx))), /Invalid schedule/);
   assert.doesNotMatch(norm(expand(view.renderList({}, cx))), /NEEDS YOU/);
-  pick("all");
-  assert.deepEqual(rows(), ["inbox-ecc-27", "unread", "inbox-digest-26", "sessions", "group-Other", "auto-digest"]);
-  press(view, "close-read");
-  assert.deepEqual(host.ran, [], "changing filters cancels the previous close confirmation");
+  pick("sessions");
+  press(view, "close-idle");
+  assert.deepEqual(host.ran, [], "changing views cancels the previous close confirmation");
+  stored.set("list.filter", "plans");
+  assert.equal(panel([]).filter, "schedules", "an older saved view still opens its place");
+  stored.set("list.filter", "all");
+  assert.equal(panel([]).filter, "inbox");
   reset();
 });
 
 test("the list shows each job on one line under its group, and a folded group hides its jobs", () => {
   stored.clear();
+  stored.set("list.filter", "schedules");
   const view = panel(jobs("digest", "ecc", "loose", "gallery").map((j) => job(j.name)));
   view.groups = { order: ["Upstream", "Digests"], jobs: { ecc: "Upstream", gallery: "Upstream", digest: "Digests" } };
   assert.deepEqual(shown(view), ["group-Upstream", "auto-ecc", "auto-gallery", "group-Digests", "auto-digest", "group-Other", "auto-loose"]);
@@ -313,9 +324,8 @@ test("the list shows each job on one line under its group, and a folded group hi
 });
 
 test("section labels use readable supporting text and counts stand out on raised badges", () => {
-  const view = panel([job("ecc")], [done("ecc", 27, { status: "failed" })]);
   const t = { dim: "dim", muted: "muted", foreground: "foreground", raised: "raised" };
-  const nodes = walk(expand(view.renderList(t, cx)));
+  const nodes = ["inbox", "schedules"].flatMap((f) => walk(expand(on(f, [job("ecc")], [done("ecc", 27, { status: "failed" })]).renderList(t, cx))));
   const ink = (n) => n.calls.find(([key]) => key === "text_color")?.[1][0];
   for (const label of ["NEEDS YOU", "OTHER"]) {
     const heading = nodes.find((n) => n.kids.includes(label));
@@ -326,6 +336,7 @@ test("section labels use readable supporting text and counts stand out on raised
 
 test("a folded group still says what its jobs do: a failure, else the next run", () => {
   stored.clear();
+  stored.set("list.filter", "schedules");
   // The panel reads the real clock for a next run: a fixed date here failed from the day it passed.
   const next = new Date(Date.now() + 3 * 86400e3);
   next.setHours(9, 0, 0, 0);
@@ -341,11 +352,11 @@ test("the list asks for the person once per job, and keeps the other unread runs
   stored.clear();
   const runs = [done("ecc", 27, { status: "failed", error: "the agent reported an error" }), done("digest", 27), done("ecc", 20, { status: "failed" })];
   const view = panel([job("ecc"), job("digest")], runs);
-  assert.deepEqual(shown(view).filter((id) => !/^(group|auto)-/.test(id)), ["inbox-ecc-27", "unread"]);
+  assert.deepEqual(shown(view), ["inbox-ecc-27", "unread"]);
   assert.match(norm(expand(view.renderList({}, cx))), /NEEDS YOU 1 ecc failed .* the agent reported an error UNREAD 2 Mark all read/);
   press(view, "unread");
   assert.deepEqual(shown(view).filter((id) => !/^(group|auto)-/.test(id)), ["inbox-ecc-27", "unread", "inbox-digest-27", "inbox-ecc-20"]);
-  assert.match(norm(expand(panel([job("digest")]).renderList({}, cx))), /^NEEDS YOU Nothing needs you\. OTHER 1/);
+  assert.match(norm(expand(panel([job("digest")]).renderList({}, cx))), /^NEEDS YOU Nothing needs you\.$/);
 });
 
 test("a refresh reads the first lines of each job's newest report once, and the list shows them", async () => {
@@ -367,7 +378,9 @@ test("a refresh reads the first lines of each job's newest report once, and the 
   assert.equal(view.headers["deps-27"].summary, "3 dependency pull requests, 1 security", "a finished run's copy is read once");
   const text = norm(expand(view.renderList({}, cx)));
   assert.match(text, /NEEDS YOU 1 deps Needs review .* 3 dependency pull requests, 1 security UNREAD 3/);
-  assert.deepEqual(shown(view).filter((id) => /^(group|auto)-/.test(id)), ["group-Upstream", "auto-deps", "group-Other", "auto-purge", "auto-digest"]);
+  view.filter = "schedules";
+  assert.deepEqual(shown(view), ["group-Upstream", "auto-deps", "group-Other", "auto-purge", "auto-digest"]);
+  view.filter = "inbox";
   press(view, "unread");
   assert.match(norm(expand(view.renderList({}, cx))), /purge Nothing to do/);
 });
@@ -471,6 +484,21 @@ function sidebarCount(t, automations, runs, texts) {
   return JSON.parse(execFileSync(process.execPath, [countScript], { encoding: "utf8", env: { ...process.env, HOME: home } }));
 }
 
+test("the sidebar recovers dedicated automation spaces from history and leaves shared spaces alone", (t) => {
+  const automations = () => [job("weekly"), job("shared", { workspace: "existing", workspace_id: "sp3" })];
+  const runs = [
+    done("weekly", 27, { space: "sp1", terminal: "t1" }),
+    done("weekly", 27, { space: "remote/sp1", machine: "remote", terminal: "remote/t1" }),
+    done("weekly", 27, { space: "sp2", machine: "remote", terminal: "remote/t2" }),
+    done("shared", 27, { space: "sp3", terminal: "t3" }),
+    done("weekly", 27, { space: "sp4" }),
+  ];
+  const { spaces, sharedSpaces } = sidebarCount(t, automations, runs, () => ({}));
+  assert.deepEqual(spaces,
+    [["sp1", "weekly"], ["remote/sp1", "weekly"], ["remote/sp2", "weekly"]]);
+  assert.deepEqual(sharedSpaces, ["sp3"]);
+});
+
 test("the sidebar gets the runs that the panel lists under Needs you", async (t) => {
   reset();
   stored.clear();
@@ -483,7 +511,7 @@ test("the sidebar gets the runs that the panel lists under Needs you", async (t)
     [archiveFile(home, runs[5])]: "Status: action needed\n",
     [reviewLedger(home)]: JSON.stringify(recordReview({}, runs[4], "", time)),
   });
-  assert.deepEqual(sidebarCount(t, automations, runs, texts), [{ id: "ecc-27", name: "ecc", status: "failed" }, { id: "gallery-27", name: "gallery", status: "review" }], "one failure and one report: not the quiet, the reviewed or the older report");
+  assert.deepEqual(sidebarCount(t, automations, runs, texts).needs, [{ id: "ecc-27", name: "ecc", status: "failed" }, { id: "gallery-27", name: "gallery", status: "review" }], "one failure and one report: not the quiet, the reviewed or the older report");
   Object.assign(files, texts("/home"));
   const view = panel([]);
   view.bin = "herdr-automations";
@@ -491,13 +519,13 @@ test("the sidebar gets the runs that the panel lists under Needs you", async (t)
   await view.refresh(cx);
   assert.deepEqual(shown(view).filter((id) => /^inbox-/.test(id)), ["inbox-ecc-27", "inbox-gallery-27"], "the panel lists the same two runs");
   assert.equal(host.shared["automations.needs"], "ecc-27 gallery-27", "and it says so, for the sidebar to count again");
-  assert.deepEqual(sidebarCount(t, automations, [], () => ({})), [], "no run and no state file: nothing to count");
+  assert.deepEqual(sidebarCount(t, automations, [], () => ({})), { needs: [], spaces: [], sharedSpaces: [] }, "no run and no state file: nothing to count");
 });
 
 test("the sidebar's list keeps a report that cannot be read, and a count that fails gives its reason in one line", (t) => {
   const automations = (home) => [job("gallery", { prompt: `Save the report to ${briefingFile(home, "gallery")}.` })];
   const runs = [done("gallery", 27)];
-  assert.deepEqual(sidebarCount(t, automations, runs, (home) => ({ [archiveFile(home, runs[0])]: null })), [{ id: "gallery-27", name: "gallery", status: "review" }],
+  assert.deepEqual(sidebarCount(t, automations, runs, (home) => ({ [archiveFile(home, runs[0])]: null })).needs, [{ id: "gallery-27", name: "gallery", status: "review" }],
     "as in the panel, which lists that report and says why it has no summary");
   // The sidebar shows the last line of stderr. Node's own report of a thrown error ends with its version.
   const home = mkdtempSync(join(tmpdir(), "herdr-needs-"));
@@ -512,54 +540,53 @@ test("the sidebar's list keeps a report that cannot be read, and a count that fa
   assert.deepEqual([refused.status, refused.stderr], [1, "Error: the job file is invalid\n"], "the CLI's last word, and nothing after it");
 });
 
-test("the panel lists the sessions that are still open, and closes those of read runs on a second click", () => {
+test("the panel lists the agents in automation spaces, failed runs first, and closes those that wait for nothing on a second click", () => {
   reset();
   stored.clear();
+  const automations = [job("ecc"), job("digest"), job("gallery"), job("purge"), job("deps", { prompt: saving("deps") }), job("mine", { workspace: "existing", workspace_id: "spX" }), job("audit")];
   const runs = [
-    done("ecc", 27, { terminal: "t1", status: "running" }),
-    done("digest", 27, { terminal: "t2", seen: true }),
-    done("digest", 20, { terminal: "t3", seen: true }),
-    done("gallery", 27, { terminal: "t4" }),
-    done("gallery", 20, { terminal: "t5", seen: true }),
-    // Marked read, but never closed with the read ones: a run at work, a report that waits
-    // for its review, and a row whose address is a terminal of the person.
-    done("purge", 27, { terminal: "t6", status: "running", seen: true }),
-    done("deps", 27, { terminal: "t7", seen: true }),
-    done("digest", 13, { terminal: "t8", seen: true }),
+    done("ecc", 27, { space: "sp1", terminal: "t1", status: "running" }),
+    done("digest", 27, { space: "sp2", terminal: "t2", seen: true }),
+    done("gallery", 27, { space: "sp4", terminal: "t4" }),
+    done("deps", 27, { space: "sp7", terminal: "t7" }),
+    done("mine", 27, { space: "spX", terminal: "tX" }),
+    // The terminal of this failed run ended, and another came back in its space.
+    done("audit", 25, { space: "spA", terminal: "tA-old", status: "failed" }),
+    done("digest", 20, { space: "sp3", terminal: "t3", status: "failed", seen: true }),
   ];
-  const labels = { t1: "ecc", t2: "digest", t3: "digest", t4: "gallery", t6: "purge", t7: "deps" };
-  host.terminals = ["t1", "t2", "t3", "t4", "t6", "t7", "t8", "t9"].map((address) => ({ address, state: "live", labels: labels[address] ? { automation: labels[address] } : {} }));
-  // t3 shares its tab with a pane of the person. t5 has no pane: its session is gone.
-  host.panes = [["p1", "t1", "tb1"], ["p2", "t2", "tb2"], ["p3", "t3", "tb3"], ["p9", "t9", "tb3"], ["p4", "t4", "tb4"], ["p6", "t6", "tb6"], ["p7", "t7", "tb7"], ["p8", "t8", "tb8"]]
-    .map(([pane, terminal, tab]) => ({ pane, terminal, tab }));
-  const view = panel([job("ecc"), job("digest"), job("gallery"), job("purge"), job("deps", { prompt: saving("deps") })], runs);
+  // t3 shares its tab with a pane of the person. tX runs in a space of the person: not a session.
+  // t9 is a helper the run started: it has no run of its own, and takes its space's.
+  const agent = (address, space, status, tab = `tb-${address}`) => ({ address, pane: `p-${address}`, tab, space, status, since: Date.now() });
+  host.agents = [agent("t1", "sp1", "working"), agent("t2", "sp2", "done"), agent("t3", "sp3", "idle"), agent("t4", "sp4", "blocked"),
+    agent("t7", "sp7", "idle"), agent("tX", "spX", "idle"), agent("t9", "sp2", "idle"), agent("tA", "spA", "done")];
+  host.panes = [...host.agents.map((a) => ({ pane: a.pane, tab: a.tab, terminal: a.address })), { pane: "p-mine", tab: "tb-t3", terminal: "t8" }];
+  const view = on("sessions", automations, runs);
   view.reports = new Set(["deps"]);
-  const sessions = () => walk(expand(view.renderList({}, cx))).map(idOf).filter((id) => /^session-/.test(id ?? ""));
-  const head = () => norm(walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === "sessions"));
-  assert.equal(head(), "SESSIONS 6 Close 2 read", "t8 is no session: its terminal does not carry the job's name");
-  const closeInk = () => walk(expand(view.renderList({ muted: "muted", blocked: "red" }, cx)))
-    .find((n) => idOf(n) === "close-read").calls.find(([key]) => key === "text_color")[1][0];
-  assert.equal(closeInk(), "muted");
-  assert.deepEqual(sessions(), [], "folded until asked for");
-  press(view, "sessions");
-  assert.deepEqual(sessions(), ["session-ecc-27", "session-digest-27", "session-close-digest-27", "session-digest-20", "session-close-digest-20", "session-gallery-27", "session-close-gallery-27",
-    "session-purge-27", "session-deps-27", "session-close-deps-27"], "a run at work has no close");
-  press(view, "session-gallery-27");
-  press(view, "session-close-gallery-27");
-  assert.deepEqual(host.ran, [["pane.focus", { terminal: "t4" }], ["tab.close", { id: "tb4" }]], "a click goes there; one close leaves the question to Herdr");
+  const ids = () => walk(expand(view.renderList({}, cx))).map(idOf).filter((id) => /^(sessions-|session-)/.test(id ?? ""));
+  assert.deepEqual(ids(), ["sessions-failed", "session-tA", "sessions-blocked", "session-t4", "sessions-working", "session-t1",
+    "sessions-done", "session-t2", "session-close-t2", "sessions-idle", "session-t3", "session-close-t3", "session-t7", "session-t9", "session-close-t9"]);
+  const text = norm(expand(view.renderList({}, cx)));
+  assert.match(text, /^All still open\. /, "the view says that every row is a session still open");
+  assert.match(text, /FAILED 1 × audit now NEEDS/, "a failure that a later run made good is no failure: digest-20 is idle");
+  assert.match(text, /NEEDS INPUT 1 ! gallery now WORKING/);
+  assert.match(text, /DONE, NOT SEEN 1 digest now × IDLE/);
+  assert.match(text, /IDLE 3 digest now × deps now digest now ×$/, "the heading says the state: the rows do not repeat it");
+  assert.doesNotMatch(text, /in inbox|rerun/);
+  assert.equal(norm(walk(expand(view.render(cx))).find((n) => idOf(n) === "filter-sessions")), "Sessions 7", "the count is the sidebar's: the agents in the automation spaces");
+  const close = () => norm(walk(expand(view.renderList({}, cx))).find((n) => idOf(n) === "close-idle"));
+  assert.equal(close(), "Close 3 that wait for nothing", "not the busy ones, and not those that wait in the Inbox");
+  press(view, "session-t4");
+  press(view, "session-close-t2");
+  assert.deepEqual(host.ran, [["pane.focus", { terminal: "t4" }], ["tab.close", { id: "tb-t2" }]], "a click goes there; one close leaves the question to Herdr");
   host.ran.length = 0;
-  press(view, "close-read");
+  press(view, "close-idle");
   assert.deepEqual(host.ran, [], "the first click only asks");
-  assert.equal(head(), "SESSIONS 6 Terminate 2? Click again");
-  assert.equal(closeInk(), "red");
-  // A refresh brings one more read run before the second click: that click asks again, for the three.
-  runs[3].seen = true;
-  assert.equal(head(), "SESSIONS 6 Close 3 read");
-  press(view, "close-read");
+  assert.equal(close(), "Terminate 3? Click again");
+  host.agents[1] = { ...host.agents[1], status: "working" };
+  assert.equal(close(), "Close 2 that wait for nothing", "the list changed");
+  press(view, "close-idle");
   assert.deepEqual(host.ran, [], "the sessions changed since the first click: nothing closes");
-  assert.equal(head(), "SESSIONS 6 Terminate 3? Click again");
-  press(view, "close-read");
-  assert.deepEqual(host.ran, [["tab.close", { id: "tb2", confirmed: true }], ["pane.close", { pane: "p3" }], ["tab.close", { id: "tb4", confirmed: true }]],
-    "its own tab goes; in a shared tab only its pane; the run at work, the report that waits and the person's terminal stay");
-  assert.equal(head(), "SESSIONS 6 Close 3 read");
+  press(view, "close-idle");
+  assert.deepEqual(host.ran, [["pane.close", { pane: "p-t3" }], ["tab.close", { id: "tb-t9", confirmed: true }]],
+    "in a shared tab only its pane goes; its own tab goes with it");
 });

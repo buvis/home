@@ -3,7 +3,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, window, run, hc, notify, openOverlay, shared, setShared, appHome, readTextFile, writeTextFile, exec } from "herdr";
-import { automationNames, kind, matches, urgent } from "./agents.js";
+import { automationNames, outsideAutomations, kind, matches, urgent } from "./agents.js";
 import { middle } from "./comfort.js";
 import { focusRows, gatherOrphans, remember, remembered, repoPath } from "./space-focus.js";
 import { twins, mergeSpaces, nextMerge, madeFrom } from "./twins.js";
@@ -195,8 +195,13 @@ export const treeViews = {
   },
 
   // The automations' runs: each space the scheduler made, with its agent.
+  automationNames(all = terminals()) {
+    if (!this.autoSharedSpaces) return new Map();
+    return automationNames(all, this.autoSpaces, this.autoSharedSpaces);
+  },
+
   runs() {
-    const names = automationNames(terminals()), list = agents();
+    const names = this.automationNames(), list = agents();
 
     return spaces().filter((w) => names.has(w.id))
       .map((w) => ({ w, name: w.named ? w.name : names.get(w.id), a: list.find((a) => a.space === w.id) ?? null }));
@@ -260,15 +265,28 @@ export const treeViews = {
       const r = await exec("node", [`${appHome()}/mods/automations/needs-you.mjs`], { timeout: 30000 });
 
       if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || `The count script ended with code ${r.code}`);
-      const needs = JSON.parse(r.stdout);
+      const { needs, spaces, sharedSpaces } = JSON.parse(r.stdout);
 
       if (!Array.isArray(needs) || needs.some((item) => typeof item?.id !== "string" || typeof item.name !== "string" ||
         !["failed", "missed", "review"].includes(item.status) || (item.machine != null && typeof item.machine !== "string"))) {
         throw new Error("Invalid Automations attention list");
       }
+      if (!Array.isArray(spaces) || spaces.some((entry) => !Array.isArray(entry) || entry.length !== 2 ||
+        entry.some((value) => typeof value !== "string" || !value))) {
+        throw new Error("Invalid Automations space list");
+      }
+      if (!Array.isArray(sharedSpaces) || sharedSpaces.some((space) => typeof space !== "string" || !space)) {
+        throw new Error("Invalid shared project space list");
+      }
       this.autoSaid = null;
 
-      if (JSON.stringify(needs) !== JSON.stringify(this.autoNeeds)) { this.autoNeeds = needs; cx.notify(); }
+      if (JSON.stringify(needs) !== JSON.stringify(this.autoNeeds) || JSON.stringify(spaces) !== JSON.stringify(this.autoSpaces) ||
+        JSON.stringify(sharedSpaces) !== JSON.stringify(this.autoSharedSpaces)) {
+        this.autoNeeds = needs;
+        this.autoSpaces = spaces;
+        this.autoSharedSpaces = sharedSpaces;
+        cx.notify();
+      }
     } catch (e) {
       const body = String(e?.message ?? e);
 
@@ -375,8 +393,12 @@ export const treeViews = {
   // machine a folder here takes in shows in that folder instead. `seen`
   // collects the spaces in this order (see foldered).
   grouped(t, collapsed, seen = []) {
-    const all = terminals(), rowsInOrder = this.ordered(automationNames(all));
+    const all = terminals(), rowsInOrder = this.ordered(this.automationNames(all));
     const ordered = this.sift(focusRows(rowsInOrder, this.focusSpace), all);
+    // The status bar shows the sidebar's own split: agents the state chips count, and those in automation runs.
+    const listed = this.ag?.list ?? [], counted = outsideAutomations(listed, this.automationNames(all)).length;
+    const split = { agents: counted, automations: listed.length - counted };
+    if (JSON.stringify(shared("agents.split")) !== JSON.stringify(split)) setShared("agents.split", split);
     if (this.focusFolder) {
       const { machine, id } = this.focusFolder, ps = panes();
       const away = machine ? [] : ordered.filter((r) => !r.automation && r.w.machine);
@@ -483,7 +505,8 @@ export const treeViews = {
 
     if (held) { this.settling = { ...this.settling, waits: new Map() }; this.tell({ held }); return; }
     const all = terminals(), ps = panes();
-    const { pair, why, ...kept } = nextMerge(this.ordered(automationNames(all)),
+    const names = this.autoSharedSpaces ? this.automationNames(all) : automationNames(all);
+    const { pair, why, ...kept } = nextMerge(this.ordered(names),
       { panes: ps, terminals: all, place: (w) => this.spot(w, ps), typing: focused()?.terminal ?? null }, this.settling ?? {}, now);
     this.settling = kept;
     this.tell({ pairs: why });
