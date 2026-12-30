@@ -6,7 +6,7 @@ import { basename } from "node:path";
 import { P, byTitle, changedSteps, faultsOf, hash, snapshot, stepsOf, waitMark } from "./plan.mjs";
 import { ask } from "./judge.mjs";
 import { decideFacts, freeFacts, task } from "./facts.mjs";
-import { bound, clock, lockKey, lockedUntil, routeFor } from "./limits.mjs";
+import { bound, clock, levelOf, lockKey, lockedUntil, routeFor } from "./limits.mjs";
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 import * as parallel from "./parallel.mjs";
@@ -88,9 +88,31 @@ export class Runner {
     while (!this.over) await this.turn();
   }
 
+  // The agents the person marked unavailable lock like a usage limit, for as long as the mark holds.
+  // Marks are read each turn, so a click in the sidebar acts at once and a cleared mark leaves no lock.
+  applyOff() {
+    const now = this.host.now(), locked = this.state.locked, off = this.host.off?.() ?? {};
+    for (const [way, lock] of Object.entries(locked)) if (lock.manual) delete locked[way];
+    for (const [key, limit] of Object.entries(this.host.limits?.() ?? {}))
+      if (limit.until > (locked[key]?.until ?? 0)) locked[key] = limit;
+    for (const [agent, mark] of Object.entries(off)) {
+      const until = mark.until ?? now + 86400000;
+      if (until > (locked[agent]?.until ?? 0)) locked[agent] = { until, why: "marked unavailable", manual: true };
+    }
+  }
+
+  remember(way, limit) {
+    if (limit.until <= this.host.now()) return;
+    const key = lockKey(limit, way);
+    this.host.record?.(key, limit.until);
+    if (limit.until > (this.state.locked[key]?.until ?? 0))
+      this.state.locked[key] = { until: limit.until, why: limit.line };
+  }
+
   async turn() {
     try {
       await this.obey(this.store.take());
+      this.applyOff();
       if (this.over) return;
       if (this.state.batch) await parallel.advance(this);
       else if (this.state.active) await watch.supervise(this);
@@ -136,7 +158,7 @@ export class Runner {
       for (const rec of Object.values(s.steps).filter((x) => shown.includes(x.title))) rec.retry_at = 0;
     }
     if (order === "resume") {
-      // Also the locks of a usage limit: a resume is the way to try a locked agent before its reset.
+      // Drop local readiness failures. applyOff restores shared limits and manual marks.
       Object.assign(s, { paused: null, sessions: 0, judge_calls: 0, started_at: this.host.now(), free: null, locked: {} });
       for (const rec of Object.values(s.steps)) Object.assign(rec, { dismissed: false, retry_at: 0, probe: null });
       if (s.active) Object.assign(s.active, { sleep_until: 0, on_hold: false });
@@ -157,7 +179,21 @@ export class Runner {
     if (this.state.judge_calls >= this.config.limits.judge_calls) throw new Halt(`The run used its ${this.config.limits.judge_calls} calls to Dredd. Resume gives it as many again.`);
     this.state.judge_calls++;
     this.show("running", `Step ${step.label}: Dredd looks at it`);
-    return ask(kind, facts, { chain: open, call: this.host.judge, avoid });
+    const call = async (way, prompt, schema) => {
+      this.applyOff();
+      if (until(way) > this.host.now()) throw Error("unavailable");
+      try { return await this.host.judge(way, prompt, schema); }
+      catch (e) {
+        if (e.limit) this.remember(way, e.limit);
+        throw e;
+      }
+    };
+    try { return await ask(kind, facts, { chain: open, call, avoid }); }
+    catch (e) {
+      const next = Math.min(...this.config.judge.map(until));
+      if (next > this.host.now()) throw new Locked(next);
+      throw e;
+    }
   }
 
   // Changes the plan with `edit(text, step)`, on the newest text. The steps that a session changed
@@ -424,6 +460,7 @@ export class Runner {
   }
 
   async start(step, rec, how) {
+    this.applyOff();
     const s = this.state, { limits } = this.config, now = this.host.now();
     if (s.sessions >= limits.sessions) throw new Halt(`The run started ${s.sessions} sessions, which is its limit. Resume gives it as many again.`);
     if (now - s.started_at > limits.hours * 60 * MIN) throw new Halt(`The run is older than ${limits.hours} hours, which is its limit. Resume starts the time again.`);
@@ -431,6 +468,16 @@ export class Runner {
     // level, or it waits for the reset: that asks no judge and counts no try.
     const own = bound(how, `${step.title}\n${step.details}`), route = () => routeFor(this.config.profiles, s.locked, how, now, own);
     let way = route();
+    // Only the single-PRD adapter can replace Claude here. A batch loop would take other PRDs.
+    if (way.until && how.kind === "prd" && this.host.canDrive) {
+      const level = levelOf(this.config.profiles, how), target = this.config.profiles[level].codex;
+      if (target && await this.host.canDrive(how.prd)) {
+        const other = { agent: "codex", model: target[0], effort: target[1] };
+        const reset = lockedUntil(s.locked, other);
+        way = reset > now ? { ...way, until: Math.min(way.until, reset), both: true }
+          : { ...how, ...other, level, limit: way.limit, from: `claude ${how.model} ${how.effort}` };
+      }
+    }
     // Pi takes a model through a provider that the person logs in. One that is not ready is no route:
     // that model of Pi is locked for one hour, as at a limit, and the step goes to the next route. The
     // lock is of the model, not of the account: the account of a model of GitHub Copilot is Copilot itself.
@@ -441,7 +488,7 @@ export class Runner {
     }
     if (way.until) {
       const at = clock(way.until, now);
-      Object.assign(rec, { why: `${way.limit}. ${own ? `Only ${how.agent} can do this step, so it waits until ${at}` : `Each agent of its level is at a limit, so it waits until the first reset, at ${at}`}.`, retry_at: way.until });
+      Object.assign(rec, { why: `${way.limit}. ${own && !way.both ? `Only ${how.agent} can do this step, so it waits until ${at}` : `Each agent of its level is at a limit, so it waits until the first reset, at ${at}`}.`, retry_at: way.until });
       this.note(step, "wait", rec.why);
       return this.stuck(step, rec.why, { until: way.until });
     }
@@ -460,6 +507,9 @@ export class Runner {
       try { place = await this.host.worktree(how.repo, step.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "") || step.id); }
       catch (e) { return this.askPerson(step, rec, `The runner cannot make a worktree in ${how.repo}: ${e.message}. What should it do?`, e.message); }
     } else if ((await this.host.others(this.plan.root, [s.terminal], false, s.limited)).length) return this.stuck(step, "Another agent works in this checkout.", { until: now + 30000 });
+    // Checkout preparation can take minutes. Reconsider without counting an unstarted session.
+    this.applyOff();
+    if (lockedUntil(s.locked, how) > this.host.now()) return null;
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);

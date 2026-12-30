@@ -17,7 +17,7 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
   const w = { text, clock: 1e12, answers: [...answers], asked: [], judged: [], launched: [], replies: [], ended: [], saved: null, orders: [], prds: {}, ap: null, checks: {}, busy: [], logged: [], entries: [], shown: [], probed: [], report: null, screen: "screen", limit: null,
     session: { alive: true, state: "idle", kind: null, msg: "" }, on: {}, ...more };
   const host = {
-    now: () => w.clock, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
+    now: () => w.clock, off: () => w.marks ?? {}, today: () => "2026-12-27", async sleep(ms) { w.clock += ms; },
     readPlan: () => w.text, async writePlan(next, read) { if (w.text !== read) return { saved: false }; w.text = next; return { saved: true }; },
     head: async () => "abc", evidence: async () => "evidence", prd: (id) => w.prds[id] ?? Object.values(w.prds).find((p) => p.file === id) ?? null, prds: () => "", autopilot: () => w.ap,
     probe: async (command) => { const over = w.checks[command] ?? false; return { over, text: over ? "the wait is over" : "still waiting (exit 1)" }; },
@@ -1122,4 +1122,51 @@ test("a step that does not start takes no turn: the same agent has the turn when
   w.orders.push("resume");
   await w.go();
   assert.deepEqual(who(w), ["claude", "codex"], "Codex had the turn at the limit of the run, and it has it after");
+});
+
+test("an agent the person marked unavailable gets no session and no call, and takes work again when the mark is cleared", async () => {
+  const w = world("1. [ ] A\n2. [ ] B\n", { marks: { claude: { since: 1, until: null } }, answers: [RUN, DONE, { ...RUN, profile: "light" }, DONE] });
+  await w.go((_, st) => st.sessions >= 1);
+  assert.deepEqual(w.launched.map((l) => l.argv[0]), ["codex"], "the step goes to the next agent of its level");
+  assert.ok(w.judged.every((j) => j.model.agent !== "claude"), "Dredd does not ask the marked agent either");
+  w.marks = {};
+  await w.r.turn();
+  assert.equal(w.r.state.locked.claude, undefined, "a cleared mark leaves no lock");
+});
+
+test("a refusal in one checkout protects a fresh checkout, including its first turn after Resume", async () => {
+  const limits = {};
+  const a = world("1. [ ] Work\n", { answers: [RUN] });
+  a.r.host.record = (key, until) => { limits[key] = { until, why: "quota" }; };
+  a.on.launch = first(WEEKLY);
+  await a.go((w) => actions(w).includes("limit"));
+  const b = world("1. [ ] Other\n", { answers: [RUN], orders: ["resume"] });
+  b.r.host.limits = () => limits;
+  await b.go(w => w.launched.length);
+  assert.deepEqual([b.judged[0].model.agent, b.launched[0].argv[0]], ["codex", "codex"]);
+});
+
+test("Dredd publishes a rejected route before the worker starts in the same turn", async () => {
+  const w = world("1. [ ] Work\n"), recorded = [];
+  w.r.host.record = (key, until) => recorded.push([key, until]);
+  w.r.host.judge = async ({agent}) => {
+    if (agent === "claude") throw Object.assign(Error("refused"), { limit: WEEKLY(w) });
+    return RUN;
+  };
+  await w.go(w => w.launched.length);
+  assert.equal(w.launched[0].argv[0], "codex");
+  assert.deepEqual(recorded, [["claude", WEEKLY(w).until]]);
+});
+
+test("a named PRD uses only a preflighted drive-autopilot session when Claude is unavailable", async () => {
+  for (const ready of [true, false]) {
+    const w = world("1. [ ] A\n   run: prd 00231\n", { prds: PRDS, marks: {claude:{until:null}} });
+    w.r.host.canDrive = async file => ready && file === PRDS["00231"].file;
+    await w.r.turn();
+    assert.equal(w.launched.length, Number(ready));
+    if (ready) {
+      assert.equal(w.launched[0].argv[0], "codex");
+      assert.match(w.launched[0].argv.at(-1), /^Use drive-autopilot .*00231-x-v1.md/);
+    }
+  }
 });

@@ -15,6 +15,7 @@ from typing import Any
 from cli import loop, routing, schema
 from cli import state as state_mod
 
+import availability
 import driver
 
 _SOURCE_ROUTE = routing.route
@@ -514,6 +515,10 @@ class CodexLoop(loop.Loop):
         self._before_state = json.loads(self._before) if self._before else {}
         phase = self._before_state.get("next_phase", "")
         self._actual_model = driver.coordinator_model(plan.model, self.env)
+        budget = self._int("_AUTOPILOT_LIMIT_WAIT_MAX", 21600)
+        if self._limit_started is not None:
+            budget -= time.monotonic() - self._limit_started
+        availability.wait_open("codex", self._actual_model, ap_dir, budget)
         effort = driver.codex_effort(phase, self._actual_model, self.env)
         prompt = driver.host_prompt(self.root, self.cwd, phase, self._scope, env=self.env)
         stem = ap_dir / "autocodex-sessions" / uuid.uuid4().hex
@@ -537,6 +542,7 @@ class CodexLoop(loop.Loop):
             self._int("AUTOCODEX_STALL_TIMEOUT", 1800),
             provider="codex",
         )
+        availability.remember(self._result, self._actual_model)
         (ap_dir / "last-session.log").write_bytes(self._result.log.read_bytes())
         return ts_start
 

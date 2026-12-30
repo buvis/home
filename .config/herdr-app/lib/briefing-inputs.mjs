@@ -188,7 +188,7 @@ function modelReview() {
   const changed = prior ? [...new Set([...Object.keys(catalog),...Object.keys(prior.catalog)])]
     .filter(id => catalog[id] !== prior.catalog[id]) : null;
   const fallbacks=usage.filter(r=>r.fallback);
-  const limitsSeen=optional(state+"/quota.jsonl").split("\n").filter(Boolean).map(line=>JSON.parse(line)).filter(recent);
+  const limitsSeen=optional(state+"/quota.jsonl").split("\n").filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.name && recent(row));
   return { jobs: rows, catalog, codexModels, changed, previousJobs:prior?.jobs, fallbacks, limitsSeen,
     coverage: "28 days of available history by job, NOT attributed to current backend. Missed schedules are not failed runs. Samples are metered Kiro reports only. Catalog values are relative multipliers. Local jobs need no pins.",
     limits: "No trust-all. Keep Claude where a plug-in, vault write, cleanup, cursor, or search requires it until proven equivalent. Kiro web trial lacked search. Haiku lost details on Warden decisions, hygiene, dependency PRs, backlog and checkup. Never lower those without a better comparison." };

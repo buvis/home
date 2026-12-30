@@ -1,7 +1,7 @@
 // A session runs: the runner waits for it, answers it, or judges its work. `r`: the Runner.
 import { P, byTitle, hash, tickedSteps } from "./plan.mjs";
 import { reviewFacts } from "./facts.mjs";
-import { levelOf, limitOf, lockKey } from "./limits.mjs";
+import { levelOf, limitOf } from "./limits.mjs";
 import { MIN, POLL, answerTo, clamp, short } from "./engine.mjs";
 import { RECORDED } from "./agents.mjs";
 
@@ -204,7 +204,7 @@ async function drop(r, a, step, rec, why, stronger) {
 async function limited(r, a, step, rec, limit, turn) {
   // A stopped Claude or Copilot can still look busy. The host checks the same turn and record again.
   if (a.session && Number.isInteger(turn)) r.state.limited[a.terminal] = { name: a.name, agent: a.agent, session: a.session, cwd: a.cwd, turn };
-  if (limit.until > r.host.now()) r.state.locked[lockKey(limit, a)] = { until: limit.until, why: limit.line };
+  r.remember(a, limit);
   // `limited` goes to the next session (facts.mjs, task). `note` stays: it is the reason of a failed try.
   Object.assign(rec, { level: a.local ? "light" : levelOf(r.config.profiles, a), limited: `A usage limit stopped an earlier session of this step (${a.agent} ${a.model}). Its commits and its changes in the work tree are still there: look at them first, and go on from them.` });
   r.note(step, "limit", `${a.agent} ${a.model} ${a.effort}: ${limit.line}`);

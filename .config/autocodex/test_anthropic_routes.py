@@ -240,3 +240,17 @@ def test_pause_prevents_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     with pytest.raises(ValueError, match="operator pause"):
         driver.run_reviewer("review", tmp_path / "out", "opus", tmp_path, "claude")
     run.assert_not_called()
+
+
+def test_other_loop_skips_rejected_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOCODEX_ANTHROPIC_BACKENDS", "claude,kiro")
+    quota = driver.Events("claude", api_status=429, quota_reset=driver.time.time() + 3600)
+    good = driver.Result(0, tmp_path / "ok", parsed("kiro", kiro_events()), False)
+    run = create_autospec(
+        driver.run_process,
+        side_effect=[driver.Result(1, tmp_path / "bad", quota, False), good, good],
+    )
+    monkeypatch.setattr(driver, "run_process", run)
+    for name in ("first", "second"):
+        assert driver.run_reviewer("review", tmp_path / name, "opus", tmp_path, "claude").ok
+    assert [call.kwargs["provider"] for call in run.call_args_list] == ["claude", "kiro", "kiro"]

@@ -3,6 +3,14 @@
 Codex drives the existing autopilot PRD workflow. Each phase runs in a fresh
 `codex exec` process; reviewers use the opposite implementation-model provider.
 
+Autocodex and the Autoclaude shell entry points use
+`~/.config/herdr-app/bin/agent-off.mjs list` for the shared list of unavailable
+agents and models. Reviewers try the next approved backend at the same tier.
+When all are held, the first reset can resume dispatch within
+`_AUTOPILOT_LIMIT_WAIT_MAX`. A coordinator stays with its host because the
+hosts have different budgets and recovery checks. A pause stops the wait.
+Clearing a manual mark leaves provider limits in force.
+
 Run from the intended repository root:
 
 ```bash

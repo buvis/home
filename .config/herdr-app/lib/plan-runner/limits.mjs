@@ -99,11 +99,12 @@ export function copilotLimit(lines, now) {
 // The limit that ended the last turn of a Claude session, from the end of its record (the lines of
 // ~/.claude/projects/<folder>/<session>.jsonl): Claude keeps the refused turn as the last entry, with
 // the reset as a number. null: the session did not stop at a limit.
-export function recordLimit(lines, now) {
+export function recordLimit(lines, now, requireReset = false) {
   const last = rowsOf(lines).filter((e) => e && (e.type === "assistant" || e.type === "user")).at(-1);
   if (!(last?.error === "rate_limit" && last.isApiErrorMessage)) return null;
   const said = [last.message?.content].flat().map((b) => b?.text ?? "").join(" ").trim(), seen = limitOf(said, now), info = last.apiErrorParams ?? {};
   const reset = info.rate_limit_info?.resetsAt ?? last.quotaLimits?.resetsAt;
+  if (requireReset && !Number.isFinite(reset)) return null;
   return { line: said || "Claude reached a usage limit", model: info.limit_kind ? info.limit_kind === "model" : Boolean(seen?.model), until: Number.isFinite(reset) ? reset * 1000 : seen?.until ?? now + HOUR };
 }
 
@@ -121,13 +122,29 @@ const account = ({ agent, model }) => {
   const provider = String(model).split("/")[0];
   return provider === "github-copilot" ? "copilot" : `pi ${provider}`;
 };
-// Until when a route is locked: by a limit of its account, or of its model. 0: it is open.
-export const lockedUntil = (locked, way) => Math.max(locked[account(way)]?.until ?? 0, locked[`${way.agent} ${way.model}`]?.until ?? 0);
-// The key of a lock: the account, or one model of the agent.
-export const lockKey = (limit, way) => (limit.model ? `${way.agent} ${way.model}` : account(way));
+// Native Claude's loop uses full model IDs. The planner and helpers use tier aliases.
+const modelKey = ({ agent, model }) => {
+  const tier = agent === "claude" && /^claude-(opus|sonnet|haiku|fable)(?:-|\[|$)/i.exec(model);
+  return `${agent} ${tier ? tier[1].toLowerCase() : model}`;
+};
+const holds = (locked, way) => [
+  locked[account(way)], locked[modelKey(way)], locked[`${way.agent} ${way.model}`],
+  /^llamacpp\d*\//.test(way.model) ? null : locked[way.agent],
+].filter(Boolean);
+export const lockedUntil = (locked, way) => Math.max(0, ...holds(locked, way).map(l => l.until));
+export const lockKey = (limit, way) => (limit.model ? modelKey(way) : account(way));
 
-// Only its own agent can do such a step: autopilot runs a PRD in Claude, and a slash command is one
-// of Claude.
+// Callers pass only an error from a failed provider call, never a transcript or ordinary answer.
+export function providerLimit(agent, message, now) {
+  const text = String(message).trim().replace(/^(?:ERROR: |Error: |[■•] )/, "");
+  if (agent === "copilot" && /^You have exceeded your monthly quota\b/i.test(text))
+    return { line: "Copilot monthly quota", model: false, until: periodEnd("monthly", now) };
+  if (agent === "pi") return limitOf(message, now, now, agent);
+  if (!/^You['’](?:ve (?:hit your (?:usage|weekly|session|opus|sonnet|haiku|fable) limit\b|reached your )|re using credits faster than )/i.test(text)) return null;
+  return limitOf(text, now, now, agent);
+}
+
+// Keep PRDs out of generic fallback. A separate preflight gates drive-autopilot.
 export const bound = ({ kind, agent }, words) => kind === "prd" || (agent === "claude" && COMMAND.test(words));
 
 // The route of a session. `how` itself while no limit locks it. Else the route of the same level that
@@ -141,7 +158,7 @@ export const bound = ({ kind, agent }, words) => kind === "prd" || (agent === "c
 // person, 2026-12-28).
 export function routeFor(profiles, locked, how, now, own) {
   if (lockedUntil(locked, how) <= now) return how;
-  const level = how.level ?? levelOf(profiles, how), named = profiles[level], limit = (locked[account(how)]?.until > now ? locked[account(how)] : locked[`${how.agent} ${how.model}`]).why;
+  const level = how.level ?? levelOf(profiles, how), named = profiles[level], limit = holds(locked, how).find(l => l.until > now).why;
   const others = own ? [] : Object.keys(named).filter((a) => a !== how.agent), order = how.agent === "pi" ? [...others, "pi"] : [how.agent, ...others];
   const ways = order.filter((agent) => named[agent]).map((agent) => ({ agent, model: named[agent][0], effort: named[agent][1] }));
   const open = ways.find((w) => lockedUntil(locked, w) <= now);

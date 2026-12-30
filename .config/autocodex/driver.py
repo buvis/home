@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import anthropic_routes
+import availability
 
 HERE = Path(__file__).resolve().parent
 
@@ -254,6 +255,7 @@ class Events:
     usage: dict[str, Any] = field(default_factory=dict)
     thread_id: str = ""
     quota_reset: float | None = None
+    model_limit: bool = False
     api_status: int | None = None
     models: set[str] = field(default_factory=set)
     efforts: set[str] = field(default_factory=set)
@@ -275,6 +277,7 @@ class Events:
             if kind == "rate_limit_event":
                 info = event.get("rate_limit_info")
                 self.quota_reset = None
+                self.model_limit = isinstance(info, dict) and info.get("limit_kind") == "model"
                 if isinstance(info, dict) and info.get("status") == "rejected":
                     reset = info.get("resetsAt")
                     if isinstance(reset, (int, float)) and not isinstance(reset, bool):
@@ -555,13 +558,22 @@ def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) 
     wait_deadline = time.monotonic() + int(env.get("_AUTOPILOT_LIMIT_WAIT_MAX", "21600"))
     is_openai = model_provider_for_review(model) == "openai"
     routes = ["codex"] if is_openai else anthropic_routes.backends(env)
+    choices = {
+        route: model if route in {"codex", "claude"} else anthropic_routes.concrete_model(model, env)
+        for route in routes
+    }
+    ap_dir = cwd / "docs/dev/project-management/autopilot"
+    earliest, first = min((availability.until(r, m), r) for r, m in choices.items())
+    if earliest:
+        availability.wait_open(first, choices[first], ap_dir, wait_deadline - time.monotonic())
     result: Result | None = None
-    for route in routes:
-        if (cwd / "docs/dev/project-management/autopilot/pause-requested").exists():
+    for route, selected in choices.items():
+        if (ap_dir / "pause-requested").exists():
             raise ValueError("review dispatch stopped by operator pause")
-        selected = (
-            model if route in {"codex", "claude"} else anthropic_routes.concrete_model(model, env)
-        )
+        reset = availability.until(route, selected)
+        if reset:
+            print(f"autocodex: skipping {route} {selected} until {reset}", file=sys.stderr)
+            continue
         command = (
             codex_argv(binary, model, role_effort("review", env), cwd)
             if is_openai
@@ -593,7 +605,8 @@ def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) 
             result.events.error = "review model/effort evidence does not match requested route"
         if result.ok or result.stalled or result.events.permission_denied:
             return result
-        if result.events.api_status not in {401, 402, 429}:
+        availability.remember(result, selected)
+        if result.events.api_status not in {401, 402, 429} and not availability.until(route, selected):
             return result
         print(
             f"autocodex: {route} unavailable ({result.events.api_status}); trying remaining routes; raw={result.log}",
@@ -606,10 +619,13 @@ def run_reviewer(prompt: str, output: Path, model: str, cwd: Path, binary: str) 
         result, cwd, wait_deadline
     ):
         stem = output.parent / f"{output.stem}-{uuid.uuid4().hex}"
+        if availability.until("claude", model):
+            break
         print("autocodex: Claude quota reset reached; retrying reviewer", flush=True)
         result = run_process(
             claude_argv(binary, model), prompt, cwd, env, stem, stall_timeout, provider="claude"
         )
+        availability.remember(result, model)
         if result.ok:
             return result
     return result

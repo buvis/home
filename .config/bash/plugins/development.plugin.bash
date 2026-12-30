@@ -86,7 +86,11 @@ tracon() {
 autopilot() {
   local _skill
   _skill=$(_autopilot_skill_root) || return 1
-  python3 "$_skill/cli/__main__.py" "$@"
+  if [ "$#" -eq 1 ] && { [ "$1" = loop ] || [ "$1" = review-once ]; }; then
+    python3 "$HOME/.config/autocodex/guard_loop.py" "$_skill" "$1"
+  else
+    python3 "$_skill/cli/__main__.py" "$@"
+  fi
 }
 
 # Loop status in Herdr's agents list (OSC 7501).
@@ -448,9 +452,9 @@ autoclaude() {
   # (verified 2026-10-26: the stream still carries both windows' utilization).
   _loop_report working claude-code
   if [ -r "$_oat" ]; then
-    CLAUDE_CODE_OAUTH_TOKEN="$(<"$_oat")" caffeinate -is run-agent python3 "$_skill/cli/__main__.py" loop
+    CLAUDE_CODE_OAUTH_TOKEN="$(<"$_oat")" caffeinate -is run-agent python3 "$HOME/.config/autocodex/guard_loop.py" "$_skill" loop
   else
-    caffeinate -is run-agent python3 "$_skill/cli/__main__.py" loop
+    caffeinate -is run-agent python3 "$HOME/.config/autocodex/guard_loop.py" "$_skill" loop
   fi
   _rc=$?
   unset _AUTOPILOT_LOOP

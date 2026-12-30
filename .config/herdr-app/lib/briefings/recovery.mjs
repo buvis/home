@@ -1,5 +1,5 @@
-import { appendFileSync, globSync, mkdirSync } from "node:fs";
-import { readOff } from "../agent-availability.mjs";
+import { globSync } from "node:fs";
+import { readLimits, readOff, recordLimitUntil } from "../agent-availability.mjs";
 import { limitOf, lockedUntil, lockKey, recordLimit } from "../plan-runner/limits.mjs";
 import { base } from "../plan-runner/store.mjs";
 import { optional, state } from "../briefing-inputs.mjs";
@@ -42,24 +42,18 @@ export function quota(backend,error,now) {
 const way=job=>({agent:job.backend,model:job.model});
 function remember(job,limit,{dir=state,now=Date.now()}) {
   const key=lockKey(limit,way(job));
-  const row={key,until:limit.until,at:new Date(now).toISOString(),name:job.name};
-  mkdirSync(dir,{recursive:true,mode:0o700});
-  appendFileSync(dir+"/quota.jsonl",JSON.stringify(row)+"\n",{mode:0o600});
+  const row=recordLimitUntil(key,limit.until,{now,dir,name:job.name});
   console.error("Usage limit",JSON.stringify(row));
 }
 
 export function blocked(job,{dir=state,now=Date.now(),off=readOff(now),plans=base()}={}) {
-  const locks={};
+  const locks=readLimits(now,dir,{scheduled:true});
   // Use current sidebar marks, never an old copy of a manual hold in a stopped plan.
   for (const file of globSync(plans+"/*/state.json")) {
     const saved=JSON.parse(optional(file)||"{}").locked;
     for (const [key,lock] of Object.entries(saved??{})) {
       if (!lock.manual && lock.until>now && lock.until>(locks[key]?.until??0)) locks[key]=lock;
     }
-  }
-  for (const line of optional(dir+"/quota.jsonl").split("\n").filter(Boolean)) {
-    const {key,until}=JSON.parse(line);
-    if (until===null || until>now) locks[key]={until:Math.max(locks[key]?.until??0,until??Infinity)};
   }
   const mark=off[job.backend];
   return Math.max(mark ? mark.until??Infinity : 0,lockedUntil(locks,way(job)));

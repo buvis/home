@@ -135,6 +135,11 @@ def accept_copilot(events: Any, event: dict[str, Any]) -> bool:
     elif kind in {"model.call_failure", "session.error"}:
         events.error = str(data.get("errorMessage") or data.get("message") or "")
         events.api_status = data.get("statusCode")
+        if data.get("errorType") in {"quota", "rate_limit"}:
+            events.api_status = 429
+        events.model_limit = data.get("errorCode") in {
+            "user_model_rate_limited", "integration_rate_limited"
+        }
         if "permission" in str(data.get("errorType", "")):
             events.permission_denied = True
     elif kind == "result":

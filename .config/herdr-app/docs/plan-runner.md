@@ -253,19 +253,31 @@ Then the runner does this:
      with the reason of Pi (`credentials_not_configured`: not logged in), and the
      step goes to the next route. Log in once with `pi auth login openrouter --api-key`.
      The lock holds until the hour ends or until you resume the run.
-4. Only Claude can do a PRD step and a step that names a slash command
-   (`/autopilot:...`). Such a step waits for the reset of Claude. The wait itself
-   uses no call to Dredd and no try. As for each step that is stuck, Dredd says
-   once which later steps can go first.
+4. For one named PRD, the runner checks the phase and file with the
+   drive-autopilot preflight. If it passes, Codex at the same level can take
+   the next gate. It cannot start a batch. Other Claude slash commands wait
+   for Claude. A wait uses no try.
 5. When each agent of the level is at a limit, the step waits for the first reset.
+
+The person can also lock an agent by hand (asked 2026-12-29): a middle click on its chip in the
+sidebar, or `bin/agent-off.mjs off <agent> [hours]`. The mark is in
+`~/.local/state/herdr-app/agents-off.json` (`lib/agent-availability.mjs`). Each turn,
+`applyOff` (`engine.mjs`) turns the marks into locks with `manual: true`, so routing and Dredd
+skip the agent as at a usage limit. Clearing the mark removes the lock at once, and Resume does
+not clear a mark. A mark on `pi` holds all its models but those of this machine (`llamacpp/`).
 
 A model of Dredd whose agent is locked is not asked. Kiro is the third model of
 Dredd, so a run has a judge while Claude and Codex are both locked. When each of them is locked, the
 run waits for the first reset and does not call Dredd: that counts no call. `status`
 shows each locked route with its reset, and the log has the actions `limit` and
-`moved`. **Resume** takes all locks away: that is the way to try a locked agent
-before its reset. A new runner keeps the locks that are not over
-(`locked` in `state.json`: route, `until` in milliseconds, `why`).
+`moved`. **Resume** clears local readiness failures. It keeps manual marks and
+shared limits. Workers, Dredd and scheduled jobs share reset times in
+`~/.local/state/herdr-automations/quota.jsonl`. A later reset wins.
+The planner imports recent Claude and Copilot account refusals at startup and once a minute while active.
+Run `bin/agent-off.mjs sync` to refresh them. Use `list` to see active holds.
+Use `check AGENT MODEL` before launch. Exit 75 means skip that route.
+Only send a provider failure to `notice AGENT MODEL` on standard input.
+Use `record AGENT MODEL EPOCH_MS` for a known reset, with `-` for the account.
 
 The person asked for this rule 2026-12-27, to keep a run from a lock-out. OVCAQ
 only waits for the reset today (`runtime/decision.py`, `RATE_LIMIT`). Its PRD

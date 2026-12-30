@@ -1,11 +1,13 @@
 // What the engine needs of the machine: git, herdr-core (`hc`), the model calls, the decision inbox.
 // The runner itself runs in the sandbox of the agents (run-agent), so nothing here has more rights
 // than an agent. Each session starts through herdr-core, which puts it in a sandbox of its own.
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { readLimits, readOff, recordLimitUntil } from "../agent-availability.mjs";
 import { basename, join } from "node:path";
 import { MARK, STEP } from "../finished-sessions.mjs";
-import { copilotLimit, recordLimit } from "./limits.mjs";
+import { syncLimits, tail } from "../session-limits.mjs";
+import { copilotLimit, providerLimit, recordLimit } from "./limits.mjs";
 import { P, exec } from "./plan.mjs";
 import { openTerminal } from "./terminal.mjs";
 import { trees } from "./trees.mjs";
@@ -20,6 +22,10 @@ const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) 
 const fault = (said) => { try { return String(JSON.parse(said).error.message); } catch { return said; } };
 async function run(cmd, args, options) {
   const r = await exec(cmd, args, options);
+  if (r.code !== 0 && options?.judge) {
+    const limit = judgeLimit(options.judge, r.stdout, r.stderr);
+    if (limit) throw Object.assign(Error(limit.line), { limit });
+  }
   if (r.code !== 0) throw new Error(`${cmd} ${args[0]}: ${fault((r.stderr || r.stdout).trim()).slice(0, 400) || `exit ${r.code}`}`);
   return r.stdout;
 }
@@ -62,6 +68,17 @@ const project = (plan) => ({
     return null;
   },
   prds: () => ["wip", "backlog", "hold"].map((b) => `${b}: ${files(join(plan.root, PM, "prds", b), ".md").join(", ") || "none"}`).join("\n"),
+  async canDrive(file) {
+    const helper = join(HOME, ".agents/skills/drive-autopilot/scripts/prepare.py");
+    if (!existsSync(helper)) return false;
+    const result = await exec("python3", ["-IB", helper, file], { cwd: plan.root });
+    if (result.code !== 0) {
+      console.error("drive-autopilot preflight:", result.stderr.trim().slice(0, 300));
+      return false;
+    }
+    const ready = JSON.parse(result.stdout);
+    return ["build", "review", "done"].includes(ready.phase) && basename(ready.prd) === file;
+  },
   // The hand-off file of autopilot: where its PRD stands between two sessions.
   autopilot() {
     const s = json(join(plan.root, PM, "autopilot/state.json"));
@@ -107,9 +124,7 @@ const terminals = (parentSpace, config) => ({
     const file = { claude: join(home, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`), copilot: join(home, ".copilot/session-state", String(session), "events.jsonl") }[agent];
     if (!session || !file || !existsSync(file)) return null;
     // Only its end: a record can have many megabytes, and the stop is among its last entries.
-    const total = statSync(file).size, size = Math.min(total, 262144), buffer = Buffer.alloc(size), fd = openSync(file, "r");
-    try { readSync(fd, buffer, 0, size, total - size); } finally { closeSync(fd); }
-    return (agent === "claude" ? recordLimit : copilotLimit)(buffer.toString("utf8"), Date.now());
+    return (agent === "claude" ? recordLimit : copilotLimit)(tail(file), Date.now());
   },
   // Pi takes each model through a provider. `pi auth check` says whether that provider is ready, and it
   // prints no credential. Null: it is ready. Else the reason of Pi: "credentials_not_configured" when the
@@ -156,12 +171,28 @@ const terminals = (parentSpace, config) => ({
   },
 });
 
+// Only provider failures count. A Codex transcript can echo the entire prompt before its error.
+export function judgeLimit(agent, stdout, stderr, now = Date.now()) {
+  let message = stderr;
+  if (agent === "claude") {
+    let result;
+    try { result = JSON.parse(stdout); } catch { result = null; }
+    if (result?.is_error) message = result.result;
+  }
+  if (agent === "kiro" && !message.trim()) message = stdout;
+  return providerLimit(agent, String(message).trim().split("\n").at(-1), now);
+}
+
 // One model call: no tools, no session, an answer in the schema. The caller checks the answer.
 async function judge({ agent, model, effort }, prompt, schema) {
-  const dir = mkdtempSync(join(tmpdir(), "plan-judge-")), options = { cwd: dir, input: prompt, timeout: JUDGE_MS };
+  const dir = mkdtempSync(join(tmpdir(), "plan-judge-")), options = { cwd: dir, input: prompt, timeout: JUDGE_MS, judge: agent };
   try {
     if (agent === "claude") {
       const out = JSON.parse(await run("claude", ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model, "--effort", effort, "--output-format", "json", "--json-schema", JSON.stringify(schema)], options));
+      if (out.is_error) {
+        const limit = judgeLimit(agent, JSON.stringify(out), "");
+        if (limit) throw Object.assign(Error(limit.line), { limit });
+      }
       if (out.is_error || !out.structured_output) throw new Error(String(out.result ?? "no answer").slice(0, 300));
       return out.structured_output;
     }
@@ -202,9 +233,19 @@ const repositories = (plan, config) => ({
 
 // `route`: where a check runs (bin/sandbox.mjs). `space`: the Herdr space for the tabs of sessions.
 export function openHost({ plan, config, route, space, store }) {
+  let refreshAt = 0;
+  function limits() {
+    const now = Date.now();
+    if (now >= refreshAt) {
+      syncLimits(now);
+      refreshAt = now + 60000;
+    }
+    return readLimits(now);
+  }
   return {
     ...project(plan), ...terminals(space, config), ...repositories(plan, config), ...trees(plan, config, git), judge,
     now: () => Date.now(),
+    off: () => readOff(), limits, record: recordLimitUntil,
     today() { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; },
     // Sleeps, but wakes for an order of the person and for a change of the plan.
     async sleep(ms) {
