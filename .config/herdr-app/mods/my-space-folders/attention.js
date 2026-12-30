@@ -34,8 +34,29 @@ export const attention = {
 
   // Agents by space. A helper in another tab owns its row and its own helpers.
   agentState(rows, all) {
-    const loop = loopAgents(this.running ?? [], panes(), spaces(), agents(), this.loopMarks(), new Set(all.filter((k) => k.labels?.[PIN]).map((k) => k.address)));
-    const raw = [...agents(), ...loop.added];
+    const ps = panes(), ws = spaces(), reported = agents();
+    const loop = loopAgents(this.running ?? [], ps, ws, reported, this.loopMarks(), new Set(all.filter((k) => k.labels?.[PIN]).map((k) => k.address)));
+    const raw = [...reported, ...loop.added];
+    const known = new Set(raw.map((a) => a.address));
+    const tabAt = new Map(ws.flatMap((space) => (space.tabs ?? []).map((tab, i) => [tab.id, { space, tab, i }])));
+    for (const pane of ps) {
+      if (!pane.terminal || known.has(pane.terminal)) continue;
+      const terminal = all.find((item) => item.address === pane.terminal && item.state === "live");
+      const at = tabAt.get(pane.tab);
+      if (!terminal || !at) continue;
+      const reviveAgent = terminal.labels?.["revive.agent"];
+      const revived = Boolean(reviveAgent && terminal.labels?.["revive.session"]);
+      if (!pane.program?.agent && !revived) continue;
+      known.add(pane.terminal);
+      const appKey = ["claude", "codex", "kiro", "copilot", "pi"].includes(reviveAgent) ? reviveAgent : "agent";
+      const program = revived ? { ...pane.program, key: appKey, agent: true } : pane.program;
+      raw.push({
+        address: pane.terminal, pane: pane.pane, space: at.space.id, space_name: at.space.name,
+        tab: pane.tab, tab_index: at.i + 1, tab_name: at.tab.name,
+        status: pane.status ?? "working", since: null, app: pane.app ?? (revived ? reviveAgent : null), program,
+        title: pane.title, pane_name: pane.name, seq: 0, pinned: Boolean(terminal.labels?.[PIN]), focused: pane.focused,
+      });
+    }
     const listed = new Map(raw.map((a) => [a.address, a.status]));
     const since = new Map(raw.map((a) => [a.address, a.since ?? 0]));
     // In front: an agent, or a helper's pane whose program is no agent.
@@ -160,6 +181,9 @@ export const attention = {
   sift(rows, all) {
     this.ag = this.agentState(rows, all);
     const query = this.query, ps = panes();
+    const live = new Set(all.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address));
+    const livePaneSpaces = new Set(ps.filter((pane) => pane.terminal && live.has(pane.terminal))
+      .map((pane) => spaces().find((space) => space.tabs?.some((tab) => tab.id === pane.tab))?.id).filter(Boolean));
     this.ag.scoped = this.ag.list;
     if (this.focusSpace) {
       const ids = new Set(rows.map((r) => r.w.id));
@@ -190,7 +214,8 @@ export const attention = {
 
       // Every open automation run shows in the Automations folder, and nowhere else.
 
-      return { ...r, hit, gone: (!this.showing(mine).length && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
+      const hasLivePane = livePaneSpaces.has(r.w.id) && (!query || hit);
+      return { ...r, hit, gone: (!this.showing(mine).length && !hasLivePane && !(hit && (this.focusSpace || r.w.active || !this.filtering))) };
     });
     for (const r of out) {
 

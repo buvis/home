@@ -1891,6 +1891,27 @@ test("the filter takes away a space with no agents and a folder whose spaces all
   // The search wants a match: a folder with no spaces has none.
   assert.equal(find(type(view, "alpha"), "folder-f2"), undefined);
 });
+test("a live revive-labeled pane without status gets an agent row and follows the working filter", () => {
+  stored["hide.states"] = "";
+  const { view, root } = sidebar([], {
+    terminals: [
+      { address: "shell", state: "live" },
+      { address: "t4", state: "live", labels: { "revive.agent": "claude", "revive.session": "session-4" } },
+    ],
+    panes: [
+      { terminal: "shell", tab: "tb2", program: { agent: false, key: "shell" } },
+      { pane: "p-t4", terminal: "t4", tab: "tb4", title: "Agoge audit step 23 run", program: { agent: false, key: "shell" }, status: null },
+    ],
+  });
+  assert.ok(view.ag.list.some((a) => a.address === "t4"));
+  assert.ok(find(root, "space-s2"));
+  assert.ok(find(root, "space-s3"));
+  assert.ok(find(root, "agent-t4"));
+  view.setOff(["working"]);
+  const filtered = view.render();
+  assert.ok(find(filtered, "space-s3"));
+  assert.equal(find(filtered, "agent-t4"), undefined);
+});
 test("the filter and the search together: a space the search finds shows only when an agent in it shows", () => {
   delete stored["hide.states"];
   const { view } = sidebar([agent("t2", "s2", "tb2", "working", 2), agent("t4", "s3", "tb4", "done", 4)]);
