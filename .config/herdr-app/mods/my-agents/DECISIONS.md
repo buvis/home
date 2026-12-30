@@ -2,7 +2,9 @@
 
 Open **Decisions** under **Needs you** or from the command palette. Arrows appear when several questions wait. Follow-ups appear on the same page. The dialog closes when no questions remain.
 
-There are two ways out:
+When you open **Needs you**, the arrows also reach live terminal prompts. Type directly in the terminal. It receives Esc too. Click **Close** to leave the session running or **Open session** to go to its tab.
+
+For saved questions, use these buttons:
 
 - **Answer** sends your answer. Click an option, type your own words, or do both. When a plan step asks, the answer goes into the tab of its session.
 - **Back to inbox** leaves the question for later. What you chose and typed stays.

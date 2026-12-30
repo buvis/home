@@ -237,6 +237,8 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-30: The Decisions dialog groups retry status on one line and offers an editable draft for saved review repairs.
 
+2026-12-30: **Needs you** shows the live terminal under the session header. Reply there or page back to a saved question.
+
 2026-12-30: **Needs you** uses a compact dialog when only terminal prompts remain. It shows the waiting agent’s message when available.
 
 2026-12-30: **Needs you** opens one dialog for questions and terminal prompts. The colored header identifies the session. The reply box names the recipient.

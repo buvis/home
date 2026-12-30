@@ -2,7 +2,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { spaces, run, openOverlay, exec, shared, setShared, layout } from "herdr";
+import { spaces, run, exec, shared, setShared, layout } from "herdr";
 import { STEP, size } from "./look.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
@@ -185,17 +185,7 @@ export function helperChoices() {
   return {};
 }
 
-// The decision inbox's dialog is my-agents'; its poller (the layout's unseen
-// "agents" block) keeps the count in shared "decisions.pending".
-export const openDecisions = (request, sessions = [], session) => {
-  if (session && !shared("decisions.pending") && !shared("decisions.list")?.length) {
-    return openOverlay({ mod: "my-agents", kind: "dialog", width: 580, height: 224,
-      props: { decisions: true, sessions, session, terminalOnly: true } });
-  }
-  return openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true,
-    ...(typeof request === "string" ? { request } : {}), ...(Array.isArray(sessions) && sessions.length ? { sessions } : {}),
-    ...(session ? { session } : {}) } });
-};
+export { openDecisions } from "./open-decisions.js";
 
 // A dialog's button and its labelled input: the folder's dialog and the wait's.
 export const dialogButton = (t, key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()

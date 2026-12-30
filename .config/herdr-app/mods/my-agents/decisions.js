@@ -1,6 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { appHome, closeOverlay, exec, notify, panes, props, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { openDecisions } from "./open-decisions.js";
 import { answerOf, choices, commandOf, origin, retryPrompt, wordsFor } from "./question.js";
 
 async function inbox(...args) {
@@ -66,10 +67,7 @@ export class DecisionInbox {
   }
 }
 
-// The sidebar and the Plan panel open it too, with this same size (a mod cannot import from another).
-export function openDecisions() {
-  openOverlay({ mod: "my-agents", kind: "dialog", width: 920, height: 0.8, props: { decisions: true } });
-}
+export { openDecisions };
 
 // What the person is asked to do: the filled button. Not red: red is for a click that deletes
 // (tests/red-controls.test.mjs). The sidebar draws the same button (my-space-folders/main.js).
@@ -151,6 +149,7 @@ export class DecisionDialog {
     this.busy = false;
     this.pick = null; // The option that is chosen: { n, revision } of its question.
     this.copied = null; // The option whose command went to the clipboard a moment ago.
+    if (props().liveHeader) return; // Only the native terminal takes keyboard input.
     this.input = TextareaState.new({ placeholder: "In your own words…", rows: 2 });
     if (props().terminalOnly) return; // The layout still polls for new inbox questions.
     this.input.set_auto_grow(2, 8);
@@ -175,7 +174,8 @@ export class DecisionDialog {
 
   select(id) {
     this.confirming = null;
-    this.selected = id ?? this.sessions[0];
+    // A refresh must never redirect an unfinished reply into a live terminal.
+    this.selected = id;
     this.details = false;
     if (!this.selected) return closeOverlay(this.overlay);
     this.threadScroll = ScrollHandle.new(); // each question starts at its top
@@ -236,6 +236,10 @@ export class DecisionDialog {
         .bg(t.raised).tooltip(tip).accessibility_label(tip)
         .when(!enabled, el => el.opacity(0.4))
         .when(Boolean(enabled), el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => {
+          if (props().liveHeader || (target.terminal && !target.id && terminals().some(t => t.address === target.terminal && t.state === "live"))) {
+            closeOverlay(this.overlay);
+            return openDecisions(target.id, this.sessions.map(s => s.terminal), target.id ? undefined : target.terminal);
+          }
           this.select(target.id ?? target);
           if (target.id) this.input.focus();
           cx.notify();
@@ -377,7 +381,9 @@ export class DecisionDialog {
   }
 
   render() {
-    const t = theme(), requests = [...this.inbox.requests, ...this.sessions];
+    const t = theme(), liveHeader = props().liveHeader;
+    const questions = liveHeader ? shared("decisions.list") ?? [] : this.inbox.requests;
+    const requests = [...questions, ...this.sessions];
     const index = requests.findIndex(r => (r.id ?? r) === this.selected);
     const page = requests[index], request = this.sessions.includes(page) ? null : page;
     const from = request ? origin(request) : {}, close = () => closeOverlay(this.overlay);
@@ -385,6 +391,7 @@ export class DecisionDialog {
     const title = from.plan && /^Run PRD (\d+) ([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(from.title);
     const task = title ? `PRD ${title[1]} · ${title[2].replaceAll("-", " ")}` : from.title;
     const { pane, terminal, program, source, open, color, recipient } = this.recipient(t, session ?? page?.terminal, from, close);
+    const sessionTitle = pane?.title && !recipient.includes(pane.title) ? pane.title : liveHeader ? "Live terminal" : "Session input";
     const status = terminal?.status ?? pane?.status;
     const message = status === "blocked" && typeof terminal?.report?.msg === "string" && terminal.report.msg.trim();
     return v_flex().id("decisions")
@@ -393,7 +400,7 @@ export class DecisionDialog {
         this.finish(cx, request, false);
         cx.stop_propagation();
       })
-      .size_full().min_h(0).p(18).gap(18).font_family(".SystemUIFont").bg(t.popover).text_color(t.foreground).text_size(13)
+      .size_full().min_h(0).p(liveHeader ? 14 : 18).gap(18).font_family(".SystemUIFont").bg(t.popover).text_color(t.foreground).text_size(13)
       .when(!page, el => el
         .child(div().flex_none().text_size(15).font_semibold().child("Decisions"))
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
@@ -405,9 +412,12 @@ export class DecisionDialog {
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(source)
             .child(div().text_size(15).line_height(1.4).font_semibold().when(Boolean(request), title => title.whitespace_normal())
-              .when(!request, title => title.truncate().tooltip(pane?.title || "Session input")).child(task || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
-          .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))))
-      .when(Boolean(page && !request), el => el
+              .when(!request, title => title.truncate().tooltip(sessionTitle)).child(task || sessionTitle)))
+          .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))
+          .when(Boolean(liveHeader), row => row
+            .when(Boolean(open), r => r.child(button(t, "open-session", "Open session", false, open)))
+            .child(button(t, "close-decisions", "Close", false, close)))))
+      .when(Boolean(page && !request && !liveHeader), el => el
         .child(div().id("session-prompt").min_h(0).overflow_y_scrollbar().text_size(15).whitespace_normal()
           .child(!open ? "This session is no longer open."
             : status && status !== "blocked" ? "This session no longer reports a waiting prompt."

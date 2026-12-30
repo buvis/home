@@ -293,7 +293,7 @@ test("the decision dialog has the buttons of the other dialogs, and one size whe
   assert.equal(find(two, "decision-list"), undefined, "a second question never takes width from the first");
   assert.ok(find(two, "decision-next") && find(two, "decision-source").on.on_click);
   assert.equal(text(find(two, "decision-source")), "ferry");
-  const sizes = ["my-agents/decisions.js", "my-space-folders/model.js", "tab-notes/runner.js"].map((file) =>
+  const sizes = ["my-agents/open-decisions.js", "my-space-folders/open-decisions.js", "tab-notes/runner.js"].map((file) =>
     /mod: "my-agents", kind: "dialog", (.*?), props: \{ decisions: true/.exec(readFileSync(new URL(`../mods/${file}`, import.meta.url), "utf8"))?.[1]);
   assert.deepEqual(sizes, Array(3).fill("width: 920, height: 0.8"));
 });
@@ -323,7 +323,62 @@ async function openQuestions(ids, selected, sessions = []) {
   return { root, click, type, input: view.decisions.input, commands, copied, session, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
 
-test("Needs you keeps terminal-only prompts compact and shows only a current blocked message", () => {
+test("Needs you embeds the selected live terminal, keeps navigation and closes only the overlay", () => {
+  const { root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)], {
+    terminals: [{ address: "t2", state: "live", status: "blocked" }],
+    panes: [{ terminal: "t2", tab: "tb2", title: "Check permission" }],
+  });
+  find(root, "needs-t2").on.on_click();
+  const [, spec] = calls.at(-1);
+  assert.equal(spec.kind, "dialog");
+  const [header, body] = spec.layout.children;
+  assert.equal(body.content.terminal, "t2");
+  assert.equal(header.content.props.session, "t2");
+  data.props = { ...header.content.props, overlay: "live" };
+  const page = start(Agents).render();
+  assert.match(text(page), /beta.*Check permission/s);
+  assert.equal(find(page, "reply-input"), undefined);
+  assert.equal(find(page, "session-prompt"), undefined);
+  find(page, "close-decisions").on.on_click();
+  assert.deepEqual(calls.at(-1), ["closeOverlay", "live"]);
+  assert.ok(!calls.some(([name]) => name === "run" || name === "exec"));
+});
+
+test("an inbox refresh never redirects typing into a terminal when the last question closes", async () => {
+  const { questions, refresh } = await openQuestions(["gone"], "gone", ["t2"]);
+  data.terminals = [{ address: "t2", state: "live" }];
+  questions.length = 0;
+  await refresh();
+  assert.ok(calls.some(([name]) => name === "closeOverlay"));
+  assert.ok(!calls.some(([name]) => name === "openOverlay"));
+});
+
+test("paging into a terminal and back restores the inbox draft without sending keys", async () => {
+  const { click, type, commands } = await openQuestions(["draft"], "draft", ["t2", "t3"]);
+  data.terminals = ["t2", "t3"].map(address => ({ address, state: "live" }));
+  type("Keep this draft");
+  click("decision-next");
+  const showHeader = address => {
+    const [, spec] = calls.at(-1);
+    const [header, body] = spec.layout.children;
+    assert.equal(body.content.terminal, address);
+    data.props = { ...header.content.props, overlay: address };
+    return start(Agents).render();
+  };
+  data.shared["decisions.list"] = [{ id: "draft" }];
+  find(showHeader("t2"), "decision-next").on.on_click({}, cx);
+  find(showHeader("t3"), "decision-prev").on.on_click({}, cx);
+  find(showHeader("t2"), "decision-prev").on.on_click({}, cx);
+  const [, spec] = calls.at(-1);
+  assert.equal(spec.props.request, "draft");
+  assert.deepEqual(spec.props.sessions, ["t2", "t3"]);
+  assert.deepEqual(commands, [["pending"]]);
+  assert.ok(!calls.some(([name]) => name === "run"));
+  const reopened = await openQuestions(["draft"], spec.props.request, spec.props.sessions);
+  assert.equal(reopened.input.value(), "Keep this draft");
+});
+
+test("Needs you keeps unavailable terminal previews compact and shows only a current blocked message", () => {
   const { root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
   find(root, "needs-t2").on.on_click();
   const [, overlay] = calls.at(-1);
@@ -1755,10 +1810,12 @@ test("a kept helper that finished unseen makes its parent need you: since that h
 function openSessionFromForm(terminal) {
   const [name, overlay] = calls.at(-1);
   assert.equal(name, "openOverlay");
-  assert.equal(overlay.mod, "my-agents");
-  assert.equal(overlay.props.session, terminal);
+  const content = overlay.layout?.children[0].content ?? overlay;
+  assert.equal(content.mod, "my-agents");
+  assert.equal(content.props.session, terminal);
+  if (overlay.layout) assert.equal(overlay.layout.children[1].content.terminal, terminal);
   const previous = data;
-  data = { ...data, props: overlay.props, panes: [{ terminal, tab: "tb2", title: "Review prompt" }] };
+  data = { ...data, props: content.props, panes: [{ terminal, tab: "tb2", title: "Review prompt" }] };
   const page = start(Agents).render();
   assert.equal(find(page, "reply-input"), undefined);
   find(page, "open-session").on.on_click();

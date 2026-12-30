@@ -38,15 +38,16 @@ Agents can send you questions that need judgment. They do not block a terminal.
 - Click **Answer** under **Needs you**, or run **Decisions** from the command palette.
 - When the plan runner asks how to retry a step, read the question first. Click **Show details** for the full note that came with it.
 - For a saved repair plan, **Use this draft** can fill an empty reply box. Edit the text before you click **Answer**. The draft stays local until you send it.
-- Use the arrows to change pages. From **Needs you**, the dialog also includes the blocked sessions listed when you opened it. If only terminal prompts remain, the dialog shrinks. It shows the agent’s message when available. Click **Open session** to respond there. New inbox questions appear in the sidebar.
+- Use the arrows to move between saved questions and the sessions listed when you opened **Needs you**.
+- A live terminal takes your keystrokes directly, including Esc. Respond to the prompt there. Click **Close** to leave the terminal running or **Open session** to switch to its tab. If Herdr cannot show the terminal, the dialog shows the available status.
 - To answer, click an option, or type your own words, or do both. Then click **Answer** or press Cmd-Enter (Ctrl-Enter). A click on an option sends nothing yet.
-- To decide later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.
+- To leave a saved question for later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.
 - When the question belongs to an open session of a plan, Herdr types your answer in the tab of that session. When the session asks for a permission, give that first in its tab.
 - The **copy icon** of an option copies its command.
 - The header shows the space in its sidebar color, the tab and the plan step when available. The line above the reply box says who receives your answer. Click the header name to show that session. The question stays in the inbox.
 - To delete a question, click the red **trash icon**, then **Delete question**. The agent gets no answer. Click **Keep it** to cancel.
 
-Use each tool's own prompt for permissions, not this inbox.
+Grant permissions only at the tool’s own terminal prompt.
 
 ## Harpoon (marks)
 
