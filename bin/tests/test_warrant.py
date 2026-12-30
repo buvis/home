@@ -17,7 +17,7 @@ import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
-from unittest.mock import mock_open, patch
+from unittest.mock import Mock, mock_open, patch
 
 WARRANT = Path(__file__).resolve().parent.parent / "warrant"
 _spec = importlib.util.spec_from_loader(
@@ -130,21 +130,96 @@ class WarrantCase(unittest.TestCase):
 
     def test_pin_mismatch_is_logged_and_does_not_block_the_id(self) -> None:
         path, req = self.submit(self.touch_cmd())
-        with patch.object(warrant.time, "sleep"):
-            self.assertEqual(self.approve(path, secret="0000"), 2)
+        read = Mock(side_effect=["0000", KeyboardInterrupt])
+        with patch.object(warrant.time, "sleep") as pause:
+            self.assertEqual(warrant.approve_one(self.site, path, read, quiet), 2)
+        pause.assert_called_once_with(2)
         self.assertFalse(self.marker.exists())
         self.assertTrue(path.exists())
         self.assertFalse((self.site.results / f"{req['id']}.json").exists())
-        self.assertEqual(self.decisions(), ["attempt", "mismatch"])
+        self.assertEqual(self.decisions(), ["attempt", "mismatch", "attempt"])
         self.assertEqual(self.approve(path), 0)
         self.assertTrue(self.marker.exists())
         self.assertEqual(self.decisions()[-1], "executed")
 
+    def test_retry_uses_the_reviewed_request_and_colors_only_status_lines(self) -> None:
+        path, _ = self.submit(self.touch_cmd(), reason="test\x1b[2K")
+        read = Mock(side_effect=["0000", PIN])
+        with patch.object(warrant.time, "sleep"), patch("sys.stdout.isatty", return_value=True), \
+                patch.dict(os.environ, TERM="xterm", NO_COLOR=""), patch("sys.stdout.write") as write:
+            self.assertEqual(warrant.approve_one(self.site, path, read, print), 0)
+        text = "".join(c.args[0] for c in write.call_args_list)
+        self.assertIn("\\x1b[2K", text)
+        self.assertIn("\x1b[1;31mWrong PIN. Nothing executed.", text)
+        self.assertIn("\x1b[1;32mApproved. Command completed successfully.", text)
+        self.assertEqual(text.count("\x1b[0m"), 2)
+        self.assertEqual(self.decisions(), ["attempt", "mismatch", "attempt", "executed"])
+        self.assertTrue(self.marker.exists())
+
+    def test_retry_can_reject_without_execution(self) -> None:
+        path, _ = self.submit(self.touch_cmd())
+        with patch.object(warrant.time, "sleep"), patch("sys.stdout.isatty", return_value=True), \
+                patch.dict(os.environ, TERM="xterm", NO_COLOR=""), patch("sys.stdout.write") as write:
+            self.assertEqual(warrant.approve_one(self.site, path, Mock(side_effect=["0000", ""]), print), 0)
+        self.assertIn("\x1b[1;33mRejected. Nothing executed.", "".join(c.args[0] for c in write.call_args_list))
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.decisions()[-1], "rejected")
+
+    def test_failed_command_shows_error_and_exit_code_without_coloring_pipes(self) -> None:
+        for tty, disabled in [(True, ""), (False, ""), (True, "1")]:
+            path, _ = self.submit(["sh", "-c", "echo broken >&2; exit 7"])
+            with patch("sys.stdout.isatty", return_value=tty), patch.dict(os.environ, TERM="xterm", NO_COLOR=disabled), \
+                    patch("sys.stdout.write") as write:
+                self.assertEqual(warrant.approve_one(self.site, path, lambda _: PIN, print), 0)
+            text = "".join(c.args[0] for c in write.call_args_list)
+            self.assertIn("broken\n", text)
+            self.assertIn("Approved. Command failed with exit code 7.", text)
+            self.assertEqual("\x1b[1;31m" in text, tty and not disabled)
+
+    def test_timeout_shows_reason_instead_of_an_exit_code(self) -> None:
+        path, _ = self.submit(self.touch_cmd())
+        lines = []
+        with patch.object(warrant.subprocess, "run",
+                          side_effect=warrant.subprocess.TimeoutExpired("sh", 30)):
+            self.assertEqual(warrant.approve_one(self.site, path, lambda _: PIN, lines.append), 0)
+        self.assertIn("timed out", lines[-1])
+        self.assertIn("exec_timeout_sec=30", lines[-1])
+
+    def test_retry_refuses_expired_request_before_another_prompt(self) -> None:
+        path, req = self.submit(self.touch_cmd())
+        read = Mock(return_value="0000")
+        with patch.object(warrant.time, "sleep"):
+            now = lambda: req["created"] + (901 if read.called else 0)
+            self.assertEqual(warrant.approve_one(self.site, path, read, quiet, now), warrant.EXIT_REFUSED)
+        self.assertEqual(read.call_count, 1)
+        self.assertFalse(self.marker.exists())
+
+    def test_retry_does_not_review_changed_files_as_new_inputs(self) -> None:
+        note = self.agentw / "note"
+        note.write_text("reviewed")
+        path, req = self.submit(["cat", str(note)])
+        with patch.object(warrant.time, "sleep", side_effect=lambda _: note.write_text("changed")):
+            read = Mock(side_effect=["0000", PIN])
+            self.assertEqual(warrant.approve_one(self.site, path, read, quiet), warrant.EXIT_REFUSED)
+        self.assertIn("changed after review", self.result(req["id"])["reason"])
+
+    def test_request_expiring_during_pin_entry_cannot_run(self) -> None:
+        path, req = self.submit(self.touch_cmd())
+        read = Mock(return_value=PIN)
+        now = lambda: req["created"] + (901 if read.called else 0)
+        self.assertEqual(warrant.approve_one(self.site, path, read, quiet, now), warrant.EXIT_REFUSED)
+        self.assertFalse(self.marker.exists())
+
     def test_three_pin_misses_lock_approvals_for_the_window(self) -> None:
         path, _ = self.submit(self.touch_cmd())
+        lines = []
+        read = Mock(side_effect=["0000"] * 3)
         with patch.object(warrant.time, "sleep"):
-            for _ in range(3):
-                self.assertEqual(self.approve(path, secret="0000"), 2)
+            self.assertEqual(warrant.approve_one(self.site, path, read, lines.append), 2)
+        self.assertEqual(read.call_count, 3)
+        self.assertEqual(self.decisions(), ["attempt", "mismatch"] * 3)
+        self.assertIn("locked", lines[-1])
+        self.assertTrue(path.exists())
         asked: list[str] = []
 
         def spy(prompt: str) -> str:

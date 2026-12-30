@@ -12,8 +12,9 @@
       Agent side. Re-attach to a pending request; same exit codes.
       --expect-rejection changes only the Herdr reminder for an obsolete request.
   warrant approve [ID]   Human side, on a terminal. Shows one pending request
-                         and executes it only after the PIN is typed. Exits 2
-                         when nothing was decided (locked, PIN mismatch, another
+                         and retries a wrong PIN after two seconds. Empty input
+                         rejects. Ctrl-C leaves the request pending. Exits 2
+                         when nothing was decided (locked, interrupted, another
                          approve holds the request, unknown id).
   warrant list           Show the spool.
   warrant init           Set the PIN (human, outside the sandbox).
@@ -88,6 +89,7 @@ OUTPUT_CAP = 1_000_000
 EXIT_NO_VERDICT, EXIT_REJECTED, EXIT_REFUSED = 124, 125, 126
 HERDR_WORD = re.compile(r"[\w.-]+")  # an app or state name we echo into an escape sequence
 REQUIRED_CONFIG = ("trusted_exe_roots", "exec_path", "request_ttl_sec", "exec_timeout_sec")
+RED, GREEN, YELLOW = 31, 32, 33
 Out = Callable[[str], None]
 Secret = Callable[[str], str]
 
@@ -169,8 +171,16 @@ def visible(text: str) -> str:
         for line in text.split("\n"))
 
 
-def guard(out: Out) -> Out:
-    return lambda text: out(visible(text))
+@dataclass(frozen=True)
+class Guard:
+    write: Out
+
+    def __call__(self, text: str, color: int = 0) -> None:
+        # Escape all request and command data before adding our own terminal codes.
+        line = visible(text)
+        if color and self.write is print and sys.stdout.isatty() and os.getenv("TERM") != "dumb" and not os.getenv("NO_COLOR"):
+            line = f"\x1b[1;{color}m{line}\x1b[0m"
+        self.write(line)
 
 
 def ensure_spool(site: Site) -> None:
@@ -462,7 +472,7 @@ def execute(site: Site, op: Op) -> dict:
     return {"status": "executed", "exit": proc.returncode, "stdout": cap(proc.stdout), "stderr": cap(proc.stderr)}
 
 
-def launch(site: Site, req_path: Path, op: Op, out: Out) -> int:
+def launch(site: Site, req_path: Path, op: Op, out: Guard) -> int:
     changed = [f"[{i}] {p}" for i, p, sha, _w, _h in op.files
                if (op.cwd / op.argv[i]).resolve() != p or not p.is_file() or sha256_file(p) != sha]
     reviewed = {i for i, *_ in op.files}
@@ -477,29 +487,36 @@ def launch(site: Site, req_path: Path, op: Op, out: Out) -> int:
     result = execute(site, op)
     record(site, op.id, result["status"], {"exit": result["exit"], "argv": list(op.argv), "cwd": str(op.cwd)})
     finish(site, req_path, op.id, result)
-    out(result["stdout"] + result["stderr"])
-    out(f"{result['status']} {op.id}: exit {result['exit']}")
+    for stream in (result["stdout"], result["stderr"]):
+        if stream:
+            out(stream.rstrip("\n"))
+    if result["status"] == "timeout":
+        out(f"Approved. Command timed out. {result['reason']}. Request {op.id}", RED)
+    elif result["exit"] == 0:
+        out(f"Approved. Command completed successfully. Request {op.id}", GREEN)
+    else:
+        out(f"Approved. Command failed with exit code {result['exit']}. Request {op.id}", RED)
     return 0
 
 
 def approve_one(site: Site, req_path: Path, read_secret: Secret, out: Out, now: Callable[[], float] = time.time) -> int:
-    out = guard(out)
+    display = Guard(out)
     rid = req_path.stem
     try:
         fh = req_path.open("rb")
     except OSError:
-        out(f"warrant: no request {rid}")
+        display(f"warrant: no request {rid}")
         return 2
     with fh:
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)  # one approve per request: one-shot holds across panes
         except OSError:
-            out(f"{rid} is being reviewed by another approve")
+            display(f"{rid} is being reviewed by another approve")
             return 2
-        return decide(site, req_path, fh.read(), read_secret, out, now)
+        return decide(site, req_path, fh.read(), read_secret, display, now)
 
 
-def decide(site: Site, req_path: Path, raw: bytes, read_secret: Secret, out: Out, now: Callable[[], float]) -> int:
+def decide(site: Site, req_path: Path, raw: bytes, read_secret: Secret, out: Guard, now: Callable[[], float]) -> int:
     rid = req_path.stem
     try:
         req = json.loads(raw)  # read once under the lock; the file is never consulted again
@@ -509,32 +526,45 @@ def decide(site: Site, req_path: Path, raw: bytes, read_secret: Secret, out: Out
         if prior:
             raise Refused(f"already decided ({prior['decision']}) at {time.ctime(prior['at'])}; submit a fresh request")
         op = review(site, req)
-        if now() - op.created > site.config["request_ttl_sec"]:
+        expires = op.created + site.config["request_ttl_sec"]
+        if now() > expires:
             raise Refused("request expired; submit a fresh one")
     except (Refused, ValueError) as exc:  # ValueError: malformed JSON
         return refuse(site, req_path, rid, str(exc), out)
     show(site, op, out, now())
-    locked = lockout_until(site, now())
-    if locked:
-        out(f"locked: {LOCKOUT_AFTER} wrong PINs within {LOCKOUT_WINDOW_SEC // 60} min; try again after {time.ctime(locked)}")
-        return 2
-    try:
-        record(site, rid, "attempt", {})  # a guess that cannot be logged is never checked: sandboxed brokers stop here
-    except OSError as exc:
-        out(f"cannot record the attempt ({exc}); approve only works outside the sandbox")
-        return 2
-    secret = read_secret("Type the warrant PIN to EXECUTE (empty rejects): ")
-    if secret == "":
-        out(f"rejected {rid}")
-        record(site, rid, "rejected", {"argv": list(op.argv), "cwd": str(op.cwd)})
-        finish(site, req_path, rid, {"status": "rejected"})
-        return 0
-    if not verify_pin(site, secret):
-        out("PIN mismatch; nothing decided")
+    while True:
+        locked = lockout_until(site, now())
+        if locked:
+            out(f"Approvals locked. {LOCKOUT_AFTER} wrong PINs within {LOCKOUT_WINDOW_SEC // 60} min. "
+                       f"Try again after {time.ctime(locked)}.", RED)
+            return 2
+        try:
+            record(site, rid, "attempt", {})  # Never check a guess that cannot be logged.
+        except OSError as exc:
+            out(f"Cannot record the attempt ({exc}). Run approve outside the sandbox.", RED)
+            return 2
+        try:
+            secret = read_secret("Type the warrant PIN to EXECUTE (empty rejects, Ctrl-C leaves pending): ")
+        except (KeyboardInterrupt, EOFError):
+            out("\nRequest still pending. Nothing executed.", YELLOW)
+            return 2
+        if secret == "":
+            record(site, rid, "rejected", {"argv": list(op.argv), "cwd": str(op.cwd)})
+            finish(site, req_path, rid, {"status": "rejected"})
+            out(f"Rejected. Nothing executed. Request {rid}", YELLOW)
+            return 0
+        if verify_pin(site, secret):
+            if now() > expires:
+                return refuse(site, req_path, rid, "request expired; submit a fresh one", out)
+            return launch(site, req_path, op, out)
         record(site, rid, "mismatch", {"argv": list(op.argv)})
-        time.sleep(2)
-        return 2
-    return launch(site, req_path, op, out)
+        out("Wrong PIN. Nothing executed. Request still pending.", RED)
+        try:
+            time.sleep(2)
+        except KeyboardInterrupt:
+            return 2
+        if now() > expires:
+            return refuse(site, req_path, rid, "request expired; submit a fresh one", out)
 
 
 # --- agent side ---
@@ -677,7 +707,7 @@ def request(site: Site, argv: list[str], cwd: Path, env: dict[str, str], reason:
 
 
 def list_requests(site: Site, out: Out, now: Callable[[], float] = time.time) -> int:
-    out = guard(out)
+    out = Guard(out)
     paths = sorted(site.requests.glob("*.json")) if site.requests.is_dir() else []
     if not paths:
         out("warrant: spool empty")
@@ -696,7 +726,7 @@ def list_requests(site: Site, out: Out, now: Callable[[], float] = time.time) ->
 
 
 def pick(site: Site, rid: str | None, out: Out) -> Path | None:
-    out = guard(out)
+    out = Guard(out)
     if rid:
         path = site.requests / f"{rid}.json"
         if path.is_file():
