@@ -429,7 +429,8 @@ export const agentRowViews = {
     const repeated = a.named && this.ag.bySpace.get(a.space)?.some((b) => b.tab !== a.tab && b.named && b.tab_name === a.tab_name);
     const detail = a.pane_name || (repeated && a.sessionName);
     const narrowStep = a.runLine && this.width - inset < 164;
-    const compact = (a.runLine || repeated) && this.width - inset < 210;
+    const runnerId = /^plan-[0-9a-f]{10}$/.test(detail);
+    const compact = runnerId || ((a.runLine || repeated) && this.width - inset < 210);
     const name = narrowStep ? label.replace(/^(?:☰ )?step-(?=\d)/, "") : label;
     const more = detail && detail !== label && !compact ? detail : "";
     // Leave room for the step number even with a two-digit age and the working ring.

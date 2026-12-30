@@ -2302,6 +2302,19 @@ test("only direct sessions of a visible plan runner group below it, in age and k
   assert.deepEqual(view.order, ["first", "handoff", "later"]);
   assert.equal(indent(filtered, "first"), base);
 });
+test("generated plan IDs stay in the tooltip and leave the tab name visible", () => {
+  const step = (id) => ({ ...agent(id, "s2", id, "working", 2), tab_name: "☰ step-12" });
+  const { view } = sidebar([step("tb2"), { ...step("tb3"), pane_name: "plan-51ef43daf2" }], {
+    terminals: [{ address: "tb2", state: "live", name: "plan-2ae6255287" }],
+  });
+  view.width = 256;
+  const root = view.render();
+  for (const [tab, id] of [["tb2", "plan-2ae6255287"], ["tb3", "plan-51ef43daf2"]]) {
+    const row = find(root, "agent-" + tab);
+    assert.doesNotMatch(text(row), /plan-/);
+    assert.ok(walk(row).some(n => text(n) === "☰ step-12" && style(n).tooltip?.[0] === "☰ step-12 · " + id));
+  }
+});
 test("repeated runner steps give up detail width before the step number", () => {
   const step = (id) => ({ ...agent(id, "s2", id, "working", 2), tab_name: "☰ step-12" });
   const { view } = sidebar([{ ...agent("run", "s2", "run", "working", 1), app: "plan-runner" }, step("tb2"), step("tb3")], {

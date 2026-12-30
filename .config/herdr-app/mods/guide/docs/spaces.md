@@ -48,6 +48,7 @@ They follow your age order below the runner. If a filter hides the runner, match
 Handoffs between sessions never add another level.
 
 If tab names repeat, the tree shows the session name beside the tab name when available.
+Point at the tab name to see a generated plan ID. It takes no space on the row.
 In a narrow sidebar, point at a step number to see its full name.
 
 - Click a row to go to the agent. The icon at the start identifies the session.

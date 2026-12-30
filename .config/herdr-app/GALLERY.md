@@ -49,6 +49,7 @@ under **Automations**. Drag its header among local folders to change its saved
 position. Right-click it to set a color, edit the folder, or open a space there.
 Unnamed scheduler spaces show the automation's name.
 The sidebar scrolls to the highlighted row when you jump to a space or session.
+The agents tree keeps generated plan IDs in the tooltip so the tab name has room.
 The flat list keeps the space and session on separate lines at any list length.
 The focus button appears in one column on headings and spaces, left of the fold arrow.
 In a heading it takes the place of the badge, which ends where the ages of the agents end.

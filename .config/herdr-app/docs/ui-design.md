@@ -174,6 +174,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - Give sessions in separate tabs the same indent, even across handoffs
   (2026-12-29, on nested sessions, "it then don't match the tabs").
   Keep the tab name and use the detail column for the session name when tab names repeat.
+  Keep generated plan IDs in the tooltip (2026-12-30, "I can't see session/tab names").
   One exception in the tree (2026-12-30, "when sessions were started by plan runner,
   then they belong to it", "Be subtle"). Group direct sessions under their visible
   runner with a thin line. Use one indent at most. At narrow widths put the line
