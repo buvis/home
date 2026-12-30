@@ -9,6 +9,7 @@ import { RECORDED } from "./agents.mjs";
 // lines of their own under the notice, and Pi leaves the rest of a tall screen empty between the two
 // (80 empty lines on this machine, 2026-12-27): so empty lines do not count.
 const SEEN = 20;
+const SESSION_DISMISSED = "You dismissed the question of a session. Answer it in its tab, then resume.";
 
 export async function supervise(r) {
   const a = r.slot.active, seen = await r.host.look(a.terminal ?? a.name), now = r.host.now(), { limits } = r.config;
@@ -64,7 +65,10 @@ async function answered(r, a, step, rec, seen) {
     return r.note(step, "question closed", "The session works again, so the question needs no answer.");
   }
   a.question = null;
-  if (state === "dismissed") { a.on_hold = true; return r.halt(question.own ? `You dismissed the question about the check of step ${a.label}. Resume runs the check again.` : "You dismissed the question of a session. Answer it in its tab, then resume."); }
+  if (state === "dismissed") {
+    a.on_hold = question.own || r.job ? true : "session-question";
+    return r.halt(question.own ? `You dismissed the question about the check of step ${a.label}. Resume runs the check again.` : SESSION_DISMISSED);
+  }
   r.note(step, "you answered", reply);
   rec.answers = [...rec.answers, answerTo(question, reply)];
   // A yes to words of Dredd does not give new replies, else its follow-ups have no end.
@@ -94,6 +98,11 @@ async function ended(r, a, rec, seen, limit = null) {
   if (ticked.length && !a.excused) {
     Object.assign(a, { excused: true, on_hold: true });
     r.halt(`These steps were ticked while the session of step ${a.label} worked: ${ticked.map((t) => short(t, 60)).join("; ")}. Open them again if they are not done, then resume.`);
+  }
+  // The tab can finish after the answer was given there. Check its work, and keep new steps paused.
+  if (a.on_hold === "session-question" && !seen.alive) {
+    a.on_hold = false;
+    if (r.state.paused === SESSION_DISMISSED) r.halt(`The session of step ${a.label} closed. Resume to continue the plan.`);
   }
   if (a.on_hold) return r.rest("paused", r.state.paused ?? "Paused", POLL);
   // Claude and Copilot keep the stop in the record of the session. Codex, Kiro and Pi print a notice and

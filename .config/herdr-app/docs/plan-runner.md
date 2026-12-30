@@ -315,6 +315,9 @@ with what was measured here.
   their words and the id of the question, never the text of an agent. The last line of a question,
   `Session: <terminal>. Plan: <file>`, tells Decisions where. A session that goes on without the
   answer closes its question.
+- Dismissing a session question pauses the run. If a single session ends while the run is paused,
+  the runner still checks its work and ticks the step if the evidence supports it. Click **Resume**
+  to continue the plan.
 - A step that is new, or whose text, run, check or agent line changed after the
   start. It is held until **Accept**. An agent can add steps, so this is the
   gate that keeps an agent from giving itself work. The start of a run accepts

@@ -610,6 +610,28 @@ test("a question closes when its session goes on without the answer", async () =
   assert.deepEqual([w.asked[0].state, s.status], ["dismissed", "running"]);
 });
 
+test("a dismissed session question leaves the plan paused but the runner checks the closed worker", async () => {
+  const question = { ...DONE, outcome: "person", question: "Trust this workspace?" };
+  for (const result of [DONE, { ...DONE, outcome: "retry", why: "The work is missing" }]) {
+    const w = world("1. [ ] A\n2. [ ] B\n", { answers: [RUN, question, result] });
+    inTab(w);
+    await w.go((w) => w.asked.length === 1);
+    w.asked[0].state = "dismissed";
+    assert.equal((await w.go((w, s) => s.status === "paused", 5)).status, "paused");
+    assert.equal(w.judged.length, 2, "the question can still be answered while the tab is open");
+
+    w.session = { alive: true, state: "working", kept: true };
+    await w.r.turn();
+    w.session = { alive: false, state: null };
+    const s = await w.go((w, s) => s.status === "paused" && !s.active, 5);
+    assert.equal(s.active, null);
+    assert.equal(stepsOf(w.text)[0].done, result.outcome === "done");
+    assert.match(w.judged.at(-1).prompt, /its terminal has ended/);
+    assert.match(s.line, /Resume to continue the plan/);
+    assert.deepEqual([w.launched.length, w.replies.length, w.asked.length], [1, 0, 1]);
+  }
+});
+
 // 2026-12-27, seen live: three refused replies, and the runner ended a session that the person worked with.
 test("words of the judge for a session in a tab are a choice for the person, and never end the session", async () => {
   const tell = { ...DONE, outcome: "reply", reply: "Take B:\n1. first\n2. second" };
