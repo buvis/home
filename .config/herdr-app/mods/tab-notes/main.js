@@ -9,6 +9,7 @@ import { spaces, machines, panes, agents, focused, window, readTextFile, writeTe
 import * as fs from "fs/promises";
 import { locate, state, parse, outline, parallel, unpointed, literal, lint, repair, follow, nudge, toggle, point, retitle, redetail, details, content, add, remove, shift, moved, waits, endWait, probe, verdict, visible, unhidden } from "./plan.js";
 import { PlanRunner } from "./runner.js";
+import { stepTask } from "./step-task.js";
 import { agentArgv, button as panelButton, installedAgents, openRoster, panelFrame, panelHeader, ring, tint } from "./buvis-lib.js";
 import { createPanelIcons } from "./panel-icons.js";
 
@@ -529,7 +530,7 @@ export default class Notes extends View {
     // Not loaded: the panel goes to another plan, and the rows of the plan before it are still drawn. Their steps are not of `this.at`.
     if (this.listing || !this.loaded) return;
     const at = this.at, plan = at.plan, n = r.label.replace(/[.)]$/, "");
-    const task = `Work on step ${n} of the worktree plan ${plan.file.slice(plan.root.length + 1)}:\n\n${words}`;
+    const task = stepTask(plan, `step ${n}`, words);
     this.listing = true;
     this.act("Listing agents", cx, async () => {
       try {

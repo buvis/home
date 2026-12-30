@@ -111,7 +111,10 @@ test("run opens the agent popup with the installed agents, and each choice start
   assert.deepEqual(frame, { mod: "roster", kind: "popup", width: 280, height: 78 + 2 * 31 }, "the popup of Runway and Issues: title, two rows, the No sandbox switch");
   const { choices, ...rest } = props;
   assert.deepEqual(rest, { title: "Run step 2 with", tips: [], reply: null, folder: "/repo", on: null, paths: [] }, "no reply key: the popup starts the agent, in the space of the checkout");
-  const task = "Work on step 2 of the worktree plan docs/dev/project-management/plans/next-feature-x.md:\n\nRun PRD 00009 (attended)\n\nPRD: `prds/wip/00009.md`.\n\nBuild attended.";
+  const task = choices[0].task;
+  assert.match(task, /run .*\/close.*SKILL.md.*SAFE TO CLOSE.*KEEP OPEN/i);
+  assert.equal(task.split(". Before the final report")[0], "Work on step 2 of the worktree plan docs/dev/project-management/plans/next-feature-x.md");
+  assert.equal(task.slice(task.indexOf("\n\n")), "\n\nRun PRD 00009 (attended)\n\nPRD: `prds/wip/00009.md`.\n\nBuild attended.");
   assert.deepEqual(choices, [
     { key: "claude", name: "Claude", icon: "icons/claude.svg", tint: true, via: "", name_tab: "☰ Step 2 Claude", argv: ["run-agent", "claude"], task },
     { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false, via: "", name_tab: "☰ Step 2 Codex", argv: ["run-agent", "codex", "--no-daemon", "--sandbox", "danger-full-access"], task },

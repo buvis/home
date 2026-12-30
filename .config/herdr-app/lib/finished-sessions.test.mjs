@@ -1,5 +1,5 @@
-// Rule: a session closes by itself only when its step or PRD is done, its last report asks nothing,
-// it was quiet for 10 minutes, nothing of it runs, and it says itself that it is done. Every doubt
+// Rule: a finished or handed-off session closes only when its last report asks nothing,
+// it was quiet for 10 minutes, nothing of it runs, and it returns a verified receipt. Every doubt
 // keeps it open, and a space never closes.
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
@@ -10,6 +10,13 @@ const NOW = 1_800_000_000_000;
 const STEPS = [{ label: "7", done: true }, { label: "8", done: false }, { label: "22e", done: true }, { label: "9", done: true }, { label: "9", done: true }];
 const PRDS = { done: ["00183-eval-v2.md", "00300-again.md"], wip: ["00300-again.md"], hold: ["00263-x.md"], backlog: [] };
 const work = (tab, mark = MARK + " ") => finishedWork(mark + tab, { steps: STEPS, prds: PRDS });
+
+test("a step's one PRD can finish before the runner ticks its box", () => {
+  const match = (title, decl = {}) => finishedWork("☰ step-8 · review", { steps: [{ label: "8", title, decl, done: false }], prds: PRDS });
+  assert.equal(match("Run PRD 00183 eval"), "PRD 00183");
+  assert.equal(match("Evaluate", { prd: "00183-eval-v2.md" }), "PRD 00183");
+  for (const title of ["Run PRD 00300 again", "Run PRDs 00183, 00300", "Check tests from PRD 00183", "Run PRD 00183 and 00263"]) assert.equal(match(title), null);
+});
 
 test("a tab is finished only with one ticked step of its number, or a PRD that is in done and nowhere else", () => {
   assert.equal(work("step-7"), "step 7");
@@ -177,6 +184,125 @@ const claudeRun = (ticket) => [
   claudeLine(YES),
 ].join("\n");
 const closed = (w) => w.did.filter(([what]) => what === "close");
+
+function planTab(report, reply = YES, label = "8") {
+  const sessions = { t1: { ...of("a", { "buvis.step": "step-" + label }), address: "t1", created_ms: 10 } };
+  const w = windowOf([tabOf(1, "step-" + label)], sessions, { a: report });
+  w.ask = async (terminal, text) => {
+    w.question = text;
+    const ticket = sessions.t1.labels[ASKED].split(":")[2];
+    assert.ok(text.includes("--herdr " + ticket));
+    sessions.t1.labels["buvis.close-proof"] = ticket + ":a:" + TOKEN;
+    if (reply) w.said.a.push(reply);
+  };
+  return { w, sessions };
+}
+
+test("completion prompts a fresh check even with no tick or plan, and cannot close a tab by itself", async () => {
+  for (const report of ["**SAFE TO CLOSE.**", "Done. Tested.\n" + NONE, "Partly done.\n**Close verdict: SAFE TO CLOSE.**\n" + NONE]) {
+    const { w } = planTab(report);
+    w.work = async () => ({ steps: [], prds: {} });
+    assert.deepEqual(await whats(w, false), ["ready"]);
+    assert.deepEqual(await whats(w), ["closed"]);
+    assert.doesNotMatch(w.question, /is finished/);
+  }
+  for (const reply of [null, "HERDR-CLOSE: yes", "HERDR-CLOSE: no, tests pending"]) {
+    const { w } = planTab("SAFE TO CLOSE\n" + NONE, reply);
+    await whats(w);
+    assert.ok(w.question);
+    assert.deepEqual(closed(w), []);
+  }
+  for (const report of ["Done. KEEP OPEN.\n" + NONE, "Not SAFE TO CLOSE.\n" + NONE, "Partly done.\n" + NONE, "SAFE TO CLOSE\nRequired: approve"]) {
+    const { w } = planTab(report);
+    await whats(w);
+    assert.equal(w.question, undefined);
+  }
+});
+
+test("a runner worker uses the source plan and stays during supervision or group integration", async () => {
+  for (const hold of [null, { active: { terminal: "t1" } }, { batch: { jobs: [{ terminal: "t1" }] } }]) {
+    const { w, sessions } = planTab(NONE, YES, "7");
+    sessions.t1.cwd = "/helper";
+    sessions.t1.parent = "runner";
+    sessions.runner = { cwd: "/source", status: { app: "plan-runner" } };
+    w.runner = () => hold ?? {};
+    w.work = async root => ({ steps: root === "/source" ? STEPS : [], prds: PRDS });
+    await whats(w);
+    assert.equal(Boolean(w.question), !hold);
+    assert.equal(closed(w).length, hold ? 0 : 1);
+  }
+});
+
+test("the plan label survives the runner, and a resumed worker keeps its tab even after a yes", async () => {
+  for (const resumed of [true, false]) {
+    const { w, sessions } = planTab(NONE, YES, "7");
+    sessions.t1.cwd = "/helper";
+    sessions.t1.labels["buvis.plan-root"] = "/source";
+    w.runner = root => {
+      assert.equal(root, "/source");
+      return resumed && w.question ? { active: { terminal: "t1" } } : null;
+    };
+    w.work = async root => ({ steps: root === "/source" ? STEPS : [], prds: PRDS });
+    assert.deepEqual(await whats(w), [resumed ? "stays" : "closed"]);
+    assert.ok(w.question);
+  }
+});
+
+test("a runner can hand off to a later independent session for the same step", async () => {
+  for (const change of [{}, { created_ms: 1 }, { die_with_parent: true }, { turn: 0 }, { parent: "other" }, { labels: of("b", { "buvis.step": "step-9" }).labels }]) {
+    const { w, sessions } = planTab("Partly done. KEEP OPEN.\n" + NONE);
+    sessions.t1.parent = "runner";
+    sessions.runner = { cwd: "/repo", status: { app: "plan-runner" } };
+    sessions.t2 = { ...of("b", { "buvis.step": "step-8" }), parent: "runner", die_with_parent: false, created_ms: 20, turn: 1, status: { state: "idle" }, ...change };
+    w.runner = () => ({ active: { terminal: "t2", label: "8" } });
+    await whats(w);
+    assert.equal(closed(w).length, Object.keys(change).length ? 0 : 1);
+    if (!Object.keys(change).length) assert.match(w.question, /runner.*t2/i);
+  }
+});
+
+test("a refusal while the step is open gets one fresh check when the step finishes", async () => {
+  const { w } = planTab("SAFE TO CLOSE", "HERDR-CLOSE: no, waiting for integration");
+  await whats(w);
+  const first = w.question;
+  assert.ok(first);
+  await whats(w);
+  assert.equal(w.question, first);
+  w.work = async () => ({ steps: [{ label: "8", done: true }], prds: {} });
+  await whats(w);
+  assert.notEqual(w.question, first);
+  const second = w.question;
+  await whats(w);
+  assert.equal(w.question, second);
+  assert.deepEqual(closed(w), []);
+});
+
+test("Pi and Copilot require the same final checker call, matching successful result and receipt", () => {
+  const ticket = "d".repeat(32), args = { command: command(ticket) };
+  const pi = message => ({ type: "message", message });
+  const copilot = (type, data) => ({ type, data });
+  const runs = {
+    pi: [
+      pi({ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "bash", id: "c", arguments: args }] }),
+      pi({ role: "toolResult", toolCallId: "c", isError: false, content: [{ type: "text", text: YES }] }),
+      pi({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: YES }] }),
+    ],
+    copilot: [
+      copilot("tool.execution_start", { toolName: "bash", toolCallId: "c", arguments: args }),
+      copilot("tool.execution_complete", { success: true, toolCallId: "c", result: { content: YES } }),
+      copilot("assistant.message", { toolRequests: [], content: YES }),
+    ],
+  };
+  for (const [agent, rows] of Object.entries(runs)) {
+    const text = rows.map(r => JSON.stringify(r)).join("\n");
+    assert.deepEqual(finalAnswers(agent, text), [YES]);
+    assert.ok(ranClose(agent, text, ticket, YES));
+    for (const bad of [text.replace(ticket, "wrong"), text.replace(YES, "no"), text.replace('"c"', '"x"'),
+      text.replace('"success":true', '"success":false').replace('"isError":false', '"isError":true'), text + "\n" + JSON.stringify(rows[0])]) {
+      assert.equal(ranClose(agent, bad, ticket, YES), false);
+    }
+  }
+});
 
 test("a bare yes cannot close a session that never ran the skill", async () => {
   const w = windowOf([tabOf(1, "step-7")], { t1: of("a") }, { a: NONE }, { a: "HERDR-CLOSE: yes" });

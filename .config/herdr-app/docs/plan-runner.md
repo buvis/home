@@ -156,13 +156,20 @@ the same turn with a record that still shows the limit can be set aside.
 This includes parallel steps. The worker commits locally. The runner owns
 the plan, integration and cleanup. It keeps trees that a terminal still uses.
 
-The reaper checks eligible tabs through `bin/close-finished.mjs`. Its existing
-checks for ownership, quiet time, work, hand-offs and running processes still
-apply. It sends a fresh ticket for a read-only `/close` check. The checker
+The Plan panel, wicket and runner share the instructions in
+`mods/tab-notes/step-task.js`. The reaper checks eligible tabs through
+`bin/close-finished.mjs`. It reads the original plan from `buvis.plan-root`
+or a legacy runner parent. It skips the active worker and pending groups.
+Completion reports, ticks, a finished single PRD and independent handoffs
+can each trigger a check after the quiet period. The runner can start the
+successor for the same step. A check before completion sets `buvis.close-open`
+so a later tick or finished PRD can trigger a fresh check.
+
+Herdr sends a fresh ticket for a read-only `/close` check. The checker
 confirms the checkout and sets `buvis.close-proof` on its own terminal. The
 last turn must contain its tool call, matching result and exact receipt line.
 The ticket expires after 15 minutes. A missing or mismatched record keeps
-the tab open. Only Claude and Codex have transcript readers here.
+the tab open. Herdr reads Claude, Codex, Copilot and Pi transcripts.
 
 Run `node ~/.config/herdr-app/bin/close-finished.mjs` to inspect without closing.
 

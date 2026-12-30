@@ -1,6 +1,6 @@
 // Which agent sessions are left over from a finished step or PRD, and what to do with each.
 // The rule (the person, 2026-12-27; hand-overs 2026-12-29): a session closes when its step or PRD is
-// done, or it handed its work to a successor that has started; and its last report
+// done, it reports completion, or it handed off to a started successor; and its last report
 // asks nothing of the person, it was quiet for 10 minutes, nothing of it runs in the background, and
 // the session itself runs /close and returns its fresh receipt. No person takes part in that question. A session
 // that still asks the person something gets a mark. Every doubt keeps the session open. A space
@@ -25,18 +25,29 @@ export const STEP = "buvis.step"; // the terminal label with that name, when the
 export function finishedWork(name, { steps, prds }) {
   if (!name.startsWith(MARK)) return null;
   const tab = name.slice(MARK.length).trim(), label = /^step[- ]?(\d+\w*)\b/i.exec(tab)?.[1].toLowerCase();
+  let id = /(?:^|[^\d])(\d{5})(?!\d)/.exec(tab)?.[1];
   if (label) {
     const hits = steps.filter((s) => s.label.toLowerCase() === label);
-    return hits.length === 1 && hits[0].done ? "step " + label : null;
+    if (hits.length !== 1) return null;
+    const [step] = hits;
+    if (step.done) return "step " + label;
+    // A later session can finalize a single PRD while the runner still has its step open.
+    const title = step.title ?? "";
+    id = step.decl?.prd?.slice(0, 5) ?? /^Run PRD (\d{5})\b(?!.*\b\d{5}\b)/i.exec(title)?.[1];
   }
-  const id = /(?:^|[^\d])(\d{5})(?!\d)/.exec(tab)?.[1];
-  const has = (folder) => (prds[folder] ?? []).some((name) => name.startsWith(id));
+  const has = (folder) => (prds[folder] ?? []).some(name => name.startsWith(id + "-") || name === id + ".md");
   return id && has("done") && !["wip", "backlog", "hold"].some(has) ? "PRD " + id : null;
 }
 
 // The question to the session, and its answer: null when an answer of a turn is no reply to it.
 // `next`: the successor, for a step or PRD that is still open. Then nothing says that the work is finished.
-export const question = (work, next, ticket) => `[Automatic check by Herdr. No person reads this.] ${next ? `This session started "${next}". Its step or PRD is still open. Verify the successor owns all remaining work and owes you no result.` : `The work of this session (${work}) is finished.`} Run the close skill now: read ~/.agents/skills/close/SKILL.md and follow its automatic instructions with --herdr ${ticket}. Inspect only. Do not start work, change files or contact anyone. Reply only with the checker's successful receipt line or "HERDR-CLOSE: no, <reason>" if anything is missing, uncertain or pending.`;
+const REPORTED = "reported completion";
+export function question(work, next, ticket) {
+  const reason = next ? `A successor started (${next}). The step may still be open. Verify the successor owns all remaining work and owes you no result.`
+    : work === REPORTED ? "Your report indicates completion. Verify that your part is complete even if the plan is still open."
+    : `The work of this session (${work}) is finished.`;
+  return `[Automatic check by Herdr. No person reads this.] ${reason} Run /close now. Read ~/.agents/skills/close/SKILL.md and follow its automatic instructions with --herdr ${ticket}. Inspect only. Do not start work, change files or contact anyone. Reply only with the checker's successful receipt line or "HERDR-CLOSE: no, <reason>" if anything is missing, uncertain or pending.`;
+}
 export function replyOf(answer = "") {
   const match = /^HERDR-CLOSE: yes ([0-9a-f]{32})$/.exec(answer.trim());
   if (match) return { done: true, token: match[1] };
@@ -45,35 +56,76 @@ export function replyOf(answer = "") {
   return { done: false, left: cut(left || "missing or invalid /close receipt") };
 }
 
-// A label and a line of prose alone cannot prove execution. Match the tool call and its
-// result in this session's last turn. Later work, a different ticket or a torn record fails.
+// Only the last checker invocation, its own successful result and a final reply count.
+// A later user message or another tool invalidates that evidence.
+const endings = { claude: '"end_turn"', codex: '"final_answer"', pi: '"stop"', copilot: '"assistant.message"' };
+const body = parts => parts.map(p => p.text ?? "").join("\n").trim();
+function readEvent(agent, row) {
+  if (row.isSidechain || !Object.hasOwn(endings, agent)) return;
+  if (agent === "copilot") {
+    const d = row.data;
+    if (row.type === "user.message") return { reset: true };
+    if (row.type === "tool.execution_start") return { call: d.toolCallId, command: d.toolName === "bash" && d.arguments?.command };
+    if (row.type === "tool.execution_complete") return { result: d.toolCallId, output: d.success === true && d.result?.content };
+    if (row.type === "assistant.message") return d.toolRequests?.length ? { reset: true } : { final: d.content?.trim() };
+    return;
+  }
+  const m = agent === "codex" ? row.type === "response_item" && row.payload : row.message;
+  if (!m) return;
+  const parts = Array.isArray(m.content) ? m.content : [];
+  if (agent === "codex") {
+    if (["function_call", "custom_tool_call"].includes(m.type)) return { call: m.call_id, command: ["exec_command", "exec"].includes(m.name) && (m.arguments ?? m.input) };
+    if (["function_call_output", "custom_tool_call_output"].includes(m.type)) return { result: m.call_id, output: !m.is_error && m.output };
+    if (m.role === "user") return { reset: true };
+    if (m.role === "assistant") return m.phase === "final_answer" ? { final: body(parts) } : { commentary: true };
+    return;
+  }
+  const pi = agent === "pi", role = pi ? m.role : row.type;
+  if (pi && row.type !== "message") return;
+  if (role === "toolResult" && pi) return { result: m.toolCallId, output: m.isError === false && m.content };
+  if (role === "user") {
+    const result = !pi && parts.find(p => p.type === "tool_result");
+    return result ? { result: result.tool_use_id, output: !result.is_error && result.content } : { reset: true };
+  }
+  if (role !== "assistant") return;
+  const calls = parts.filter(p => p.type === (pi ? "toolCall" : "tool_use"));
+  if (calls.length > 1) return { reset: true };
+  const [use] = calls;
+  if (use) return { call: use.id, command: pi ? use.name === "bash" && use.arguments?.command : use.name === "Bash" && use.input?.command };
+  return (pi ? m.stopReason === "stop" : m.stop_reason === "end_turn") ? { final: body(parts) } : { commentary: true };
+}
+
 export function ranClose(agent, text, ticket, answer) {
   let call, result = false, final = false;
   for (const line of text.trim().split("\n")) {
-    let row;
-    try { row = JSON.parse(line); } catch { return false; }
-    if (row.isSidechain) continue;
-    const claude = agent === "claude", m = claude ? row.message : row.type === "response_item" && row.payload;
-    if (!m) continue;
-    const role = claude ? row.type : m.role;
-    const parts = Array.isArray(m.content) ? m.content : [];
-    const use = claude ? role === "assistant" && parts.find((p) => p.type === "tool_use") : ["function_call", "custom_tool_call"].includes(m.type) && m;
-    const out = claude ? role === "user" && parts.find((p) => p.type === "tool_result") : ["function_call_output", "custom_tool_call_output"].includes(m.type) && m;
-    if (use || (role === "user" && !out)) {
-      const command = claude ? use?.input?.command : use?.arguments ?? use?.input;
-      const shell = claude ? use?.name === "Bash" : ["exec_command", "exec"].includes(use?.name);
-      call = shell && command?.includes("close/scripts/check_close.py") && command.includes(ticket) ? (claude ? use.id : use.call_id) : null;
-      result = final = false;
-    } else if (out) {
-      result = Boolean(call && !out.is_error && (claude ? out.tool_use_id : out.call_id) === call && JSON.stringify(claude ? out.content : out.output)?.includes(answer));
-      final = false;
-    } else if (role === "assistant") {
-      const ends = claude ? m.stop_reason === "end_turn" : m.phase === "final_answer";
-      final = ends && result && parts.map((p) => p.text ?? "").join("\n").trim() === answer;
-      if (ends && parts.some((p) => p.text)) result = false;
+    let item;
+    try { item = readEvent(agent, JSON.parse(line)); } catch { return false; }
+    if (!item) continue;
+    final = false;
+    if (item.commentary) continue;
+    if (item.result) {
+      result = Boolean(call && item.result === call && JSON.stringify(item.output)?.includes(answer));
+      call = null;
+      continue;
     }
+    final = result && item.final === answer;
+    result = false;
+    const cmd = item.command;
+    call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(ticket) && item.call;
   }
   return final;
+}
+
+export function finalAnswers(agent, jsonl) {
+  const out = [];
+  for (const line of jsonl.split("\n")) {
+    if (!line.includes(endings[agent])) continue;
+    let row;
+    try { row = JSON.parse(line); } catch { continue; } // the last line can be half written
+    const text = readEvent(agent, row)?.final;
+    if (text) out.push(text);
+  }
+  return out;
 }
 
 // What a Claude session left running: background commands, subagents, and a wake-up in the future.
@@ -108,21 +160,6 @@ export function laterPrograms(all, pid) {
   return below(pid).filter((p) => !/^(\S*\/)?caffeinate -i -t \d+$/.test(p.command.trim()) && !(p.start - agent.start <= LATER_MS)).map((p) => cut(p.command, 60));
 }
 
-// The answer that ended each turn, oldest first, from the transcript of Claude Code or Codex.
-export function finalAnswers(agent, jsonl) {
-  const out = [];
-  for (const line of jsonl.split("\n")) {
-    if (!line.includes(agent === "claude" ? '"end_turn"' : '"final_answer"')) continue;
-    let row;
-    try { row = JSON.parse(line); } catch { continue; } // the last line can be half written
-    const message = agent === "claude" ? row.type === "assistant" && !row.isSidechain && row.message?.stop_reason === "end_turn" && row.message
-      : row.type === "response_item" && row.payload?.role === "assistant" && row.payload.phase === "final_answer" && row.payload;
-    const text = (Array.isArray(message?.content) ? message.content : []).map((part) => part.text ?? "").join("\n").trim();
-    if (text) out.push(text);
-  }
-  return out;
-}
-
 // What the reports say: { word: "clear" }, { word: "asks", text }, { word: "waits" }, or
 // { word: "open", text } when the session itself has something left or its reports do not say. Only
 // the session knows whether its wait is over or was a hand-over, so "waits" gets the question too.
@@ -147,6 +184,7 @@ export function readReports(answers) {
     }
     if (required || lines.some((l) => /^Call to action:\s*none\b/i.test(l))) return { word: "clear" };
     if (question) return { word: "asks", text: cut(question) };
+    if (completed(answer) && /SAFE TO CLOSE/i.test(answer)) return { word: "clear" };
   }
   return { word: "open", text: "no report says that nothing is required" };
 }
@@ -192,55 +230,93 @@ async function held(host, spaces, tab) {
   return { ...tab, terminals: [{ ...first, sub_agents }, ...rest] };
 }
 
-// The agent session that this one started, that outlives it and has started work, or null.
-async function successor(host, terminal) {
-  for (const child of await host.children(terminal)) {
-    const t = await host.get(child);
-    // Not "idle" or "blocked" before the first turn ends: an empty prompt or a startup dialog.
-    const started = t?.turn >= 1 || ["working", "done"].includes(t?.status?.state);
-    if (t?.die_with_parent === false && t.labels?.["revive.agent"] && started) return t.name || child;
+// An empty prompt or startup dialog is not a handoff.
+const started = t => t?.die_with_parent === false && t.labels?.["revive.agent"]
+  && (t.turn >= 1 || ["working", "done"].includes(t.status?.state));
+
+// A report only triggers the question. It never substitutes for the checker receipt.
+function completed(answer = "") {
+  const plain = answer.replace(/[*`]/g, "").trim();
+  return !/\bKEEP OPEN\b/i.test(plain) && (/^Done\./i.test(plain)
+    || /^(?:(?:\/close |close )?verdict:\s*)?SAFE TO CLOSE[.!]?(?:\s|$)/im.test(plain));
+}
+
+// Older runner sessions have only the parent terminal. A helper's own checkout can
+// have an unrelated plan. Never interrupt a session that the runner still supervises.
+async function candidate(host, t, terminal, name, last) {
+  const step = t.labels[STEP];
+  let root = t.labels["buvis.plan-root"];
+  if (!root && step && t.parent) {
+    const parent = await host.get(t.parent);
+    if (parent?.status?.app === "plan-runner") root = parent.cwd;
   }
-  return null;
+  const state = root && host.runner(root);
+  if (state?.root && state.root !== root) return null;
+  const owns = a => a && (a.terminal === terminal || (a.name && a.name === t.name));
+  if (owns(state?.active) || state?.batch?.jobs.some(j => owns(j) || owns(j.active) || j.cwd === t.cwd)) return null;
+  const finished = finishedWork(name, await host.work(root || t.cwd));
+  if (!finished && /^☰\s*step[- ]?\d/i.test(name) && completed(last)) return { work: REPORTED, open: true };
+  // The next phase is a sibling, not a child of the previous phase.
+  const active = state?.active;
+  if (!finished && active?.terminal && step === "step-" + active.label && t.parent) {
+    const peer = await host.get(active.terminal);
+    if (started(peer) && peer.parent === t.parent && peer.labels[STEP] === step && peer.created_ms > t.created_ms) {
+      return { work: "runner handoff to " + active.terminal, next: "plan runner session " + active.terminal, open: true };
+    }
+  }
+  for (const child of await host.children(terminal)) {
+    const peer = await host.get(child);
+    if (started(peer)) return { work: finished ?? "handed over to " + (peer.name || child), next: peer.name || child, open: !finished, child: !finished };
+  }
+  return finished ? { work: finished } : null;
+}
+
+// Looks again at everything: the window and the session can change at any time.
+async function inspect(host, act, { space, tab, terminal, t, agent, id }, answered) {
+  const now = await host.get(terminal), spaces = await host.spaces(), seen = spaces.find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
+  if (!own || own.name !== tab.name || own.terminals[0]?.terminal !== terminal || now?.cwd !== t.cwd || now.labels?.["buvis.plan-root"] !== t.labels["buvis.plan-root"] || now.labels?.["revive.agent"] !== agent || now.labels?.["revive.session"] !== id) return { why: "it changed" };
+  const state = { t: now, tab: { ...await held(host, spaces, own), shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
+    running: await host.running(now, agent, id), answered, now: host.now() };
+  // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
+  let why = mustStay({ ...state, screen: "" });
+  if (!why) {
+    why = mustStay({ ...state, screen: await host.screen(terminal) });
+    if (why && act && await onlySuggested(host, terminal)) why = null;
+  }
+  return { why, last: seen.tabs.length === 1, labels: now.labels };
 }
 
 // What to do with one session: { what, why }. With `act` it asks, closes and sets the marks.
-async function handle(host, act, { space, tab, terminal, t, agent, id, work, next, open }) {
-  const answers = () => { const text = id ? host.transcript(agent, id) : null; return text === null ? null : finalAnswers(agent, text); };
-  let all = answers();
-  const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(all.filter((a) => !replyOf(a)));
+async function handle(host, act, session, { work, next, open, child }) {
+  const { space, tab, terminal, t, agent, id, answers, reports, initial } = session;
+  let all = initial;
+  const report = !all ? { word: "open", text: "it cannot be reopened: its record or its transcript is not there" } : readReports(reports);
   const asks = report.word === "asks" ? report.text : null;
   if (act && asks !== (t.labels[ASKS] ?? null)) await host.mark(terminal, ASKS, asks);
   if (asks) return { what: "asks", why: asks };
   if (report.word === "open" && !(report.handed && next)) return { what: "stays", why: report.text };
-  // With the step or PRD open, only a report that waits says that the successor has its work.
-  if (open && report.word !== "waits" && !report.handed) return { what: "stays", why: "its step or PRD is open, and its report waits for no later session" };
+  if (child && report.word !== "waits" && !report.handed) return { what: "stays", why: "its step or PRD is open, and its report waits for no later session" };
 
-  // Looks again at everything: the window and the session can change at any time.
-  const look = async (answered) => {
-    const now = await host.get(terminal), spaces = await host.spaces(), seen = spaces.find((s) => s.id === space.id), own = seen?.tabs.find((x) => x.id === tab.id);
-    if (!own || own.name !== tab.name || own.terminals[0]?.terminal !== terminal || now?.cwd !== t.cwd || now.labels?.["revive.agent"] !== agent || now.labels?.["revive.session"] !== id) return { why: "it changed" };
-    const state = { t: now, tab: { ...await held(host, spaces, own), shown: seen.active && own.active }, claude: agent === "claude" ? host.claude(id)?.status : null,
-      running: await host.running(now, agent, id), answered, now: host.now() };
-    // The prompt comes last, so that Herdr types only into a session that nothing else keeps.
-    let why = mustStay({ ...state, screen: "" });
-    if (!why) {
-      why = mustStay({ ...state, screen: await host.screen(terminal) });
-      if (why && act && await onlySuggested(host, terminal)) why = null;
-    }
-    return { why, last: seen.tabs.length === 1, labels: now.labels };
-  };
-  let reply = replyOf(all.at(-1)), seen = await look(Boolean(reply));
+  // A refusal before integration should not stick after the plan or PRD is done.
+  const provisional = "buvis.close-open";
+  const retry = !open && t.labels[provisional] && t.labels[ASKED]?.endsWith(":" + t.labels[provisional]);
+  let reply = retry ? null : replyOf(all.at(-1)), seen = await inspect(host, act, session, Boolean(reply));
   if (seen.why) return { what: "stays", why: seen.why };
   if (!reply) {
     if (t.labels[ASKED]?.split(":")[0] === String(all.length)) return { what: "stays", why: "Herdr asked it, and it gave no clear answer" };
     if (!act) return { what: "ready", why: "Herdr asks it at the next run" };
     const ticket = randomBytes(16).toString("hex");
+    if (open) await host.mark(terminal, provisional, ticket);
     await host.mark(terminal, ASKED, `${all.length}:${host.now()}:${ticket}`);
     try { await host.ask(terminal, question(work, open ? next : null, ticket)); }
     catch (error) { await host.mark(terminal, ASKED, null); throw error; }
-    for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) { await host.pause(3000); all = answers() ?? all; reply = replyOf(all.at(-1)); }
+    for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) {
+      await host.pause(3000);
+      all = answers() ?? all;
+      if (all.length > initial.length) reply = replyOf(all.at(-1));
+    }
     if (!reply) return { what: "stays", why: "Herdr asked it, and waits for the answer" };
-    seen = await look(true);
+    seen = await inspect(host, act, session, true);
   }
   if (!reply.done) return { what: "stays", why: "it says that it is not done: " + reply.left };
   if (seen.why) return { what: "stays", why: seen.why };
@@ -248,9 +324,9 @@ async function handle(host, act, { space, tab, terminal, t, agent, id, work, nex
   const age = host.now() - Number(at), proof = seen.labels["buvis.close-proof"];
   if (count !== String(all.length - 1) || !(age >= 0 && age <= 15 * 60000)
       || proof !== `${ticket}:${id}:${reply.token}`) return { what: "stays", why: "missing or stale /close receipt" };
-  const still = open ? await successor(host, terminal) === next : finishedWork(tab.name, await host.work(t.cwd)) === work;
+  const still = await candidate(host, await host.get(terminal), terminal, tab.name, reports.at(-1));
   const latest = host.transcript(agent, id);
-  if (!still || !latest || finalAnswers(agent, latest).length !== all.length || !ranClose(agent, latest, ticket, all.at(-1))) return { what: "stays", why: "work changed or no matching /close execution" };
+  if (still?.work !== work || !latest || finalAnswers(agent, latest).length !== all.length || !ranClose(agent, latest, ticket, all.at(-1))) return { what: "stays", why: "work changed or no matching /close execution" };
   if (!act) return { what: "ready", why: "it passed /close" };
   // A shell takes the place of the last tab, so the space stays.
   await host.close(tab.id, seen.last ? { space: space.id, folder: t.cwd } : null);
@@ -267,11 +343,17 @@ export async function sweep(host, { act = false } = {}) {
         const row = { tab: tab.name, space: space.name, terminal };
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];
-          if (!["claude", "codex"].includes(agent)) continue;
-          const next = await successor(host, terminal);
-          const finished = finishedWork(tab.name, await host.work(t.cwd)), work = finished ?? (next && "handed over to " + next);
-          if (work) out.push({ ...row, work, ...await handle(host, act, { space, tab, terminal, t, agent, id, work, next, open: !finished }) });
-          else if (act && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
+          if (!Object.hasOwn(endings, agent)) continue;
+          const answers = () => {
+            const text = id ? host.transcript(agent, id) : null;
+            return text === null ? null : finalAnswers(agent, text);
+          };
+          const initial = answers(), reports = initial?.filter(a => !replyOf(a)) ?? [];
+          const reason = await candidate(host, t, terminal, tab.name, reports.at(-1));
+          if (reason) {
+            const session = { space, tab, terminal, t, agent, id, answers, reports, initial };
+            out.push({ ...row, work: reason.work, ...await handle(host, act, session, reason) });
+          } else if (act && t.labels[ASKS]) await host.mark(terminal, ASKS, null);
         } catch (e) { out.push({ ...row, what: "failed", why: e.message }); }
       }
     }

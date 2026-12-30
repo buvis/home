@@ -9,6 +9,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { P, exec, stepsOf } from "../lib/plan-runner/plan.mjs";
+import { openStore } from "../lib/plan-runner/store.mjs";
 import { laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
 
 const args = process.argv.slice(2), HOME = homedir();
@@ -26,10 +27,17 @@ async function work(cwd) {
     prds: Object.fromEntries(["wip", "backlog", "hold", "done"].map((b) => [b, names(join(plan.root, P.PM, "prds", b))])) };
 }
 function transcript(agent, id) {
-  const root = join(HOME, agent === "claude" ? ".claude/projects" : ".codex/sessions");
-  const file = agent === "claude" ? names(root).map((d) => join(root, d, id + ".jsonl")).find((f) => existsSync(f))
-    : readdirSync(root, { recursive: true }).filter((f) => f.endsWith(id + ".jsonl")).map((f) => join(root, f))[0];
-  return file ? readFileSync(file, "utf8") : null;
+  if (!/^[\w-]+$/.test(id)) return null;
+  if (agent === "copilot") {
+    const file = join(HOME, ".copilot/session-state", id, "events.jsonl");
+    return existsSync(file) ? readFileSync(file, "utf8") : null;
+  }
+  const root = join(HOME, { claude: ".claude/projects", codex: ".codex/sessions", pi: ".pi/agent/sessions" }[agent]);
+  if (!existsSync(root)) return null;
+  const suffix = (agent === "pi" ? "_" : "-") + id + ".jsonl";
+  const files = agent === "claude" ? names(root).map(d => join(root, d, id + ".jsonl")).filter(existsSync)
+    : readdirSync(root, { recursive: true }).filter(f => f.endsWith(suffix)).map(f => join(root, f));
+  return files.length === 1 ? readFileSync(files[0], "utf8") : null;
 }
 
 // Every program with its start. The sandbox of the agents refuses `ps`: then nothing is ready.
@@ -49,6 +57,7 @@ const host = {
   // Also the ended ones: a successor can finish and close before the session that started it.
   children: async (terminal) => JSON.parse(await run("hc", "ls", "--all", "--json")).terminals.filter((x) => x.parent === terminal).map((x) => x.address),
   work,
+  runner: (root) => openStore(root).read(),
   transcript,
   // Claude's own record of the session. Its status: "idle", "busy", or "shell" while a background command runs.
   claude(id) {
@@ -60,7 +69,7 @@ const host = {
   },
   async running(t, agent, id) {
     table = await programs();
-    const later = !table ? ["not known, this shell cannot list programs"] : ["claude", "codex"].includes(t.foreground?.name) ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
+    const later = !table ? ["not known, this shell cannot list programs"] : t.foreground?.name === agent ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
     return [...later, ...(agent === "claude" ? runningTasks(transcript(agent, id) ?? "", { since: host.claude(id)?.startedAt ?? 0, now: Date.now() }) : [])];
   },
   pause: (ms) => new Promise((r) => setTimeout(r, ms)),

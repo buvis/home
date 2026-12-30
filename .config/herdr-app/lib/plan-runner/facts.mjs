@@ -1,5 +1,6 @@
 // The words of the runner: the task of a session, and the facts for the judge.
 import { P, stepsOf } from "./plan.mjs";
+import { REVIEW as CLOSE } from "../../mods/tab-notes/step-task.js";
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 const block = (name, text) => `<${name}>\n${text.trim() || "none"}\n</${name}>`;
@@ -13,7 +14,7 @@ export function overview(text) {
   return `${cut(notes, 4000)}\n\n${cut(list.join("\n"), 16000)}`;
 }
 
-const REVIEW = "Before the final report, run the close skill (/close) for this session. Keep the runner's ownership of ticks and hand-offs. Include the verdict and any blockers. A later automatic Herdr check is read-only and needs a fresh review.";
+const REVIEW = CLOSE + " Keep the runner's ownership of ticks and hand-offs.";
 const RULES = `Rules of the plan runner that started you:
 - Do this step only. Do not start other steps, other sessions or an autopilot loop: the runner does that.
 - Finish the step: the work, its tests, and the commits that the rules of this project ask for. A folder without git needs no commit. Do not ask for a confirmation of what the step says.

@@ -98,6 +98,7 @@ test("a step runs in a new session with its text and details, a done one does no
   assert.equal(row(plan, "1. One").right, undefined);
   assert.equal(start.folder, c.dir);
   assert.equal(start.name, "☰ step-2");
+  assert.match(start.task, /run .*\/close.*SKILL.md.*SAFE TO CLOSE.*KEEP OPEN/i);
   assert.match(start.task, /^Work on step 2 of the worktree plan docs\/.*\n\n[^]*Two[^]*detail of two/);
   assert.equal(row(c.ask(row(plan, "1. One").go), "Run it"), undefined);
 });

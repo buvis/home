@@ -462,8 +462,13 @@ led to agents that were still at work.
   mark is the terminal label `buvis.waiting=<note>`. Such an agent does not
   count as "needs you". The mark goes when the agent works again.
 - Finished sessions close by themselves (decided by the person 2026-12-27).
-  The rule is in `lib/finished-sessions.mjs`: the tab name starts with `☰`, the
-  step or PRD in it is done, the last report says `Required: none`, 10 minutes quiet, no
+  The Plan panel, wicket and runner tell each worker to run `/close` before
+  reporting (`mods/tab-notes/step-task.js`, asked 2026-12-30). The reaper
+  (`lib/finished-sessions.mjs`) checks marked tabs (`☰`) after a completion
+  report, a tick in the original plan (`buvis.plan-root`), a finished PRD
+  or a handoff. A runner can start an independent successor for the same
+  step. Leave active workers and pending groups alone. Require no request
+  for the person, 10 minutes quiet, no
   background command, subagent or wake-up. Herdr asks the session to run
   `/close` read-only. Only a fresh checker call, matching tool result, receipt
   label and final answer for this question allow the tab to close. A plain yes
@@ -479,8 +484,8 @@ led to agents that were still at work.
   (2026-12-28). A session that handed its work on closes also with its step or
   PRD open, and without a `Required` line beside `Waiting:` (decided by the
   person 2026-12-29). The proof is an agent session that it started, that does
-  not end with it and has started work; with the step or PRD open the report must
-  also have a `Waiting:` line. The session still answers the question.
+  not end with it and has started work. For a direct handoff with no completion
+  report, the report must say `Waiting:`. The session still answers the question.
   Automation runs and tabs without `☰` stay (the person did not take those). A
   session that still asks stays, with `?` on its row (terminal label
   `buvis.asks=<question>`). `☰` marks a session that works on a step of a plan

@@ -31,6 +31,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { route } from "./sandbox.mjs";
+import { stepTask } from "../mods/tab-notes/step-task.js";
 
 // wicket sets it for run-agent alone: git must not choose the folder that the sandbox opens.
 delete process.env.GIT_DIR;
@@ -149,7 +150,7 @@ function runOf(P, at, text, line) {
   const rows = P.parse(text), outer = rows[around(P, text, line)[0]], step = numberOf(outer ?? rows[line]);
   const which = `${outer ? "one sub-step of " : ""}step ${step}`; // a sub-step has a number of its own list
   return { folder: at.root, name: `☰ step-${step}`,
-    task: `Work on ${which} of the worktree plan ${at.file.slice(at.root.length + 1)}:\n\n${P.content(text, line)}` };
+    task: stepTask(at, which, P.content(text, line)) };
 }
 // In a finished step each sub-step counts as done: a tick there would change nothing that shows.
 const canTick = (P, text, r, line) => !r.done || (r.own && !around(P, text, line).some((l) => P.parse(text)[l].done));

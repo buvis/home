@@ -120,14 +120,16 @@ A workflow handoff gets its own tab. If a plan agent starts without a tab or spa
 
 Ordinary helpers open in a floating preview. **Finished** means the agent completed a turn. Closing the preview leaves the terminal running.
 
-Every 5 minutes, while the window shows, Herdr closes the agent sessions that are left over from finished work. It closes a tab only when all of this is true:
+The Plan panel, wicket and the runner tell each session to run `/close` before its final report. Every 5 minutes, while the window shows, Herdr checks which tabs it can close.
 
 - The tab name starts with ☰. Herdr puts ☰ on a session that works on a step of a plan.
-- The step in the name is ticked in the plan of that checkout, or the PRD is in `prds/done` (`☰ step-7`, `☰ 00183-review`). Or the session handed its work to a later agent session that has started and does not end with it, and its report says under `Waiting:` that the work goes on there.
-- The last report of the session says that nothing is required from you. A report that only waits for that later session is also enough.
+- Herdr checks a session when it reports completion, when the original plan shows a tick, or when the step's PRD reaches `prds/done`. A missing tick alone does not keep a finished session open.
+- A handoff also counts when an independent successor starts. The session can name it under `Waiting:`, or the runner can start the next session for the same step. Herdr leaves the runner's current session and parallel workers alone.
+- The report asks nothing of you.
 - The session was quiet for 10 minutes, and you do not look at it.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
-- Herdr asks the session to run `/close` again, read-only. It checks that the session ran the checker and returned a fresh receipt. A plain yes, an old receipt or a missing skill keeps the tab open. Herdr can verify Claude and Codex transcripts. Sessions on other agents stay open.
+- Herdr asks the session to run `/close` again, read-only. Only a fresh receipt with a matching checker call and result closes the tab. A refusal keeps it open. If the check came before the step or PRD finished, Herdr checks again after completion.
+- Herdr can check local Claude, Codex, Copilot and Pi transcripts. A session without a verifiable record stays open.
 
 You can also ask **Can I close this session?** or use `/close` yourself. **SAFE TO CLOSE** means you can leave. **KEEP OPEN** gives the reason. The skill checks the result, simpler solutions, pending actions and the worktree plan. It never closes your tab.
 
@@ -135,7 +137,7 @@ A tab without ☰ is yours. Herdr never closes it, also when its name has the nu
 
 A space never closes. When the last tab of a space closes, a shell takes its place.
 
-A notice names each tab that it closed. To get one back, open Recall (Ctrl-Q e) and choose **Closed**. It comes back without ☰, so it stays open.
+A notice names each tab that it closed. Find it in Recall (Ctrl-Q e) under **Closed**. A reopened tab loses ☰ and stays open. If the agent needs a settings folder that Recall cannot restore, Recall opens a shell.
 
 A finished session that still asks you something stays open. Its row in the sidebar shows **?**. Point at the mark to read the question.
 
