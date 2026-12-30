@@ -323,6 +323,26 @@ async function openQuestions(ids, selected, sessions = []) {
   return { root, click, type, input: view.decisions.input, commands, copied, session, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
 
+test("Needs you keeps terminal-only prompts compact and shows only a current blocked message", () => {
+  const { root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1)]);
+  find(root, "needs-t2").on.on_click();
+  const [, overlay] = calls.at(-1);
+  assert.ok(overlay.height > 1 && overlay.height <= 260 && overlay.width <= 640);
+  data.props = overlay.props;
+  const live = { address: "t2", state: "live", status: "blocked" };
+  data.terminals = [live];
+  const view = start(Agents);
+  assert.match(text(view.render()), /No prompt text.*Open session/s);
+  const reported = { ...live, report: { msg: "Allow the build?" } };
+  data.terminals = [reported];
+  assert.match(text(view.render()), /Allow the build.*Open session/s);
+  assert.equal(find(view.render(), "reply-decision"), undefined);
+  data.terminals = [{ ...reported, status: "done" }];
+  assert.doesNotMatch(text(view.render()), /Allow the build/);
+  data.terminals = [];
+  assert.equal(find(view.render(), "open-session"), undefined);
+});
+
 test("Needs you pages between saved answers and terminal prompts without sending text", async () => {
   const { root, click, type, input, commands } = await openQuestions(["q"], "q", ["t2"]);
   data.panes = [{ terminal: "t2", tab: "tb2", title: "Check permission" }];
@@ -1902,7 +1922,12 @@ test("the remaining count in Needs you opens the full list and respects the sele
   assert.equal(find(root, "needs-b5"), undefined);
   find(root, "needs-more").on.on_click({}, cx);
   find(view.render(), "needs-b5").on.on_click();
+  const overlay = calls.at(-1)[1];
   openSessionFromForm("b5");
+  data.props = overlay.props;
+  const dialog = start(Agents);
+  find(dialog.render(), "decision-prev").on.on_click({}, cx);
+  assert.equal(dialog.decisions.selected.terminal, overlay.props.sessions[4]);
 });
 
 test("Automations focus hides the other two sections until Show all", () => {
@@ -2843,6 +2868,8 @@ test("each question of the decision inbox is its own row, and a session that ask
   assert.equal(text(title), "Run PRD 00040");
   assert.ok(style(title).whitespace_normal);
   assert.ok(style(find(root, "needs-you")).overflow_y_scroll);
+  find(expanded, "needs-t4").on.on_click();
+  assert.equal(calls.at(-1)[1].height, 0.8, "mixed pages need room for the reply form");
   find(expanded, "decision-q2").on.on_click();
   assert.equal(calls.at(-1)[0], "openOverlay");
   assert.deepEqual(calls.at(-1)[1].props, { decisions: true, request: "q2", sessions: ["t4"] });

@@ -38,7 +38,7 @@ Agents can send you questions that need judgment. They do not block a terminal.
 - Click **Answer** under **Needs you**, or run **Decisions** from the command palette.
 - When the plan runner asks how to retry a step, read the question first. Click **Show details** for the full note that came with it.
 - For a saved repair plan, **Use this draft** can fill an empty reply box. Edit the text before you click **Answer**. The draft stays local until you send it.
-- Use the arrows to change pages. From **Needs you**, the dialog also includes the blocked sessions listed when you opened it. Click **Open session** for a terminal prompt.
+- Use the arrows to change pages. From **Needs you**, the dialog also includes the blocked sessions listed when you opened it. If only terminal prompts remain, the dialog shrinks. It shows the agent’s message when available. Click **Open session** to respond there. New inbox questions appear in the sidebar.
 - To answer, click an option, or type your own words, or do both. Then click **Answer** or press Cmd-Enter (Ctrl-Enter). A click on an option sends nothing yet.
 - To decide later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.
 - When the question belongs to an open session of a plan, Herdr types your answer in the tab of that session. When the session asks for a permission, give that first in its tab.

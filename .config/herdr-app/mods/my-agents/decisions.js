@@ -152,6 +152,7 @@ export class DecisionDialog {
     this.pick = null; // The option that is chosen: { n, revision } of its question.
     this.copied = null; // The option whose command went to the clipboard a moment ago.
     this.input = TextareaState.new({ placeholder: "In your own words…", rows: 2 });
+    if (props().terminalOnly) return; // The layout still polls for new inbox questions.
     this.input.set_auto_grow(2, 8);
     this.input.focus();
     this.input.on("change", (_e, cx) => {
@@ -271,7 +272,7 @@ export class DecisionDialog {
       : terminal?.program?.agent ? terminal.program : pane?.program?.agent ? pane.program
       : terminal?.argv?.map(word => LAUNCHED[word.split("/").at(-1)]).find(Boolean);
     const recipient = [space?.name, name, pane?.name].filter(Boolean).join(" › ");
-    return { pane, program, source, open: pane || terminal ? open : null, color, recipient };
+    return { pane, terminal, program, source, open: pane || terminal ? open : null, color, recipient };
   }
 
   // Its mark and name, large: the person has many agents and must see at once which one asks.
@@ -383,7 +384,9 @@ export class DecisionDialog {
     const session = request && sessionOf(from, request.terminal);
     const title = from.plan && /^Run PRD (\d+) ([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(from.title);
     const task = title ? `PRD ${title[1]} · ${title[2].replaceAll("-", " ")}` : from.title;
-    const { pane, program, source, open, color, recipient } = this.recipient(t, session ?? page?.terminal, from, close);
+    const { pane, terminal, program, source, open, color, recipient } = this.recipient(t, session ?? page?.terminal, from, close);
+    const status = terminal?.status ?? pane?.status;
+    const message = status === "blocked" && typeof terminal?.report?.msg === "string" && terminal.report.msg.trim();
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
         if (!request || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
@@ -401,12 +404,18 @@ export class DecisionDialog {
           .when(Boolean(program), row => row.child(this.identity(t, program, recipient)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(source)
-            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(task || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
+            .child(div().text_size(15).line_height(1.4).font_semibold().when(Boolean(request), title => title.whitespace_normal())
+              .when(!request, title => title.truncate().tooltip(pane?.title || "Session input")).child(task || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
           .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))))
       .when(Boolean(page && !request), el => el
-        .child(div().flex_1().text_size(16).text_color(t.ansi3).whitespace_normal()
-          .child(open ? "Open the session to review the prompt and respond there." : "This session is no longer open."))
-        .child(h_flex().justify_end().gap(8).child(button(t, "close-decisions", "Back to inbox", false, close))
+        .child(div().id("session-prompt").min_h(0).overflow_y_scrollbar().text_size(15).whitespace_normal()
+          .child(!open ? "This session is no longer open."
+            : status && status !== "blocked" ? "This session no longer reports a waiting prompt."
+            : message || "No prompt text was shared. Open the session to respond."))
+        .child(h_flex().flex_none().items_center().gap(8)
+          .when(Boolean(message), row => row.child(div().text_color(t.muted).child("Respond in the session")))
+          .child(div().flex_1())
+          .child(button(t, "close-decisions", "Back to inbox", false, close))
           .when(Boolean(open), row => row.child(button(t, "open-session", "Open session", true, open)))))
       .when(Boolean(request), el => el
         .child(this.thread(t, request, from))
