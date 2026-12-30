@@ -6,6 +6,7 @@ import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
 import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, exempt, hiddenApp, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
+import { warrantWaits } from "./warrant-waits.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
 // watch.mjs names the answer tab in the runner's title even when the step reports done or idle.
@@ -63,6 +64,11 @@ export const attention = {
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
     const open = new Map(all.map((k) => [k.address, k.labels?.[ASKS] ?? null]));
+    const warrants = new Map(all.map(k => [k.address, warrantWaits(k)]).filter(([, waits]) => waits.length));
+    for (const [address, waits] of warrants) {
+      if (listed.has(address)) listed.set(address, "blocked");
+      since.set(address, waits[0].at);
+    }
     const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
     // The registry doesn't say autoclaude or autocodex, and the row of a stopped loop doesn't either.
     for (const address of [...loop.own, ...loop.added.map((a) => a.address)]) if (!loops.get(address)) loops.set(address, "loop");
@@ -103,6 +109,7 @@ export const attention = {
       // A parent at work gets HELPER_GRACE to deal with its blocked helper. The plan runner can't answer one.
       const hushed = (h) => a.status === "working" && a.app !== "plan-runner" && now - jams.get(h.t.address) < HELPER_GRACE;
       const mine = kids.get(a.address), asking = mine.filter((h) => !hushed(h));
+      const waits = [a.address, ...mine.map(h => h.t.address)].flatMap(k => warrants.get(k) ?? []);
       const jammed = asking.some((h) => helperStatus(h.t, listed) === "blocked");
       // A finished parent with a blocked helper asks through that helper, not itself.
       const own = a.status === "blocked" || (a.status === "done" && !jammed);
@@ -126,16 +133,17 @@ export const attention = {
         sessionName: terminalsByAddress.get(a.address)?.name,
         parent: terminalsByAddress.get(a.address)?.parent,
         via: culprit ? culprit.t.name || culprit.t.address : null,
-        status: this.reading.has(a.address) ? "done" : a.status,
+        warrants: waits,
+        status: waits.length ? "blocked" : this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
         loop: loops.get(a.address) ?? null,
         // Work again ends the wait (the mark comes off below).
-        waiting: a.status === "working" ? null : notes.get(a.address) ?? null,
+        waiting: waits.length || a.status === "working" ? null : notes.get(a.address) ?? null,
         // Its work is done, but it still asks the person for something.
-        asks: a.status === "working" ? null : open.get(a.address) ?? null,
+        asks: waits.length || a.status === "working" ? null : open.get(a.address) ?? null,
         // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
         // Needing you only through a helper: since that helper did, not since its own work began.
-        at: !own && ask ? since.get(ask) : a.since ?? 0,
+        at: waits.length ? Math.min(...waits.map(w => w.at)) : !own && ask ? since.get(ask) : a.since ?? 0,
         project: project.get(a.space) ?? a.space,
         helpers: mine,
         // Why the runner only waits: it reports work then, so every mark here looks at this first.
@@ -160,7 +168,7 @@ export const attention = {
     for (const address of this.clearing) if (!notes.get(address) || listed.get(address) !== "working") this.clearing.delete(address);
     for (const a of raw) {
 
-      if (a.status !== "working" || !notes.get(a.address) || this.clearing.has(a.address)) continue;
+      if (listed.get(a.address) !== "working" || !notes.get(a.address) || this.clearing.has(a.address)) continue;
       this.clearing.add(a.address);
       this.wait(a.address, "");
     }

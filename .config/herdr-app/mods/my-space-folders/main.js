@@ -25,6 +25,7 @@ import { topHead } from "./comfort.js";
 import { spaces, panes, focused, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
 import { QUIET, STATES } from "./agents.js";
 import { remembered } from "./space-focus.js";
+import { expireWarrants } from "./warrant-waits.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
 import { filterRow } from "./filters.js";
@@ -302,7 +303,7 @@ export default class Spaces extends View {
     openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: w.id, action: "open" } });
   }
 
-  render() {
+  render(cx) {
     // Dim text is too faint to read on this list: it takes the muted color.
     const base = theme(), t = { ...base, dim: base.muted };
 
@@ -342,6 +343,7 @@ export default class Spaces extends View {
     this.heads = new Map();
     this.highlighted = null;
     const tree = this.grouped(t, collapsed, seen);
+    expireWarrants(this, cx, this.ag.list.flatMap(a => a.warrants));
     const sidebar = v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text);
     const pending = shared("decisions.pending") ?? 0;
     const divider = () => div().h(9).flex_none().flex().items_center().px(12).child(div().w_full().h(1).bg(t.border));

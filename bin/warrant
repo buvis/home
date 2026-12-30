@@ -8,8 +8,9 @@
       request is still pending (re-attach with `warrant wait ID`), 125 when
       rejected, 126 when refused by policy. --no-wait returns 0 right after
       submitting.
-  warrant wait ID [--timeout SEC]
+  warrant wait ID [--timeout SEC] [--expect-rejection]
       Agent side. Re-attach to a pending request; same exit codes.
+      --expect-rejection changes only the Herdr reminder for an obsolete request.
   warrant approve [ID]   Human side, on a terminal. Shows one pending request
                          and executes it only after the PIN is typed. Exits 2
                          when nothing was decided (locked, PIN mismatch, another
@@ -603,12 +604,26 @@ def tell_herdr(app: str, state: str) -> None:
             continue
 
 
+def label_wait(rid: str, value: str) -> None:
+    """Only publish a request ID, the suggested action and times. Never the request body."""
+    terminal = os.environ.get("HC_TERMINAL_ID")
+    if not terminal or not re.fullmatch(r"[a-f0-9]{32}", rid):
+        return
+    try:
+        subprocess.run(["hc", "label", terminal, f"buvis.warrant.{rid}={value}"], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=2, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"warrant: could not update Herdr wait: {exc}", file=sys.stderr)
+
+
 def wait_for(site: Site, rid: str, timeout: float | None, out: Out, poll: float = 1.0,
-             herdr: Callable[[], dict | None] = lambda: None, tell: Callable[[str, str], None] = tell_herdr) -> int:
+             herdr: Callable[[], dict | None] = lambda: None, tell: Callable[[str, str], None] = tell_herdr,
+             mark: Callable[[str, str], None] | None = None, reject: bool = False) -> int:
     result_path, request_path = site.results / f"{rid}.json", site.requests / f"{rid}.json"
     deadline = None if timeout is None else time.monotonic() + timeout
-    # While a human decides, the agent is blocked, not working: say so, then put its own word back.
-    # Ceiling: the agent's next report (a turn end) overwrites ours; Claude's Stop hook herdr_bg_status.py repeats it.
+    # A later status report can overwrite blocked. The UI also follows this wait's own heartbeat.
+    started = None
+    refresh = 0.0
     before: dict | None = None
     try:
         while True:
@@ -618,24 +633,35 @@ def wait_for(site: Site, rid: str, timeout: float | None, out: Out, poll: float 
             if not request_path.exists() and not result_path.exists():
                 out(f"warrant: no request or result for {rid}")
                 return 2
-            if deadline is not None and time.monotonic() >= deadline:
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
                 out(f"warrant: {rid} still pending; re-attach with  ~/bin/warrant wait {rid}")
                 return EXIT_NO_VERDICT
-            if before is None:
-                before = herdr() or {}
-                if before.get("state") == "blocked":  # another wait already said so, and it restores
-                    before = {}
-                if before:
-                    tell(before["app"], "blocked")
+            if now >= refresh:
+                refresh = now + 10
+                if mark:
+                    stamp = int(time.time() * 1000)
+                    started = started or stamp
+                    mark(rid, f"{'reject' if reject else 'review'}:{started}:{stamp}")
+                if before is None:
+                    before = herdr()
+                    if before and before["state"] == "blocked":
+                        before = {}  # another wait owns this block
+                    if before:
+                        tell(before["app"], "blocked")
             time.sleep(poll)
     finally:
+        if mark and started is not None:
+            mark(rid, "")
         if before:
-            tell(before["app"], before["state"])
+            current = herdr()
+            if current and current["app"] == before["app"] and current["state"] in ("blocked", before["state"]):
+                tell(before["app"], before["state"])
 
 
 def request(site: Site, argv: list[str], cwd: Path, env: dict[str, str], reason: str, timeout: float | None,
             out: Out, poll: float = 1.0, notify: Callable[[dict], bool] = notify_human, wait: bool = True,
-            herdr: Callable[[], dict | None] = lambda: None) -> int:
+            herdr: Callable[[], dict | None] = lambda: None, mark: Callable[[str, str], None] | None = None) -> int:
     req = build_request(argv, cwd, env, reason)
     submit(site, req)
     out(f"warrant: request {req['id']} waits for a human: {shlex.join(argv)}")
@@ -644,7 +670,7 @@ def request(site: Site, argv: list[str], cwd: Path, env: dict[str, str], reason:
         out("warrant: could not notify the human; tell them yourself")
     if not wait:
         return 0
-    return wait_for(site, req["id"], timeout, out, poll, herdr)
+    return wait_for(site, req["id"], timeout, out, poll, herdr, mark=mark)
 
 
 # --- listing and entry point ---
@@ -700,6 +726,7 @@ def main(argv: list[str]) -> int:
     wait = sub.add_parser("wait")
     wait.add_argument("id")
     wait.add_argument("--timeout", type=float, default=None)
+    wait.add_argument("--expect-rejection", action="store_true", help="show the empty PIN reminder in Herdr")
     sub.add_parser("approve").add_argument("id", nargs="?")
     sub.add_parser("list")
     sub.add_parser("init")
@@ -711,9 +738,11 @@ def main(argv: list[str]) -> int:
         if len(env) != len(args.env):
             parser.error("--env takes K=V")
         return request(Site(SPOOL, CONFIG_DIR), command, Path(args.cwd).resolve(), env, args.reason, args.timeout, print,
-                       wait=not args.no_wait, herdr=herdr_status)
+                       wait=not args.no_wait, herdr=herdr_status, mark=label_wait)
     if args.verb == "wait":
-        return wait_for(Site(SPOOL, CONFIG_DIR), args.id, args.timeout, print, herdr=herdr_status)
+        # A quick ID check is not a request for attention.
+        signals = {} if args.timeout is not None and args.timeout <= 2 else {"herdr": herdr_status, "mark": label_wait}
+        return wait_for(Site(SPOOL, CONFIG_DIR), args.id, args.timeout, print, reject=args.expect_rejection, **signals)
     site = Site(SPOOL, CONFIG_DIR, load_config(CONFIG_DIR / "config.json"), load_profile(PROFILE, Path.home().resolve()))
     preflight(site)
     if args.verb == "list":

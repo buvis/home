@@ -9,6 +9,7 @@ import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, home, openOverlay } from "herdr";
 import { paneTitle } from "./task-title.js";
 import { ring } from "./buvis-lib.js";
+import { expireWarrants, warrantWaits } from "./warrant-waits.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -70,7 +71,9 @@ export default class Pane extends View {
     const t = background ? programInk(base, background) : base;
     const name = paneTitle(p);
     const pic = icon(p.program, 14, t.dim);
-    const st = p.status;
+    const warrants = warrantWaits(terminals().find(k => k.address === p.terminal));
+    expireWarrants(this, cx, warrants);
+    const st = warrants.length ? "blocked" : p.status;
     const pane = p.pane;
     // A plan runner that only waits still reports work: its title or its blocked session says so.
     const waits = st === "working" && p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") || terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error")));
@@ -98,7 +101,8 @@ export default class Pane extends View {
       .when(st === "working" && !waits, el => el.child(ring(t)))
       .when(waits, el => el.child(div().id(`ph-waits-${pane}`).flex_none().tooltip("The plan runner waits")
         .child(svg("mods/my-space-folders/hourglass.svg").size(13).text_color(t.muted))))
-      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked)
+        .child(warrants.length > 1 ? `${warrants.length} warrants` : warrants[0]?.action ?? "Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(this.hovered, el => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))

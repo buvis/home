@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
-import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared } from "herdr";
+import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify } from "herdr";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
@@ -92,10 +92,10 @@ export const agentRowViews = {
   needs(t, pending) {
     const full = this.focusBlock === "Needs you";
     const asks = shared("decisions.list"), asked = new Set((asks ?? []).flatMap((d) => d.terminals ?? []));
-    const blocked = this.ag.scoped.filter((a) => kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask));
+    const blocked = this.ag.scoped.filter((a) => a.warrants.length || (kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask)));
     // The plain list starts with blocked agents unless a filter hides one.
     const listed = !full && this.flat && blocked.every((a) => this.order.includes(a.address));
-    const list = listed ? [] : byAge(blocked, this.needsOldest);
+    const list = byAge(listed ? blocked.filter(a => a.warrants.length) : blocked, this.needsOldest);
 
     // Without the list (an older inbox poller), one row says how many questions wait.
     const questions = asks ? asks.length : pending;
@@ -129,19 +129,35 @@ export const agentRowViews = {
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
       .children((asks ?? []).map((d) => this.questionRow(row, d, t)))
-      .children((full ? list : list.slice(0, 5)).map((a) => {
+      .children((full ? list : list.slice(0, 5)).flatMap((a) => {
         const { space, session } = agentNames(a, t);
         const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
         const names = `Space: ${a.space_name}\nSession: ${label}`;
-        return row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
+        const sessionRow = row(`needs-${a.address}`).tooltip(names).accessibility_label(names)
           .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }))
           .child(sessionIcon(a.asker ?? a, t))
           .child(space.flex_none().max_w(Math.min(110, this.width * 0.36)).truncate().child(a.space_name))
           .child(session.flex_1().text_ellipsis_middle().child(label))
           .child(div().flex_none().text_size(10.5).text_color(t.dim).child(a.at ? duration(Date.now() - a.at) : ""));
+        return [sessionRow, ...a.warrants.map(w => this.warrantRow(row, a.address, w, t))];
       }))
       .when(!full && list.length > 5, el => el.child(row("needs-more").text_color(t.dim).tooltip("Focus Needs you")
         .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
+  },
+
+  warrantRow(row, address, w, t) {
+    const tip = `${w.action}\nCopy host command: ${w.command}`;
+    return row(`warrant-${address}-${w.id}`).role("button").tooltip(tip).accessibility_label(tip)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (Date.now() >= w.expires) return cx.notify();
+        cx.write_to_clipboard(w.command);
+        notify({ title: "Host command copied", body: w.action });
+      })
+      .child(div().size(14).flex_none().flex().items_center().justify_center()
+        .child(svg("mods/tab-notes/copy.svg").size(12).text_color(t.accent)))
+      .child(div().min_w(0).truncate().text_color(t.accent).child(w.action))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(w.id.slice(0, 8)));
   },
 
   // A question of the decision inbox, in the shape of an agent's row: where it comes from, and what.

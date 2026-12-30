@@ -1786,6 +1786,68 @@ test("Needs you shows the space in its color and the session in monospace, with 
   assert.deepEqual(style(row).tooltip, [`Space: beta\nSession: ${tab}`]);
   assert.deepEqual(style(row).accessibility_label, style(row).tooltip);
 });
+test("a live Warrant wait stays actionable across work reports, with a copy-only host command", () => {
+  const now = Date.now(), id = "a".repeat(32), other = "b".repeat(32);
+  const labels = { "buvis.waiting": "old note", [`buvis.warrant.${id}`]: `review:${now - 60000}:${now}`,
+    [`buvis.warrant.${other}`]: `reject:${now}:${now}` };
+  const { root, view } = sidebar([agent("t2", "s2", "tb2", "working", 1)], {
+    terminals: [{ address: "t2", state: "live", labels }], hc: async () => ({}),
+  });
+  assert.match(text(find(root, "needs-t2")), /1m/);
+  assert.equal(text(find(root, "needs-status")).trim(), "! 1");
+  const review = find(root, `warrant-t2-${id}`), reject = find(root, `warrant-t2-${other}`);
+  assert.match(text(review), /Review warrant/);
+  assert.match(text(reject), /Reject.*empty PIN/);
+  assert.equal(style(reject).role[0], "button");
+  assert.match(style(reject).tooltip[0], new RegExp(other));
+  assert.equal(style(reject.kids[0].kids[0]).text_color[0], data.theme.accent);
+  let copied;
+  calls.length = 0;
+  reject.on.on_click({}, { stop_propagation() {}, write_to_clipboard(s) { copied = s; } });
+  assert.equal(copied, `~/bin/warrant approve ${other}`);
+  assert.ok(calls.every(([name]) => name === "notify"));
+  delete labels[`buvis.warrant.${other}`];
+  view.flat = true;
+  assert.ok(find(view.render(), `warrant-t2-${id}`));
+  delete labels[`buvis.warrant.${id}`];
+  assert.equal(find(view.render(), "needs-t2"), undefined);
+});
+test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
+  const now = Date.now(), old = now - 60000, id = "b".repeat(32);
+  const labels = { [`buvis.warrant.${id}`]: `review:${old}:${old}`,
+    [`buvis.warrant.${id}; echo oops`]: `review:${now}:${now}` };
+  const { root } = sidebar([agent("t2", "s2", "tb2", "blocked", 1), agent("t3", "s2", "tb3", "working", 2)], {
+    terminals: [{ address: "t2", state: "live", labels },
+      { address: "t3", state: "exited", labels: { [`buvis.warrant.${id}`]: `review:${now}:${now}` } }],
+  });
+  assert.ok(find(root, "needs-t2"));
+  assert.doesNotMatch(text(find(root, "needs-you")), /warrant/i);
+  assert.equal(find(root, "needs-t3"), undefined);
+});
+test("a quiet sidebar drops an interrupted helper's Warrant command without another status report", t => {
+  const now = Date.now(), id = "c".repeat(32);
+  const clock = t.mock.method(Date, "now", () => now);
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 1)], {
+    terminals: [{ address: "helper", parent: "t2", state: "live", labels: { [`buvis.warrant.${id}`]: `review:${now}:${now}` } }],
+  });
+  let wake, redraw;
+  const root = view.render({ timer: { after(ms, fn) { assert.equal(ms, 35000); wake = fn; } } });
+  const action = find(root, `warrant-t2-${id}`);
+  assert.ok(action);
+  clock.mock.mockImplementation(() => now + 35000);
+  wake({ notify() { redraw = view.render(); } });
+  assert.equal(find(redraw, "needs-t2"), undefined);
+  action.on.on_click({}, { stop_propagation() {}, notify() {}, write_to_clipboard: assert.fail });
+});
+test("a Warrant wait takes precedence over a spinner on both its pane and its tab", () => {
+  const now = Date.now(), key = "buvis.warrant." + "a".repeat(32);
+  data.spaces = [{ active: true, tabs: [{ id: "tb1", active: true, status: "working" }] }];
+  data.panes = [{ tab: "tb1", pane: "p1", terminal: "t1", status: "working" }];
+  data.props = { pane: "p1" };
+  data.terminals = [{ address: "t1", state: "live", labels: { [key]: `review:${now}:${now}` } }];
+  assert.match(text(start(Pane).render()), /Review warrant/);
+  assert.ok(walk(find(start(Tabs).render(), "tab-tb1")).some(n => style(n).bg?.[0] === "red"));
+});
 test("Needs you shows the longest wait first, and follows the age button once it is clicked", () => {
   // The list was put to youngest first before "Needs you" had an order: that is no choice for it.
   const blocked = [agent("t2", "s2", "tb2", "blocked", 2), agent("t4", "s3", "tb4", "blocked", 1), agent("t3", "s2", "tb3", "blocked", 3)];

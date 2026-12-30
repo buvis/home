@@ -142,7 +142,9 @@ The list keys need a visible sidebar.
 
 - The red frame stays visible even when the list is folded. Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
 - **Needs you** at the top lists blocked agents. Click a row to go to its tab. A helper without its own tab shows as `parent › helper`. A blocked helper of a working agent comes here only after 5 minutes. Plan runner sessions come at once.
-- An agent waiting for Warrant approval appears here. Open its tab for the approval command. The agent resumes when Warrant returns the result.
+- A live Warrant wait adds a blue line below the session. Point at it to see the full command. Click to copy it. Run it on the host and check the request before you enter a PIN.
+- For **Reject warrant (empty PIN)**, check the ID and press Enter with the PIN field empty. This rejects the request. The command starts with `warrant approve` for both actions.
+- The badge counts the session once. A helper or a hidden tab adds no request. The agent resumes when Warrant returns the result.
 - Read each row from left to right. The **colored name** is the space. The `monospace name` is the session that opens when you click. The time on the right is the wait. Point at the row to see both full names.
 - The red tint highlights the heading. The line below it separates the heading from the requests.
 - Look for the **?** beside **Decisions (n)** in the first row. The number in parentheses counts pending questions. Click the row to open the inbox. The header counts the inbox as one item. On the rail, click **! n**.

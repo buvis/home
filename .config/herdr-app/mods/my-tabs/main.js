@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { expireWarrants, warrantWaits } from "./warrant-waits.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -74,7 +75,7 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -130,7 +131,11 @@ export default class Tabs extends View {
     // A working runner reads its session's result itself, so that tab has no "done" dot.
     const runners = new Set(allPanes.filter(p => p.app === "plan-runner" && p.status === "working").map(p => p.terminal));
     const read = p => terminals().some(k => k.address === p.terminal && runners.has(k.parent));
-    const item = (c, i) => {
+    const pending = new Map(terminals().map(k => [k.address, warrantWaits(k)]).filter(([, waits]) => waits.length));
+    expireWarrants(this, cx, [...pending.values()].flat());
+    const blockedTabs = new Set(allPanes.filter(p => pending.has(p.terminal)).map(p => p.tab));
+    const item = (tab, i) => {
+      const c = blockedTabs.has(tab.id) ? { ...tab, status: "blocked" } : tab;
       const done = c.status === "done" ? allPanes.filter(p => p.tab === c.id && p.status === "done") : [];
       const taken = done.length > 0 && done.every(read);
       const busy = c.status === "working" ? allPanes.filter(p => p.tab === c.id && p.status === "working") : [];
