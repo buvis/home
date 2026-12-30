@@ -37,12 +37,12 @@ Agents can send you questions that need judgment. They do not block a terminal.
 - A notice says **Decision requested**.
 - Click **Answer** under **Needs you**, or run **Decisions** from the command palette.
 - When the plan runner asks how to retry a step, read the question first. Click **Show details** for the full note that came with it.
-- When several questions wait, use the arrows to change pages. The dialog closes when no questions remain.
+- Use the arrows to change pages. From **Needs you**, the dialog also includes the blocked sessions listed when you opened it. Click **Open session** for a terminal prompt.
 - To answer, click an option, or type your own words, or do both. Then click **Answer** or press Cmd-Enter (Ctrl-Enter). A click on an option sends nothing yet.
 - To decide later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.
 - When the question belongs to an open session of a plan, Herdr types your answer in the tab of that session. When the session asks for a permission, give that first in its tab.
 - The **copy icon** of an option copies its command.
-- The line above the title says who asks. Click it to show that session. The question stays in the inbox.
+- The header shows the space in its sidebar color, the tab and the plan step when available. The line above the reply box says who receives your answer. Click the header name to show that session. The question stays in the inbox.
 - To delete a question, click the red **trash icon**, then **Delete question**. The agent gets no answer. Click **Keep it** to cancel.
 
 Use each tool's own prompt for permissions, not this inbox.

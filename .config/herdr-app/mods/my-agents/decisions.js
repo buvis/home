@@ -1,6 +1,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
-import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, spaces, terminals, theme, window } from "herdr";
+import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
 import { answerOf, choices, commandOf, origin, retryPrompt, wordsFor } from "./question.js";
 
 async function inbox(...args) {
@@ -88,6 +88,9 @@ const drafts = new Map();
 const mark = (key, name, tint) => ({ name, icon: `icons/${key}.svg`, tint, tile: "#1c1d21", color: "#ffffff" });
 const LAUNCHED = { claude: mark("claude", "Claude Code", false), codex: mark("codex", "Codex", false),
   "kiro-cli": mark("kiro", "Kiro", false), copilot: mark("copilot", "Copilot", true), pi: mark("pi", "Pi", true) };
+// Match the space marks in my-space-folders/look.js.
+const MARK = { red: "#dc322f", ansi3: "#e3814f", yellow: "#b58900", olive: "#859900", ansi2: "#3fae6a",
+  ansi6: "#22a99a", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi1: "#d9649a" };
 const TRASH = "mods/tab-notes/trash.svg", COPY = "mods/tab-notes/copy.svg", CHECK = "mods/workspace-chrome/check.svg";
 const ring = () => svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(theme().working).spin(900);
 
@@ -141,6 +144,9 @@ export class DecisionDialog {
   init(cx, checking) {
     this.inbox = new DecisionInbox();
     this.overlay = props().overlay;
+    // Keep terminal pages out of the inbox, its drafts and all reply commands.
+    this.sessions = (props().sessions ?? []).map(terminal => ({ terminal }));
+    this.selected = this.sessions.find(page => page.terminal === props().session);
     this.confirming = null;
     this.busy = false;
     this.pick = null; // The option that is chosen: { n, revision } of its question.
@@ -158,19 +164,19 @@ export class DecisionDialog {
       for (const id of drafts.keys()) if (!has(id)) drafts.delete(id);
       this.confirming = null;
       // `request`: the question that the opener wants answered, when it still waits.
-      if (!has(this.selected)) this.select(has(props()?.request) ? props().request : current[0]?.id);
+      if (!this.sessions.includes(this.selected) && !has(this.selected)) this.select(has(props()?.request) ? props().request : current[0]?.id);
     });
   }
 
   keep() {
-    if (this.selected) drafts.set(this.selected, { text: this.input.value(), pick: this.pick });
+    if (typeof this.selected === "string") drafts.set(this.selected, { text: this.input.value(), pick: this.pick });
   }
 
   select(id) {
     this.confirming = null;
-    this.selected = id;
+    this.selected = id ?? this.sessions[0];
     this.details = false;
-    if (!this.inbox.requests.length) return closeOverlay(this.overlay);
+    if (!this.selected) return closeOverlay(this.overlay);
     this.threadScroll = ScrollHandle.new(); // each question starts at its top
     const draft = drafts.get(id);
     this.pick = draft?.pick ?? null;
@@ -222,43 +228,50 @@ export class DecisionDialog {
     });
   }
 
-  pager(t, index) {
-    const requests = this.inbox.requests;
+  pager(t, index, requests) {
     const arrow = (name, icon, tip, target) => {
       const enabled = target && !this.busy && !this.confirming;
       return h_flex().id(name).size(28).items_center().justify_center().rounded(7).border_1().border_color(t.input)
         .bg(t.raised).tooltip(tip).accessibility_label(tip)
         .when(!enabled, el => el.opacity(0.4))
         .when(Boolean(enabled), el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => {
-          this.select(target.id);
-          this.input.focus();
+          this.select(target.id ?? target);
+          if (target.id) this.input.focus();
           cx.notify();
         }))
         .child(svg(`mods/workspace-chrome/chevron-${icon}.svg`).size(15).text_color(t.foreground));
     };
     return h_flex().flex_none().items_center().gap(10)
-      .child(arrow("decision-prev", "left", "Previous question", requests[index - 1]))
+      .child(arrow("decision-prev", "left", "Previous item", requests[index - 1]))
       .child(div().text_size(12.5).font_semibold().text_color(t.accent).child(`${index + 1} of ${requests.length}`))
-      .child(arrow("decision-next", "right", "Next question", requests[index + 1]));
+      .child(arrow("decision-next", "right", "Next item", requests[index + 1]));
   }
 
-  // Who asks: the project and the step, or the space of the terminal. A click shows that session.
-  source(t, request, from, close) {
-    const pane = [from.terminal, request.terminal].map((x) => x && panes().find((p) => p.terminal === x)).find(Boolean);
-    const space = pane && spaces().find((s) => s.tabs?.some((tab) => tab.id === pane.tab));
-    const tip = [pane && "Show the session that asks. The question stays in the inbox.", from.plan].filter(Boolean).join("\n");
-    return div().id("decision-source").min_w(0).truncate().text_size(12).text_color(t.muted).when(Boolean(tip), (el) => el.tooltip(tip))
-      .when(Boolean(pane), (el) => el.cursor_pointer().hover((s) => s.text_color(t.accent)).on_click(() => { close(); run("pane.focus", { terminal: pane.terminal }); }))
-      .child(from.step ? `${from.project} · step ${from.step}` : space?.name ?? "Decisions");
-  }
-
-  // The agent behind the question: the session of the step, else the terminal that asked.
-  agent(request, from) {
-    const address = from.step ? from.terminal : request.terminal;
-    const session = address && terminals().find((x) => x.address === address);
-    if (session?.program?.agent) return session.program;
-    // Herdr names a start through the sandbox launcher "run-agent": its command says which agent it is.
-    return session?.argv?.map((word) => LAUNCHED[word.split("/").at(-1)]).find(Boolean) ?? null;
+  // Use the same validated step session as finish(), or the asker that reads the inbox.
+  recipient(t, address, from, close) {
+    const pane = address && panes().find(p => p.terminal === address);
+    const space = pane && spaces().find(s => s.tabs?.some(tab => tab.id === pane.tab));
+    const tab = space?.tabs.find(tab => tab.id === pane.tab);
+    const terminal = address && terminals().find(x => x.address === address && x.state === "live");
+    const hue = shared("space.colors")?.[space?.id] ?? "ansi6";
+    const color = hue.startsWith("#") ? hue : MARK[hue] ?? t[hue] ?? t.accent;
+    const project = space?.name ?? from.project ?? "Decisions";
+    const name = tab?.named ? tab.name : pane?.title || terminal?.name;
+    const label = [name, pane?.name, from.step && `step ${from.step}`].filter(Boolean).join(" · ");
+    const tip = [project, label, from.plan].filter(Boolean).join("\n");
+    const open = () => { close(); run(pane ? "pane.focus" : "terminal.peek", { terminal: address }); };
+    const source = h_flex().id("decision-source").min_w(0).items_center().gap(6).text_size(14).font_semibold()
+      .tooltip(tip).accessibility_label(tip)
+      .when(Boolean(pane || terminal), el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click(open))
+      .child(div().id("decision-space").min_w(0).truncate().text_color(color).child(project))
+      .when(Boolean(label), el => el.child(div().flex_none().text_color(t.muted).child("·"))
+        .child(div().min_w(0).truncate().text_ellipsis_middle().text_color(t.foreground).child(label)));
+    const program = pane?.app === "plan-runner"
+      ? { name: "Plan runner", icon: "mods/my-space-folders/plan-runner.svg", tint: true, color }
+      : terminal?.program?.agent ? terminal.program : pane?.program?.agent ? pane.program
+      : terminal?.argv?.map(word => LAUNCHED[word.split("/").at(-1)]).find(Boolean);
+    const recipient = [space?.name, name, pane?.name].filter(Boolean).join(" › ");
+    return { pane, program, source, open: pane || terminal ? open : null, color, recipient };
   }
 
   // Its mark and name, large: the person has many agents and must see at once which one asks.
@@ -293,16 +306,16 @@ export class DecisionDialog {
     const label = this.details ? "Hide details" : "Show details";
     const details = manual && !reason.includes("\n") ? reason.replace(/([.!?]) +(?=[A-Z])/g, "$1\n\n") : reason;
     return v_flex().flex_none().gap(12).text_size(14).line_height(1.6)
-      .child(div().text_size(17).font_semibold().whitespace_normal().child("What should the next session do differently?"))
+      .child(div().text_size(17).font_semibold().text_color(t.accent).whitespace_normal().child("What should the next session do differently?"))
       .child(div().text_color(t.muted).whitespace_normal().child(`${count} tried this step without finishing it.`))
-      .child(markdown(id + "-summary", summary).selectable(true))
+      .child(markdown(id + "-summary", summary).selectable(true).text_color(t.ansi3))
       .when(manual, el => el.child(div().whitespace_normal().text_color(t.muted)
         .child("You can also finish the step yourself and mark it complete in the plan.")))
       .when(summary !== reason, el => el
         .child(h_flex().child(button(t, "retry-details", label, false, (_e, cx) => {
           this.details = !this.details;
           cx.notify();
-        })))
+        }).text_color(t.accent)))
         .when(this.details, body => body.child(markdown(id + "-details", details).selectable(true))));
   }
 
@@ -351,9 +364,12 @@ export class DecisionDialog {
   }
 
   render() {
-    const t = theme(), requests = this.inbox.requests, index = requests.findIndex(r => r.id === this.selected);
-    const request = requests[index], from = request && origin(request), close = () => closeOverlay(this.overlay);
-    const program = request && this.agent(request, from);
+    const t = theme(), requests = [...this.inbox.requests, ...this.sessions];
+    const index = requests.findIndex(r => (r.id ?? r) === this.selected);
+    const page = requests[index], request = this.sessions.includes(page) ? null : page;
+    const from = request ? origin(request) : {}, close = () => closeOverlay(this.overlay);
+    const session = request && sessionOf(from, request.terminal);
+    const { pane, program, source, open, color, recipient } = this.recipient(t, session ?? page?.terminal, from, close);
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
         if (!request || e.key !== "enter" || !(e.modifiers?.platform || e.modifiers?.control)) return;
@@ -361,19 +377,28 @@ export class DecisionDialog {
         cx.stop_propagation();
       })
       .size_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground).text_size(13)
-      .when(!request, el => el
+      .when(!page, el => el
         .child(div().flex_none().text_size(15).font_semibold().child("Decisions"))
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
           .children(this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"]))
         .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
-      .when(Boolean(request), el => el
-        .child(h_flex().flex_none().items_center().gap(12)
+      .when(Boolean(page), el => el
+        .child(h_flex().flex_none().items_center().gap(12).pl(12).border_l(3).border_color(color)
           .when(Boolean(program), row => row.child(this.identity(t, program)))
           .child(v_flex().flex_1().min_w(0).gap(3)
-            .child(h_flex().child(this.source(t, request, from, close)))
-            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title)))
-          .when(requests.length > 1, row => row.child(this.pager(t, index))))
+            .child(source)
+            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
+          .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))))
+      .when(Boolean(page && !request), el => el
+        .child(div().flex_1().text_size(16).text_color(t.ansi3).whitespace_normal()
+          .child(open ? "Open the session to review the prompt and respond there." : "This session is no longer open."))
+        .child(h_flex().justify_end().gap(8).child(button(t, "close-decisions", "Back to inbox", false, close))
+          .when(Boolean(open), row => row.child(button(t, "open-session", "Open session", true, open)))))
+      .when(Boolean(request), el => el
         .child(this.thread(t, request, from))
+        .child(div().id("reply-route").text_color(t.accent).font_semibold().truncate().text_ellipsis_middle()
+          .child(session ? `Reply to ${recipient || "the session"} and save in the inbox`
+            : recipient ? `Reply to ${recipient} via the inbox` : "Reply via the decision inbox"))
         .child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
           .child(Textarea.new(this.input).w_full().text_size(14)))
         .child(this.actions(t, request, close)));

@@ -298,7 +298,7 @@ test("the decision dialog has the buttons of the other dialogs, and one size whe
   assert.deepEqual(sizes, Array(3).fill("width: 920, height: 0.8"));
 });
 
-async function openQuestions(ids, selected) {
+async function openQuestions(ids, selected, sessions = []) {
   const tasks = [], commands = [], copied = [];
   // What `hc get` says of the session of a plan step.
   const session = { state: "live", status: { state: "done", kind: null } };
@@ -306,7 +306,7 @@ async function openQuestions(ids, selected) {
   const context = { ...cx, spawn: task => tasks.push(task), write_to_clipboard: value => copied.push(value),
     timer: { every: (_ms, task) => { poll = task; }, after: (_ms, task) => task(context) } };
   const questions = ids.map(id => ({ id, title: "Same long title", messages: [`Question ${id}`], revision: 1 }));
-  data.props = { decisions: true, request: selected, overlay: "questions" };
+  data.props = { decisions: true, request: selected, sessions, overlay: "questions" };
   data.exec = (program, args) => {
     commands.push(program === "hc" ? ["hc", ...args] : args.slice(2));
     return { code: 0, stdout: JSON.stringify(program === "hc" ? session : args[2] === "pending" ? questions : {}), stderr: "" };
@@ -322,6 +322,26 @@ async function openQuestions(ids, selected) {
   const type = value => { view.decisions.input.set_value(value); view.decisions.input.fire("change", context); };
   return { root, click, type, input: view.decisions.input, commands, copied, session, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
+
+test("Needs you pages between saved answers and terminal prompts without sending text", async () => {
+  const { root, click, type, input, commands } = await openQuestions(["q"], "q", ["t2"]);
+  data.panes = [{ terminal: "t2", tab: "tb2", title: "Check permission" }];
+  type("Only for the inbox");
+  click("decision-next");
+  assert.match(text(root()), /Check permission.*Open session/);
+  assert.equal(find(root(), "reply-input"), undefined);
+  assert.equal(find(root(), "reply-decision"), undefined);
+  root().on.on_key_down({ key: "enter", modifiers: { platform: true } }, cx);
+  click("decision-prev");
+  assert.equal(input.value(), "Only for the inbox");
+  click("decision-next");
+  data.panes = [];
+  assert.equal(find(root(), "open-session"), undefined);
+  data.terminals = [{ address: "t2", state: "live", name: "helper" }];
+  click("open-session");
+  assert.deepEqual(calls.at(-1), ["run", "terminal.peek", { terminal: "t2" }]);
+  assert.deepEqual(commands, [["pending"]]);
+});
 
 test("retry questions lead with the decision and keep the handoff and draft available", async () => {
   const { questions, refresh, root, click, type, input } = await openQuestions(["retry", "new"]);
@@ -447,6 +467,30 @@ async function openStep() {
   const answer = () => { if (!find(opened.root(), "reply-decision").on.on_click) opened.click("option-1"); opened.click("reply-decision"); return opened.flush(); };
   return { ...opened, answer, sent: () => opened.commands.map(([program, verb]) => (program === "hc" ? verb : program)) };
 }
+
+test("the decision header names the runner when the step has no live recipient", async () => {
+  const { root, click, questions, refresh } = await openStep();
+  data.spaces = [{ id: "s1", name: "checkup", tabs: [{ id: "tb1", named: true, name: "plan-runner" }] },
+    { id: "s2", name: "work", tabs: [{ id: "tb2", named: true, name: "repair" }] }];
+  data.shared["space.colors"] = { s1: "ansi2", s2: "#abc123" };
+  data.panes.push({ terminal: "t1", tab: "tb1", app: "plan-runner" });
+  data.terminals[1].argv = ["run-agent", "codex"];
+  assert.match(text(find(root(), "decision-agent")), /Codex/);
+  assert.match(text(find(root(), "decision-source")), /work.*repair/);
+  assert.match(text(find(root(), "reply-route")), /work › repair and save in the inbox/);
+  assert.deepEqual(style(find(root(), "decision-space")).text_color, ["#abc123"]);
+  data.terminals[1].labels["buvis.step"] = "step-3";
+  assert.match(text(find(root(), "decision-source")), /checkup.*plan-runner/);
+  click("decision-source");
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "t1" }]);
+  questions[0].messages = ["Try again?\n\nPlan: /git/checkup/docs/dev/project-management/plans/next.md"];
+  questions[0].revision++;
+  await refresh();
+  assert.match(text(find(root(), "decision-agent")), /Plan runner/);
+  assert.match(text(find(root(), "reply-route")), /checkup › plan-runner via the inbox/);
+  assert.match(text(find(root(), "decision-source")), /checkup.*plan-runner.*step 4/);
+  assert.deepEqual(style(find(root(), "decision-space")).text_color, ["#3fae6a"]);
+});
 
 test("the answer about an open plan step goes into its session, and then into the inbox", async () => {
   const { root, click, commands, answer } = await openStep();
@@ -1659,6 +1703,20 @@ test("a kept helper that finished unseen makes its parent need you: since that h
   view.attend();
   assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h3" }]);
 });
+function openSessionFromForm(terminal) {
+  const [name, overlay] = calls.at(-1);
+  assert.equal(name, "openOverlay");
+  assert.equal(overlay.mod, "my-agents");
+  assert.equal(overlay.props.session, terminal);
+  const previous = data;
+  data = { ...data, props: overlay.props, panes: [{ terminal, tab: "tb2", title: "Review prompt" }] };
+  const page = start(Agents).render();
+  assert.equal(find(page, "reply-input"), undefined);
+  find(page, "open-session").on.on_click();
+  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal }]);
+  data = previous;
+}
+
 test("a blocked helper in the same tab makes its finished parent need you", () => {
   for (const [status, needs] of [["blocked", true], ["done", false]]) {
     calls.length = 0;
@@ -1668,7 +1726,7 @@ test("a blocked helper in the same tab makes its finished parent need you", () =
     if (!needs) continue;
     assert.equal(text(row.kids[1]), "tb2 › h1");
     row.on.on_click({}, cx);
-    assert.deepEqual(calls.at(-1), ["run", "pane.focus", { terminal: "h1" }]);
+    openSessionFromForm("h1");
     view.attend();
     assert.deepEqual(calls.findLast(([name]) => name === "run"), ["run", "pane.focus", { terminal: "h1" }]);
   }
@@ -1815,7 +1873,7 @@ test("the remaining count in Needs you opens the full list and respects the sele
   assert.equal(find(root, "needs-b5"), undefined);
   find(root, "needs-more").on.on_click({}, cx);
   find(view.render(), "needs-b5").on.on_click();
-  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-b5" }]);
+  openSessionFromForm("b5");
 });
 
 test("Automations focus hides the other two sections until Show all", () => {
@@ -2045,7 +2103,7 @@ test("a blocked step in its own tab asks once and its runner shows the hourglass
   const row = find(root, "needs-t3");
   assert.equal(text(row.kids[1]), "tb3");
   row.on.on_click({}, cx);
-  assert.deepEqual(calls.pop(), ["run", "pane.focus", { pane: "p-t3" }]);
+  openSessionFromForm("t3");
   view.attend();
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t3" }]);
 });
@@ -2061,7 +2119,7 @@ test("a_finished_session_of_a_working_runner_does_not_need_you", () => {
 // The second title is that of a run that started before the words changed (2026-12-27).
 for (const title of ["Plan runner: The session of step 4 (t3) waits for your answer in its tab: Paste there what Decisions sh...",
   "Plan runner: Step 4 needs your answer in the tab of its session (t3): Paste there what Decisions shows"])
-test(`Needs you and Alt-Shift-Down go straight to the step that needs an answer after its turn ends (${title.slice(13, 32)})`, () => {
+test(`Needs you and Alt-Shift-Down target the step that needs an answer after its turn ends (${title.slice(13, 32)})`, () => {
   const runner = { ...agent("t2", "s2", "tb2", "blocked", 2), app: "plan-runner", tab_name: "plan-runner", title };
   const step = { ...agent("t3", "s2", "tb3", "done", 1), tab_name: "step-4" };
   const { root, view } = sidebar([runner, step], { terminals: [{ address: "t2", state: "live" },
@@ -2070,7 +2128,7 @@ test(`Needs you and Alt-Shift-Down go straight to the step that needs an answer 
   assert.equal(text(row.kids[1]), "step-4");
   const focus = ["run", "pane.focus", { terminal: "t3" }];
   row.on.on_click({}, cx);
-  assert.deepEqual(calls.pop(), focus);
+  openSessionFromForm("t3");
   view.attend();
   assert.deepEqual(calls.at(-1), focus);
   data.agents = [runner, { ...step, status: "idle" }];
@@ -2095,7 +2153,7 @@ test("a runner keeps its own target for a closed step or a request to accept pla
     "Plan runner: Accept the new steps in the Plan panel"]) {
     const { root } = sidebar([{ ...runner, title }, step], { terminals });
     find(root, "needs-t2").on.on_click({}, cx);
-    assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
+    openSessionFromForm("t2");
   }
 });
 test("a_waiting_plan_runner_has_the_hourglass_on_its_row_and_no_busy_ring", () => {
@@ -2724,7 +2782,7 @@ test("Needs you keeps the question count in the Decisions label and leaves the a
   assert.deepEqual(style(inbox).px, style(blocked).px);
   assert.equal(walk(root).filter(node => style(node).id?.[0] === "agent-decisions").length, 1);
   blocked.on.on_click();
-  assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
+  openSessionFromForm("t2");
   find(expanded, "focus-exit").on.on_click({}, cx);
   find(root, "agents-view").on.on_click({}, cx);
   const list = view.render();
@@ -2758,7 +2816,7 @@ test("each question of the decision inbox is its own row, and a session that ask
   assert.ok(style(find(root, "needs-you")).overflow_y_scroll);
   find(expanded, "decision-q2").on.on_click();
   assert.equal(calls.at(-1)[0], "openOverlay");
-  assert.deepEqual(calls.at(-1)[1].props, { decisions: true, request: "q2" });
+  assert.deepEqual(calls.at(-1)[1].props, { decisions: true, request: "q2", sessions: ["t4"] });
   delete data.shared["decisions.list"];
   data.shared["decisions.pending"] = 0;
 });

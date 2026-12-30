@@ -112,6 +112,7 @@ export const agentRowViews = {
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle())
         .child(div().flex_none().text_size(10.5 + size().text).text_color(action ? t.accent : t.dim).child(action || info)))
       .child(detail.ml(20));
+    const sessions = list.map(a => a.ask ?? a.address);
     const visibleQuestions = asks ?? [];
     const inbox = `Decisions (${pending})`;
 
@@ -121,10 +122,10 @@ export const agentRowViews = {
     if (folded) return block;
     return block
       .when(!full, el => el.max_h(340).overflow_y_scroll())
-      .when(!asks && pending > 0, el => el.child(actionRow("agent-decisions", t).accessibility_label(inbox).on_click(openDecisions)
+      .when(!asks && pending > 0, el => el.child(actionRow("agent-decisions", t).accessibility_label(inbox).on_click(() => openDecisions(null, sessions))
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
-      .children((full ? visibleQuestions : visibleQuestions.slice(0, 1)).map(d => this.questionRow(item, d, t, full)))
+      .children((full ? visibleQuestions : visibleQuestions.slice(0, 1)).map(d => this.questionRow(item, d, t, full, sessions)))
       .children((full ? list : list.slice(0, questions ? 0 : 1)).map((a) => {
         const { space, session } = agentNames(a, t);
         const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
@@ -133,7 +134,7 @@ export const agentRowViews = {
         return item(`needs-${a.address}`, sessionIcon(a.asker ?? a, t), space.child(a.space_name), age,
           session.text_ellipsis_middle().child(label))
           .tooltip(names).accessibility_label(names)
-          .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }));
+          .on_click(() => openDecisions(null, sessions, a.ask ?? a.address));
       }))
       .when(!full && count > 1, el => el.child(this.showAllRow("needs-more", "Needs you", count, t)));
   },
@@ -224,14 +225,14 @@ export const agentRowViews = {
         .child([reject ? "Reject" : hint?.program, w.id.slice(0, 8)].filter(Boolean).join(" · "))));
   },
 
-  questionRow(item, d, t, full) {
+  questionRow(item, d, t, full, sessions) {
     const from = agents().find((a) => d.terminals?.includes(a.address));
     const project = from?.space_name ?? d.project ?? "Plan runner";
     const { space } = agentNames(from ?? {}, t);
     const tip = `Decide: ${d.title}\nIn: ${project}${d.step ? ` · Step ${d.step}` : ""}`;
     return item(`decision-${d.id}`, questionMark(t), space.child(project), d.step ? `Step ${d.step}` : "",
       div().whitespace_normal().text_color(t.foreground).child(d.title ?? "Open question"), full ? null : "Answer")
-      .tooltip(tip).accessibility_label(tip).on_click(() => openDecisions(d.id));
+      .tooltip(tip).accessibility_label(tip).on_click(() => openDecisions(d.id, sessions));
   },
 
   // An agent's helpers fold by its own saved choice, else the layout's; never
