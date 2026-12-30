@@ -918,6 +918,23 @@ test("program filters wrap at 160 px and reset brings hidden agents back", () =>
   assert.ok(find(view.render(), "agent-t1"));
 });
 
+test("the program chips add up to the state chips: what is no agent program gets a chip of its own", () => {
+  data.layout = { id: "sidebar", size: { px: 240 } };
+  const list = [
+    { ...agent("t0", "s2", "tb2", "done", Date.now()), program: { agent: true, key: "claude", icon: "claude.svg" } },
+    { ...agent("t1", "s2", "tb2", "idle", Date.now()), program: { agent: true, key: "codex", icon: "codex.svg" } },
+    { ...agent("t2", "s2", "tb2", "working", Date.now()), app: "plan-runner", program: { agent: false, key: "program", name: "plan-runner" } },
+  ];
+  const { root } = sidebar(list);
+  const count = (id) => Number(text(find(root, id)).match(/\d+/)?.[0] ?? 0);
+  const states = ["blocked", "done", "idle", "working", "waiting"].reduce((n, s) => n + count(`show-${s}`), 0);
+  const apps = ["app-claude", "app-codex", "app-other"].reduce((n, id) => n + count(id), 0);
+  assert.equal(apps, states);
+  assert.equal(count("app-other"), 1);
+  assert.match(find(root, "app-other").calls.find(([k]) => k === "tooltip")[1][0], /plan-runner/);
+  assert.equal(find(root, "app-other").on?.on_click, undefined, "no filter takes it");
+});
+
 test("marking an agent with an expired mark makes it unavailable until cleared", async () => {
   const { view } = sidebar([]);
   const saved = globalThis.__herdr;

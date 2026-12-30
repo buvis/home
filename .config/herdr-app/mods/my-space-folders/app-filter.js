@@ -57,7 +57,7 @@ export const appFilter = {
     await this.loadMarks(cx);
   },
 
-  // Under the state toggles: one chip for each agent program in view (two or more).
+  // Under the state toggles: one chip for each agent program in view, and one for the rest (two or more).
   // Click shows or hides it, right-click leaves only it, middle click marks it unavailable.
   appChips(t, counted, inView = counted) {
     const present = new Map();
@@ -67,7 +67,9 @@ export const appFilter = {
     const keys = appsOf([...present.keys(), ...this.marked, ...this.hideApps])
       .filter((app) => this.hideApps.includes(app) || this.marked.includes(app) || inView.some((a) => appOf(a) === app));
 
-    if (keys.length < 2) return null;
+    const others = inView.filter((a) => !appOf(a));
+
+    if (keys.length + (others.length > 0) < 2) return null;
 
     return h_flex().id("agents-apps").flex_none().flex_wrap().px(10).pb(4).gap(4).children(keys.map((app) => {
       const on = !this.hideApps.includes(app), off = this.marked.includes(app), count = inView.filter((a) => appOf(a) === app).length;
@@ -85,6 +87,19 @@ export const appFilter = {
         .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.markApp(app, cx); })
         .child(programIcon(present.get(app), 12, ink) ?? String(APPS[app] ?? app)[0])
         .child(String(count));
-    }));
+    }))
+      .when(others.length > 0, (el) => el.child(this.otherChip(t, others)));
+  },
+
+  // What reports a status but is no agent program (a plan runner, a loop's shell): counted, so the
+  // program chips add up to the state chips, but no filter takes it.
+  otherChip(t, others) {
+    const names = [...new Set(others.map((a) => a.program?.name || a.app || "program"))].sort();
+    const one = names.length === 1 ? others[0].program : null;
+    return h_flex().id("app-other").flex_1().min_w(36).h(22).gap(4).items_center().justify_center().rounded(6)
+      .text_size(11).border_1().border_color(t.border).text_color(t.muted)
+      .tooltip(`Not an agent program: ${names.join(", ")}. Counted here, not filtered.`)
+      .child((one && programIcon(one, 12, t.muted)) ?? "…")
+      .child(String(others.length));
   },
 };
