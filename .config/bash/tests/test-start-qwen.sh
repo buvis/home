@@ -1,6 +1,13 @@
 #!/bin/bash
 # Check the installed local defaults without loading weights or calling a provider.
 set -euo pipefail
+# Bash-it sources every nonempty */*.bash under its custom directory at login.
+for startup in "$HOME"/.config/bash/tests/*.bash; do
+  if [[ -s "$startup" ]]; then
+    echo "Bash-it would source test $startup at login" >&2
+    exit 1
+  fi
+done
 cite() { :; }
 about-plugin() { :; }
 source "$HOME/.config/bash/plugins/development.plugin.bash"
