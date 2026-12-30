@@ -235,6 +235,8 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-30: **Needs you** separates requests, wraps question titles, opens the selected question and groups copy commands with their session.
 
+2026-12-30: The Decisions dialog groups retry status on one line and offers an editable draft for saved review repairs.
+
 2026-12-30: **Needs you** opens one dialog for questions and terminal prompts. The colored header identifies the session. The reply box names the recipient.
 
 2026-12-30: **Warrants** and **Needs you** each show one item. **Show N more** opens the full section. The Decisions dialog puts the retry question first and keeps the original note under **Show details**.

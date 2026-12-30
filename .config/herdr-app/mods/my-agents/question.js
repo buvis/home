@@ -51,7 +51,10 @@ export function retryPrompt(message) {
   const findings = /\b\d+ unresolved findings?\b/.exec(reason)?.[0];
   const first = review ? [`Review ${review[1]} left the step open`, findings].filter(Boolean).join(" · ") : reason.split(/(?<=[.!?])\s+/, 1)[0];
   const summary = first.length <= 180 ? first : first.slice(0, 177).replace(/\s+\S*$/, "") + "…";
-  return { count, summary, reason, manual: Boolean(old) };
+  // Draft only fixed text. Never insert an agent's handoff into a reply.
+  const repair = review && findings && /\bResume autopilot [^.]*\brepair phase\. Fix all [1-9]\d* unresolved findings\b/.test(reason);
+  const suggestion = repair ? "Resume from the saved state. Fix the open findings at their source and add regression tests before the next review. Keep the current scope and review limits." : null;
+  return { count, summary, reason, manual: Boolean(old), suggestion };
 }
 
 // The answer to send: the number of the option, the words of the person, or both.

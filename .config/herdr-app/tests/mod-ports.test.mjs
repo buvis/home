@@ -370,6 +370,34 @@ test("retry questions lead with the decision and keep the handoff and draft avai
   assert.doesNotMatch(text(root()), /Keep every check/);
 });
 
+test("the saved repair suggestion is editable and never sends or replaces an answer", async () => {
+  const { questions, refresh, root, click, type, input, commands } = await openQuestions(["repair"]);
+  const reason = "Review cycle 4 of 4 ended KEEP OPEN. Resume autopilot from that state in the repair phase. Fix all 12 unresolved findings. Never include these notes in a reply.";
+  questions[0].revision++;
+  questions[0].title = "Plan step 12: Run PRD 00042 mask-secrets";
+  questions[0].messages = [`2 sessions tried this step and did not finish it. The last reason: ${reason}\n\nSay what the next session must do differently, or finish the step yourself and tick it.\n\nPlan: /repo/docs/dev/project-management/plans/next.md`];
+  await refresh();
+  assert.equal(input.value(), "");
+  assert.match(text(root()), /PRD 00042 · mask secrets/);
+  assert.doesNotMatch(text(root()), /finish the step yourself/);
+  const draft = text(find(root(), "retry-suggestion"));
+  assert.match(draft, /saved.*findings.*review/s);
+  assert.doesNotMatch(draft, /Never include/);
+  click("use-suggestion");
+  assert.equal(input.value(), draft);
+  type("My edits");
+  assert.equal(find(root(), "use-suggestion"), undefined);
+  click("retry-details");
+  assert.match(text(root()), /Never include/);
+  assert.equal(input.value(), "My edits");
+  assert.ok(commands.every(([verb]) => verb === "pending"));
+  type("");
+  questions[0].revision++;
+  questions[0].messages.push("Wait for a new decision.");
+  await refresh();
+  assert.equal(find(root(), "use-suggestion"), undefined);
+});
+
 test("an empty inbox closes on open and when another client resolves the last question", async () => {
   await openQuestions([]);
   assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
@@ -486,7 +514,8 @@ test("the decision header names the runner when the step has no live recipient",
   questions[0].messages = ["Try again?\n\nPlan: /git/checkup/docs/dev/project-management/plans/next.md"];
   questions[0].revision++;
   await refresh();
-  assert.match(text(find(root(), "decision-agent")), /Plan runner/);
+  assert.deepEqual(style(find(root(), "decision-agent")).accessibility_label, ["Plan runner"]);
+  assert.doesNotMatch(text(find(root(), "decision-agent")), /Plan runner/);
   assert.match(text(find(root(), "reply-route")), /checkup › plan-runner via the inbox/);
   assert.match(text(find(root(), "decision-source")), /checkup.*plan-runner.*step 4/);
   assert.deepEqual(style(find(root(), "decision-space")).text_color, ["#3fae6a"]);

@@ -265,7 +265,7 @@ export class DecisionDialog {
       .when(Boolean(pane || terminal), el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click(open))
       .child(div().id("decision-space").min_w(0).truncate().text_color(color).child(project))
       .when(Boolean(label), el => el.child(div().flex_none().text_color(t.muted).child("·"))
-        .child(div().min_w(0).truncate().text_ellipsis_middle().text_color(t.foreground).child(label)));
+        .child(div().min_w(0).truncate().text_ellipsis_middle().font_bold().text_color(t.foreground).child(label)));
     const program = pane?.app === "plan-runner"
       ? { name: "Plan runner", icon: "mods/my-space-folders/plan-runner.svg", tint: true, color }
       : terminal?.program?.agent ? terminal.program : pane?.program?.agent ? pane.program
@@ -275,11 +275,12 @@ export class DecisionDialog {
   }
 
   // Its mark and name, large: the person has many agents and must see at once which one asks.
-  identity(t, program) {
+  identity(t, program, recipient) {
     const icon = program.icon && (program.tint ? svg(program.icon).size(24).text_color(program.color ?? t.foreground) : image(program.icon).size(26));
-    return v_flex().id("decision-agent").flex_none().items_center().gap(4)
+    const named = recipient.split(" › ").some(name => name.toLowerCase().replace(/-/g, " ") === program.name.toLowerCase());
+    return v_flex().id("decision-agent").flex_none().items_center().gap(4).tooltip(program.name).accessibility_label(program.name)
       .child(h_flex().size(40).items_center().justify_center().rounded(10).bg(program.tile ?? t.raised).when(Boolean(icon), (el) => el.child(icon)))
-      .child(div().text_size(13).font_bold().child(program.name));
+      .when(!named, el => el.child(div().text_size(13).font_bold().child(program.name)));
   }
 
   // One option: a click chooses it, Answer sends it. The two are apart, because an answer can allow
@@ -302,21 +303,32 @@ export class DecisionDialog {
         }).child(svg(copied ? CHECK : COPY).size(14).flex_none().text_color(copied ? t.done : t.accent))));
   }
 
-  retry(t, id, { count, summary, reason, manual }) {
+  retry(t, id, { count, summary, reason, manual, suggestion }, single) {
     const label = this.details ? "Hide details" : "Show details";
     const details = manual && !reason.includes("\n") ? reason.replace(/([.!?]) +(?=[A-Z])/g, "$1\n\n") : reason;
-    return v_flex().flex_none().gap(12).text_size(14).line_height(1.6)
-      .child(div().text_size(17).font_semibold().text_color(t.accent).whitespace_normal().child("What should the next session do differently?"))
-      .child(div().text_color(t.muted).whitespace_normal().child(`${count} tried this step without finishing it.`))
-      .child(markdown(id + "-summary", summary).selectable(true).text_color(t.ansi3))
-      .when(manual, el => el.child(div().whitespace_normal().text_color(t.muted)
-        .child("You can also finish the step yourself and mark it complete in the plan.")))
-      .when(summary !== reason, el => el
-        .child(h_flex().child(button(t, "retry-details", label, false, (_e, cx) => {
+    return v_flex().flex_none().gap(14).text_size(14).line_height(1.6)
+      .child(div().text_size(20).font_semibold().whitespace_normal().child("What should the next session do differently?"))
+      .child(h_flex().flex_wrap().items_center().gap(10)
+        .child(div().text_color(t.muted).child(`${count} tried  ·`))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.ansi3).child(summary))
+        .when(summary !== reason || manual, el => el.child(button(t, "retry-details", label, false, (_e, cx) => {
           this.details = !this.details;
           cx.notify();
-        }).text_color(t.accent)))
-        .when(this.details, body => body.child(markdown(id + "-details", details).selectable(true))));
+        }).text_color(t.accent))))
+      .when(this.details, el => el.child(markdown(id + "-details", details).selectable(true))
+        .when(manual, body => body.child(div().whitespace_normal().text_color(t.muted)
+          .child("You can also finish the step yourself and mark it complete in the plan."))))
+      .when(Boolean(single && suggestion && !this.input.value()), el => el
+        .child(v_flex().gap(8).rounded(8).bg(t.background).p(14)
+          .child(div().font_semibold().text_color(t.accent).child("Suggested reply"))
+          .child(div().id("retry-suggestion").whitespace_normal().child(suggestion))
+          .child(h_flex().child(button(t, "use-suggestion", "Use this draft", false, (_e, cx) => {
+            if (this.input.value() || this.busy || this.confirming) return;
+            this.input.set_value(suggestion);
+            this.keep();
+            this.input.focus();
+            cx.notify();
+          }).text_color(t.accent)))));
   }
 
   // The messages, each as it was written. The last one with options has them as rows to click.
@@ -327,7 +339,7 @@ export class DecisionDialog {
       .children(messages.map((message, i) => {
         const { before, options, after } = i === at ? parts[i] : { before: message, options: [], after: "" }, id = `decision-${request.id}-${i}`;
         const retry = !i && plan && !options.length && retryPrompt(message);
-        if (retry) return this.retry(t, id, retry);
+        if (retry) return this.retry(t, id, retry, messages.length === 1);
         return v_flex().flex_none().gap(8).text_size(14).line_height(1.6)
           .when(i > 0, item => item.pt(12).border_t(1).border_color(t.border)
             .child(div().text_size(12).font_semibold().text_color(t.ansi3).child("Follow-up")))
@@ -369,6 +381,8 @@ export class DecisionDialog {
     const page = requests[index], request = this.sessions.includes(page) ? null : page;
     const from = request ? origin(request) : {}, close = () => closeOverlay(this.overlay);
     const session = request && sessionOf(from, request.terminal);
+    const title = from.plan && /^Run PRD (\d+) ([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(from.title);
+    const task = title ? `PRD ${title[1]} · ${title[2].replaceAll("-", " ")}` : from.title;
     const { pane, program, source, open, color, recipient } = this.recipient(t, session ?? page?.terminal, from, close);
     return v_flex().id("decisions")
       .on_key_down((e, cx) => {
@@ -376,7 +390,7 @@ export class DecisionDialog {
         this.finish(cx, request, false);
         cx.stop_propagation();
       })
-      .size_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground).text_size(13)
+      .size_full().min_h(0).p(18).gap(18).font_family(".SystemUIFont").bg(t.popover).text_color(t.foreground).text_size(13)
       .when(!page, el => el
         .child(div().flex_none().text_size(15).font_semibold().child("Decisions"))
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
@@ -384,10 +398,10 @@ export class DecisionDialog {
         .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
       .when(Boolean(page), el => el
         .child(h_flex().flex_none().items_center().gap(12).pl(12).border_l(3).border_color(color)
-          .when(Boolean(program), row => row.child(this.identity(t, program)))
+          .when(Boolean(program), row => row.child(this.identity(t, program, recipient)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(source)
-            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
+            .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(task || (pane?.title && !recipient.includes(pane.title) ? pane.title : "Session input"))))
           .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))))
       .when(Boolean(page && !request), el => el
         .child(div().flex_1().text_size(16).text_color(t.ansi3).whitespace_normal()
