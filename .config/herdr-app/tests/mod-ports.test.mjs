@@ -323,6 +323,33 @@ async function openQuestions(ids, selected) {
   return { root, click, type, input: view.decisions.input, commands, copied, session, flush, questions, refresh: () => { poll(context); return flush(); } };
 }
 
+test("retry questions lead with the decision and keep the handoff and draft available", async () => {
+  const { questions, refresh, root, click, type, input } = await openQuestions(["retry", "new"]);
+  const plan = "\n\nPlan: /repo/docs/dev/project-management/plans/next.md";
+  const reason = "The review is open. " + "Read the report. ".repeat(20) + "Keep every check.";
+  questions[0].revision++;
+  questions[1].revision++;
+  const review = "PRD 12 is open. Review cycle 4 of 4 ended KEEP OPEN. Fix all 12 unresolved findings.";
+  questions[0].title = "Plan step 12: Repair";
+  questions[0].messages = [`2 sessions tried this step and did not finish it. The last reason: ${review} ${reason}\n\nSay what the next session must do differently, or finish the step yourself and tick it.${plan}`];
+  questions[1].title = "Plan step 3: Test";
+  questions[1].messages = [`What should the next session do differently?\n\nOne session tried this step. It is still open.\n\n${reason}${plan}`, "Keep this follow-up visible."];
+  await refresh();
+  assert.match(text(root()), /What should the next session do differently\?.*2 sessions.*Review 4 left the step open.*12 unresolved findings/s);
+  assert.doesNotMatch(text(root()), /Keep every check/);
+  type("Check the repair first");
+  click("retry-details");
+  assert.match(text(root()), /Keep every check/);
+  assert.equal(input.value(), "Check the repair first");
+  click("decision-next");
+  assert.match(text(root()), /One session.*Keep this follow-up visible/s);
+  assert.doesNotMatch(text(root()), /Keep every check/);
+  click("retry-details");
+  assert.match(text(root()), /Keep every check/);
+  click("retry-details");
+  assert.doesNotMatch(text(root()), /Keep every check/);
+});
+
 test("an empty inbox closes on open and when another client resolves the last question", async () => {
   await openQuestions([]);
   assert.deepEqual(calls.at(-1), ["closeOverlay", "questions"]);
@@ -1887,12 +1914,17 @@ test("a live Warrant wait stays actionable across work reports, with a copy-only
     terminals: [{ address: "t2", state: "live", labels }], hc: async () => ({}),
   });
   assert.equal(find(root, "needs-you"), undefined);
-  assert.match(text(find(root, "warrants")), /1m/);
+  assert.match(text(find(root, "warrants")), /Review.*Show 1 more/);
+  assert.doesNotMatch(text(find(root, "warrants")), /aaaaaaaa|bbbbbbbb/);
+  assert.equal(find(root, `warrant-t2-${other}`), undefined);
+  find(root, "warrants-more").on.on_click({}, cx);
+  const expanded = view.render();
+  assert.match(text(find(expanded, "warrants")), /1m/);
   assert.match(text(find(root, "warrants-status")), /2/);
-  const review = find(root, `warrant-t2-${id}`), reject = find(root, `warrant-t2-${other}`);
-  assert.equal(find(find(root, "warrants"), `warrant-t2-${id}`), review);
-  assert.doesNotMatch(text(find(root, "warrants")), /Copy|sandbox|PIN/);
-  assert.match(text(find(root, "warrants")), /aaaaaaaa/);
+  const review = find(expanded, `warrant-t2-${id}`), reject = find(expanded, `warrant-t2-${other}`);
+  assert.equal(find(find(expanded, "warrants"), `warrant-t2-${id}`), review);
+  assert.doesNotMatch(text(find(expanded, "warrants")), /Copy|sandbox|PIN/);
+  assert.match(text(find(expanded, "warrants")), /aaaaaaaa/);
   assert.match(text(reject), /Reject/);
   assert.equal(style(reject).role[0], "button");
   assert.match(style(reject).tooltip[0], new RegExp(other));
@@ -1943,13 +1975,15 @@ test("Warrants fold and focus separately from ordinary blocks and show the reque
   const tasks = [];
   view.render({ ...cx, spawn: task => tasks.push(task(cx)) });
   await Promise.all(tasks);
-  assert.match(text(find(view.render(), "warrants")), /Push notes.*bash push.sh/);
+  const compact = text(find(view.render(), "warrants"));
+  assert.match(compact, /Review.*Push notes/);
+  assert.doesNotMatch(compact, /bash push.sh/);
   find(root, "warrants-fold").on.on_click({}, cx);
   assert.equal(find(view.render(), `warrant-t2-${id}`), undefined);
   assert.ok(find(view.render(), "needs-t3"));
   view.focusSection("Warrants", cx);
   const full = view.render();
-  assert.ok(find(full, `warrant-t2-${id}`));
+  assert.match(text(find(full, `warrant-t2-${id}`)), /Push notes.*bash push.sh/);
   assert.equal(find(full, "needs-you"), undefined);
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
@@ -1974,7 +2008,7 @@ test("a quiet sidebar drops an interrupted helper's Warrant command without anot
   const root = view.render({ timer: { after(ms, fn) { assert.equal(ms, 35000); wake = fn; } } });
   const action = find(root, `warrant-t2-${id}`);
   assert.ok(action);
-  assert.match(text(action), /cccccccc/);
+  assert.match(style(action).tooltip[0], /cccccccc/);
   clock.mock.mockImplementation(() => now + 35000);
   wake({ notify() { redraw = view.render(); } });
   assert.equal(find(redraw, "warrants"), undefined);
@@ -1996,11 +2030,12 @@ test("Needs you shows the longest wait first, and follows the age button once it
   const order = (root) => walk(root).map((node) => /^needs-(t\d)$/.exec(style(node).id?.[0] ?? "")?.[1]).filter(Boolean);
   stored["agents.age"] = "youngest";
   const { view, root } = sidebar(blocked);
-  assert.deepEqual(order(root), ["t4", "t2", "t3"]);
+  assert.deepEqual(order(root), ["t4"]);
   const click = () => { find(view.render(), "agents-age").on.on_click({}, { notify() {} }); return order(view.render()); };
-  assert.deepEqual(click(), ["t4", "t2", "t3"]);
-  assert.deepEqual(click(), ["t3", "t2", "t4"]);
-  assert.deepEqual(order(sidebar(blocked).root), ["t3", "t2", "t4"], "the choice is kept");
+  assert.deepEqual(click(), ["t4"]);
+  assert.deepEqual(click(), ["t3"]);
+  assert.deepEqual(order(focusSection(view, "needs")), ["t3", "t2", "t4"]);
+  assert.deepEqual(order(sidebar(blocked).root), ["t3"], "the choice is kept");
 });
 test("a blocked step in its own tab asks once and its runner shows the hourglass", () => {
   const { root, view } = sidebar([{ ...agent("t2", "s2", "tb2", "working", 2), app: "plan-runner" }, agent("t3", "s2", "tb3", "blocked", 3)],
@@ -2674,7 +2709,10 @@ test("the pointer on an agent offers to make it wait, but not while it works", (
 test("Needs you keeps the question count in the Decisions label and leaves the age column empty", () => {
   data.shared["decisions.pending"] = 3;
   const { root, view } = sidebar([agent("t2", "s2", "tb2", "blocked", 2)]);
-  const [header, inbox, blocked] = find(root, "needs-you").kids;
+  const [header, inbox, more] = find(root, "needs-you").kids;
+  more.on.on_click({}, cx);
+  const expanded = view.render();
+  const blocked = find(expanded, "needs-t2");
   assert.equal(text(header).trim().replace(/ +/g, " "), "Needs you ! 2");
   assert.equal(inbox, find(root, "agent-decisions"));
   assert.deepEqual(inbox.kids.map(text), ["?", "Decisions (3)"]);
@@ -2685,8 +2723,9 @@ test("Needs you keeps the question count in the Decisions label and leaves the a
   assert.deepEqual(style(inbox).h, style(blocked.kids[0]).h);
   assert.deepEqual(style(inbox).px, style(blocked).px);
   assert.equal(walk(root).filter(node => style(node).id?.[0] === "agent-decisions").length, 1);
-  find(root, "needs-t2").on.on_click();
+  blocked.on.on_click();
   assert.deepEqual(calls.at(-1), ["run", "pane.focus", { pane: "p-t2" }]);
+  find(expanded, "focus-exit").on.on_click({}, cx);
   find(root, "agents-view").on.on_click({}, cx);
   const list = view.render();
   assert.ok(find(list, "agent-decisions"));
@@ -2701,17 +2740,23 @@ test("each question of the decision inbox is its own row, and a session that ask
     { id: "q1", title: "Run PRD 00040", step: "10", project: "claude-checkup", terminals: ["t9"] },
     { id: "q2", title: "Pick a name", step: "12", project: "claude-checkup", terminals: ["t9", "t3"] },
   ];
-  const { root } = sidebar([agent("t3", "s2", "tb2", "blocked", 2), agent("t4", "s2", "tb2", "blocked", 2)]);
-  const [header, ...rows] = find(root, "needs-you").kids;
+  const { root, view } = sidebar([agent("t3", "s2", "tb2", "blocked", 2), agent("t4", "s2", "tb2", "blocked", 2)]);
+  const [header, next, more] = find(root, "needs-you").kids;
+  assert.match(text(next), /Answer.*Run PRD 00040/);
+  assert.equal(text(more), "Show 2 more");
+  assert.equal(find(root, "decision-q2"), undefined);
+  more.on.on_click({}, cx);
+  const expanded = view.render();
+  const rows = find(expanded, "needs-you").kids;
   assert.equal(text(header).trim().replace(/ +/g, " "), "Needs you ! 3", "two questions and t4: t3 asks q2, so it is q2's row");
   assert.deepEqual(rows.map((n) => style(n).id?.[0]), ["decision-q1", "decision-q2", "needs-t4"]);
   assert.equal(find(root, "agent-decisions"), undefined, "no group row over them");
-  const [source, title] = find(root, "decision-q1").kids;
+  const [source, title] = find(expanded, "decision-q1").kids;
   assert.equal(text(source), "? claude-checkup Step 10");
   assert.equal(text(title), "Run PRD 00040");
   assert.ok(style(title).whitespace_normal);
   assert.ok(style(find(root, "needs-you")).overflow_y_scroll);
-  find(root, "decision-q2").on.on_click();
+  find(expanded, "decision-q2").on.on_click();
   assert.equal(calls.at(-1)[0], "openOverlay");
   assert.deepEqual(calls.at(-1)[1].props, { decisions: true, request: "q2" });
   delete data.shared["decisions.list"];

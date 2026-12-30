@@ -105,13 +105,14 @@ export const agentRowViews = {
     const count = list.length + (asks ? questions : questions > 0 ? 1 : 0);
     if (!count) return null;
     if (full) this.ag.scoped = list;
-    const item = (id, icon, space, info, detail) => v_flex().id(id).flex_none().py(4).px(8)
+    const item = (id, icon, space, info, detail, action) => v_flex().id(id).flex_none().py(4).px(8)
       .border_b(1).border_color(t.border).cursor_pointer().hover(s => s.bg(t.hover))
       .text_size(11.5 + size().text)
       .child(h_flex().items_center().gap(6).h(18 + size().row).child(icon)
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle())
-        .child(div().flex_none().text_size(10.5 + size().text).text_color(t.dim).child(info)))
+        .child(div().flex_none().text_size(10.5 + size().text).text_color(action ? t.accent : t.dim).child(action || info)))
       .child(detail.ml(20));
+    const visibleQuestions = asks ?? [];
     const inbox = `Decisions (${pending})`;
 
     const badge = this.countBadge("needs-status", count, list.length ? "blocked" : "decision", t)
@@ -123,8 +124,8 @@ export const agentRowViews = {
       .when(!asks && pending > 0, el => el.child(actionRow("agent-decisions", t).accessibility_label(inbox).on_click(openDecisions)
         .child(questionMark(t))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.accent).child(inbox))))
-      .children((asks ?? []).map((d) => this.questionRow(item, d, t)))
-      .children((full ? list : list.slice(0, 5)).map((a) => {
+      .children((full ? visibleQuestions : visibleQuestions.slice(0, 1)).map(d => this.questionRow(item, d, t, full)))
+      .children((full ? list : list.slice(0, questions ? 0 : 1)).map((a) => {
         const { space, session } = agentNames(a, t);
         const label = a.via ? `${agentLabel(a)} › ${a.via}` : agentLabel(a.asker ?? a);
         const names = `Space: ${a.space_name}\nSession: ${label}`;
@@ -134,8 +135,13 @@ export const agentRowViews = {
           .tooltip(names).accessibility_label(names)
           .on_click(() => run("pane.focus", a.ask ? { terminal: a.ask } : { pane: a.pane }));
       }))
-      .when(!full && list.length > 5, el => el.child(actionRow("needs-more", t).text_color(t.dim).tooltip("Focus Needs you")
-        .on_click((_e, cx) => this.focusSection("Needs you", cx)).child(`+${list.length - 5} more`)));
+      .when(!full && count > 1, el => el.child(this.showAllRow("needs-more", "Needs you", count, t)));
+  },
+
+  showAllRow(id, title, count, t) {
+    const label = `Show ${count - 1} more`;
+    return actionRow(id, t).pl(28).text_color(t.accent).role("button").accessibility_label(`${title}. ${label}`)
+      .on_click((_e, cx) => this.focusSection(title, cx)).child(label);
   },
 
   attentionFrame(t, key, title, icon, color, badge) {
@@ -190,15 +196,17 @@ export const agentRowViews = {
     const { block, folded } = this.attentionFrame(t, "warrants", "Warrants", "shield", t.ansi3, badge);
     if (folded) return block;
     return block.child(v_flex().id("warrant-list").when(!full, el => el.max_h(252).overflow_y_scroll())
-      .children(requests.map(({ a, w }) => this.requestRow(a, w, t, full))));
+      .children((full ? requests : requests.slice(0, 1)).map(({ a, w }) => this.requestRow(a, w, t, full))))
+      .when(!full && requests.length > 1, el => el.child(this.showAllRow("warrants-more", "Warrants", requests.length, t)));
   },
 
   requestRow(a, w, t, full) {
     const hint = !w.source.includes("/") && this.previews?.[w.id];
     const reason = hint?.reason || agentLabel(a);
-    const short = !full && reason.length > 78 ? reason.slice(0, 77) + "…" : reason;
+    const summary = full ? reason : reason.split(/(?<=[.!?])\s+/, 1)[0];
     const reject = w.action !== "Review warrant";
-    const tip = [w.action, a.space_name, agentLabel(a), reason, w.id].filter(Boolean).join("\n");
+    const age = duration(Date.now() - w.at);
+    const tip = [w.action, a.space_name, agentLabel(a), reason, hint?.program, age, w.id].filter(Boolean).join("\n");
     const { space, session } = agentNames(a, t);
     return v_flex().id(`warrant-${a.address}-${w.id}`).flex_none().py(4).px(8).border_b(1).border_color(t.border)
       .cursor_pointer().hover(s => s.bg(t.hover)).role("button").tooltip(tip).accessibility_label(tip)
@@ -209,19 +217,20 @@ export const agentRowViews = {
       })
       .child(h_flex().items_center().gap(6).h(18 + size().row).child(sessionIcon(a, t))
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle().child(a.space_name))
-        .child(div().flex_none().text_size(10.5 + size().text).text_color(t.dim).child(duration(Date.now() - w.at))))
-      .child(div().ml(20).whitespace_normal().text_color(t.foreground).child(short))
-      .child(session.ml(20).text_ellipsis_middle().text_color(reject ? t.ansi3 : t.muted)
-        .child([reject ? "Reject" : hint?.program, w.id.slice(0, 8)].filter(Boolean).join(" · ")));
+        .child(div().flex_none().text_size(10.5 + size().text).text_color(full ? t.dim : t.accent)
+          .child(full ? age : reject ? "Review rejection" : "Review")))
+      .child(div().ml(20).whitespace_normal().text_color(t.foreground).child(summary))
+      .when(full, el => el.child(session.ml(20).text_ellipsis_middle().text_color(reject ? t.ansi3 : t.muted)
+        .child([reject ? "Reject" : hint?.program, w.id.slice(0, 8)].filter(Boolean).join(" · "))));
   },
 
-  questionRow(item, d, t) {
+  questionRow(item, d, t, full) {
     const from = agents().find((a) => d.terminals?.includes(a.address));
     const project = from?.space_name ?? d.project ?? "Plan runner";
     const { space } = agentNames(from ?? {}, t);
-    const tip = `Decide: ${d.title}\nIn: ${project}`;
+    const tip = `Decide: ${d.title}\nIn: ${project}${d.step ? ` · Step ${d.step}` : ""}`;
     return item(`decision-${d.id}`, questionMark(t), space.child(project), d.step ? `Step ${d.step}` : "",
-      div().whitespace_normal().text_color(t.foreground).child(d.title ?? "Open question"))
+      div().whitespace_normal().text_color(t.foreground).child(d.title ?? "Open question"), full ? null : "Answer")
       .tooltip(tip).accessibility_label(tip).on_click(() => openDecisions(d.id));
   },
 

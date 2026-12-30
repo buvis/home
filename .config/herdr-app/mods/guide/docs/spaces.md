@@ -130,8 +130,8 @@ The flat list groups agents by state. Each row shows the space above the session
 ## Focus and move through the list
 
 - Point at a heading or space to show the focus button near the right edge, just left of the fold arrow. In a heading it takes the place of the badge. On a space, click it to show only that space and its worktrees.
-- Point at **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
-- Focus expands **Needs you** or **Loops** beyond the usual row limit. The state toggles still apply to **Loops**. Click **+N more** in **Needs you** for the same view. When the last row goes, the usual sidebar returns.
+- Point at **Warrants**, **Needs you**, **Loops** or **Automations** and click the focus button to see only that section.
+- Click **Show N more** to see all items in **Warrants** or **Needs you**. Focus also expands **Loops** with its state filters. When the last row goes, the usual sidebar returns.
 - Click the **Focusing** bar or its **×** to show all again.
 - Press Alt-Up or Alt-Down to go to the previous or next space in the list.
 - Ctrl-Shift-PageUp and Ctrl-Shift-PageDown do the same.
@@ -143,7 +143,7 @@ The list keys need a visible sidebar.
 
 ## Warrants
 
-- The amber shield counts requests. Click a row to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
+- The amber shield counts requests. The sidebar shows the first request. Point at it for the program, age and ID. Click **Review** to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
 - The check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. It never approves a request.
 - Click **Copy for host review**. Run the command on the host. Check the ID, folder, command and file contents before you enter your PIN.
 - For **Copy to reject (empty PIN)**, leave the PIN empty and press Enter to reject the obsolete request.
@@ -152,8 +152,8 @@ The list keys need a visible sidebar.
 
 - The red frame stays visible even when the list is folded. Click the bell heading to fold or open the list. Herdr remembers your choice. The badge counts items even when folded. It shows **!** for blocked agents or **?** when only Decisions remains.
 - **Needs you** at the top lists blocked agents. Click a row to go to its tab. A helper without its own tab shows as `parent › helper`. A blocked helper of a working agent comes here only after 5 minutes. Plan runner sessions come at once.
-- Each item shows the space above the question or session. Point at a session for its full name. Scroll inside a long list.
-- Click a **?** item to answer that question. If only **Decisions (n)** appears, click it to open the inbox. On the rail, click **! n**.
+- The sidebar shows one item. Questions come first. Click **Answer** to open the question. Point at it for the step number.
+- If only **Decisions (n)** appears, click it to open the inbox. On the rail, click **! n**.
 - When the Plan panel says **Answer in its tab**, click the step in **Needs you** to go straight to the session. Alt-Shift-Down goes there too when that step is next. You can still open the runner from its tab.
 
 ## Loops

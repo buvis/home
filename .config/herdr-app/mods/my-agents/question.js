@@ -41,6 +41,19 @@ export function origin({ title, messages }) {
     messages: [messages[0].slice(0, link.index), ...messages.slice(1)] };
 }
 
+// Older runners put their entire handoff before the question. Match only runner templates.
+export function retryPrompt(message) {
+  const old = /^(One session|\d+ sessions) tried this step and did not finish it\. The last reason: ([\s\S]+)\n\nSay what the next session must do differently, or finish the step yourself and tick it\.$/.exec(message);
+  const match = old ?? /^What should the next session do differently\?\n\n(One session|\d+ sessions) tried this step\. It is still open\.\n\n([\s\S]+)$/.exec(message);
+  if (!match) return null;
+  const [, count, reason] = match;
+  const review = /\bReview cycle (\d+) of \d+ ended KEEP OPEN\b/.exec(reason);
+  const findings = /\b\d+ unresolved findings?\b/.exec(reason)?.[0];
+  const first = review ? [`Review ${review[1]} left the step open`, findings].filter(Boolean).join(" · ") : reason.split(/(?<=[.!?])\s+/, 1)[0];
+  const summary = first.length <= 180 ? first : first.slice(0, 177).replace(/\s+\S*$/, "") + "…";
+  return { count, summary, reason, manual: Boolean(old) };
+}
+
 // The answer to send: the number of the option, the words of the person, or both.
 export const answerOf = (pick, note) => (pick && note ? `${pick}: ${note}` : pick ?? note);
 

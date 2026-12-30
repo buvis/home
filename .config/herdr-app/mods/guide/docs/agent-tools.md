@@ -35,7 +35,8 @@ Agents can send you questions that need judgment. They do not block a terminal.
 
 - Ask an agent to "use the decision inbox".
 - A notice says **Decision requested**.
-- Click the **Decisions** row under **Needs you**, or run **Decisions** from the command palette.
+- Click **Answer** under **Needs you**, or run **Decisions** from the command palette.
+- When the plan runner asks how to retry a step, read the question first. Click **Show details** for the full note that came with it.
 - When several questions wait, use the arrows to change pages. The dialog closes when no questions remain.
 - To answer, click an option, or type your own words, or do both. Then click **Answer** or press Cmd-Enter (Ctrl-Enter). A click on an option sends nothing yet.
 - To decide later, click **Back to inbox** or press Esc. Each question keeps what you chose and typed until Herdr restarts or the mod reloads.

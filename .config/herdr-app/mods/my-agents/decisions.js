@@ -1,7 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, spaces, terminals, theme, window } from "herdr";
-import { answerOf, choices, commandOf, origin, wordsFor } from "./question.js";
+import { answerOf, choices, commandOf, origin, retryPrompt, wordsFor } from "./question.js";
 
 async function inbox(...args) {
   const result = await exec("node", ["--disable-warning=ExperimentalWarning", `${appHome()}/bin/decision-inbox.mjs`, ...args], { timeout: 8000 });
@@ -169,6 +169,7 @@ export class DecisionDialog {
   select(id) {
     this.confirming = null;
     this.selected = id;
+    this.details = false;
     if (!this.inbox.requests.length) return closeOverlay(this.overlay);
     this.threadScroll = ScrollHandle.new(); // each question starts at its top
     const draft = drafts.get(id);
@@ -288,13 +289,32 @@ export class DecisionDialog {
         }).child(svg(copied ? CHECK : COPY).size(14).flex_none().text_color(copied ? t.done : t.accent))));
   }
 
+  retry(t, id, { count, summary, reason, manual }) {
+    const label = this.details ? "Hide details" : "Show details";
+    const details = manual && !reason.includes("\n") ? reason.replace(/([.!?]) +(?=[A-Z])/g, "$1\n\n") : reason;
+    return v_flex().flex_none().gap(12).text_size(14).line_height(1.6)
+      .child(div().text_size(17).font_semibold().whitespace_normal().child("What should the next session do differently?"))
+      .child(div().text_color(t.muted).whitespace_normal().child(`${count} tried this step without finishing it.`))
+      .child(markdown(id + "-summary", summary).selectable(true))
+      .when(manual, el => el.child(div().whitespace_normal().text_color(t.muted)
+        .child("You can also finish the step yourself and mark it complete in the plan.")))
+      .when(summary !== reason, el => el
+        .child(h_flex().child(button(t, "retry-details", label, false, (_e, cx) => {
+          this.details = !this.details;
+          cx.notify();
+        })))
+        .when(this.details, body => body.child(markdown(id + "-details", details).selectable(true))));
+  }
+
   // The messages, each as it was written. The last one with options has them as rows to click.
-  thread(t, request, messages) {
+  thread(t, request, { messages, plan }) {
     const parts = messages.map(choices), at = parts.findLastIndex((part) => part.options.length > 0);
     const words = (id, message) => markdown(id, message).selectable(true).text_color(t.foreground);
     return v_flex().id(`decision-thread-${request.id}`).flex_1().min_h(0).gap(12).pr(14).overflow_y_scrollbar().track_scroll(this.threadScroll)
       .children(messages.map((message, i) => {
         const { before, options, after } = i === at ? parts[i] : { before: message, options: [], after: "" }, id = `decision-${request.id}-${i}`;
+        const retry = !i && plan && !options.length && retryPrompt(message);
+        if (retry) return this.retry(t, id, retry);
         return v_flex().flex_none().gap(8).text_size(14).line_height(1.6)
           .when(i > 0, item => item.pt(12).border_t(1).border_color(t.border)
             .child(div().text_size(12).font_semibold().text_color(t.ansi3).child("Follow-up")))
@@ -353,7 +373,7 @@ export class DecisionDialog {
             .child(h_flex().child(this.source(t, request, from, close)))
             .child(div().text_size(15).line_height(1.4).font_semibold().whitespace_normal().child(from.title)))
           .when(requests.length > 1, row => row.child(this.pager(t, index))))
-        .child(this.thread(t, request, from.messages))
+        .child(this.thread(t, request, from))
         .child(div().flex_none().px(10).py(8).rounded(8).border_1().border_color(t.input).bg(t.background)
           .child(Textarea.new(this.input).w_full().text_size(14)))
         .child(this.actions(t, request, close)));
