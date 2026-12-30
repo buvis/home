@@ -148,7 +148,7 @@ function around(P, text, line) {
 function runOf(P, at, text, line) {
   const rows = P.parse(text), outer = rows[around(P, text, line)[0]], step = numberOf(outer ?? rows[line]);
   const which = `${outer ? "one sub-step of " : ""}step ${step}`; // a sub-step has a number of its own list
-  return { folder: at.root, name: `Step ${step}`,
+  return { folder: at.root, name: `☰ step-${step}`,
     task: `Work on ${which} of the worktree plan ${at.file.slice(at.root.length + 1)}:\n\n${P.content(text, line)}` };
 }
 // In a finished step each sub-step counts as done: a tick there would change nothing that shows.

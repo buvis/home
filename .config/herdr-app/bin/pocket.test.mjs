@@ -97,6 +97,7 @@ test("a step runs in a new session with its text and details, a done one does no
   assert.deepEqual(row(plan, "2. Two").right, start); // the same from the list, on one key
   assert.equal(row(plan, "1. One").right, undefined);
   assert.equal(start.folder, c.dir);
+  assert.equal(start.name, "☰ step-2");
   assert.match(start.task, /^Work on step 2 of the worktree plan docs\/.*\n\n[^]*Two[^]*detail of two/);
   assert.equal(row(c.ask(row(plan, "1. One").go), "Run it"), undefined);
 });
@@ -164,7 +165,7 @@ test("a step three levels down names the outermost step, and Esc from it goes ou
   const c = checkout({ [PLAN_FILE]: `${RAW}   - [ ] Mid\n     - [ ] Low\n     - [ ] Last\n` });
   const three = c.ask(row(c.ask({ view: "plan" }), "3. Three").go), low = c.ask(row(three, "Low").go);
   assert.match(row(low, "Run it").start.task, /^Work on one sub-step of step 3 of /);
-  assert.equal(row(low, "Run it").start.name, "Step 3");
+  assert.equal(row(low, "Run it").start.name, "☰ step-3");
   const { way } = c.ask({ ...row(low, "Edit the text").ask, text: "Lower" });
   assert.deepEqual(way.map((w) => [w.request.line, w.request.cursor]), [[undefined, 14], [14, 15], [15, 16], [16, undefined]]);
   assert.match(cursor(c.ask(way[0].request)), /3\. Three/);
