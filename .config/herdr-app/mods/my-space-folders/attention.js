@@ -1,5 +1,6 @@
 // Agent state, filtering, focus and waiting. Methods of the sidebar (main.js).
 
+import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { byAge, outByAge } from "./comfort.js";
@@ -400,13 +401,14 @@ export const attention = {
   waitView(t) {
     const { address, overlay } = this.waitFor, a = agents().find((x) => x.address === address);
 
-    return v_flex().id("agent-wait").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+    return v_flex().id("agent-wait").font_family(".SystemUIFont").w_full().p(18).gap(16).bg(t.popover).text_color(t.foreground)
 
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
-      .child(div().text_size(15).font_semibold().child(a ? `${a.space_name} · ${a.tab_name} waits` : "The agent waits"))
-      .child(dialogField(t, "Waiting for", this.note, "Until it works again, it does not count as needing you and the walk passes it."))
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child(a ? `${a.space_name} · ${a.tab_name} waits` : "The agent waits"))
+        .child(dialogClose(t, "wait-cancel", () => closeOverlay(overlay))))
+      .child(dialogField(t, "Waiting for", this.note, "Hide this agent from Needs you until it resumes work."))
       .child(h_flex().pt(4).gap(8).justify_end()
-        .child(dialogButton(t, "wait-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(dialogButton(t, "wait-save", "Wait", true, () => this.saveWait())));
   },
 };

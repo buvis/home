@@ -2,6 +2,7 @@
 // attention also show as toasts; other errors/warnings stay in the log.
 // my-status opens props {log: true}: full text, copy and source navigation.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared, focused, panes, spaces, checking } from "herdr";
@@ -119,9 +120,9 @@ export default class Toast extends View {
         showPage(page - 1, PAGE_SIZE - 1, cx);
       }
     };
-    return v_flex().id("alerts").size_full().bg(t.popover).text_color(t.foreground)
+    return v_flex().id("alerts").font_family(".SystemUIFont").size_full().bg(t.popover).text_color(t.foreground)
       .child(h_flex().flex_none().px(16).py(10).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().flex_1().font_semibold().text_size(14).child(list.length ? `Notifications (${list.length})` : "No notifications"))
+        .child(div().flex_1().font_semibold().text_size(15).child(list.length ? `Notifications (${list.length})` : "No notifications"))
         .when(lastPage > 0, e => e.child(div().text_size(11).child(`${start + 1}–${Math.min(start + PAGE_SIZE, list.length)}`))
           .when(page > 0, e => e.child(turnPage("newer", "chevron-left", "Newer notifications", page - 1)))
           .when(page < lastPage, e => e.child(turnPage("older", "chevron-right", "Older notifications", page + 1))))
@@ -130,7 +131,7 @@ export default class Toast extends View {
             setShared(LOG, (shared(LOG) ?? []).filter(a => a.level !== "info" && a.level !== "success"));
           })))
           .child(btn("clear", "trash", "Clear all notifications", () => { setShared(LOG, []); closeOverlay(p.overlay); })))
-        .child(btn("close", "x", "Close history", () => closeOverlay(p.overlay))))
+        .child(dialogClose(t, "close", () => closeOverlay(p.overlay), "Close history")))
       .child(div().flex_none().px(16).py(6).text_size(11).text_color(t.dim).child("Latest 50 routine notices. Errors and warnings stay until dismissed or cleared."))
       .child(v_flex().id("alerts-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .on_scroll_wheel(scrollPage).px(16).py(8).gap(12)

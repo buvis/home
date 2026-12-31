@@ -12,6 +12,7 @@
 // { action: "jump", slot: 2 } acts and closes at once. Sizes must be over 1:
 // an overlay size of 1 or less is a share of the window, not pixels.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, focused, panes, spaces, terminals, theme, shared, setShared, notify, home } from "herdr";
@@ -150,19 +151,19 @@ export default class Harpoon extends View {
   }
 
   // Each button does what its key does, so both go through key().
-  buttons(t) {
-    // `main`: the one filled button, so Open does not look like Close.
-    const button = (id, label, key, shift = false, main = false) => h_flex().id(id).h(28).px(10).items_center().rounded(6)
+  buttons(t, count) {
+    const selected = this.sel >= 0 && this.sel < count;
+    const button = (id, label, key, shift = false, main = false, enabled = selected) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
       .border_1().border_color(main ? t.solid : t.input).bg(main ? t.solid : t.raised).text_color(main ? t.solid_foreground : t.foreground)
-      .cursor_pointer().hover((s) => s.opacity(0.88))
-      .on_click((_e, cx) => this.key({ key, modifiers: { shift } }, cx)).child(label);
+      .when(!enabled, el => el.disabled(true).opacity(0.45))
+      .when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.88))
+        .on_click((_e, cx) => this.key({ key, modifiers: { shift } }, cx))).child(label);
     return h_flex().flex_none().gap(8).items_center()
-      .child(button("hp-add", "Add focused", "a"))
+      .child(button("hp-add", "Add focused", "a", false, false, true))
       .child(button("hp-remove", "Remove", "d"))
-      .child(button("hp-up", "Move up", "k", true))
-      .child(button("hp-down", "Move down", "j", true))
+      .child(button("hp-up", "Move up", "k", true, false, selected && this.sel > 0))
+      .child(button("hp-down", "Move down", "j", true, false, selected && this.sel < count - 1))
       .child(div().flex_1())
-      .child(button("hp-close", "Close", "q"))
       .child(button("hp-open", "Open", "enter", false, true));
   }
 
@@ -172,23 +173,24 @@ export default class Harpoon extends View {
     const list = marks();
     const h = home();
     return v_flex()
-      .id("harpoon")
+      .id("harpoon").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         cx.stop_propagation();
         if (MODIFIERS.includes(e.key)) return;
         this.key(e, cx);
       })
-      .size_full().p(12).gap(8).bg(t.popover).text_size(13)
-      .child(h_flex().justify_between().items_center().px(4)
-        .child(div().font_semibold().text_color(t.foreground).child("Harpoon"))
-        .child(div().text_size(11).text_color(t.dim).truncate().child(this.flash ?? "")))
+      .size_full().p(18).gap(8).bg(t.popover).text_size(13)
+      .child(h_flex().gap(8).items_center()
+        .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Harpoon"))
+        .child(div().flex_1().min_w(0).text_size(11).text_color(t.dim).truncate().child(this.flash ?? ""))
+        .child(dialogClose(t, "hp-close", (_e, cx) => this.key({ key: "q", modifiers: { shift: false } }, cx))))
       .child(list.length
         ? v_flex().id("marks").flex_1().gap(2).overflow_y_scrollbar()
           .children(list.map((m, i) => this.row(m, i, t, h)))
         : v_flex().flex_1().items_center().justify_center().gap(6)
           .child(div().text_color(t.muted).child("No marks yet"))
-          .child(div().text_size(12).text_color(t.dim).child("Add marks what's focused")))
-      .child(this.buttons(t));
+          .child(div().text_size(12).text_color(t.dim).child("Click Add focused to mark the current pane.")))
+      .child(this.buttons(t, list.length));
   }
 }

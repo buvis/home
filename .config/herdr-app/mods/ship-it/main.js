@@ -365,10 +365,10 @@ export default class ShipIt extends View {
     const why = !g?.worktree ? "This folder is not a linked worktree." : pr?.state !== "MERGED" ? "The pull request is not merged yet." : this.cleaning ? "Cleanup is already running." : null;
     if (why) { this.say(cx, "error", "Can't clean up", why); return; }
     this.pendingCleanup = { root: g.root, on: g.on, number: pr.number, sha: pr.headRefOid, branch: pr.headRefName, space: this.loc?.space, at: Date.now() };
-    openOverlay({ mod: "confirm", kind: "dialog", width: 600, height: 260, props: {
+    openOverlay({ mod: "ship-confirm", kind: "dialog", width: 600, height: 260, props: {
       title: `Clean up #${pr.number}?`,
       detail: `Removes ${g.root} and branch ${pr.headRefName}, local and remote. Closes this space and its terminals. Uncommitted work or new commits stop it. The merged tip stays recoverable.`,
-      command: { name: "ship-it.cleanup" },
+      cleanup: true,
     } });
   }
 

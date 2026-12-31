@@ -246,6 +246,10 @@ remain unchanged because these are partial ports. Regression command:
 
 2026-12-30: **Warrants** and **Needs you** each show one item. **Show N more** opens the full section. The Decisions dialog puts the retry question first and keeps the original note under **Show details**.
 
+2026-12-31: Dialogs use the upper-right × from `lib/dialog-close.js`. This includes Decisions, Warrant, folder and wait forms, worktrees, Guide, Harpoon, reviewer, Revive, Recall, Walkthrough, recent spaces, agent summary, notification history, Move pane, Runway help and both Ship confirmations. The app launcher, Obsidian search, comment editor, Markdown and Worktree include use the same control. Warrant continues in the background after PIN acceptance.
+
+After reinstalling the local-only mods, run `bin/sync-lib add lib/dialog-close.js mod-updater file-picker`. Restore the × in both Mod updates headers and in the file picker’s launcher and terminal header. Keep the picker’s existing terminal cleanup on close.
+
 2026-12-30: `my-space-folders` separates **Warrants** from **Needs you**, shows the space and session, and opens Warrant’s PIN prompt in a terminal dialog. `my-pane` names the action and `my-tabs` keeps the blocked mark during the wait.
 
 2026-12-30: `my-space-folders` groups sessions under the plan runner that started them. A thin line marks one level in the tree. Other tab handoffs stay flat.

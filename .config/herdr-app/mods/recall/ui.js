@@ -20,6 +20,7 @@
 // spacing grow together. The atoms that take a `size` (badge, glyph, icon)
 // are handed one already scaled. Hairlines stay 1px.
 
+import { dialogClose } from "./dialog-close.js";
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, v_virtual_list } from "gpui-base";
 import { theme, shared } from "herdr";
@@ -124,19 +125,6 @@ function sortToggle(t, u, nav) {
       .child(SORT_LABEL[s])));
 }
 
-/**
- * The Esc hint as Herdr's picker draws it: padding, rounding, dim text, and
- * under the pointer the hover background with foreground text and a hand.
- * A click closes the dialog the way Ctrl+C does, with or without a query.
- */
-function escHint(t, u, nav, id, content) {
-  return h_flex().id(id).flex_none().gap(u(5)).items_center().px(u(6)).py(u(2)).rounded(u(5)).text_size(u(11))
-    .text_color(t.dim).cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, cx) => { nav.dismiss(); cx.notify(); })
-    .children(content);
-}
-
 function header(t, u, nav, view) {
   const label = view.label;
   const count = nav.query.trim() && view.total !== null ? `${view.count}/${view.total}` : String(view.count);
@@ -151,10 +139,10 @@ function header(t, u, nav, view) {
     ].filter(Boolean));
   return h_flex().h(u(48)).flex_none().px(u(12)).gap(u(12)).items_center().border_b(1).border_color(t.border)
     .children([
-      div().w(u(150)).flex_none().text_size(u(14)).font_semibold().truncate().child(CATEGORY[nav.category].title),
+      div().w(u(150)).flex_none().text_size(u(15)).font_semibold().truncate().child(CATEGORY[nav.category].title),
       search,
       nav.category === "agents" ? sortToggle(t, u, nav) : null,
-      escHint(t, u, nav, "recall-esc-header", ["Esc"]),
+      dialogClose(t, "recall-close", (_e, cx) => { nav.dismiss(); cx.notify(); }),
     ].filter(Boolean));
 }
 
@@ -282,7 +270,7 @@ function list(t, u, nav, loading) {
 
 // ── footer ────────────────────────────────────────────────────────────────
 
-/** The keys worth knowing in this mode: [keys, what they do], the last one drawn at the right. */
+/** The keys worth knowing in this mode: [keys, what they do]. */
 function hints(nav) {
   const first = (a) => keyLabel(nav.keys[a]?.[0]);
   const move = `${first("move_up")}${first("move_down")}`;
@@ -300,22 +288,12 @@ function footer(t, u, nav) {
   const chip = ([keys, label]) => h_flex().flex_none().gap(u(5)).items_center()
     .child(keyCap(keys))
     .child(div().text_color(t.dim).child(label));
-  const escChip = ([keys, label]) => escHint(t, u, nav, "recall-esc-footer", [
-    keyCap(keys),
-    div().child(label),
-  ]);
-  const all = hints(nav);
-  const tail = all.pop();
-  // The tail is the Esc hint, and takes a click only while it reads "close":
-  // with a query typed it reads "clear", and while filtering it is Ctrl+C's.
-  const tailChip = nav.mode !== "filtering" && tail[1] === "close" ? escChip(tail) : chip(tail);
+  const all = hints(nav).filter(([, label]) => label !== "close");
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
       nav.configError ? div().flex_none().max_w(u(320)).truncate().text_color(t.blocked).child(nav.configError) : null,
       ...all.map(chip),
-      div().flex_1(),
-      tailChip,
     ].filter(Boolean));
 }
 

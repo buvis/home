@@ -3,6 +3,7 @@
 // { target, paths, machine } goes directly to a known checkout.
 // { suggestedBranch, issue } prefills the creation form and records the issue link.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, terminals, focused, notify, exec, home, appHome, readTextFile } from "herdr";
@@ -402,16 +403,19 @@ export default class Worktree extends View {
       .child(div().truncate().text_color(t.accent).child(`+ New worktree ${fresh}`))
       .child(div().truncate().text_size(11.5).text_color(t.dim).child(this.root ? `${tilde(this.root, this.userHome ?? "")}/${r.name}/${slug(fresh)}` : ""));
     return v_flex()
-      .id("worktree")
+      .id("worktree").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .size_full()
-      .p(16)
+      .p(18)
       .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Worktrees${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
-      .when(r === undefined || (r && this.list === undefined), (el) => el.child(div().text_color(t.muted).child("\u2026")))
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground).child(`Worktrees${r ? ` of ${r.name}` : ""}`))
+        .child(div().text_size(11).text_color(t.dim).child(r ? count : ""))
+        .child(dialogClose(t, "wt-cancel", () => this.close(), "Close", this.busy)))
+      .when(r === undefined || (r && this.list === undefined), (el) => el.child(h_flex().items_center().gap(6).text_color(t.muted).child(ring(t)).child("Loading worktrees")))
       .when(r === null, (el) => el.child(div().text_color(t.muted).child(`${this.folder ? tilde(this.folder, this.userHome ?? "") : "This folder"} is not in a git repository.`)))
       .when(Boolean(r && this.list), (el) =>
         el
@@ -434,25 +438,17 @@ export default class Worktree extends View {
           ),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(this.footer(t, [
-        ["wt-cancel", "Cancel", false, () => this.close()],
-        ...(rows[this.at] || fresh ? [["wt-ok", rows[this.at] ? "Open" : "Create", true, (_e, cx) => this.pick(cx)]] : []),
-      ]));
+      .child(this.footer(t, rows[this.at] ? "Open" : fresh ? "Create" : null, (_e, cx) => this.pick(cx)));
   }
 
-  // Cancel stays first; while git works, the ring stands where the buttons were.
-  footer(t, buttons) {
+  footer(t, label, onClick) {
+    const remove = label === "Remove";
+    const bg = remove ? t.blocked : t.solid;
     return h_flex().justify_end().items_center().gap(8)
-      // Local edit: the one busy indicator, the same ring as the tab bar, agents list and Ship bar.
-      .when(this.busy, (el) => el
-        .child(ring(t))
-        .child(div().text_size(11).text_color(t.dim).child("working…")))
-      .when(!this.busy, (el) => el.children(buttons.map(([id, label, primary, onClick]) => {
-        const bg = !primary ? t.raised : label === "Remove" ? t.blocked : t.solid;
-        const fg = !primary ? t.foreground : label === "Remove" ? t.background : t.solid_foreground;
-        return h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(primary ? bg : t.input).bg(bg).text_color(fg)
-          .cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
-      })));
+      .when(this.busy, el => el.child(ring(t)).child(div().text_size(11).text_color(t.dim).child("Working…")))
+      .when(!this.busy && Boolean(label), el => el.child(h_flex().id("wt-ok").h(32).px(14).items_center()
+        .rounded(8).border_1().border_color(bg).bg(bg).text_color(remove ? t.background : t.solid_foreground)
+        .cursor_pointer().hover(s => s.opacity(0.88)).on_click(onClick).child(label)));
   }
 
   render(cx) {
@@ -466,7 +462,7 @@ export default class Worktree extends View {
     const title = remove ? `Remove worktree ${s?.name ?? ""}?` : `New worktree${r ? ` of ${r.name}` : ""}`;
     const detail =
       r === undefined
-        ? "…"
+        ? "Checking the repository…"
         : r === null
           ? `${this.folder ? tilde(this.folder, this.userHome) : "This folder"} is not in a git repository.`
           : remove
@@ -476,18 +472,22 @@ export default class Worktree extends View {
             : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from ${base}.`;
     const blocked = !r || (remove && !r.linked);
     return v_flex()
-      .id("worktree")
+      .id("worktree").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .size_full()
-      .p(16)
+      .p(18)
       .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(div().font_semibold().text_color(t.foreground).child(title))
-      .child(div().text_color(t.muted).child(detail))
-      .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
-      .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(t.foreground).child(title))
+        .child(dialogClose(t, "wt-cancel", () => this.close(), "Close", this.busy)))
+      .child(v_flex().id("worktree-detail").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
+        .when(r === undefined, el => el.child(ring(t)))
+        .child(div().text_color(t.muted).child(detail))
+        .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
+        .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`))))
       .when(!remove && !blocked, (el) =>
         el.child(
           Input.new(this.input)
@@ -502,10 +502,6 @@ export default class Worktree extends View {
         ),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(div().flex_1())
-      .child(this.footer(t, [
-        ["wt-cancel", blocked ? "Close" : "Cancel", false, () => this.close()],
-        ...(blocked ? [] : [["wt-ok", remove ? "Remove" : "Create", true, (_e, cx) => this.go(cx)]]),
-      ]));
+      .child(this.footer(t, blocked ? null : remove ? "Remove" : "Create", (_e, cx) => this.go(cx)));
   }
 }

@@ -10,6 +10,7 @@
 // first); a dropdown picks another. The context is read-only: it scrolls
 // both ways and can be copied.
 // Enter or cmd-enter sends, Esc closes. Commands: "reviewer.send", "reviewer.close".
+import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, Popover } from "gpui-base";
 import { agents, focused, spaces, knownAgents, hc, run, notify, props, closeOverlay, theme, settings, nextCommand, setShared } from "herdr";
@@ -81,7 +82,7 @@ export class Dialog {
 
   // Herdr orders known agents by use; the first installed one on the space's
   // machine is started. The lookup can take seconds on a remote machine, and
-  // Esc or Cancel in the meantime wins: nothing is started once closed.
+  // Esc or the close button in the meantime wins: nothing is started once closed.
   start(cx) {
     const space = spaces().find((s) => s.id === focused()?.space), text = this.text();
     if (!space) { this.error = "No space is shown"; cx.notify(); return; }
@@ -115,7 +116,7 @@ export class Dialog {
       .when(opens, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .child(dot(a)).child(div().text_size(12).child(`${name(a)} · ${a.tab_name}`)).child(div().text_size(10.5).text_color(t.dim).child(a.status))
       .when(opens, (e) => e.child(svg("mods/reviewer/chevron-down.svg").size(12).text_color(t.dim)));
-    return v_flex().id("ask-agent").track_focus(this.handle)
+    return v_flex().id("ask-agent").font_family(".SystemUIFont").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape") { this.close(); cx.stop_propagation(); }
         else if (e.key === "enter" && (e.modifiers?.platform || e.modifiers?.control)) { this.send(cx); cx.stop_propagation(); }
@@ -124,7 +125,7 @@ export class Dialog {
       .child(h_flex().items_center().gap(8)
         .child(div().text_size(15).font_semibold().child("Ask the agent"))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.title))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+        .child(dialogClose(t, "ask-close", () => this.close())))
       // Who gets it: a dropdown showing the focused agent; open it to pick another in the space.
       .child(!list.length
         ? div().text_size(12).text_color(t.muted).child(`No agent is running in this space. Send starts the most-used installed agent ${where(spaces().find((s) => s.id === focused()?.space))} in a new tab.`)
@@ -159,7 +160,6 @@ export class Dialog {
       .child(h_flex().items_center().gap(8)
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(this.confirm ? t.blocked : t.dim)
           .child(this.confirm && agent ? `${name(agent)} is ${agent.status}. Send anyway? The text is typed into its input now.` : agent ? `cmd-enter sends · goes to ${name(agent)} as one message` : "cmd-enter sends"))
-        .child(button("ask-cancel", "Cancel", false, () => this.close()))
         .child(button("ask-send", this.sending ? "Sending…" : this.confirm ? "Send anyway" : agent ? "Send" : "Start agent", true, (_e, cx) => this.send(cx), this.sending)));
   }
 }

@@ -56,6 +56,7 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import stat
 import subprocess
 import sys
@@ -456,6 +457,10 @@ def build_agent_git_env(home: Path) -> dict[str, str]:
     }
 
 
+def in_dialog() -> bool:
+    return os.environ.get("WARRANT_DIALOG") == "1" and sys.stdout.isatty()
+
+
 def execute(site: Site, op: Op) -> dict:
     env = {"PATH": site.config["exec_path"], "HOME": str(Path.home()), "USER": os.environ.get("USER", ""),
            "LOGNAME": os.environ.get("LOGNAME", ""), "LANG": os.environ.get("LANG", "C.UTF-8"), "TERM": "dumb"}
@@ -465,7 +470,7 @@ def execute(site: Site, op: Op) -> dict:
     argv = [str(op.exe), *op.argv[1:]]  # the resolved target, so a swapped symlink changes nothing
     try:
         proc = subprocess.run(argv, cwd=op.cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, errors="replace", timeout=site.config["exec_timeout_sec"], check=False)
+                              start_new_session=in_dialog(), text=True, errors="replace", timeout=site.config["exec_timeout_sec"], check=False)
     except subprocess.TimeoutExpired as exc:
         return {"status": "timeout", "exit": None, "reason": f"exceeded exec_timeout_sec={site.config['exec_timeout_sec']}",
                 "stdout": cap(exc.stdout), "stderr": cap(exc.stderr)}
@@ -484,6 +489,9 @@ def launch(site: Site, req_path: Path, op: Op, out: Guard) -> int:
         changed.append(f"[0] {op.exe}")
     if changed:
         return refuse(site, req_path, op.id, "changed after review: " + ", ".join(changed), out, list(op.argv))
+    # Only the dedicated approval terminal detaches. No input or request text goes into this signal.
+    if in_dialog():
+        print("\x1b]7501;state=working:app=warrant\x07", end="", flush=True)
     result = execute(site, op)
     record(site, op.id, result["status"], {"exit": result["exit"], "argv": list(op.argv), "cwd": str(op.cwd)})
     finish(site, req_path, op.id, result)
@@ -543,6 +551,8 @@ def decide(site: Site, req_path: Path, raw: bytes, read_secret: Secret, out: Gua
         except OSError as exc:
             out(f"Cannot record the attempt ({exc}). Run approve outside the sandbox.", RED)
             return 2
+        if in_dialog():
+            print("\x1b]7501;state=blocked:app=warrant\x07", end="", flush=True)
         try:
             secret = read_secret("Type the warrant PIN to EXECUTE (empty rejects, Ctrl-C leaves pending): ")
         except (KeyboardInterrupt, EOFError):
@@ -556,6 +566,10 @@ def decide(site: Site, req_path: Path, raw: bytes, read_secret: Secret, out: Gua
         if verify_pin(site, secret):
             if now() > expires:
                 return refuse(site, req_path, rid, "request expired; submit a fresh one", out)
+            if in_dialog():
+                # A late click on Close must not interrupt execution or its ledger write.
+                # execute() starts the command outside the terminal's process group.
+                signal.signal(signal.SIGINT, lambda *_: None)
             return launch(site, req_path, op, out)
         record(site, rid, "mismatch", {"argv": list(op.argv)})
         out("Wrong PIN. Nothing executed. Request still pending.", RED)
@@ -731,7 +745,12 @@ def pick(site: Site, rid: str | None, out: Out) -> Path | None:
         path = site.requests / f"{rid}.json"
         if path.is_file():
             return path
-        out(f"warrant: no request {rid}")
+        prior = decided(site, rid)
+        if prior:
+            code = f" (exit {prior['exit']})" if prior["decision"] == "executed" else ""
+            out(f"warrant: {rid} already {prior['decision']}{code}")
+        else:
+            out(f"warrant: no request {rid}")
         return None
     candidates = list(site.requests.glob("*.json")) if site.requests.is_dir() else []
     if len(candidates) == 1:

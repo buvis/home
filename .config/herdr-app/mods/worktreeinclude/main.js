@@ -7,6 +7,7 @@
 // its own post-checkout hook, or core.hooksPath manages hooks) this window
 // copies instead, while it's open. Nothing is ever overwritten.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, exec, run, theme, notify, focused, nextCommand, home, props, closeOverlay, readTextFile, window } from "herdr";
@@ -385,11 +386,7 @@ export default class WorktreeInclude extends View {
           .child(h_flex().gap(8).items_center()
             .child(div().text_size(11).text_color(t.dim).child(FILE))
             .when(!!props()?.overlay, (el) => el.child(
-              div().id("close").w(20).h(20).rounded(4).flex().items_center().justify_center().text_color(t.dim)
-                .hover((el) => el.bg(t.raised).text_color(t.foreground))
-                .on_mouse_down("left", stop)
-                .on_click(() => closeOverlay(props().overlay))
-                .child("×")))))
+              dialogClose(t, "close", () => closeOverlay(props().overlay)).on_mouse_down("left", stop)))))
       .child(
         v_flex().flex_1().id("list").overflow_y_scrollbar().p(6).gap(10)
           .when(repos.length === 0, (el) => el.child(

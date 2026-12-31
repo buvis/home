@@ -5,6 +5,7 @@
 // done by revive.mjs, from the agents' hooks and the shell's rc file, so they
 // work while this dialog, and the app, are closed.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, Input, InputState, TextareaState, Textarea } from "gpui-base";
 import { run, theme, focused, home, props, closeOverlay, notify, shared, setShared } from "herdr";
@@ -669,6 +670,7 @@ export default class Revive extends View {
     const body = panelBody(scrollId);
     title.child(button(t, "worktree-back", "Back", (_e, cx) => this.backFromWorktree(cx),
       { small: true, icon: "back", hint: "Esc" }));
+    title.child(dialogClose(t, "close", () => this.close(), "Close Revive", busy));
     const footer = panelFooter(t);
     if (!preview) {
       body.child(hint(t, note || "Worktree preview unavailable.", t.ansi3));
@@ -1180,13 +1182,13 @@ export default class Revive extends View {
   snapshotTrash(t, id, name) {
     return h_flex().id("snapshot-delete-" + id).size(28).rounded(7).items_center().justify_center()
       .tooltip("Delete snapshot").accessibility_label("Delete " + (name ?? id))
-      .when(!this.snapshotBusy, el => el.cursor_pointer().hover(s => s.bg(alpha(t.ansi1, "20"))))
+      .when(!this.snapshotBusy, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
       .on_click((_e, cx) => {
         if (this.snapshotBusy) return;
         this.deleteId = this.deleteId === id ? null : id;
         cx.notify();
       })
-      .child(icon("trash", 15, this.deleteId === id ? t.ansi1 : t.muted));
+      .child(icon("trash", 15, this.deleteId === id ? t.accent : t.muted));
   }
 
   confirmDelete(t, id) {
@@ -1442,14 +1444,15 @@ export default class Revive extends View {
     const busy = this.busy || this.snapshotBusy;
     if (this.page === "messages") return h_flex().items_center().gap(10).px(20).py(14)
       .child(icon("logo", 25, t.accent))
-      .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Revive"))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Revive"))
       .child(div().text_color(t.dim).child("/"))
       .child(div().flex_1().text_size(15).font_medium().text_color(t.foreground).child("Reboot messages"))
-      .child(button(t, "messages-back", "Back", (_e, cx) => this.back(cx), { icon: "back", small: true, hint: "Esc" }));
+      .child(button(t, "messages-back", "Back", (_e, cx) => this.back(cx), { icon: "back", small: true, hint: "Esc" }))
+      .child(dialogClose(t, "close", () => this.close(), "Close Revive"));
     const canClose = !this.dashboard?.busy && !this.snapshotBusy;
     return h_flex().flex_none().items_center().gap(10).px(20).py(14)
       .child(icon("logo", 25, t.accent))
-      .child(div().text_size(18).font_semibold().text_color(t.foreground).child("Revive"))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Revive"))
       .child(div().text_size(11).text_color(t.muted).child("v" + VERSION))
       .child(div().flex_1().min_w(0).ml(8).child(this.sessionSummary(t)))
       .when(!this.dashboard, row => row.child(h_flex().items_center().gap(8)
@@ -1461,11 +1464,7 @@ export default class Revive extends View {
         (_e, cx) => this.backFromRecovery(cx), { icon: "back", hint: "Esc", small: true, disabled: !canClose })))
       .when(!!this.snapshotView, bar => bar.child(button(t, "snapshot-back", "Back",
         (_e, cx) => this.backFromSnapshot(cx), { icon: "back", hint: this.deleteId ? null : "Esc", small: true, disabled: busy })))
-      .child(h_flex().id("close").size(28).rounded(7).items_center().justify_center()
-        .accessibility_label("Close Revive").tooltip(this.dashboard || this.snapshotView || this.page === "updates" ? "Close Revive" : "Close Revive (Esc)")
-        .when(canClose, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
-        .on_click(() => { if (canClose) this.close(); })
-        .child(icon("close", 16, t.muted)));
+      .child(dialogClose(t, "close", () => this.close(), "Close Revive", !canClose));
   }
 
 

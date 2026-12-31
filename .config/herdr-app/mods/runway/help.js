@@ -1,6 +1,7 @@
 // The ? dialog: what each part of a card means and what each click does, drawn with the cards' own
 // icons and colors. Both draw their badges, chips, buttons and the ring with the kit (buvis-lib.js), so
 // a sample always looks like the thing.
+import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import * as kit from "./buvis-lib.js";
@@ -9,7 +10,7 @@ const { tint, stepRing } = kit;
 const ICON = (name) => `mods/runway/icons/${name}.svg`;
 const icon = (name, c) => svg(ICON(name)).size(11).flex_none().text_color(c);
 
-export const HELP_SIZE = { width: 560, height: 620 };
+export const HELP_SIZE = { width: 900, height: 0.8 };
 
 // A sample of the thing, then what it means.
 function row(sample, text, t) {
@@ -32,14 +33,11 @@ export function renderHelp(t, colors, close) {
   const button = (name, label, color) => kit.button(t, `help-button-${name}`, label, { icon: name && ICON(name), color });
   const text = (s, c) => div().text_size(11).text_color(c).child(s);
   const working = stage({ kind: "spec", stage: "requirements" });
-  return v_flex().id("runway-help").size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(12)
-    .child(h_flex().flex_none().items_center().pl(16).pr(8).pt(8).pb(6)
-      .child(div().flex_1().text_size(14).font_semibold().child("How to read Runway"))
-      .child(h_flex().id("runway-help-close").size(24).flex_none().items_center().justify_center().rounded(6)
-        .cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Close (Esc)").on_click(() => close())
-        .child(svg("mods/runway/icons/x.svg").size(14).text_color(t.muted))))
-    .child(v_flex().id("runway-help-body").flex_1().min_h(0).overflow_y_scrollbar().px(16).pb(14)
+  return v_flex().id("runway-help").font_family(".SystemUIFont").size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(12)
+    .child(h_flex().flex_none().items_center().px(18).pt(18).pb(10)
+      .child(div().flex_1().text_size(15).font_semibold().child("How to read Runway"))
+      .child(dialogClose(t, "runway-help-close", () => close())))
+    .child(v_flex().id("runway-help-body").flex_1().min_h(0).overflow_y_scrollbar().px(18).pb(18)
       .child(div().text_color(t.muted).child(
         "Each card is one item. Click a card to open its file. Hover any badge or button to see what it does."))
       .child(section("What it is", [

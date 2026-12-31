@@ -2,7 +2,8 @@
 // props { terminal, overlay }. Type to filter (space and tab names), ↑/↓ + Enter or click,
 // Esc to leave. Stays open while moving: closing an overlay cancels its tasks.
 
-import { View, div } from "gpui-kit";
+import { dialogClose } from "./dialog-close.js";
+import { svg, View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, hc, notify, settings } from "herdr";
 import { movePane } from "./move.js";
@@ -152,7 +153,7 @@ export default class MovePane extends View {
     if (src?.lone) note = src.from.tabs.length === 1 ? "Moving this pane closes its tab and space" : "Moving this pane closes its tab";
 
     return v_flex()
-      .id("move-pane")
+      .id("move-pane").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
@@ -175,7 +176,7 @@ export default class MovePane extends View {
         h_flex()
           .items_center()
           .child(div().flex_1().text_size(15).font_semibold().child("Move pane to…"))
-          .child(div().id("mp-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.moving || closeOverlay(props().overlay)).child("Esc")),
+          .child(dialogClose(t, "mp-close", () => closeOverlay(props().overlay), "Close", this.moving)),
       )
       .child(
         h_flex().h(36).flex_none().px(10).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
@@ -183,7 +184,7 @@ export default class MovePane extends View {
       )
       .child(
         this.moving
-          ? div().px(8).child("Moving…")
+          ? h_flex().px(8).gap(6).items_center().child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)).child("Moving…")
           : !src
             ? div().px(8).text_color(t.dim).child("Not a terminal pane")
             : !pickable.length

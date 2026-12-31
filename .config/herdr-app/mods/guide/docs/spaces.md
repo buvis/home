@@ -83,7 +83,7 @@ In **Edit folder**:
 - **Name** and **Icon**: the icon is an emoji or a picture file path.
 - **Start new spaces in**: the folder for new spaces.
 - **Collect spaces from**: comma separated names or paths, for example `my-project, ~/code/client-*`.
-- Press Enter or click **Save**. Press Esc or click **Cancel** to stop.
+- Press Enter or click **Save**. Press Esc or click **×** at the top right to close without saving.
 
 **Automations** stays above the list as you scroll. Open it to see the failed or missed runs and reports to review that its badge counts, followed by open sessions. Click an attention row to open the Automations inbox. When no item needs you, the badge counts working sessions. Right-click the heading and choose "Open Automations panel" for the full panel.
 
@@ -146,7 +146,8 @@ The list keys need a visible sidebar.
 
 - The amber shield counts requests. The sidebar shows the space and session. Point at the row for the reason, program, age and ID. Click **Review** to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
 - The check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. It never approves a request.
-- Click **Continue to PIN** for a local request. Warrant opens in a terminal dialog. Check the ID, folder, command and file contents. Enter your PIN there to run the command. Ctrl-C leaves the request pending. **Copy command** lets you review in a separate host terminal.
+- Click **Continue to PIN** for a local request. Warrant opens in a terminal dialog. Check the ID, folder, command and file contents. Type your PIN and press Enter. The digits stay hidden. The prompt closes when the command starts. The command runs in the background.
+- Click **×** or press Ctrl-C at the PIN prompt to leave the request pending. **Copy command** lets you review in a separate host terminal.
 - For **Review rejection**, leave the PIN empty and press Enter to reject the obsolete request.
 
 ## Needs you

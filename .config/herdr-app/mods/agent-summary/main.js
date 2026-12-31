@@ -2,6 +2,7 @@
 // (mod.open:agent-summary); every open reads all agents and asks one LLM call
 // about the ones whose terminal changed since the summary before.
 
+import { dialogClose } from "./dialog-close.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, exec, hc, appHome, run, theme, props, closeOverlay } from "herdr";
@@ -164,7 +165,7 @@ export default class AgentSummary extends View {
     // The overlay is a fixed 0.8 of the window with no frame; the panel inside
     // sizes to its content up to that, and clicks beside it close it like a dialog.
     const panel = v_flex()
-      .id("agent-summary")
+      .id("agent-summary").font_family(".SystemUIFont")
       .w_full()
       .max_h_full()
       .min_h(0)
@@ -179,11 +180,11 @@ export default class AgentSummary extends View {
       .text_color(t.foreground)
       .on_click((_e, cx) => cx.stop_propagation())
       .child(
-        h_flex().flex_none().gap(8).items_baseline()
+        h_flex().flex_none().gap(8).items_center()
           .child(div().text_size(15).font_semibold().child("Agents"))
           .when(Boolean(since), (el) => el.child(div().text_size(12).text_color(t.dim).child(since)))
           .child(div().flex_1())
-          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+          .child(dialogClose(t, "summary-close", () => closeOverlay(props().overlay))),
       )
       .when(Boolean(note), (el) => el.child(note))
       .when(v.items.length > 0, (el) => el.child(this.list(t, v.items)));

@@ -25,7 +25,7 @@ import { topHead } from "./comfort.js";
 import { spaces, panes, focused, run, openOverlay, props, theme, shared, setShared, setAgentOrder, window, nextCommand, checking, settings } from "herdr";
 import { QUIET, STATES } from "./agents.js";
 import { remembered } from "./space-focus.js";
-import { startReview, showReview } from "./warrant-review.js";
+import { startReview, showReview, watchApproval, approvalHeader } from "./warrant-review.js";
 import { expireWarrants } from "./warrant-waits.js";
 import { MARK, size } from "./look.js";
 import { listView } from "./list.js";
@@ -49,6 +49,7 @@ export default class Spaces extends View {
     // As an overlay of the sidebar: a folder's menu, or the dialog editing one.
     const { folderMenu, edit, wait, machine = null, fresh = false, overlay } = props() ?? {};
 
+    if (props()?.approvalTerminal) return watchApproval(this, cx);
     if (props()?.warrant) return startReview(this, cx);
 
     if (folderMenu) { this.folderMenu = { id: folderMenu, machine, overlay }; return; }
@@ -311,6 +312,7 @@ export default class Spaces extends View {
     // Dim text is too faint to read on this list: it takes the muted color.
     const base = theme(), t = { ...base, dim: base.muted };
 
+    if (this.approvalTerminal) return approvalHeader(t);
     if (this.review) return showReview(this, cx, t);
     if (this.folderMenu) return this.folderMenuView(t);
 

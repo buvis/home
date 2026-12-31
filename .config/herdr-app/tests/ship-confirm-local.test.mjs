@@ -100,3 +100,14 @@ test("Ship opens this dialog, with a folder only for this computer", () => {
   assert.match(main, /mod: "ship-confirm"/);
   assert.match(main, /folder: g\.on \? null : g\.root/);
 });
+
+test("closing either confirmation never merges or deletes a worktree", () => {
+  for (const cleanup of [false, true]) {
+    open({ cleanup });
+    buttons["ship-close"]();
+    assert.deepEqual(globalThis.ship.calls, [["close", "o1"]]);
+  }
+  open({ cleanup: true });
+  buttons.ship();
+  assert.deepEqual(globalThis.ship.calls, [["close", "o1"], ["run", "ship-it.cleanup", {}]]);
+});

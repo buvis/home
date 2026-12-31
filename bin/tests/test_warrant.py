@@ -128,6 +128,42 @@ class WarrantCase(unittest.TestCase):
         self.assertEqual(self.result(req["id"])["status"], "rejected")
         self.assertEqual(self.decisions(), ["attempt", "rejected"])
 
+    def test_repeat_approval_reports_the_recorded_outcome_without_running_again(self) -> None:
+        for code in (0, 7):
+            path, req = self.submit(["sh", "-c", f"exit {code}"])
+            self.assertEqual(self.approve(path), 0)
+            lines = []
+            self.assertIsNone(warrant.pick(self.site, req["id"], lines.append))
+            self.assertIn(f"already executed (exit {code})", lines[0])
+        lines = []
+        self.assertIsNone(warrant.pick(self.site, "0" * 32, lines.append))
+        self.assertIn("no request", lines[0])
+
+    def test_dialog_gets_start_signal_only_after_authorization(self) -> None:
+        path, _ = self.submit(self.touch_cmd())
+        signal = "\x1b]7501;state=working:app=warrant\x07"
+        events = []
+        execute = warrant.execute
+
+        def run(site, op):
+            events.append("execute")
+            return execute(site, op)
+
+        with patch.dict(os.environ, WARRANT_DIALOG="1"), patch("sys.stdout.isatty", return_value=True), \
+                patch("sys.stdout.write", side_effect=events.append), patch.object(warrant, "execute", run), \
+                patch.object(warrant.time, "sleep"), patch.object(warrant.signal, "signal") as protect:
+            self.assertEqual(self.approve(path, secret=""), 0)
+            self.assertIn("\x1b]7501;state=blocked:app=warrant\x07", events)
+            protect.assert_not_called()
+            self.assertNotIn(signal, events)
+            path, _ = self.submit(self.touch_cmd())
+            self.assertEqual(warrant.approve_one(self.site, path, Mock(side_effect=["0000", KeyboardInterrupt]), quiet), 2)
+            self.assertNotIn(signal, events)
+            self.assertEqual(self.approve(path), 0)
+            protect.assert_called_once()
+            self.assertLess(events.index(signal), events.index("execute"))
+            self.assertEqual(events.count(signal), 1)
+
     def test_pin_mismatch_is_logged_and_does_not_block_the_id(self) -> None:
         path, req = self.submit(self.touch_cmd())
         read = Mock(side_effect=["0000", KeyboardInterrupt])

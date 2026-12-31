@@ -1,3 +1,4 @@
+import { dialogClose } from "./dialog-close.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState, TextView, ScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, notify, panes, props, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
@@ -375,7 +376,6 @@ export class DecisionDialog {
       .child(div().id("decision-failed").flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(failed?.body ?? ""))
       .when(this.busy, el => el.child(ring()))
       .when(Boolean(there), el => el.child(button(t, "decision-tab", "Answer in its tab", false, () => { close(); run("pane.focus", { terminal: there }); })))
-      .child(button(t, "close-decisions", "Back to inbox", false, close, { tip: "Answer later (Esc). What you chose and typed stays." }))
       .child(button(t, "reply-decision", "Answer", true, (_e, cx) => this.finish(cx, request, false),
         { disabled: this.busy || !this.answer(request), tip: "Send your answer (Cmd-Enter or Ctrl-Enter)" }));
   }
@@ -402,10 +402,11 @@ export class DecisionDialog {
       })
       .size_full().min_h(0).p(liveHeader ? 14 : 18).gap(18).font_family(".SystemUIFont").bg(t.popover).text_color(t.foreground).text_size(13)
       .when(!page, el => el
-        .child(div().flex_none().text_size(15).font_semibold().child("Decisions"))
+        .child(h_flex().flex_none().items_center()
+          .child(div().flex_1().text_size(15).font_semibold().child("Decisions"))
+          .child(dialogClose(t, "close-decisions", close)))
         .child(h_flex().flex_1().items_start().gap(6).text_color(t.muted)
-          .children(this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"]))
-        .child(h_flex().flex_none().justify_end().child(button(t, "close-decisions", "Close", false, close))))
+          .children(this.inbox.lastError ? ["The decisions could not be read."] : [ring(), "Loading decisions"])))
       .when(Boolean(page), el => el
         .child(h_flex().flex_none().items_center().gap(12).pl(12).border_l(3).border_color(color)
           .when(Boolean(program), row => row.child(this.identity(t, program, recipient)))
@@ -414,9 +415,8 @@ export class DecisionDialog {
             .child(div().text_size(15).line_height(1.4).font_semibold().when(Boolean(request), title => title.whitespace_normal())
               .when(!request, title => title.truncate().tooltip(sessionTitle)).child(task || sessionTitle)))
           .when(requests.length > 1, row => row.child(this.pager(t, index, requests)))
-          .when(Boolean(liveHeader), row => row
-            .when(Boolean(open), r => r.child(button(t, "open-session", "Open session", false, open)))
-            .child(button(t, "close-decisions", "Close", false, close)))))
+          .when(Boolean(liveHeader && open), row => row.child(button(t, "open-session", "Open session", false, open)))
+          .child(dialogClose(t, "close-decisions", close, request ? "Back to inbox. Your draft stays." : "Close"))))
       .when(Boolean(page && !request && !liveHeader), el => el
         .child(div().id("session-prompt").min_h(0).overflow_y_scrollbar().text_size(15).whitespace_normal()
           .child(!open ? "This session is no longer open."
@@ -425,7 +425,6 @@ export class DecisionDialog {
         .child(h_flex().flex_none().items_center().gap(8)
           .when(Boolean(message), row => row.child(div().text_color(t.muted).child("Respond in the session")))
           .child(div().flex_1())
-          .child(button(t, "close-decisions", "Back to inbox", false, close))
           .when(Boolean(open), row => row.child(button(t, "open-session", "Open session", true, open)))))
       .when(Boolean(request), el => el
         .child(this.thread(t, request, from))

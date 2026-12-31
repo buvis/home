@@ -280,7 +280,7 @@ test("the decision dialog has the buttons of the other dialogs, and one size whe
   const open = async () => { const view = new Agents(); view.init({}, context); await tasks.shift()(context); view.decisions.input.set_value("Yes"); return view.render(); };
   const look = (node) => node.calls.filter(([name]) => !["id", "tooltip", "hover"].includes(name));
   const alone = await open(), { dialogButton } = await import("../mods/my-space-folders/model.js");
-  for (const [id, primary] of [["reply-decision", true], ["dismiss-decision", false], ["close-decisions", false]]) {
+  for (const [id, primary] of [["reply-decision", true], ["dismiss-decision", false]]) {
     assert.deepEqual(look(find(alone, id)), look(plain(dialogButton(call("theme"), id, "x", primary, () => {}))), id);
   }
   assert.match(text(alone), /Which day\? {2}\nTuesday/, "a line break of the agent stays one");
@@ -523,7 +523,8 @@ test("an answer that does not arrive says so in the dialog", async () => {
 test("a question offers two ways out, and says what its icon deletes", async () => {
   const { root } = await openQuestions(["one"]);
   const words = ["dismiss-decision", "close-decisions", "reply-decision"].map(id => find(root(), id));
-  assert.deepEqual(words.map(node => text(node).trim()), ["", "Back to inbox", "Answer"]);
+  assert.deepEqual(words.map(node => text(node).trim()), ["", "", "Answer"]);
+  assert.match(style(words[1]).tooltip[0], /Back to inbox/);
   assert.match(style(words[0]).tooltip[0], /Delete this question/);
 });
 
@@ -680,7 +681,7 @@ test("the inbox pages through identical titles and keeps each draft with its que
 test("glancing, closing and cancelling removal all leave the decision pending", async () => {
   const { root, click, commands, type } = await openQuestions(["glance"]);
   assert.doesNotMatch(text(root()), /Esc/, "everybody knows that key");
-  assert.match(text(find(root(), "close-decisions")), /Back to inbox/);
+  assert.match(style(find(root(), "close-decisions")).tooltip[0], /Back to inbox/);
   type("draft");
   click("dismiss-decision");
   assert.match(text(root()), /Delete this question\? The agent gets no answer/);
@@ -2113,6 +2114,9 @@ test("a live Warrant wait stays actionable across work reports, with a host comm
   assert.equal(find(dialog.render(), "review-copy"), undefined);
   await Promise.all(tasks);
   const body = dialog.render(), copy = find(body, "review-copy");
+  const close = find(body.kids[0], "review-close");
+  assert.deepEqual(style(close).accessibility_label, ["Close"]);
+  assert.equal(find(body.kids.at(-1), "review-close"), undefined);
   assert.match(text(body), /Reject this obsolete request.*Publish.*Check branch.*Local keyword check/);
   assert.match(text(copy), /Copy to reject.*empty PIN/);
   let copied;
@@ -2185,7 +2189,7 @@ test("only a click for a live local warrant opens its broker in a native termina
   await Promise.all(jobs);
   assert.equal(starts.length, 1);
   assert.deepEqual(starts[0].slice(starts[0].indexOf("--") + 1),
-    ["/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", id]);
+    ["/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", id]);
   const spec = calls.find(([name]) => name === "openOverlay")[1];
   assert.equal(spec.kind, "dialog");
   assert.equal(spec.modal, true);
@@ -2193,6 +2197,47 @@ test("only a click for a live local warrant opens its broker in a native termina
   data.props.warrant = { source: "remote/t2", id };
   data.terminals = [{ address: "remote/t2", state: "live", labels }];
   assert.equal(find(start(Folders, context).render(), "review-approve"), undefined);
+});
+test("the PIN close button can interrupt only its own waiting prompt", async () => {
+  const commands = [], jobs = [];
+  data.hc = async args => { commands.push(args); return { code: 0 }; };
+  data.props = { approvalTerminal: "t42", overlay: "pin" };
+  data.terminals = [{ address: "t42", state: "live", status: "blocked", report: { app: "warrant" } }];
+  const context = { ...cx, spawn: fn => jobs.push(fn(cx)), timer: { every() {} } };
+  const header = start(Folders, context);
+  const close = find(header.render(), "pin-close");
+  close.on.on_click({}, context);
+  await Promise.all(jobs);
+  data.terminals[0].status = "working";
+  close.on.on_click({}, context);
+  assert.deepEqual(commands, [["interrupt", "t42"]]);
+  assert.equal(find(header.render(), "pin-close").on.on_click, undefined);
+});
+test("a missing local request offers neither a PIN nor a stale copy command", async () => {
+  const id = "e".repeat(32), now = Date.now(), jobs = [];
+  data.terminals = [{ address: "t2", state: "live", labels: { ["buvis.warrant." + id]: `review:${now}:${now}` } }];
+  data.props = { warrant: { source: "t2", id }, overlay: "review" };
+  data.exec = async () => ({ code: 0, stdout: JSON.stringify({ [id]: null }) });
+  const dialog = start(Folders, { ...cx, spawn: task => jobs.push(task(cx)) });
+  await Promise.all(jobs);
+  const body = dialog.render();
+  assert.match(text(body), /no longer active/);
+  assert.equal(find(body, "review-copy"), undefined);
+  assert.equal(find(body, "review-approve"), undefined);
+});
+test("the PIN dialog closes only for its own broker’s start signal", () => {
+  const timers = [];
+  data.props = { approvalTerminal: "t42", overlay: "pin" };
+  data.terminals = [{ address: "t42", state: "live" }, { address: "t43", state: "live", status: "working", report: { app: "warrant" } }];
+  const header = start(Folders, { ...cx, timer: { every: (_, task) => timers.push(task) } });
+  assert.match(text(header.render()), /Enter/);
+  calls.length = 0;
+  timers[0](cx);
+  assert.ok(!calls.some(([key]) => key === "closeOverlay"));
+  data.terminals[0] = { ...data.terminals[0], status: "working", report: { app: "warrant" } };
+  timers[0](cx);
+  assert.deepEqual(calls.filter(([key]) => key === "closeOverlay"), [["closeOverlay", "pin"]]);
+  assert.ok(!calls.some(([key]) => key === "hc" || key === "terminal.kill"));
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
   const now = Date.now(), old = now - 60000, id = "b".repeat(32);

@@ -129,6 +129,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
   Use an amber frame and shield for requests to run outside the sandbox. Count requests.
   Keep each row to the space and session (2026-12-31, "I won't read that before I see dialog").
   Show the reason in the dialog. Open the broker’s terminal there for the PIN.
+  Close the prompt when the broker signals execution. The command keeps running.
 
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
   "styling should correspond to automations").
@@ -208,6 +209,12 @@ they change it. The rest is an agent's note: change it when it is wrong.
 
 ## Dialogs
 
+- Put one × at the top right of the fixed header (2026-12-31, "cross button in upper right corner").
+  Use `dialogClose` from `lib/dialog-close.js` through `bin/sync-lib`. Use the 16 px mark in
+  a 28 px target, a tooltip and an accessible name. Keep the header outside the scroll area.
+  Omit footer buttons that only close. Keep Back for navigation and Cancel for stopping work.
+  Closing must never confirm, send, delete or stop work that already started.
+
 - Dialogs look alike (2026-12-27: "maintain visual consistency in our herdr mods
   dialogs"). Copy the parts of one that is right: `mods/my-agents/decisions.js` (much
   text and a reply) or `mods/ship-confirm/main.js` (a question). A mod cannot import
@@ -222,7 +229,7 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - No `Esc` label (2026-12-28: "yes, I know I can dismiss with ESC, it is very common").
   Name a key only where it does something that is not usual.
 - **A dialog that asks has two ways out** (2026-12-28: "To ask me to decide or put it back
-  to inbox"): the answer, and a quiet button that leaves it for later. The person runs 65
+  to inbox"): the answer and the × that leaves it for later. The person runs 65
   agents at the same time, so each more button is work. A rare action (delete) is an icon at
   the left, and its tooltip says what is lost. A button says the whole action: "remove what?"
 - **Options are rows to click**, not text to answer with a number. A click chooses, and the

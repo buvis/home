@@ -1,6 +1,7 @@
 // The popup: find a note by name, search inside notes (/text), list a tag (#tag),
 // add a line to today's note (+text), make a new note from what was typed, save an
 // agent's last reply (>title), or send a note to an agent (Alt+Enter).
+import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, nextCommand, notify, props, readTextFile, theme } from "herdr";
@@ -219,16 +220,17 @@ export class Search {
       : mode === "text" ? (this.query.length > 1 ? "No matches" : "Type to search inside notes")
       : mode === "tag" ? "No notes with that tag" : "No notes");
     const heading = { name: "Notes", text: "Search in notes", tag: "Tag", capture: "Today's note", reply: "Save a reply" }[mode];
-    const footer = mode === "capture" ? "Enter adds the line · Esc closes"
+    const footer = mode === "capture" ? "Enter adds the line"
       : mode === "reply" ? `From ${this.agent ? agent.nameOf(this.agent) : "no agent"} · type a title after > · Enter saves`
       : "Enter opens · ⌘/Ctrl+Enter in Obsidian · Shift+Enter in editor · ⌥Enter sends to agent · Tab searches inside";
-    return v_flex().id("obsidian-search").size_full().min_h(0).p(14).gap(10).bg(t.popover).text_size(13)
+    return v_flex().id("obsidian-search").font_family(".SystemUIFont").size_full().min_h(0).p(18).gap(10).bg(t.popover).text_size(13)
       .on_key_down((e, cx) => this.key(e, cx))
-      .child(h_flex().justify_between().items_center()
-        .child(h_flex().gap(8).items_center()
+      .child(h_flex().gap(8).items_center()
+        .child(h_flex().flex_1().min_w(0).gap(8).items_center()
           .child(div().text_size(15).font_semibold().text_color(t.foreground).child(heading))
-          .child(div().text_size(12).text_color(t.dim).child(this.name ?? "")))
-        .child(div().text_size(12).text_color(t.muted).child(rows.length ? `${rows.length}${rows.length >= 200 ? "+" : ""}` : "")))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.name ?? "")))
+        .child(div().text_size(12).text_color(t.muted).child(rows.length ? `${rows.length}${rows.length >= 200 ? "+" : ""}` : ""))
+        .child(dialogClose(t, "notes-close", () => this.close())))
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.raised)
         .child(svg(ICON(mode === "reply" ? "bot" : mode === "capture" || mode === "tag" ? "calendar" : "search")).size(14).flex_none().text_color(t.muted))
         .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)))

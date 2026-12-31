@@ -1,3 +1,4 @@
+import { dialogClose } from "./dialog-close.js";
 import { localService, serviceOn } from "./platform-host.js";
 import { paths } from "./platform-paths.js";
 import { clipboardApi } from "./platform-clipboard.js";
@@ -238,7 +239,7 @@ export default class MarkdownPanel extends View {
         .children(doc ? doc.controls(t, "md") : [])
         .when(Boolean(doc) && !doc.editing, (el) => el.child(tool("md-refresh", "refresh-cw", doc.held ? "Retry" : "Read again", (cx) => { this.poll = pollStart(); doc.load(cx); })))
         .when(reviewing, (el) => el.child(button("md-done", "Done", (cx) => this.done(cx), c, { kind: "tonal", small: true }).tooltip(tooltip({ label: "Review done", detail: "tell the agent" }))))
-        .child(tool("md-close", "x", "Close", (cx) => this.close(cx))))
+        .child(dialogClose(t, "md-close", (_e, cx) => this.close(cx)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())))
       .when(Boolean(this.notice), (el) => el.child(div().flex_none().px(14).py(6).text_size(12).text_color(t.blocked).border_b(1).border_color(t.border).child(this.notice ?? "")))
       .child(doc ? doc.body(t, "md-doc") : this.listView(t));
   }

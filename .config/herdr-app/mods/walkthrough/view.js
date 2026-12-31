@@ -1,3 +1,4 @@
+import { dialogClose } from "./dialog-close.js";
 import { contractStrings } from "./lib/contract-language.js";
 import { contractChangeEvidence, contractChangeTargets } from "./lib/contract-evidence.js";
 import { contractPage } from "./contracts-view.js";
@@ -980,7 +981,7 @@ export class Walkthrough {
       .when(Boolean(this.view), (el) => el.child(this.footer(t)));
   }
 
-  /** The title row: the mod, which repository and branch, the one action, and Esc in a dialog. */
+  /** The title row: the mod, which repository and branch, the one action, and the dialog close button. */
   header(t, inDialog) {
     const r = this.repo;
     const busy = Boolean(this.job);
@@ -990,14 +991,14 @@ export class Walkthrough {
         { kind: this.shown?.exact ? "outline" : "solid", small: true, disabled: !this.canGenerate(), tooltip: this.cli === null ? `${backendOf(this.backend).program} isn't installed` : null });
     return h_flex().h(48).flex_none().px(14).gap(10).items_center().border_b(1).border_color(t.border)
       .child(logo(t))
-      .child(div().flex_none().font_semibold().text_size(14).child("Walkthrough"))
+      .child(div().flex_none().font_semibold().text_size(15).child("Walkthrough"))
       .when(Boolean(r || this.folder), (el) => el.child(h_flex().min_w(0).flex_shrink(1).h(22).px(8).gap(6).items_center().rounded_full().bg(t.raised).text_size(11.5).text_color(t.muted)
         .child(div().min_w(0).truncate().child(r ? r.name : this.folder))
         .when(Boolean(r), (e) => e.child(div().flex_none().text_color(t.dim).child("⎇")).child(div().min_w(0).truncate().child(r.branch || "detached")))))
       .child(div().flex_1())
       .when(this.loading, (el) => el.child(ring(t)))
       .child(action)
-      .when(inDialog, (el) => el.child(button(t, "close", "Esc", () => closeOverlay(props().overlay), { kind: "ghost", small: true })));
+      .when(inDialog, (el) => el.child(dialogClose(t, "close", () => closeOverlay(props().overlay))));
   }
 
   /**

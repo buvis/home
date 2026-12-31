@@ -1,6 +1,7 @@
 // App launcher. Lists every mod whose mod.json has an "app" entry:
 //   { "place": "none", "title": "Sudoku", "app": { "icon": "🧩", "about": "Number puzzle", "open": "tab" } }
 // "open": "tab" (default) | "right" | "down" (split). Keys: ↑/↓ or j/k move, Enter or 1-9 open, Esc closes.
+import { dialogClose } from "./dialog-close.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, run, theme, props, closeOverlay } from "herdr";
@@ -48,12 +49,13 @@ export default class Launcher extends View {
 
   render() {
     const t = theme(), apps = this.apps ?? [];
-    return v_flex().id("launcher").w_full().p(12).gap(8).bg(t.popover).text_color(t.foreground).text_size(13)
+    return v_flex().id("launcher").font_family(".SystemUIFont").w_full().p(18).gap(8).bg(t.popover).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
       .child(h_flex().items_center().px(4)
         .child(div().flex_1().text_size(15).font_semibold().child("Apps"))
-        .child(div().text_size(11).text_color(t.dim).child("↑↓ Enter · Esc")))
-      .child(v_flex().flex_none().h(Math.min(320, Math.max(46, apps.length * 46))).min_h(0).gap(2).overflow_y_scrollbar()
+        .child(div().text_size(11).text_color(t.dim).child("↑↓ Enter"))
+        .child(dialogClose(t, "launcher-close", () => closeOverlay(props().overlay))))
+      .child(v_flex().flex_none().h(Math.min(280, Math.max(46, apps.length * 46))).min_h(0).gap(2).overflow_y_scrollbar()
         .children(apps.map((a, i) =>
           h_flex().id(`app-${a.mod}`).h(44).flex_none().px(10).gap(10).items_center().rounded(8).cursor_pointer()
             .when(i === this.sel, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))

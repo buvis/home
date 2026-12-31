@@ -86,13 +86,13 @@ test("? opens a help dialog that explains each badge, chip and button with its o
   const calls = world({...SPECS, agents: WITH_CLAUDE}).calls;
   const panel = await openPanel();
   await click(walk(panel.render()).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "runway-help-button")));
-  assert.deepEqual(calls.overlay.at(-1), {mod: "runway", kind: "dialog", width: 560, height: 620, props: {help: true}});
+  assert.deepEqual(calls.overlay.at(-1), {mod: "runway", kind: "dialog", width: 900, height: 0.8, props: {help: true}});
   globalThis.__herdr.props = () => ({help: true, overlay: "o1"});
   const closed = [];
   globalThis.__herdr.closeOverlay = (id) => closed.push(id);
   const help = (await openPanel()).render();
   const cross = walk(help).find((n) => n.calls.some(([m, a]) => m === "id" && a[0] === "runway-help-close"));
-  assert.equal(walk(cross).find((n) => n.kind === "svg")?.path, "mods/runway/icons/x.svg");
+  assert.equal(walk(cross).find((n) => n.kind === "svg")?.path, "mods/workspace-chrome/x.svg");
   await click(cross);
   assert.deepEqual(closed, ["o1"], "the cross closes this dialog");
   for (const s of ["waits for 00009", "checked at Build", "Branch only · docs/x", "Worktree · feature/x", "Worktree", "Move to worktree", "Un-park", "Build",

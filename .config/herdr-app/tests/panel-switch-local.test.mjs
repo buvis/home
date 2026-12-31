@@ -10,6 +10,7 @@ const host = {
   checking: () => true,
   spaces: () => [{ id: space, active: true, folder: `/code/${space}`, machine: null, tabs: [] }],
   panes: () => [],
+  terminals: () => [],
   focused: () => null,
   machines: () => [],
   layout: tree,

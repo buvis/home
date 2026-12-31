@@ -2,6 +2,7 @@
 // - an empty floating block in the layout that records which space is shown
 //   and answers space-switch.back (ctrl-q tab);
 // - a dialog of cards for the last ten spaces (ctrl-q shift-tab).
+import { dialogClose } from "./dialog-close.js";
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
@@ -143,7 +144,7 @@ export default class SpaceSwitch extends View {
     const rows = [];
     for (let i = 0; i < cards.length; i += COLUMNS) rows.push(cards.slice(i, i + COLUMNS));
     return v_flex()
-      .id("space-switch")
+      .id("space-switch").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .key_context(CONTEXT)
       .on_action("space_switch::next", (_e, cx) => this.step(1, cx))
@@ -154,9 +155,10 @@ export default class SpaceSwitch extends View {
       .gap(8)
       .bg(t.popover)
       .text_size(12)
-      .child(h_flex().justify_between()
-        .child(div().font_semibold().text_color(t.foreground).child("Recent spaces"))
-        .child(div().text_size(11).text_color(t.dim).child("h j k l · Tab · Enter · Esc")))
+      .child(h_flex().items_center().gap(10)
+        .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Recent spaces"))
+        .child(div().text_size(11).text_color(t.dim).child("h j k l · Tab · Enter"))
+        .child(dialogClose(t, "switch-close", () => this.go(null))))
       .children(rows.map((row) =>
         h_flex().gap(8)
           .children(row.map(([space, i]) => this.card(t, space, i)))

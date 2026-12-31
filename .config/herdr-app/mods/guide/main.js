@@ -1,5 +1,6 @@
 // Cheatsheet and guides for this setup. The cheatsheet reads the live keys and the
 // Ctrl-Q table; the guides are docs/<name>.md. Opens as a dialog or as a tab.
+import { dialogClose } from "./dialog-close.js";
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, TextView } from "gpui-base";
 import { appHome, closeOverlay, keys, props, readTextFile, run, shared, theme } from "herdr";
@@ -82,20 +83,20 @@ export default class Guide extends View {
     const overlay = props()?.overlay;
     const link = (id, label, action) => div().id(id).px(10).py(5).rounded(6).text_color(t.muted).cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(label);
-    return h_flex().items_stretch().size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(13)
+    return h_flex().items_stretch().size_full().min_h(0).bg(t.popover).font_family(".SystemUIFont").text_color(t.foreground).text_size(13)
       .child(v_flex().w(230).flex_none().min_h(0).p(10).gap(2).border_r(1).border_color(t.border)
         .child(Input.new(this.input).h(32).flex_none().mb(8).px(10).rounded(7).border(1).border_color(t.border).bg(t.background).text_color(t.foreground))
         .children(entries.map(([title, id]) =>
           div().id(`topic-${id}`).px(10).py(5).rounded(6).cursor_pointer()
             .bg(id === shown ? t.selected : t.popover).text_color(id === shown ? t.accent : t.muted).when(id === shown, (el) => el.font_semibold())
-            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.topic = id; cx.notify(); }).child(title)))
-        .child(div().flex_1())
-        .when(Boolean(overlay), (el) => el
+            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.topic = id; cx.notify(); }).child(title))))
+      .child(v_flex().flex_1().min_w(0).min_h(0)
+        .when(Boolean(overlay), el => el.child(h_flex().flex_none().items_center().justify_end().px(14).pt(10).gap(8)
           .child(link("guide-tab", "Open as a tab", () => { closeOverlay(overlay); run("tab.new", { name: "Guide", mod: "guide" }); }))
-          .child(link("guide-close", "Close (Esc)", () => closeOverlay(overlay)))))
-      .child(v_flex().id(`guide-body-${shown}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar().p(22)
-        .child(!shown ? div().text_color(t.muted).child("Nothing matches.")
-          : shown === "cheat" ? this.cheatsheet(t, groups)
-          : this.doc(t, shown, this.docs[shown] ?? "Loading…")));
+          .child(dialogClose(t, "guide-close", () => closeOverlay(overlay)))))
+        .child(v_flex().id(`guide-body-${shown}`).flex_1().min_w(0).min_h(0).overflow_y_scrollbar().p(22)
+          .child(!shown ? div().text_color(t.muted).child("Nothing matches.")
+            : shown === "cheat" ? this.cheatsheet(t, groups)
+            : this.doc(t, shown, this.docs[shown] ?? "Loading…"))));
   }
 }

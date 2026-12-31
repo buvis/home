@@ -1,8 +1,5 @@
-// The dialog of ship-it's Ship button: the shipped `confirm` dialog, plus the
-// advice to read the change first and a button that opens its walkthrough.
-// Props: { title, detail, folder } (folder: null when the repo is on another
-// machine, where walkthrough does not work). Enter ships, Esc cancels.
-
+// Confirm a merge or worktree cleanup. Only a merge offers a walkthrough.
+import { dialogClose } from "./dialog-close.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
@@ -15,7 +12,7 @@ export default class ShipConfirm extends View {
 
   ship() {
     closeOverlay(props().overlay);
-    run("ship-it.merge", {});
+    run(props().cleanup ? "ship-it.cleanup" : "ship-it.merge", {});
   }
 
   // Merges nothing: the person clicks Ship again after reading. ship-it closes this
@@ -33,7 +30,7 @@ export default class ShipConfirm extends View {
     const button = (id, label, bg, fg, onClick) =>
       h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(id === "ship" ? bg : t.input).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
     return v_flex()
-      .id("ship-confirm")
+      .id("ship-confirm").font_family(".SystemUIFont")
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "enter") this.ship();
@@ -48,7 +45,9 @@ export default class ShipConfirm extends View {
       .rounded(8)
       .bg(t.popover)
       .text_size(13)
-      .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Ship?"))
+      .child(h_flex().flex_none().items_center().gap(8)
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Ship?"))
+        .child(dialogClose(t, "ship-close", () => closeOverlay(p.overlay))))
       .child(v_flex().flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .child(div().text_color(t.muted).child(p.detail ?? ""))
         .children(p.folder ? [div().text_color(t.foreground).child("Recommended: read the walkthrough first. Then click Ship again.")] : []))
@@ -58,8 +57,7 @@ export default class ShipConfirm extends View {
           .text_size(12)
           .children(p.folder ? [button("walkthrough", "Read walkthrough", t.raised, t.foreground, () => this.walkthrough())] : [])
           .child(div().flex_1())
-          .child(button("cancel", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
-          .child(button("ship", "Ship", t.solid, t.solid_foreground, () => this.ship())),
+          .child(button("ship", p.cleanup ? "Remove worktree and branch" : "Ship", p.cleanup ? t.blocked : t.solid, p.cleanup ? t.background : t.solid_foreground, () => this.ship())),
       );
   }
 }

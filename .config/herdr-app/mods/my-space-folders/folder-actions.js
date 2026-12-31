@@ -1,5 +1,6 @@
 // Making, moving and editing folders, with a folder's menu and dialog. Methods of the sidebar (main.js).
 
+import { dialogClose } from "./dialog-close.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, terminals, run, openOverlay, closeOverlay, shared, setShared, pickFolder, pickFiles, home } from "herdr";
@@ -223,10 +224,12 @@ export const folderActions = {
     const { machine, overlay } = this.editing;
     const button = (...args) => dialogButton(t, ...args), field = (...args) => dialogField(t, ...args);
 
-    return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
+    return v_flex().id("folder-edit").font_family(".SystemUIFont").w_full().p(18).gap(16).bg(t.popover).text_color(t.foreground)
 
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
-      .child(div().text_size(15).font_semibold().child("Edit folder"))
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().child("Edit folder"))
+        .child(dialogClose(t, "folder-cancel", () => closeOverlay(overlay))))
       .child(h_flex().gap(12)
         .child(div().flex_1().min_w(0).child(field("Name", this.name, null)))
         .child(div().w(210).flex_none().child(field("Icon (emoji or image)", this.icon, null,
@@ -236,7 +239,6 @@ export const folderActions = {
       .child(field("Collect spaces from", this.match,
         "Spaces working in these folders join this one. Comma-separated: a folder name like my-project, or a path like ~/code/client-*."))
       .child(h_flex().pt(4).gap(8).justify_end()
-        .child(button("folder-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("folder-save", "Save", true, () => this.saveFolder())));
   },
 };
