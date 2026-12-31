@@ -313,6 +313,7 @@ export class Runner {
       Object.assign(rec, { why: "You said that its manual check did not succeed yet. The runner asks again in an hour.", retry_at: this.host.now() + ASK_AGAIN });
       return false;
     }
+    rec.retryPrompt = false;
     rec.answers = [...rec.answers, answerTo(question, reply)];
     if (said) { await this.endWait(step, rec, `${step.wait.who}: you made the check, and it succeeded.`); return true; }
     // `asked`: the judge reads the answer before the step starts, because the answer can be a no.
@@ -327,6 +328,17 @@ export class Runner {
   async consider(step, text) {
     const now = this.host.now(), rec = this.rec(step);
     if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then click Accept in the Plan panel.", { person: true, until: now + 15000 });
+    // A new plan wait supersedes the old retry prompt only. Keep decisions and actual answers.
+    if (step.wait && rec.retryPrompt) {
+      const current = rec.question && await this.host.answer(rec.question.id);
+      if (current?.state === "pending") await this.host.withdraw(rec.question.id, current.revision);
+      if (current?.state === "answered") {
+        await this.hear(step, rec, rec.question, current.reply);
+        // Dredd must read the answer. It grants no override of the new wait.
+        Object.assign(rec, { asked: false, unanswered: true });
+      } else this.note(step, "question closed", "The plan now waits for " + step.wait.who + ".");
+      Object.assign(rec, { dismissed: false, question: null, tries: 0, note: null, retry_at: 0, retryPrompt: false });
+    }
     const seen = await this.recheck(step, rec);
     if (seen?.over) { await this.endWait(step, rec, `${step.wait.who}: the check passed.`); return null; }
     // Somebody ended the wait of an open question in the plan.
@@ -459,6 +471,7 @@ export class Runner {
   // over. `stays`: it does not close, because the step needs the answer also then.
   // `manual`: it asks for the result of a manual check.
   async askPerson(step, rec, question, why, judge = null, { manual = false, stays = false } = {}) {
+    rec.retryPrompt = false;
     rec.question = { id: await this.host.ask(`Plan step ${step.label}: ${step.title}`, `${question}\n\nPlan: ${this.plan.file}`), why: short(why), text: question, wait: stays ? null : waitMark(step), manual };
     this.note(step, "asked you", question, judge);
     return this.stuck(step, `Your answer is needed. Click Answer in the Plan panel, or Decisions in the sidebar: ${short(why)}`, { person: true, until: this.host.now() + 10000 });
@@ -539,7 +552,9 @@ export class Runner {
     const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
-    this.slot.active = { name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, level: how.level, local: how.local === model, why: how.why, started_at: now,
+    const handoff = how.kind === "session" && !this.job && !how.repo && !step.decl.check && step.details.includes("drive-autopilot resume")
+      ? this.host.autopilot() : null;
+    this.slot.active = { handoff, name, terminal: null, session, title: step.title, label: step.label, kind: how.kind, prd: how.prd ?? null, stamp: how.stamp ?? null, repo: how.repo ?? null, ...place, agent, model, effort, level: how.level, local: how.local === model, why: how.why, started_at: now,
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;
@@ -555,7 +570,7 @@ export class Runner {
       this.slot.active = null;
       return this.failed(step, rec, `The session did not start: ${e.message}`);
     }
-    Object.assign(rec, { asked: false, unanswered: false, told: null });
+    Object.assign(rec, { asked: false, unanswered: false, told: null, retryPrompt: false });
     this.note(step, "started", `${agent} ${model} ${effort}${how.repo ? ` in ${how.repo}` : ""}, terminal ${this.slot.active.terminal}. ${how.why}`, how.judge);
     this.save();
     return null;
@@ -567,7 +582,9 @@ export class Runner {
     this.note(step, "failed", why);
     if (rec.tries >= this.config.limits.tries) {
       const count = rec.tries === 1 ? "One session" : `${rec.tries} sessions`;
-      return this.askPerson(step, rec, `What should the next session do differently?\n\n${count} tried this step. It is still open.\n\n${short(why, 240)}`, why);
+      const blocked = await this.askPerson(step, rec, `What should the next session do differently?\n\n${count} tried this step. It is still open.\n\n${short(why, 240)}`, why);
+      rec.retryPrompt = !step.wait;
+      return blocked;
     }
     return this.stuck(step, why, { until: rec.retry_at });
   }

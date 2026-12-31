@@ -44,7 +44,8 @@ const project = (plan) => ({
     try {
       if (plan.git && plan.branch && (await git(plan.root, "branch", "--show-current")).trim() === plan.branch) {
         const file = plan.file.slice(plan.root.length + 1);
-        await git(plan.root, "add", "--", file);
+        // A tracked plan can live under an excluded directory. Commit it by path directly.
+        if (!(await git(plan.root, "ls-files", "--", file)).trim()) await git(plan.root, "add", "--", file);
         await git(plan.root, "commit", "-q", "--no-verify", "-m", "docs(plan): update worktree plan", "--", file);
       }
       return { saved: true };

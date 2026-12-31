@@ -696,6 +696,52 @@ test("a PRD step runs one session for each phase, with the model of the phase, a
   assert.equal(w.judged.length, 0);
 });
 
+test("a session with a saved Autopilot handoff consumes no retry but unchanged state still does", async () => {
+  const review = { prd: "00208-x.md", phase: "review", stamp: "review|1" };
+  const retry = { ...DONE, outcome: "retry", reply: "Continue the saved review" };
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n   Continue with drive-autopilot resume.\n", {
+    ap: review, answers: [retry, retry], limits: { tries: 1 },
+  });
+  w.on.launch = () => { w.ap = { ...review, stamp: "review|2" }; };
+  await w.go(() => w.asked.length);
+  assert.equal(w.launched.length, 2);
+  assert.match(w.launched[1].argv[5], /Continue the saved review/);
+  assert.equal(actions(w).filter((a) => a === "failed").length, 1);
+  assert.equal(w.asked.length, 1);
+});
+
+for (const dismissed of [false, true]) test(`a new wait replaces an obsolete retry prompt (dismissed: ${dismissed})`, async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n", {
+    answers: [{ ...DONE, outcome: "retry", reply: "Finalize the old PRD" }, { ...RUN, action: "wait", why: "Quota" }],
+    limits: { tries: 1 },
+  });
+  await w.go(() => w.asked.length);
+  if (dismissed) {
+    w.asked[0].state = "dismissed";
+    await w.go(undefined, 2);
+    assert.equal(w.saved.status, "person");
+  }
+  w.text = w.text.replace("A\n", "A (waiting for quota)\n   Wait check: `quota`\n");
+  const s = await w.go((w, s) => s.status === "waiting" && s.line.includes("Quota"), 6);
+  assert.equal(s.status, "waiting");
+  assert.equal(w.asked[0].state, "dismissed");
+  assert.equal(w.launched.length, 1);
+  assert.equal(Object.values(s.steps)[0].note, null);
+});
+
+test("an answer to the old retry prompt reaches Dredd but cannot clear a new quota wait", async () => {
+  const w = world("1. [ ] A\n   run: session\n   agent: claude opus high\n", {
+    answers: [{ ...DONE, outcome: "retry" }, RUN], limits: { tries: 1 },
+  });
+  await w.go(() => w.asked.length);
+  Object.assign(w.asked[0], { state: "answered", reply: "Resume the review" });
+  w.text = w.text.replace("A\n", "A (waiting for quota)\n   Wait check: `quota`\n");
+  await w.go(() => w.judged.length === 2);
+  assert.match(w.judged[1].prompt, /Resume the review/);
+  assert.equal(w.launched.length, 1);
+  assert.ok(stepsOf(w.text)[0].wait);
+});
+
 test("resuming a paused review hands off even when the cycle and phase match launch", async () => {
   const file = "00231-x.md", review = { prd: file, phase: "review", stamp: "review|4" };
   const w = world("1. [ ] A\n   run: prd 00231\n", {

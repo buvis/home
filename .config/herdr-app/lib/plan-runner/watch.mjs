@@ -153,6 +153,16 @@ async function review(r, a, step, rec, seen, text, fault = null) {
   if (outcome === "done" && r.job) return put(r, a, step, seen.msg || why, "The session needs an answer before its check.", judge);
   if (outcome === "done" && a.kind !== "prd") return r.complete(step, why, judge);
   if (outcome === "reply") return tell(r, a, step, rec, seen, answer.reply ?? why, judge);
+  // A session step can span several Autopilot gates. A retry alone proves no progress.
+  if (outcome === "retry" && a.handoff?.prd && seen.state !== "blocked" && !step.wait) {
+    const next = r.host.autopilot();
+    if (next?.prd === a.handoff.prd && !next.pause && next.stamp !== a.handoff.stamp) {
+      await reopen(r, a);
+      r.slot.active = null;
+      rec.note = answer.reply ?? why;
+      return r.note(step, "next session", `Autopilot handed off ${next.prd}. Next phase: ${next.phase}.`, judge);
+    }
+  }
   return drop(r, a, step, rec, why, answer.stronger, answer.reply ?? why);
 }
 

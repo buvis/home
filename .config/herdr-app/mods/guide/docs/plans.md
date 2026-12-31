@@ -55,7 +55,9 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - **Needs you** means one of these: a question, a check that only you can make, or a step to accept. **Its session waits for you** means a permission prompt or a question in the tab of the session. The text below names the button or the tab, and the last lines of the tab `plan-runner` say the same. Red text means that something is broken, for example a plan file that is gone. When the session waits, click its row in **Needs you**, then **Open session**.
 - **Answer** opens the question of the runner. Click an option or type your answer, then click **Answer**. The runner goes on by itself. The same question is in **Decisions** in the sidebar. Do not type in the tab `plan-runner`: it reads no text.
 - When Autopilot resumes a paused review, the runner starts a fresh session. This handoff costs no retry.
-- At the retry limit, **Decisions** shows a short reason. The next session gets the full repair instructions.
+- For a session step that names `drive-autopilot resume`, the runner checks the saved PRD progress. A handoff to a new phase or review cycle costs no retry.
+- At the retry limit, **Decisions** shows a short reason. The next session gets the full repair instructions. A new wait in the plan clears an old retry prompt, even if you dismissed it. Other decisions stay open.
+- The runner can update a tracked plan inside an ignored folder. It respects Git exclusions for new files.
 - Outside a parallel group, the runner still checks a closed session's work after you dismiss its question. Click **Resume** to continue the plan.
 - Sometimes the runner has words for an open session, and it cannot type them there. Then it asks you in **Decisions**: choose **Yes**, and Herdr sends your answer to the session. You copy nothing.
 - **Accept N new steps** lets the runner start steps that an agent added or changed. Read them, then click once. The button stays hidden while the runner processes your click.

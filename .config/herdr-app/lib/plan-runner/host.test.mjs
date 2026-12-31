@@ -38,6 +38,17 @@ test("the plan is committed alone: the staged work of a session stays staged", a
   assert.equal(git("diff", "--cached", "--name-only"), "work.txt");
 });
 
+test("an excluded parent permits updates only to an already tracked plan", async () => {
+  const { host, git, put } = hosted(), file = `${PM}/plans/next-feature-x.md`;
+  await host.writePlan("tracked\n", "1. [ ] One\n");
+  put(".git/info/exclude", `/${PM}/\n`);
+  assert.deepEqual(await host.writePlan("updated\n", "tracked\n"), { saved: true });
+  assert.equal(git("show", `HEAD:${file}`), "updated");
+  const other = hosted();
+  other.put(".git/info/exclude", `/${PM}/\n`);
+  assert.match((await other.host.writePlan("private\n", "1. [ ] One\n")).error, /ignored/);
+});
+
 test("a plan that changed after the read is not written over", async () => {
   const { host, plan } = hosted();
   writeFileSync(plan.file, "1. [ ] One, edited by the person\n");
