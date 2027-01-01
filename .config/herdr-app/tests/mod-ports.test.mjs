@@ -2240,7 +2240,7 @@ test("a warrant row from an older broker gets its intent check before the dialog
   find(view.render(), `warrant-t2-${id}`).on.on_click({}, cx);
   assert.equal(calls.find(([name]) => name === "openOverlay")[1].props.warrant.intent.verdict, "match");
 });
-test("only a click for a live local warrant opens its broker in a native terminal dialog", async () => {
+test("only a click for a live local warrant opens its broker in a peek that takes the keyboard", async () => {
   const id = "e".repeat(32), now = Date.now(), key = "buvis.warrant." + id;
   const labels = { [key]: `review:${now}:${now}` };
   const jobs = [], starts = [], context = { ...cx, spawn: fn => jobs.push(fn(cx)) };
@@ -2267,28 +2267,46 @@ test("only a click for a live local warrant opens its broker in a native termina
   assert.equal(starts.length, 1);
   assert.deepEqual(starts[0].slice(starts[0].indexOf("--") + 1),
     ["/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", id]);
-  const spec = calls.find(([name]) => name === "openOverlay")[1];
-  assert.equal(spec.kind, "dialog");
-  assert.equal(spec.modal, true);
-  assert.equal(spec.layout.children.at(-1).content.terminal, "t42");
+  assert.deepEqual(calls.filter(([name, command]) => name === "run" && command === "terminal.peek"), [["run", "terminal.peek", { terminal: "t42" }]]);
+  assert.ok(!calls.some(([name]) => name === "openOverlay"), "a dialog terminal block does not take the keyboard");
   data.props.warrant = { source: "remote/t2", id };
   data.terminals = [{ address: "remote/t2", state: "live", labels }];
   assert.equal(find(start(Folders, context).render(), "review-approve"), undefined);
 });
-test("the PIN close button can interrupt only its own waiting prompt", async () => {
-  const commands = [], jobs = [];
-  data.hc = async args => { commands.push(args); return { code: 0 }; };
-  data.props = { approvalTerminal: "t42", overlay: "pin" };
-  data.terminals = [{ address: "t42", state: "live", status: "blocked", report: { app: "warrant" } }];
-  const context = { ...cx, spawn: fn => jobs.push(fn(cx)), timer: { every() {} } };
-  const header = start(Folders, context);
-  const close = find(header.render(), "pin-close");
-  close.on.on_click({}, context);
+test("the sidebar closes the PIN peek when the command starts, and leaves an abandoned prompt pending", async () => {
+  const { watchBrokers } = await import("../mods/my-space-folders/warrant-review.js");
+  const broker = (address, status, app = "warrant") => ({ address, state: "live", status, report: { app },
+    argv: ["/usr/bin/env", "WARRANT_DIALOG=1", "/py", "-I", "/h/bin/warrant", "approve", "a".repeat(32)] });
+  const view = {}, jobs = [], ctx = { ...cx, spawn: fn => jobs.push(fn(cx)) };
+  data.hc = async args => { calls.push(["hc", ...args]); return { code: 0 }; };
+  data.terminals = [broker("t42", "blocked"), { address: "t7", state: "live", status: "blocked", report: { app: "warrant" }, argv: ["bash"] }];
+  const act = () => calls.filter(([name, command]) => name === "hc" || (name === "run" && command === "overlay.close"));
+  calls.length = 0;
+  data.focused = { terminal: "t7" };
+  watchBrokers(view, ctx, 0);
+  watchBrokers(view, ctx, 5000);
+  assert.deepEqual(act(), [], "a prompt that never had the keyboard is left alone, and so is any other terminal");
+  data.focused = { terminal: "t42" };
+  watchBrokers(view, ctx, 6000);
+  data.terminals[0] = broker("t42", "working");
+  watchBrokers(view, ctx, 6100);
+  watchBrokers(view, ctx, 6200);
+  assert.deepEqual(act(), [["run", "overlay.close"]]);
+  assert.ok(calls.some(([name, n]) => name === "notify" && n.title === "PIN accepted"));
+  const left = {};
+  data.terminals = [broker("t43", "blocked")];
+  data.focused = { terminal: "t43" };
+  calls.length = 0;
+  watchBrokers(left, ctx, 0);
+  data.focused = { terminal: "t7" };
+  watchBrokers(left, ctx, 1000);
+  assert.deepEqual(act(), [], "a short look elsewhere keeps the prompt");
+  watchBrokers(left, ctx, 2000);
+  watchBrokers(left, ctx, 9000);
   await Promise.all(jobs);
-  data.terminals[0].status = "working";
-  close.on.on_click({}, context);
-  assert.deepEqual(commands, [["interrupt", "t42"]]);
-  assert.equal(find(header.render(), "pin-close").on.on_click, undefined);
+  assert.deepEqual(act(), [["hc", "keys", "t43", "ctrl+c"]], "an abandoned prompt gets Ctrl-C once, so the request stays pending");
+  delete data.focused;
+  delete data.hc;
 });
 test("a missing local request offers neither a PIN nor a stale copy command", async () => {
   const id = "e".repeat(32), now = Date.now(), jobs = [];
@@ -2301,37 +2319,6 @@ test("a missing local request offers neither a PIN nor a stale copy command", as
   assert.match(text(body), /no longer active/);
   assert.equal(find(body, "review-copy"), undefined);
   assert.equal(find(body, "review-approve"), undefined);
-});
-test("the PIN dialog closes only for its own broker’s start signal", () => {
-  const timers = [];
-  data.props = { approvalTerminal: "t42", overlay: "pin" };
-  data.terminals = [{ address: "t42", state: "live" }, { address: "t43", state: "live", status: "working", report: { app: "warrant" } }];
-  const header = start(Folders, { ...cx, timer: { every: (_, task) => timers.push(task) } });
-  assert.match(text(header.render()), /Enter/);
-  calls.length = 0;
-  timers[0](cx);
-  assert.ok(!calls.some(([key]) => key === "closeOverlay"));
-  data.terminals[0] = { ...data.terminals[0], status: "working", report: { app: "warrant" } };
-  timers[0](cx);
-  assert.deepEqual(calls.filter(([key]) => key === "closeOverlay"), [["closeOverlay", "pin"]]);
-  assert.ok(!calls.some(([key]) => key === "hc" || key === "terminal.kill"));
-});
-test("the PIN dialog moves the keyboard to the broker until it has it, then leaves focus alone", () => {
-  const timers = [];
-  data.props = { approvalTerminal: "t42", overlay: "pin" };
-  data.terminals = [{ address: "t42", state: "live", status: "blocked", report: { app: "warrant" } }];
-  data.focused = { terminal: "t7" };
-  start(Folders, { ...cx, timer: { every: (_, task) => timers.push(task) } });
-  const focuses = () => calls.filter(([name, command]) => name === "run" && command === "pane.focus");
-  calls.length = 0;
-  timers[0](cx);
-  assert.deepEqual(focuses(), [["run", "pane.focus", { terminal: "t42" }]]);
-  data.focused = { terminal: "t42" };
-  timers[0](cx);
-  data.focused = { terminal: "t7" };
-  timers[0](cx);
-  assert.equal(focuses().length, 1, "once the PIN prompt had the keyboard, a later click elsewhere is the person's choice");
-  delete data.focused;
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
   const now = Date.now(), old = now - 60000, id = "b".repeat(32);

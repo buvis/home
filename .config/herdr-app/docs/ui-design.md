@@ -128,8 +128,10 @@ they change it. The rest is an agent's note: change it when it is wrong.
 - Keep **Warrants** above **Needs you** (2026-12-30, "We need a section for warrants").
   Use an amber frame and shield for requests to run outside the sandbox. Count requests.
   Keep each row to the space and session (2026-12-31, "I won't read that before I see dialog").
-  Show the reason in the dialog. Open the broker’s terminal there for the PIN.
-  Close the prompt when the broker signals execution. The command keeps running.
+  Show the reason in the dialog. Open the broker’s terminal for the PIN in Herdr's peek: a
+  terminal block in a dialog does not take the keyboard (2027-01-01, "I still have to click in
+  the dialog to be able to type PIN"). Close the peek when the broker signals execution. The
+  command keeps running. A closed peek leaves the request pending (Ctrl-C to the broker).
   The dialog opens with a verdict card (2026-12-31, "The verdict should have more weight"):
   a 24 px shield and a 16 px semibold title in a tinted frame of the verdict color, then
   two lines, Purpose and Risk, each in its own color, then the concerns as bullets, then

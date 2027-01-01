@@ -1,7 +1,7 @@
 import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
-import { appHome, closeOverlay, exec, focused, hc, home, notify, openOverlay, props, run, shared, terminals } from "herdr";
+import { appHome, closeOverlay, exec, focused, hc, home, notify, props, run, shared, terminals } from "herdr";
 import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
 import { MARK, programIcon } from "./look.js";
@@ -158,12 +158,9 @@ function openApproval(view, wait, cx) {
       terminal = JSON.parse(result.stdout).address;
       if (!terminal) throw new Error("Missing approval terminal");
       if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
-      openOverlay({ kind: "dialog", modal: true, width: 920, height: 0.8, layout: {
-        type: "column", resizable: false, children: [
-          { type: "block", size: { px: 44 }, content: { mod: "my-space-folders", props: { approvalTerminal: terminal } } },
-          { type: "block", content: { terminal } },
-        ],
-      } });
+      // Herdr's peek takes the keyboard; a terminal block in a dialog does not (2027-01-01, "I still have to
+      // click in the dialog to be able to type PIN"). The sidebar closes it when the command starts.
+      run("terminal.peek", { terminal });
       terminal = null;
       closeOverlay(props().overlay);
     } catch (error) {
@@ -176,45 +173,36 @@ function openApproval(view, wait, cx) {
   });
 }
 
-export function watchApproval(view, cx) {
-  const { approvalTerminal, overlay } = props();
-  view.approvalTerminal = approvalTerminal;
-  // The PIN goes to the broker, not to the terminal under the dialog (2027-01-01). Try for 3 seconds at most.
-  let tries = 20;
-  cx.timer.every(150, () => {
-    if (tries > 0) {
-      if (focused()?.terminal === approvalTerminal) tries = 0;
-      else { tries -= 1; run("pane.focus", { terminal: approvalTerminal }); }
-    }
-    const broker = terminals().find(k => k.address === approvalTerminal);
-    if (broker?.status !== "working" || broker.report?.app !== "warrant") return;
-    closeOverlay(overlay);
-    notify({ title: "PIN accepted", body: "Warrant is running in the background." });
-  });
-}
+// Started by openApproval: the broker's `approve` for one request, shown in a peek.
+export const isBroker = k => k.state === "live" && !k.address.includes("/") && Array.isArray(k.argv)
+  && k.argv.includes("WARRANT_DIALOG=1") && k.argv.at(-2) === "approve";
 
-export function approvalHeader(t) {
-  const { approvalTerminal } = props();
-  const waiting = () => terminals().some(k => k.address === approvalTerminal && k.state === "live"
-    && k.status === "blocked" && k.report?.app === "warrant");
-  const cancel = (_event, cx) => {
-    if (!waiting()) return;
+// Each tick of the sidebar. Once a PIN prompt has had the keyboard: close its peek when the command
+// starts, and leave the request pending (Ctrl-C) when the person closes the peek or goes elsewhere.
+export function watchBrokers(view, cx, now = Date.now()) {
+  const seen = view.brokers ??= new Map();
+  const here = focused()?.terminal;
+  for (const k of terminals().filter(isBroker)) {
+    const b = seen.get(k.address) ?? { shown: false, away: null, done: false };
+    seen.set(k.address, b);
+    if (b.done) continue;
+    if (here === k.address) { b.shown = true; b.away = null; }
+    if (k.status === "working" && k.report?.app === "warrant") {
+      b.done = true;
+      if (here === k.address) run("overlay.close");
+      notify({ title: "PIN accepted", body: "Warrant is running in the background." });
+      continue;
+    }
+    if (!b.shown || here === k.address || k.status !== "blocked") continue;
+    b.away ??= now;
+    if (now - b.away < 1500) continue;
+    b.done = true;
     cx.spawn(async () => {
-      try {
-        const result = await hc(["interrupt", approvalTerminal]);
-        if (result.code !== 0) throw new Error(result.stderr || "Use Ctrl-C to leave the request pending.");
-      } catch (error) {
-        notify({ level: "error", title: "Cannot close the PIN prompt", body: String(error) });
-      }
+      const result = await hc(["keys", k.address, "ctrl+c"]); // `hc interrupt` sends Esc, which the prompt ignores
+      if (result.code !== 0) notify({ level: "error", title: "Cannot close the PIN prompt", body: result.stderr || "Press Ctrl-C in it." });
     });
-  };
-  return h_flex().size_full().items_center().px(16).gap(12).bg(t.popover).text_color(t.foreground)
-    .font_family(".SystemUIFont").text_size(13)
-    .child(div().text_size(15).font_semibold().child("Warrant"))
-    .child(div().child("Type the PIN and press Enter. Input is hidden."))
-    .child(div().flex_1())
-    .child(div().text_color(t.muted).child("Ctrl-C leaves the request pending"))
-    .child(dialogClose(t, "pin-close", cancel, "Close and leave pending", !waiting()));
+  }
+  for (const address of seen.keys()) if (!terminals().some(k => k.address === address && k.state === "live")) seen.delete(address);
 }
 
 export function showReview(view, cx, t) {
