@@ -98,14 +98,16 @@ const terminals = (parentSpace, config, root) => ({
   // Starts a session in a terminal of its own, which shows as a tab. The relay of the sandbox drops
   // --no-parent and makes the runner its parent: with --outlive-parent the session still lives on
   // when the runner stops. The name lets a new runner find it.
-  async launch({ name, cwd, title, argv, space = parentSpace }) {
+  async launch({ name, cwd, title, phase, argv, space = parentSpace }) {
     const tab = `tb${name}`, labels = ["--label", `${STEP}=${title}`, "--label", `buvis.plan-root=${root}`,
       ...(space ? ["--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`] : [])];
+    if (phase) labels.push("--label", `buvis.phase=${phase}`);
     if (config.close_finished !== true) labels.push("--label", "buvis.keep-open=1");
     const made = JSON.parse(await run("hc", ["run", "--json", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd, ...labels, "--", "/opt/homebrew/bin/bash", "-lc", 'exec "$@"', "bash", LAUNCHER, ...argv]));
     // Herdr can be closed, so a failure is no fault: the label has the name too (mods/reaper/step-names.js).
+    const tabName = phase ? `${title} · ${phase}` : title;
     for (let i = 0; space && i < 4; i++) {
-      const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", `${MARK} ${title}`], { timeout: 10000 }).catch(() => ({ code: 1 }));
+      const r = await exec("herdr-app", ["do", "tab.rename", "--id", tab, "--name", `${MARK} ${tabName}`], { timeout: 10000 }).catch(() => ({ code: 1 }));
       if (r.code === 0) break;
       await pause(500);
     }

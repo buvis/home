@@ -18,7 +18,9 @@ the Herdr window closes. It runs in the sandbox of the agents (`run-agent`)
 and refuses to work outside it: it has the rights of an agent and no more.
 Each session starts through herdr-core, in a sandbox of its own, tab `☰ step-N`. The relay makes the
 runner its parent; `--outlive-parent` lets it live on after a stop. A runner outside
-`~/.config/herdr-app` cannot name the tab: the label `buvis.step` has the name, and the reaper sets it.
+`~/.config/herdr-app` cannot name the tab. The reaper reads `buvis.step` and the optional
+`buvis.phase` to set the same name. The runner counts starts per phase within each step.
+For example, the second build of step 5 gets `☰ step-5 · build 2`.
 
 Its terminal (`terminal.mjs`) shows the decisions in a block for each step: the
 time, the action, what happened, then why in a dim color. Below a line it says what

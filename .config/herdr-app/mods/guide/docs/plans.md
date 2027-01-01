@@ -44,7 +44,7 @@ The plan runner works through the open steps in order. You can group independent
 
 The icons in the header steer it. Hover over an icon to read what it does.
 
-- The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `☰ step-N`.
+- The **play icon** in the header starts the runner in the space that is shown. The start accepts the plan as it is now. Each session gets a tab `☰ step-N`. The runner adds the Autopilot phase and numbers repeats within each step, for example `☰ step-5 · build`, `☰ step-5 · build 2`, then `☰ step-5 · review`.
 - While it runs, a bar below the header shows what the runner does. Click the blue **Step** button to go to its session. When the bar says **Its session waits for you**, the button says **Answer in its tab**. The run itself needs nothing then.
 - The **pause icon** starts no new session. The **play icon** then goes on, with new limits. The **square** ends the runner and closes its tab. When that is the last tab of the space, a shell takes its place, so the space stays open. In all three cases the session that runs now works on.
 - The runner asks for `/close` before the final report. It leaves the tab open even after a tick, retry, usage limit or hand-off. Herdr checks finished sessions separately. See **Agent tools**, **Finished sessions**.

@@ -137,11 +137,13 @@ test("the tab of a session has the mark of a plan step, and a label has the step
   for (const name of ["hc", "herdr-app"]) writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$@" > '${words(name)}'\necho '{"address":"t7"}'\n`, { mode: 0o755 });
   t.after(() => { process.env.PATH = path; });
   process.env.PATH = `${bin}:${path}`;
-  await openHost({ plan: { root: bin, file: "/x/p" }, config: CONFIG, route: {}, space: "sp1", store: null }).launch({ name: "plan-1", cwd: bin, title: "step-1", argv: ["claude", "do it"] });
+  await openHost({ plan: { root: bin, file: "/x/p" }, config: CONFIG, route: {}, space: "sp1", store: null }).launch({ name: "plan-1", cwd: bin, title: "step-1", phase: "review 2", argv: ["claude", "do it"] });
   assert.ok(readFileSync(words("hc"), "utf8").split("\n").includes(`${STEP}=step-1`));
   assert.ok(readFileSync(words("hc"), "utf8").split("\n").includes(`buvis.plan-root=${bin}`));
   assert.ok(readFileSync(words("hc"), "utf8").includes("buvis.keep-open=1"), "automatic closure was not enabled");
   const name = readFileSync(words("herdr-app"), "utf8").trim().split("\n").at(-1);
+  assert.equal(name, "☰ step-1 · review 2");
+  assert.ok(readFileSync(words("hc"), "utf8").split("\n").includes("buvis.phase=review 2"));
   assert.equal(finishedWork(name, { steps: [{ label: "1", done: true }], prds: {} }), "step 1", name);
 });
 

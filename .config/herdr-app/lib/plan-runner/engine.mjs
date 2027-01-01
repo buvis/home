@@ -492,7 +492,7 @@ export class Runner {
     if (rec.sessions >= limit) return person(`${prd.file} used ${rec.sessions} sessions and is not done. Should the runner go on? A yes gives it ${limit} more.`);
     const phase = mine ? state.phase : "build", [model, effort] = this.config.prd[phase === "build" && prd.hard ? "build_hard" : phase] ?? this.config.prd.build;
     const agent = step.decl.agent?.agent === "claude" ? step.decl.agent : { agent: "claude", model, effort };
-    return this.start(step, rec, { kind: "prd", prd: prd.file, stamp: state?.stamp ?? null, ...agent, why: `${why} Phase: ${phase}.`, judge });
+    return this.start(step, rec, { kind: "prd", prd: prd.file, phase, stamp: state?.stamp ?? null, ...agent, why: `${why} Phase: ${phase}.`, judge });
   }
 
   async start(step, rec, how) {
@@ -558,13 +558,17 @@ export class Runner {
       head: await this.host.head(place.cwd), before: snapshot(this.host.readPlan() ?? ""), replies: 0, quiet: 0, sleep_until: 0, sleep_why: null, question: null, excused: false, on_hold: false };
     s.sessions++;
     rec.sessions++;
+    const phase = how.phase || handoff?.phase;
+    const count = (rec.phaseCounts?.[phase] ?? 0) + 1;
+    if (phase) rec.phaseCounts = { ...rec.phaseCounts, [phase]: count };
+    const tabPhase = count > 1 ? `${phase} ${count}` : phase;
     // The turn is taken here, where a session starts: a step that waits or halts above keeps it.
     if (how.turn && how.turn !== agent && !how.from)
       this.note(step, "moved", `${agent} ${model} ${effort} takes the turn of ${how.turn} while its route is unavailable.`);
     if (how.turn) s.turn = how.turn;
     // Saved before the start: a runner that dies here finds the session again by its name.
     this.show("running", `Step ${step.label}: starting ${agent} ${model}`);
-    try { this.slot.active.terminal = await this.host.launch({ name, cwd: place.cwd, title: `step-${step.label}`, argv, space: this.job?.space }); }
+    try { this.slot.active.terminal = await this.host.launch({ name, cwd: place.cwd, title: `step-${step.label}`, phase: tabPhase, argv, space: this.job?.space }); }
     catch (e) {
       if (this.job) throw e; // An ambiguous launch can still be found by name on resume.
       this.slot.active = null;

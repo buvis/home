@@ -684,6 +684,19 @@ test("a session that goes on by itself is no answer of the person, and gives no 
   assert.ok(!actions(w).includes("you answered"));
 });
 
+test("plan tabs number repeated phases separately within a step", async () => {
+  const file = "00066-x.md", w = world("5. [ ] Run it\n   run: prd 00066\n", { prds: { "00066": { file, bucket: "backlog" } } });
+  const phases = ["build", "review", "review", "done"];
+  w.on.launch = () => {
+    const phase = phases.shift();
+    w.prds["00066"].bucket = phase ? "wip" : "done";
+    w.ap = { prd: file, phase, stamp: String(w.launched.length) };
+  };
+  assert.equal((await w.go()).status, "finished");
+  assert.deepEqual(w.launched.map(l => l.phase), ["build", "build 2", "review", "review 2", "done"]);
+  assert.ok(w.launched.every(l => l.title === "step-5"));
+});
+
 test("a PRD step runs one session for each phase, with the model of the phase, and is done when its PRD is in done/", async () => {
   const file = "00231-x-v1.md", w = world(`1. [ ] /autopilot:run-autopilot ${file}\n`, { prds: { [file]: { bucket: "backlog", file, hard: true } } });
   const phases = [() => { w.ap = { prd: file, phase: "review", pause: null, stamp: "1" }; w.prds[file].bucket = "wip"; }, () => { w.ap = { prd: file, phase: "done", pause: null, stamp: "2" }; }, () => { w.prds[file].bucket = "done"; }];
@@ -705,6 +718,7 @@ test("a session with a saved Autopilot handoff consumes no retry but unchanged s
   w.on.launch = () => { w.ap = { ...review, stamp: "review|2" }; };
   await w.go(() => w.asked.length);
   assert.equal(w.launched.length, 2);
+  assert.deepEqual(w.launched.map(l => l.phase), ["review", "review 2"]);
   assert.match(w.launched[1].argv[5], /Continue the saved review/);
   assert.equal(actions(w).filter((a) => a === "failed").length, 1);
   assert.equal(w.asked.length, 1);
