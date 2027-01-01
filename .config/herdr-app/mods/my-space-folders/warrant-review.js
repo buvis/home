@@ -1,7 +1,7 @@
 import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, hc, home, notify, openOverlay, props, run, shared, terminals } from "herdr";
+import { h_flex, v_flex, TextView } from "gpui-base";
+import { appHome, closeOverlay, exec, focused, hc, home, notify, openOverlay, props, run, shared, terminals } from "herdr";
 import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
 import { MARK, programIcon } from "./look.js";
@@ -42,6 +42,11 @@ export function intentCommand(id, mark = false) {
     "node", `${appHome()}/mods/my-space-folders/intent-check.mjs`, id, ...(mark ? ["--mark"] : [])]];
 }
 
+// Selectable text for the person to copy. Agent text is escaped, so no Markdown, HTML or link comes from it.
+const plain = value => String(value).replace(/[\\`*_{}\[\]()<>#+\-.!|~:\/&]/g, "\\$&");
+const words = (id, value, color) => TextView.markdown(id, plain(value)).raw_html(false).scrollable(false).selectable(true)
+  .w_full().when(!!color, el => el.text_color(color));
+
 // The local model may need a minute to load. The dialog stays usable meanwhile.
 function checkIntent(view, request, cx) {
   view.intent = { busy: true };
@@ -79,12 +84,12 @@ function findings(view, wait, t) {
   // A block per question, with a heading that reads as one (2026-12-31: "subsections are easy to overlook").
   const block = (id, title, ...kids) => v_flex().id(id).flex_none().min_w(0).gap(6).p(14).rounded(8).bg(t.background)
     .child(div().text_size(13).font_semibold().text_color(t.accent).child(title)).children(kids);
-  const para = body => div().whitespace_normal().child(body);
-  const list = items => v_flex().min_w(0).gap(2).children(items.map((item, i) => h_flex().id(`item-${i}`).min_w(0).items_start().gap(6)
-    .child(div().flex_none().text_color(t.muted).child("•")).child(div().flex_1().min_w(0).whitespace_normal().child(item))));
-  const fact = (label, value) => h_flex().items_start().gap(10).text_size(13)
+  const para = (id, body) => words(id, body, t.foreground);
+  const list = (id, items) => v_flex().min_w(0).gap(2).children(items.map((item, i) => h_flex().id(`${id}-${i}`).min_w(0).items_start().gap(6)
+    .child(div().flex_none().text_color(t.muted).child("•")).child(div().flex_1().min_w(0).child(words(`${id}-text-${i}`, item, t.foreground)))));
+  const fact = (id, label, value) => h_flex().items_start().gap(10).text_size(13)
     .child(div().w(104).flex_none().font_semibold().text_color(t.muted).child(label))
-    .child(div().flex_1().min_w(0).whitespace_normal().font_family("JetBrains Mono").text_size(12.5).child(value));
+    .child(div().flex_1().min_w(0).font_family("JetBrains Mono").text_size(12.5).child(words(id, value, t.foreground)));
   const intent = reject ? null : view.intent, judged = !!intent?.verdict;
   const fallback = !judged && !intent?.busy; // keyword text only without a verdict
   const keywords = judged ? 0 : reject || d?.unread ? 0 : 1;
@@ -114,19 +119,19 @@ function findings(view, wait, t) {
         .child(line2("verdict-risk", "Risk", risk)))
       .when(bullets.length > 0, el => el.child(v_flex().gap(2).pt(2)
         .children(bullets.map((c, i) => h_flex().id(`concern-${i}`).min_w(0).items_start().gap(6)
-          .child(div().flex_none().text_color(ink).child("•")).child(div().flex_1().min_w(0).whitespace_normal().child(c))))))
+          .child(div().flex_none().text_color(ink).child("•")).child(div().flex_1().min_w(0).child(words(`concern-text-${i}`, c, t.foreground)))))))
       .when(!!by, el => el.child(div().pt(4).text_size(12).whitespace_normal().text_color(t.muted).child(by))));
-  const said = block("warrant-said", "What the agent said", para(d?.reason || "No reason available"));
-  const does = judged && intent.effects.length ? block("warrant-does", "What the command does", list(intent.effects)) : null;
+  const said = block("warrant-said", "What the agent said", para("said-text", d?.reason || "No reason available"));
+  const does = judged && intent.effects.length ? block("warrant-does", "What the command does", list("does", intent.effects)) : null;
   const hints = d && fallback && d.effects.length > keywords
-    ? block("warrant-hints", "Keyword check", list(d.effects.slice(keywords)),
+    ? block("warrant-hints", "Keyword check", list("hint", d.effects.slice(keywords)),
       div().text_size(12).text_color(t.muted).child(d.scope + ". This check cannot verify intent or follow other scripts."))
     : null;
   const request = block("warrant-request", "Request",
-    ...(d ? [fact("Program", d.program.endsWith("inline code") ? d.exe + " · inline code" : d.exe)] : []),
-    ...(d?.script ? [fact("Script", d.script)] : []),
-    ...(d ? [fact("Folder", d.cwd)] : [div().text_color(t.muted).child("The request could not be read here. Use the host review.")]),
-    fact("Host review", wait.command));
+    ...(d ? [fact("fact-program", "Program", d.program.endsWith("inline code") ? d.exe + " · inline code" : d.exe)] : []),
+    ...(d?.script ? [fact("fact-script", "Script", d.script)] : []),
+    ...(d ? [fact("fact-folder", "Folder", d.cwd)] : [div().text_color(t.muted).child("The request could not be read here. Use the host review.")]),
+    fact("fact-host", "Host review", wait.command));
   return v_flex().flex_1().min_h(0).gap(12).pr(6).overflow_y_scrollbar().text_size(14).line_height(1.6)
     .child(card)
     .child(h_flex().flex_none().items_start().gap(12)
@@ -174,7 +179,13 @@ function openApproval(view, wait, cx) {
 export function watchApproval(view, cx) {
   const { approvalTerminal, overlay } = props();
   view.approvalTerminal = approvalTerminal;
+  // The PIN goes to the broker, not to the terminal under the dialog (2027-01-01). Try for 3 seconds at most.
+  let tries = 20;
   cx.timer.every(150, () => {
+    if (tries > 0) {
+      if (focused()?.terminal === approvalTerminal) tries = 0;
+      else { tries -= 1; run("pane.focus", { terminal: approvalTerminal }); }
+    }
     const broker = terminals().find(k => k.address === approvalTerminal);
     if (broker?.status !== "working" || broker.report?.app !== "warrant") return;
     closeOverlay(overlay);

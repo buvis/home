@@ -34,7 +34,7 @@ const kit = {
     viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 900 }),
     offset: () => ({ y: 0 }), scroll_to_item() {},
   }) },
-  TextView: { markdown: (_id, text) => element("v_flex").child(text) },
+  TextView: { markdown: (id, text) => element("v_flex").id(id).child(text.replace(/\\([^\w\s])/g, "$1")) },
   Input: { new: () => element("input") },
   InputState,
   Textarea: { new: () => element("v_flex").id("reply-input") },
@@ -2203,6 +2203,7 @@ test("a warrant shows only after its intent check, and its dialog leads with tha
   assert.match(text(card), /Check closely before you approve.*Purpose.*Goes beyond what the agent said.*Risk.*Medium.*another branch.*Qwen3\.5-9B on this computer · advice only/s);
   assert.match(text(body), /Check closely.*Push feature.*What the command does.*Pushes to master/s);
   assert.doesNotMatch(text(body), /Local keyword check|Other possible effects/);
+  for (const id of ["said-text", "does-text-0", "concern-text-0", "fact-host"]) assert.deepEqual(style(find(body, id)).selectable, [true], id);
   const title = walk(card).find(n => text(n) === "Check closely before you approve");
   assert.deepEqual(style(title).text_color, [data.theme.blocked]);
   assert.ok(style(title).font_semibold && style(title).text_size[0] > 15, "the verdict outweighs the section names");
@@ -2314,6 +2315,23 @@ test("the PIN dialog closes only for its own broker’s start signal", () => {
   timers[0](cx);
   assert.deepEqual(calls.filter(([key]) => key === "closeOverlay"), [["closeOverlay", "pin"]]);
   assert.ok(!calls.some(([key]) => key === "hc" || key === "terminal.kill"));
+});
+test("the PIN dialog moves the keyboard to the broker until it has it, then leaves focus alone", () => {
+  const timers = [];
+  data.props = { approvalTerminal: "t42", overlay: "pin" };
+  data.terminals = [{ address: "t42", state: "live", status: "blocked", report: { app: "warrant" } }];
+  data.focused = { terminal: "t7" };
+  start(Folders, { ...cx, timer: { every: (_, task) => timers.push(task) } });
+  const focuses = () => calls.filter(([name, command]) => name === "run" && command === "pane.focus");
+  calls.length = 0;
+  timers[0](cx);
+  assert.deepEqual(focuses(), [["run", "pane.focus", { terminal: "t42" }]]);
+  data.focused = { terminal: "t42" };
+  timers[0](cx);
+  data.focused = { terminal: "t7" };
+  timers[0](cx);
+  assert.equal(focuses().length, 1, "once the PIN prompt had the keyboard, a later click elsewhere is the person's choice");
+  delete data.focused;
 });
 test("stale, malformed and exited Warrant waits never offer a command, including for ordinary blocks", () => {
   const now = Date.now(), old = now - 60000, id = "b".repeat(32);

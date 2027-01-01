@@ -142,6 +142,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   Each part is a block on `t.background` with a 13 px semibold `t.accent` heading
   ("subsections are easy to overlook"): What the agent said beside What the command does,
   then Request. Copy is a copy icon at the left; Continue to PIN is the one filled button.
+  All text in it can be selected and copied (2027-01-01, "I can't select the text"). Agent text
+  is escaped before it is drawn, so no Markdown, HTML or link comes from it.
 
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
   "styling should correspond to automations").
