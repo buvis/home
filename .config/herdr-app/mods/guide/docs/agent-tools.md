@@ -132,7 +132,7 @@ The Plan panel, wicket and the runner tell each session to run `/close` before i
 - The tab is out of view. If the last turn has a verified `/close` request, Herdr can start the review right away. Otherwise the session must be quiet for 10 minutes.
 - Nothing of it runs: no background command, no subagent, no scheduled wake-up.
 - Herdr asks the session to run `/close` again, read-only. Only a fresh receipt with a matching checker call and result closes the tab. A refusal keeps it open. If the check came before the step or PRD finished, Herdr checks again after completion.
-- Herdr can check local Claude, Codex, Copilot and Pi transcripts. A session without a verifiable record stays open.
+- Herdr can check local Claude, Codex, Copilot, Pi, and Kiro V3 transcripts. A session without a verifiable record stays open. Recall reopens a Kiro conversation by its saved ID.
 
 Enter `$close` or `/close` on its own to request closure of the current tab. Herdr verifies that you entered the command, runs the same read-only review and can close the tab while it is in view. You can also ask **Can I close this session?** for a verdict. **SAFE TO CLOSE** means you can leave. **KEEP OPEN** gives the reason.
 
@@ -146,6 +146,7 @@ A finished session that still asks you something stays open. Its row in the side
 
 - To keep a session open, pin it, mark it as waiting, or remove ☰ from the tab name.
 - To see what keeps each finished session open, run `node ~/.config/herdr-app/bin/close-finished.mjs`. This command asks and closes nothing.
+- Add `--requested` to check recent close requests on regular tabs and plan tabs.
 
 ## From the phone (wicket)
 

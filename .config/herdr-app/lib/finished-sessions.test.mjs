@@ -3,8 +3,13 @@
 // keeps it open, and a space never closes.
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, ranClose, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
+import { kiroTasks } from "./kiro-close.mjs";
 
 const NOW = 1_800_000_000_000;
 const STEPS = [{ label: "7", done: true }, { label: "8", done: false }, { label: "22e", done: true }, { label: "9", done: true }, { label: "9", done: true }];
@@ -67,6 +72,47 @@ test("only the answer that ends a turn is a report", () => {
   const between = claudeLine("Required: none.").replace("end_turn", "tool_use");
   assert.deepEqual(finalAnswers("claude", [between, claudeLine("side", { isSidechain: true }), claudeLine("last"), '{"half "end_turn"'].join("\n")), ["last"]);
   assert.deepEqual(finalAnswers("codex", [codexLine("on it", "commentary"), codexLine("end", "final_answer")].join("\n")), ["end"]);
+});
+
+const kiroLine = (type, fields = {}) => JSON.stringify({ payload: { type, ...fields } });
+test("Kiro requires its observed turn end and a successful result from the checker", () => {
+  const command = "python3 ~/.agents/skills/close/scripts/check_close.py --herdr ticket";
+  const rows = [
+    kiroLine("user", { content: "/close" }),
+    kiroLine("tool_call", { toolName: "execute_bash", toolCallId: "call", args: { command }, turnId: "turn" }),
+    kiroLine("tool_result", { toolCallId: "call", status: "approved", turnId: "turn" }),
+    kiroLine("tool_result", { toolCallId: "call", content: "receipt", status: "completed", success: true, turnId: "turn" }),
+    kiroLine("assistant", { operationType: "Say", content: "receipt", turnId: "turn" }),
+    kiroLine("turn_end", { boundarySource: "observed", stopReason: "end_turn", turnId: "turn" }),
+    kiroLine("user", { content: "", source: "steer" }),
+  ];
+  assert.deepEqual(finalAnswers("kiro", rows.join("\n")), ["receipt"]);
+  assert.equal(ranClose("kiro", rows.join("\n"), "ticket", "receipt", "receipt", user => user === "/close"), true);
+  assert.equal(ranClose("kiro", rows.slice(0, 5).join("\n"), "ticket", "receipt"), false);
+  for (const [from, to] of [['"success":true','"success":false'], ['"boundarySource":"observed"','"boundarySource":"synthetic"']]) {
+    assert.equal(ranClose("kiro", rows.join("\n").replace(from, to), "ticket", "receipt"), false);
+  }
+  assert.equal(ranClose("kiro", rows.concat(kiroLine("user", { content: "Wait" })).join("\n"), "ticket", "receipt"), false);
+  const secondTurn = rows.slice();
+  secondTurn[3] = kiroLine("tool_result", { toolCallId: "call", content: "receipt", status: "completed", success: true, turnId: "another" });
+  assert.equal(ranClose("kiro", secondTurn.join("\n"), "ticket", "receipt"), false);
+});
+
+test("Kiro stays open while a tool or subagent still runs after a turn", () => {
+  const waiting = [
+    kiroLine("tool_call", { toolCallId: "job" }),
+    kiroLine("tool_result", { toolCallId: "job", status: "approved" }),
+    kiroLine("tool_call", { toolCallId: "read" }),
+    kiroLine("tool_result", { toolCallId: "read", status: "approved", success: true, content: "file read" }),
+    kiroLine("sub_agent_start", { subSessionId: "worker" }),
+    kiroLine("turn_end", { boundarySource: "observed", stopReason: "end_turn", turnId: "turn" }),
+  ];
+  assert.deepEqual(kiroTasks(waiting.join("\n")), ["Kiro has unfinished tool calls", "Kiro has unfinished subagents"]);
+  waiting.push(
+    kiroLine("tool_result", { toolCallId: "job", status: "completed", success: true }),
+    kiroLine("sub_agent_complete", { subSessionId: "worker", status: "completed" }),
+  );
+  assert.deepEqual(kiroTasks(waiting.join("\n")), []);
 });
 
 const session = (labels = {}, more = {}) => ({ state: "live", cwd: "/repo", status: { state: "done" }, status_ms: NOW - QUIET_MS, labels: { "revive.agent": "claude", "revive.session": "s1", ...labels }, ...more });
@@ -193,6 +239,29 @@ const claudeRun = (ticket) => [
 ].join("\n");
 const closed = (w) => w.did.filter(([what]) => what === "close");
 
+test("a finished Kiro plan tab closes after a fresh checker receipt", async () => {
+  const sessions = { t1: { ...of("a", { "revive.agent": "kiro" }), address: "t1" } };
+  const w = windowOf([tabOf(1, "step-7")], sessions, { a: SAFE });
+  const say = (content, turnId) => [
+    kiroLine("assistant", { content, turnId, operationType: "Say" }),
+    kiroLine("turn_end", { turnId, stopReason: "end_turn", boundarySource: "observed" }),
+  ];
+  const transcript = say(SAFE, "work");
+  w.transcript = () => transcript.join("\n");
+  w.ask = async (target, user) => {
+    const ticket = sessions[target].labels[ASKED].split(":")[2];
+    sessions[target].labels["buvis.close-proof"] = `${ticket}:a:${TOKEN}`;
+    transcript.push(
+      kiroLine("user", { content: user }),
+      kiroLine("tool_call", { toolName: "execute_bash", toolCallId: "check", turnId: "review", args: { command: command(ticket) } }),
+      kiroLine("tool_result", { toolCallId: "check", turnId: "review", content: YES, status: "completed", success: true }),
+      ...say(YES, "review"),
+    );
+  };
+  assert.deepEqual(await whats(w), ["closed"]);
+  assert.equal(closed(w).length, 1);
+});
+
 function planTab(report, reply = YES, label = "8") {
   const sessions = { t1: { ...of("a", { "buvis.step": "step-" + label }), address: "t1", created_ms: 10 } };
   const w = windowOf([tabOf(1, "step-" + label)], sessions, { a: report });
@@ -308,6 +377,43 @@ test("an explicit user close can close the shown regular tab after a fresh recei
   ]);
   assert.match(w.question, /Inspect only/);
   assert.deepEqual(closed(w), [["close", "tb1", { space: "sp1", folder: "/repo" }]]);
+});
+
+test("the requested scan finds manual and plan requests when hc ls omits labels", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "reaper-request-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "docs/dev/project-management"), { recursive: true });
+  const manual = currentTabClose(), plan = requestedTab();
+  const [space] = await manual.w.spaces();
+  const [planSpace] = await plan.w.spaces();
+  const marked = { ...planSpace.tabs[0], id: "tb2", terminals: [{ terminal: "t2" }] };
+  writeFileSync(join(dir, "spaces.json"), JSON.stringify({ spaces: [{ ...space, tabs: [...space.tabs, marked] }] }));
+  mkdirSync(join(dir, ".codex/sessions"), { recursive: true });
+  mkdirSync(join(dir, ".claude/projects/repo"), { recursive: true });
+  writeFileSync(join(dir, ".codex/sessions/rollout-a.jsonl"), manual.w.transcript());
+  writeFileSync(join(dir, ".claude/projects/repo/a.jsonl"), plan.w.transcript("claude", "a"));
+  for (const [id, fixture, mode] of [["t1", manual, ":explicit"], ["t2", plan, ""]]) {
+    const agent = fixture.sessions.t1;
+    const labels = { ...agent.labels, "herdr.pinned": "1", [REQUEST]: `${Date.now() + 60_000}:${TOKEN}${mode}` };
+    writeFileSync(join(dir, id + ".json"), JSON.stringify({ ...agent, address: id, cwd: dir, labels }));
+  }
+  writeFileSync(join(dir, "herdr-app"), '#!/bin/sh\ncat "$HOME/spaces.json"\n', { mode: 0o700 });
+  writeFileSync(join(dir, "hc"), `#!/bin/sh
+case "$1" in
+  ls) printf '%s\\n' '{"terminals":[{"address":"t1"},{"address":"t2"}]}' ;;
+  get) cat "$HOME/$2.json" ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+  const cli = new URL("../bin/close-finished.mjs", import.meta.url).pathname;
+  const result = spawnSync(process.execPath, [cli, "--requested", "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: dir, XDG_STATE_HOME: dir, PATH: `${dir}:${process.env.PATH}` },
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.deepEqual(JSON.parse(result.stdout).map(({ work, why }) => [work, why]), [
+    ["explicit close", "it is pinned"], ["reported completion", "it is pinned"],
+  ]);
 });
 
 test("a regular tab requires the user's exact close command and the uninterrupted receipt", async () => {

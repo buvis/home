@@ -10,6 +10,7 @@
 
 import { randomBytes } from "node:crypto";
 import { CLOSE_REQUEST, closeRequest } from "../mods/reaper/close-request.js";
+import { kiroEvents, kiroUser } from "./kiro-close.mjs";
 
 export const QUIET_MS = 10 * 60000;
 export const ASKS = "buvis.asks"; // the terminal label that the sidebar shows as a mark
@@ -63,10 +64,14 @@ export function replyOf(answer = "") {
 
 // Only the last checker invocation, its own successful result and a final reply count.
 // A later user message or another tool invalidates that evidence.
-const endings = { claude: '"end_turn"', codex: '"final_answer"', pi: '"stop"', copilot: '"assistant.message"' };
+const endings = { claude: '"end_turn"', codex: '"final_answer"', pi: '"stop"', copilot: '"assistant.message"', kiro: '"turn_end"' };
 const body = parts => parts.map(p => p.text ?? "").join("\n").trim();
 function readEvent(agent, row) {
   if (row.isSidechain || !Object.hasOwn(endings, agent)) return;
+  if (agent === "kiro") {
+    const user = kiroUser(row.payload);
+    return user ? { user } : undefined;
+  }
   if (agent === "copilot") {
     const d = row.data;
     if (row.type === "user.message") return { user: d.content ?? "", reset: true };
@@ -101,31 +106,44 @@ function readEvent(agent, row) {
   return (pi ? m.stopReason === "stop" : m.stop_reason === "end_turn") ? { final: body(parts) } : { commentary: true };
 }
 
+function* closeEvents(agent, text) {
+  if (agent === "kiro") {
+    yield* kiroEvents(text) ?? [];
+    return;
+  }
+  for (const line of text.trim().split("\n")) yield readEvent(agent, JSON.parse(line));
+}
+
 export function ranClose(agent, text, marker, answer, output = answer, matchesUser) {
-  let call, user, result = false, final = false;
-  for (const line of text.trim().split("\n")) {
-    let item;
-    try { item = readEvent(agent, JSON.parse(line)); } catch { return false; }
-    if (!item) continue;
-    final = false;
-    if (item.commentary) continue;
-    // Codex records the user's skill invocation and the expanded skill in separate rows.
-    if (item.user !== undefined && !/^<skill>\s*<name>close<\/name>[\s\S]*<\/skill>$/.test(item.user)) user = item.user;
-    if (item.result) {
-      result = Boolean(call && item.result === call && JSON.stringify(item.output)?.includes(output));
-      call = null;
-      continue;
+  let call, callTurn, resultTurn, user, result = false, final = false;
+  try {
+    for (const item of closeEvents(agent, text)) {
+      if (!item) continue;
+      final = false;
+      if (item.commentary) continue;
+      // Codex records the user's skill invocation and the expanded skill in separate rows.
+      if (item.user !== undefined && !/^<skill>\s*<name>close<\/name>[\s\S]*<\/skill>$/.test(item.user)) user = item.user;
+      if (item.result) {
+        result = Boolean(call && item.result === call && callTurn === item.turn && JSON.stringify(item.output)?.includes(output));
+        resultTurn = item.turn;
+        call = null;
+        continue;
+      }
+      final = result && resultTurn === item.turn && item.final === answer && (!matchesUser || matchesUser(user));
+      if (item.final !== undefined) user = undefined;
+      result = false;
+      const cmd = item.command;
+      call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(marker) && item.call;
+      callTurn = item.turn;
     }
-    final = result && item.final === answer && (!matchesUser || matchesUser(user));
-    if (item.final !== undefined) user = undefined;
-    result = false;
-    const cmd = item.command;
-    call = typeof cmd === "string" && cmd.includes("close/scripts/check_close.py") && cmd.includes(marker) && item.call;
+  } catch {
+    return false;
   }
   return final;
 }
 
 export function finalAnswers(agent, jsonl) {
+  if (agent === "kiro") return (kiroEvents(jsonl) ?? []).flatMap(event => event.final ? [event.final] : []);
   const out = [];
   for (const line of jsonl.split("\n")) {
     if (!line.includes(endings[agent])) continue;
@@ -343,7 +361,7 @@ async function handle(host, act, session, { work, next, open, child }, requested
     const ticket = randomBytes(16).toString("hex");
     if (open) await host.mark(terminal, provisional, ticket);
     await host.mark(terminal, ASKED, `${all.length}:${host.now()}:${ticket}`);
-    try { await host.ask(terminal, question(work, open ? next : null, ticket)); }
+    try { await host.ask(terminal, question(work, open ? next : null, ticket), t); }
     catch (error) { await host.mark(terminal, ASKED, null); throw error; }
     for (const end = host.now() + ANSWER_MS; !reply && host.now() < end;) {
       await host.pause(3000);
@@ -379,12 +397,11 @@ async function handle(host, act, session, { work, next, open, child }, requested
 
 // Looks at each session with a finished step or PRD. `host`: bin/close-finished.mjs.
 // Gives { tab, space, terminal, work, what, why } for each.
-export async function sweep(host, { act = false, requested = false, targets } = {}) {
+export async function sweep(host, { act = false, requested = false } = {}) {
   const out = [];
   for (const space of (await host.spaces()).filter((s) => !s.machine)) {
     for (const tab of space.tabs.filter((x) => requested || x.name?.startsWith(MARK))) {
       for (const { terminal } of tab.terminals) {
-        if (targets && !targets.has(terminal)) continue;
         const row = { tab: /^\d+$/.test(tab.name) ? "unverified" : tab.name, space: space.name, terminal };
         try {
           const t = await host.get(terminal), agent = t?.labels?.["revive.agent"], id = t?.labels?.["revive.session"];

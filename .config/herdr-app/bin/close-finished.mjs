@@ -9,10 +9,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { P, exec, stepsOf } from "../lib/plan-runner/plan.mjs";
 import { openStore } from "../lib/plan-runner/store.mjs";
 import { laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
-import { closeRequest } from "../mods/reaper/close-request.js";
+import { kiroTasks } from "../lib/kiro-close.mjs";
 
 const args = process.argv.slice(2), HOME = homedir();
 if (args.some((a) => !["--close", "--requested", "--json"].includes(a))) { console.error("usage: close-finished.mjs [--close] [--requested] [--json]"); process.exit(2); }
@@ -28,8 +29,25 @@ async function work(cwd) {
   return { steps: existsSync(plan.file) ? stepsOf(readFileSync(plan.file, "utf8")) : [],
     prds: Object.fromEntries(["wip", "backlog", "hold", "done"].map((b) => [b, names(join(plan.root, P.PM, "prds", b))])) };
 }
+const kiroTranscripts = new Map();
+const kiroHelper = fileURLToPath(new URL("./kiro-session.py", import.meta.url));
+
+async function getTerminal(terminal) {
+  const t = JSON.parse(await run("hc", "get", terminal, "--json"));
+  if (t.foreground?.name !== "kiro-cli") return t;
+  const identity = JSON.parse(await run("python3", kiroHelper, String(t.foreground.pid), t.cwd, String(t.created_ms)));
+  if (!identity) return { ...t, labels: { ...t.labels, "revive.agent": undefined, "revive.session": undefined } };
+  kiroTranscripts.set(identity.session, identity.transcript);
+  const kiroLabels = { "revive.agent": "kiro", "revive.session": identity.session, "revive.cwd": t.cwd };
+  return { ...t, labels: { ...t.labels, ...kiroLabels }, kiroLabels };
+}
+
 function transcript(agent, id) {
   if (!/^[\w-]+$/.test(id)) return null;
+  if (agent === "kiro") {
+    const file = kiroTranscripts.get(id);
+    return file && existsSync(file) ? readFileSync(file, "utf8") : null;
+  }
   if (agent === "copilot") {
     const file = join(HOME, ".copilot/session-state", id, "events.jsonl");
     return existsSync(file) ? readFileSync(file, "utf8") : null;
@@ -54,7 +72,7 @@ async function programs() {
 const host = {
   now: () => Date.now(),
   spaces: async () => JSON.parse(await run("herdr-app", "ls")).spaces,
-  get: async (terminal) => JSON.parse(await run("hc", "get", terminal, "--json")),
+  get: getTerminal,
   screen: (terminal) => run("hc", "read", terminal, "--lines", "12"),
   // Also the ended ones: a successor can finish and close before the session that started it.
   children: async (terminal) => JSON.parse(await run("hc", "ls", "--all", "--json")).terminals.filter((x) => x.parent === terminal).map((x) => x.address),
@@ -71,12 +89,17 @@ const host = {
   },
   async running(t, agent, id) {
     table = await programs();
-    const later = !table ? ["not known, this shell cannot list programs"] : t.foreground?.name === agent ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
+    const program = agent === "kiro" ? "kiro-cli" : agent;
+    const later = !table ? ["not known, this shell cannot list programs"] : t.foreground?.name === program ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
+    if (agent === "kiro") return [...later, ...kiroTasks(transcript(agent, id) ?? "")];
     return [...later, ...(agent === "claude" ? runningTasks(transcript(agent, id) ?? "", { since: host.claude(id)?.startedAt ?? 0, now: Date.now() }) : [])];
   },
   pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   // hc waits for a draft of the person and refuses a session that shows a question.
-  ask: (terminal, text) => run("hc", "send", terminal, text),
+  async ask(terminal, text, t) {
+    if (t.kiroLabels) await run("hc", "label", terminal, ...Object.entries(t.kiroLabels).map(([k, v]) => k + "=" + v));
+    await run("hc", "send", terminal, text);
+  },
   key: (terminal, key) => run("hc", "keys", terminal, key),
   mark: (terminal, key, text) => run("hc", "label", terminal, key + "=" + (text ?? "")),
   async close(tab, keep) {
@@ -85,13 +108,7 @@ const host = {
   },
 };
 
-const requested = args.includes("--requested");
-let targets;
-if (requested) {
-  const now = host.now(), { terminals } = JSON.parse(await run("hc", "ls", "--json"));
-  targets = new Set(terminals.filter(t => closeRequest(t.labels, now)).map(t => t.address));
-}
-const found = await sweep(host, { act: args.includes("--close"), requested, targets });
+const found = await sweep(host, { act: args.includes("--close"), requested: args.includes("--requested") });
 if (args.includes("--json")) console.log(JSON.stringify(found));
 else if (!found.length) console.log("No session of a finished step or PRD is open.");
 else for (const f of found) console.log([f.what, f.space + " / " + f.tab, f.work, f.why].filter(Boolean).join("  |  "));

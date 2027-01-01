@@ -485,6 +485,9 @@ led to agents that were still at work.
   A standalone `$close` or `/close` from the person (approved 2026-12-30)
   requests the same review for the current tab, even while it is in view.
   Verify the person's command in the transcript. A new message cancels the request.
+  For local Kiro V3, match its live process and session lease to exactly one
+  saved conversation in the checkout. Verify the checker result and observed
+  turn end. Recall opens the saved conversation by ID.
   A report with a `Waiting:` line gets the question too, so a session that handed its
   work on can say yes. A successor in its own tab that does not end with its parent
   is no helper that holds the tab, and Claude's own git watcher is no work

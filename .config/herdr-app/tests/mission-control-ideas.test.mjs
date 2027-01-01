@@ -86,6 +86,9 @@ test("reopen uses Revive's exact session and drops unattended permission flags",
   assert.deepEqual(resume(labels), ["claude", "--model", "haiku", "--resume", "exact-id"]);
   assert.equal(resume({ ...labels, "revive.session": "" }), null);
   assert.equal(resume({ ...labels, "revive.needs": '["CLAUDE_CONFIG_DIR"]' }), null);
+  const kiro = { "revive.agent": "kiro", "revive.session": "sess_01234567-89ab-cdef-0123-456789abcdef" };
+  assert.deepEqual(resume(kiro), ["kiro-cli", "chat", "--resume-id", kiro["revive.session"]]);
+  assert.equal(resume({ ...kiro, "revive.session": "../../other" }), null);
 });
 
 test("the PR queue deduplicates worktrees on the same machine and keeps other machines distinct", async () => {

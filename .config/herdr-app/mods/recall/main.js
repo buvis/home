@@ -345,7 +345,8 @@ export default class Recall extends View {
         if (resume) {
           const launcher = (await knownAgents({ on: tab.machine })).find((a) => a.installed && a.run?.includes(resume[0]));
           if (!launcher) throw new Error(`The configured ${resume[0]} launcher is unavailable.`);
-          argv = [...launcher.run, ...resume.slice(1)];
+          const skip = resume[0] === "kiro-cli" && launcher.run.includes("chat") ? 2 : 1;
+          argv = [...launcher.run, ...resume.slice(skip)];
           folder = tab.reviveLabels["revive.cwd"] || folder;
         }
       }

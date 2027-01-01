@@ -296,6 +296,8 @@ review requests and failing checks across GitHub and Bitbucket spaces. The Claud
 status line keeps Ponytail and sends the reported context reading and session
 ID to herdr-core for the agent list. Jira workstream queues are in project intake.
 
+2026-12-31: Recall can reopen a closed local Kiro V3 conversation by its saved ID.
+
 2026-12-01: adapted the decision inbox from [Super Agent](https://github.com/ergunozyurt/herdr-super-agent). `my-agents` shows pending questions and follow-ups. Agents retrieve replies by request ID. See [Decisions in Herdr](mods/my-agents/DECISIONS.md).
 
 2026-12-27: Decisions shows arrows only for multiple questions and closes when none remain. Removal requires confirmation.
