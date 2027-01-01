@@ -1,7 +1,7 @@
 import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
-import { appHome, closeOverlay, exec, focused, hc, home, notify, props, run, shared, terminals } from "herdr";
+import { appHome, closeOverlay, exec, focused, hc, home, notify, props, run, setShared, shared, terminals } from "herdr";
 import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
 import { MARK, programIcon } from "./look.js";
@@ -145,6 +145,13 @@ function findings(view, wait, t) {
 function openApproval(view, wait, cx) {
   const request = view.review;
   if (view.opening || request.source.includes("/") || live(request)?.action !== wait.action) return cx.notify();
+  // A prompt for this request may still wait (a dialog closed too early). Show it again: a second
+  // broker would refuse, because the first one holds the request.
+  const waiting = terminals().find(k => isBroker(k) && k.argv.at(-1) === wait.id && k.status === "blocked");
+  if (waiting) {
+    setShared("warrant.peek", { terminal: waiting.address, at: Date.now() });
+    return closeOverlay(props().overlay);
+  }
   view.opening = true;
   view.openError = null;
   cx.notify();
@@ -159,8 +166,9 @@ function openApproval(view, wait, cx) {
       if (!terminal) throw new Error("Missing approval terminal");
       if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
       // Herdr's peek takes the keyboard; a terminal block in a dialog does not (2027-01-01, "I still have to
-      // click in the dialog to be able to type PIN"). The sidebar closes it when the command starts.
-      run("terminal.peek", { terminal });
+      // click in the dialog to be able to type PIN"). A peek opened under this dialog closes with it
+      // ("dialog just disappears"), so the sidebar opens it after the dialog has gone (watchBrokers).
+      setShared("warrant.peek", { terminal, at: Date.now() });
       terminal = null;
       closeOverlay(props().overlay);
     } catch (error) {
@@ -181,12 +189,19 @@ export const isBroker = k => k.state === "live" && !k.address.includes("/") && A
 // starts, and leave the request pending (Ctrl-C) when the person closes the peek or goes elsewhere.
 export function watchBrokers(view, cx, now = Date.now()) {
   const seen = view.brokers ??= new Map();
+  const ask = shared("warrant.peek");
+  if (ask) {
+    setShared("warrant.peek", null);
+    if (now - ask.at < 10000) seen.set(ask.terminal, { shown: false, away: null, done: false, peeks: 0, next: now });
+  }
   const here = focused()?.terminal;
   for (const k of terminals().filter(isBroker)) {
-    const b = seen.get(k.address) ?? { shown: false, away: null, done: false };
+    const b = seen.get(k.address) ?? { shown: false, away: null, done: false, peeks: 3, next: 0 };
     seen.set(k.address, b);
     if (b.done) continue;
     if (here === k.address) { b.shown = true; b.away = null; }
+    // Open the peek, and again if it did not take the keyboard within a second (three times at most).
+    if (!b.shown && b.peeks < 3 && now >= b.next) { b.peeks += 1; b.next = now + 1000; run("terminal.peek", { terminal: k.address }); }
     if (k.status === "working" && k.report?.app === "warrant") {
       b.done = true;
       if (here === k.address) run("overlay.close");

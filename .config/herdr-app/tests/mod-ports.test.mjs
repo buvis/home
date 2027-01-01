@@ -2267,8 +2267,20 @@ test("only a click for a live local warrant opens its broker in a peek that take
   assert.equal(starts.length, 1);
   assert.deepEqual(starts[0].slice(starts[0].indexOf("--") + 1),
     ["/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", id]);
-  assert.deepEqual(calls.filter(([name, command]) => name === "run" && command === "terminal.peek"), [["run", "terminal.peek", { terminal: "t42" }]]);
-  assert.ok(!calls.some(([name]) => name === "openOverlay"), "a dialog terminal block does not take the keyboard");
+  // The sidebar opens the peek once this dialog has gone: a peek opened under a dialog closes with it.
+  assert.equal(data.shared["warrant.peek"].terminal, "t42");
+  assert.ok(!calls.some(([name, command]) => name === "openOverlay" || (name === "run" && command === "terminal.peek")));
+  assert.ok(calls.some(([name, id]) => name === "closeOverlay" && id === "review"));
+  // Again, while that prompt still waits: show it, and start no second broker (it would refuse).
+  data.terminals.push({ address: "t42", state: "live", status: "blocked", report: { app: "warrant" },
+    argv: ["/usr/bin/env", "WARRANT_DIALOG=1", "/py", "-I", "/home/bin/warrant", "approve", id] });
+  data.shared["warrant.peek"] = null;
+  const again = start(Folders, context);
+  await Promise.all(jobs);
+  find(again.render(), "review-approve").on.on_click({}, context);
+  await Promise.all(jobs);
+  assert.equal(starts.length, 1);
+  assert.equal(data.shared["warrant.peek"].terminal, "t42");
   data.props.warrant = { source: "remote/t2", id };
   data.terminals = [{ address: "remote/t2", state: "live", labels }];
   assert.equal(find(start(Folders, context).render(), "review-approve"), undefined);
@@ -2281,6 +2293,20 @@ test("the sidebar closes the PIN peek when the command starts, and leaves an aba
   data.hc = async args => { calls.push(["hc", ...args]); return { code: 0 }; };
   data.terminals = [broker("t42", "blocked"), { address: "t7", state: "live", status: "blocked", report: { app: "warrant" }, argv: ["bash"] }];
   const act = () => calls.filter(([name, command]) => name === "hc" || (name === "run" && command === "overlay.close"));
+  const peeks = () => calls.filter(([name, command]) => name === "run" && command === "terminal.peek");
+  data.focused = { terminal: "t7" };
+  data.shared["warrant.peek"] = { terminal: "t42", at: 0 };
+  calls.length = 0;
+  const asked = {};
+  watchBrokers(asked, ctx, 100);
+  watchBrokers(asked, ctx, 600);
+  assert.deepEqual(peeks(), [["run", "terminal.peek", { terminal: "t42" }]]);
+  assert.equal(data.shared["warrant.peek"], null);
+  watchBrokers(asked, ctx, 1200);
+  data.focused = { terminal: "t42" };
+  watchBrokers(asked, ctx, 2400);
+  watchBrokers(asked, ctx, 3600);
+  assert.equal(peeks().length, 2, "a peek that did not take the keyboard is opened again, and not once it has");
   calls.length = 0;
   data.focused = { terminal: "t7" };
   watchBrokers(view, ctx, 0);
