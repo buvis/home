@@ -2117,8 +2117,10 @@ test("a live Warrant wait stays actionable across work reports, with a host comm
   const close = find(body.kids[0], "review-close");
   assert.deepEqual(style(close).accessibility_label, ["Close"]);
   assert.equal(find(body.kids.at(-1), "review-close"), undefined);
-  assert.match(text(body), /Reject this obsolete request.*Publish.*Check branch.*Local keyword check/);
-  assert.match(text(copy), /Copy to reject.*empty PIN/);
+  assert.match(text(body), /Reject this obsolete request.*What the agent said.*Publish.*Keyword check.*Check branch.*Request.*Folder/);
+  assert.match(style(copy).accessibility_label[0], /Copy to reject.*empty PIN/);
+  assert.equal(find(body, "review-session").kids.length > 0, true, "the header links to the session");
+  assert.equal(walk(body).filter(n => /^(Open session|Copy command)$/.test(text(n).trim())).length, 0, "no footer buttons beside the answer");
   let copied;
   calls.length = 0;
   copy.on.on_click({}, { write_to_clipboard(s) { copied = s; } });
@@ -2162,6 +2164,80 @@ test("Warrants show the session instead of wrapping the reason in the sidebar", 
   assert.doesNotMatch(text(row), /Push notes/);
   assert.match(style(row).tooltip[0], /Push notes.*bash push.sh/s);
   assert.equal(find(full, "needs-you"), undefined);
+});
+test("a warrant shows only after its intent check, and its dialog leads with that verdict", async () => {
+  const now = Date.now(), id = "f".repeat(32), key = `buvis.warrant.${id}`, labels = { [key]: `check:${now}:${now}` };
+  const runs = [];
+  const { view, root } = sidebar([agent("t2", "s2", "tb2", "working", 1)], {
+    terminals: [{ address: "t2", state: "live", labels }], home: "/Users/x",
+    exec: async (command, args) => {
+      runs.push([command, ...args]);
+      return command === "/usr/bin/sandbox-exec"
+        ? { code: 0, stdout: JSON.stringify({ verdict: "mismatch", effects: ["Pushes to master."],
+          concerns: ["The purpose names another branch."], risk: "medium", risks: [], model: "Qwen3.5-9B" }) }
+        : { code: 0, stdout: JSON.stringify({ [id]: { reason: "Push feature", effects: ["A push may publish commits."],
+          scope: "Command only", exe: "git", program: "git …", cwd: "/r" } }) };
+    },
+  });
+  assert.equal(find(root, "warrants"), undefined, "no row while the check runs");
+  const tasks = [];
+  view.render({ ...cx, spawn: task => tasks.push(task(cx)) });
+  await Promise.all(tasks);
+  const checks = runs.filter(a => a[0] === "/usr/bin/sandbox-exec");
+  assert.equal(checks.length, 1);
+  assert.deepEqual(checks[0].slice(1, 3), ["-f", "/Users/x/.config/seatbelt/ai-agents.sb"]);
+  assert.ok(checks[0].at(-3).endsWith("/mods/my-space-folders/intent-check.mjs"));
+  assert.deepEqual(checks[0].slice(-2), [id, "--mark"]);
+  labels[key] = `review:${now}:${Date.now()}`;
+  calls.length = 0;
+  find(view.render(), `warrant-t2-${id}`).on.on_click({}, cx);
+  const overlay = calls.find(([name]) => name === "openOverlay")[1];
+  assert.equal(overlay.props.warrant.intent.verdict, "mismatch");
+  data.props = overlay.props;
+  runs.length = 0;
+  const jobs = [];
+  const dialog = start(Folders, { ...cx, spawn: task => jobs.push(task(cx)) });
+  await Promise.all(jobs);
+  const body = dialog.render();
+  const card = find(body, "warrant-verdict");
+  assert.match(text(card), /Check closely before you approve.*Purpose.*Goes beyond what the agent said.*Risk.*Medium.*another branch.*Qwen3\.5-9B on this computer · advice only/s);
+  assert.match(text(body), /Check closely.*Push feature.*What the command does.*Pushes to master/s);
+  assert.doesNotMatch(text(body), /Local keyword check|Other possible effects/);
+  const title = walk(card).find(n => text(n) === "Check closely before you approve");
+  assert.deepEqual(style(title).text_color, [data.theme.blocked]);
+  assert.ok(style(title).font_semibold && style(title).text_size[0] > 15, "the verdict outweighs the section names");
+  assert.deepEqual(style(walk(find(card, "verdict-risk")).find(n => /^Medium/.test(text(n)))).text_color, [data.theme.ansi3]);
+  // A rogue agent that says what it does: the purpose matches, the risk keeps the card red.
+  data.props = { warrant: { ...overlay.props.warrant, intent: { verdict: "match", effects: [], concerns: [], risk: "high",
+    risks: ["Deletes the home folder or the whole disk"], model: "m", local: true } } };
+  const rogueView = start(Folders, { ...cx, spawn: task => jobs.push(task(cx)) });
+  await Promise.all(jobs);
+  const rogue = find(rogueView.render(), "warrant-verdict");
+  assert.match(text(rogue), /Check closely before you approve.*Matches what the agent said.*High.*Deletes the home folder/s);
+  assert.deepEqual(style(walk(rogue).find(n => text(n) === "Check closely before you approve")).text_color, [data.theme.blocked]);
+  data.props = { warrant: { ...overlay.props.warrant, intent: { verdict: "match", effects: [], concerns: [], model: "m", local: true } } };
+  const unrated = start(Folders, { ...cx, spawn: task => jobs.push(task(cx)) });
+  await Promise.all(jobs);
+  assert.match(text(find(unrated.render(), "warrant-verdict")), /Approve with care.*Matches what the agent said.*Not rated/s);
+  assert.equal(runs.filter(a => a[0] === "/usr/bin/sandbox-exec").length, 0, "the dialog reuses the sidebar's check");
+  data.props = {};
+});
+test("a warrant row from an older broker gets its intent check before the dialog opens", async () => {
+  const now = Date.now(), id = "9".repeat(32), runs = [];
+  const { view } = sidebar([agent("t2", "s2", "tb2", "working", 1)], {
+    terminals: [{ address: "t2", state: "live", labels: { [`buvis.warrant.${id}`]: `review:${now}:${now}` } }], home: "/Users/x",
+    exec: async (command, args) => {
+      runs.push(command);
+      return { code: 0, stdout: command === "/usr/bin/sandbox-exec" ? JSON.stringify({ verdict: "match", effects: [], concerns: [], model: "m" }) : "{}" };
+    },
+  });
+  const tasks = [];
+  view.render({ ...cx, spawn: task => tasks.push(task(cx)) });
+  await Promise.all(tasks);
+  assert.equal(runs.filter(c => c === "/usr/bin/sandbox-exec").length, 1);
+  calls.length = 0;
+  find(view.render(), `warrant-t2-${id}`).on.on_click({}, cx);
+  assert.equal(calls.find(([name]) => name === "openOverlay")[1].props.warrant.intent.verdict, "match");
 });
 test("only a click for a live local warrant opens its broker in a native terminal dialog", async () => {
   const id = "e".repeat(32), now = Date.now(), key = "buvis.warrant." + id;

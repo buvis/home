@@ -130,6 +130,18 @@ they change it. The rest is an agent's note: change it when it is wrong.
   Keep each row to the space and session (2026-12-31, "I won't read that before I see dialog").
   Show the reason in the dialog. Open the broker’s terminal there for the PIN.
   Close the prompt when the broker signals execution. The command keeps running.
+  The dialog opens with a verdict card (2026-12-31, "The verdict should have more weight"):
+  a 24 px shield and a 16 px semibold title in a tinted frame of the verdict color, then
+  two lines, Purpose and Risk, each in its own color, then the concerns as bullets, then
+  the model in gray. The worst line colors the card. A match alone is never green
+  (2026-12-31, "if it becomes rogue, its intent might be: delete all files in home"):
+  green needs a matching purpose and a low risk. The keyword check is the fallback.
+  The dialog is 920 px wide and 0.8 of the window high, so it fits without a scroll
+  (2026-12-31, "I have to scroll to see everything"). Its header is the decision dialog's:
+  the space and session are the link to the session, so there is no Open session button.
+  Each part is a block on `t.background` with a 13 px semibold `t.accent` heading
+  ("subsections are easy to overlook"): What the agent said beside What the command does,
+  then Request. Copy is a copy icon at the left; Continue to PIN is the one filled button.
 
 - A section looks as a folder of the list does. Automations is the model (2026-12-25:
   "styling should correspond to automations").

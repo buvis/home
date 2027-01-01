@@ -351,6 +351,7 @@ export default class Spaces extends View {
     this.highlighted = null;
     const tree = this.grouped(t, collapsed, seen);
     this.loadPreviews(cx, this.ag.list);
+    this.checkIntents(cx);
     expireWarrants(this, cx, this.ag.list.flatMap(a => a.warrants));
     const sidebar = v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text);
     const pending = shared("decisions.pending") ?? 0;

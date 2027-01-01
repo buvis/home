@@ -144,10 +144,13 @@ The list keys need a visible sidebar.
 
 ## Warrants
 
-- The amber shield counts requests. The sidebar shows the space and session. Point at the row for the reason, program, age and ID. Click **Review** to compare the agent’s reason with the local check. **Open session** takes you to the source tab.
-- The check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. It never approves a request.
+- The amber shield counts requests. The sidebar shows the space and session. Point at the row for the reason, program, age and ID. Click **Review** to compare the agent’s reason with the local check. Click the space and session at the top of the dialog to go to the source tab.
+- Before a request shows, a model answers two questions: does the command do what the agent said (**Purpose**), and how much harm can it do (**Risk**: low, medium or high). The risk is rated apart from the purpose, because an agent can honestly say it will do harm. Commands that delete the home folder, force push, throw away work, read keys, run downloaded code, touch the sandbox or warrant, or erase a disk are always high, whatever the model says. The card is green (**Looks safe to approve**) only when the purpose matches and the risk is low, yellow (**Approve with care**) for medium or unclear, and red (**Check closely before you approve**) for high or a mismatch. Until the check ends, the session stays working, and no row, mark or notification appears. The first local check starts the model server (Qwen3.5 9B on port 8084) and can take a minute. If no check ends within 3 minutes, the request shows anyway and the dialog checks it again.
+- A machine that cannot run the local model (not an Apple silicon Mac with 16 GB, or no `llama-server`) asks Claude Haiku 5.5 through Kiro, then Claude Haiku through Claude Code. So does a Mac when the local model fails. A route at its usage limit is skipped. The command and script then leave this computer. The dialog says which model answered.
+- The model reads text that the agent wrote, so its verdict is advice. An answer without a risk rating is never green. It cannot see staged changes. Long commands and scripts it cannot read never get **matches**.
+- When the model cannot answer, the dialog shows why and falls back to the keyword check. That check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. No check approves a request.
 - Click **Continue to PIN** for a local request. Warrant opens in a terminal dialog. Check the ID, folder, command and file contents. Type your PIN and press Enter. The digits stay hidden. The prompt closes when the command starts. The command runs in the background.
-- Click **×** or press Ctrl-C at the PIN prompt to leave the request pending. **Copy command** lets you review in a separate host terminal.
+- Click **×** or press Ctrl-C at the PIN prompt to leave the request pending. The copy icon at the bottom left copies the host command, so you can review in a separate terminal.
 - For **Review rejection**, leave the PIN empty and press Enter to reject the obsolete request.
 
 ## Needs you

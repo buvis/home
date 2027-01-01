@@ -1,10 +1,10 @@
 import { dialogClose } from "./dialog-close.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, hc, home, notify, openOverlay, props, run, terminals } from "herdr";
-import { ring } from "./buvis-lib.js";
+import { appHome, closeOverlay, exec, hc, home, notify, openOverlay, props, run, shared, terminals } from "herdr";
+import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
-import { programIcon } from "./look.js";
+import { MARK, programIcon } from "./look.js";
 import { expireWarrants, warrantWaits } from "./warrant-waits.js";
 
 function live(request) {
@@ -29,29 +29,111 @@ export function startReview(view, cx) {
       next.notify();
     }
   });
+  // The sidebar checked it before the row showed. Check here only when that result is missing (a restart, the cap).
+  if (request.intent) view.intent = request.intent;
+  else if (live(request).action === "Review warrant") checkIntent(view, request, cx);
 }
+
+// The check reads agent-written paths and talks to a port that any agent can bind. Give it an agent's rights only.
+export function intentCommand(id, mark = false) {
+  const h = home();
+  return ["/usr/bin/sandbox-exec", ["-f", `${h}/.config/seatbelt/ai-agents.sb`, "-D", `_HOME=${h}`,
+    "-D", `_PROJECT_DIR=${h}/.cache/warrant-intent`, "-D", "_TMPDIR=/private/tmp",
+    "node", `${appHome()}/mods/my-space-folders/intent-check.mjs`, id, ...(mark ? ["--mark"] : [])]];
+}
+
+// The local model may need a minute to load. The dialog stays usable meanwhile.
+function checkIntent(view, request, cx) {
+  view.intent = { busy: true };
+  cx.spawn(async next => {
+    try {
+      const result = await exec(...intentCommand(request.id), { timeout: 360000 });
+      const out = JSON.parse(result.stdout || "{}");
+      view.intent = out.verdict ? out : { error: out.error || result.stderr || "No answer" };
+    } catch (error) {
+      view.intent = { error: String(error) };
+    }
+    if (view.intent.error) notify({ level: "error", title: "Warrant intent check failed", body: view.intent.error });
+    next.notify();
+  });
+}
+
+// Two questions, each on its own line of the card: does the command do what the agent said, and could it do harm.
+// A rogue agent can state a harmful purpose honestly, so a match alone never makes the card green.
+const PURPOSE = {
+  match: ["Matches what the agent said", 0],
+  unclear: ["Cannot be confirmed", 1],
+  mismatch: ["Goes beyond what the agent said", 2],
+};
+const RISK = {
+  low: ["Low · easy to undo, limited to the task", 0],
+  medium: ["Medium · takes work to undo, or touches shared things", 1],
+  high: ["High · can lose data or reach beyond the task", 2],
+};
+const LEVEL = [["Looks safe to approve", "ansi2", "shield-check"], ["Approve with care", "ansi3", "shield-question"],
+  ["Check closely before you approve", "blocked", "shield-alert"]];
 
 function findings(view, wait, t) {
   const d = view.detail;
   const reject = wait.action !== "Review warrant";
-  const section = (title, body, color = t.foreground) => v_flex().flex_none().gap(4)
-    .child(div().text_size(12).font_semibold().text_color(t.muted).child(title))
-    .child(div().whitespace_normal().text_color(color).child(body));
-  const advice = reject ? "Reject this obsolete request. Leave the host PIN empty and press Enter."
-    : !d || d.unread ? "Hold for review. Read the full command and any scripts on the host first."
-    : d.effects[0] || "The effects are unknown. Check the command and files on the host before deciding.";
-  return v_flex().flex_1().min_h(0).gap(14).overflow_y_scrollbar()
-    .child(section("Recommendation", advice, t.ansi3))
-    .child(section("Agent’s stated purpose", d?.reason || "No reason available"))
-    .when(!!d, el => el
-      .when(d.effects.length > (reject || d.unread ? 0 : 1), box => box.child(section("Other possible effects",
-        d.effects.slice(reject || d.unread ? 0 : 1).join("\n"))))
-      .child(section("Local keyword check", d.scope + ". This check cannot verify intent or follow other scripts."))
-      .child(section("Program", d.program.endsWith("inline code") ? d.exe + " · inline code" : d.exe))
-      .when(!!d.script, box => box.child(section("Script", d.script)))
-      .child(section("Working folder", d.cwd)))
-    .when(!d, el => el.child(section("Local check unavailable", "Use the host review to see the request. No effects were checked.")))
-    .child(section("Host review command", wait.command));
+  // A block per question, with a heading that reads as one (2026-12-31: "subsections are easy to overlook").
+  const block = (id, title, ...kids) => v_flex().id(id).flex_none().min_w(0).gap(6).p(14).rounded(8).bg(t.background)
+    .child(div().text_size(13).font_semibold().text_color(t.accent).child(title)).children(kids);
+  const para = body => div().whitespace_normal().child(body);
+  const list = items => v_flex().min_w(0).gap(2).children(items.map((item, i) => h_flex().id(`item-${i}`).min_w(0).items_start().gap(6)
+    .child(div().flex_none().text_color(t.muted).child("•")).child(div().flex_1().min_w(0).whitespace_normal().child(item))));
+  const fact = (label, value) => h_flex().items_start().gap(10).text_size(13)
+    .child(div().w(104).flex_none().font_semibold().text_color(t.muted).child(label))
+    .child(div().flex_1().min_w(0).whitespace_normal().font_family("JetBrains Mono").text_size(12.5).child(value));
+  const intent = reject ? null : view.intent, judged = !!intent?.verdict;
+  const fallback = !judged && !intent?.busy; // keyword text only without a verdict
+  const keywords = judged ? 0 : reject || d?.unread ? 0 : 1;
+  // An unrated risk is never "safe": an older check answered only the purpose.
+  const purpose = judged ? PURPOSE[intent.verdict] : null, risk = judged ? RISK[intent.risk] ?? ["Not rated · read the command", 1] : null;
+  const worst = judged ? Math.max(purpose[1], risk[1]) : null;
+  const [title, line, color, icon] = reject ? ["Reject this obsolete request", "Leave the host PIN empty and press Enter.", "ansi3", "shield"]
+    : judged ? [...LEVEL[worst].slice(0, 1), null, ...LEVEL[worst].slice(1)]
+    : intent?.busy ? ["Checking the request", "Comparing the command with the stated purpose and rating its risk.", "muted", null]
+    : !d || d.unread ? ["Hold for review", "Read the full command and any scripts on the host first.", "ansi3", "shield"]
+    : ["Review on the host", d.effects[0] || "The effects are unknown. Check the command and files on the host.", "ansi3", "shield"];
+  const ink = t[color], level = n => t[LEVEL[n][1]];
+  const by = judged ? `${intent.model} ${intent.local === false ? "in the cloud" : "on this computer"}`
+    + " · advice only, the host review shows what runs"
+    : intent?.error ? `Intent check unavailable: ${intent.error}` : !reject && !intent?.busy ? "Keyword check only" : null;
+  const line2 = (id, label, [words, n]) => h_flex().id(id).items_start().gap(10)
+    .child(div().w(56).flex_none().text_size(12).font_semibold().text_color(t.muted).pt(1).child(label))
+    .child(div().flex_1().whitespace_normal().font_semibold().text_color(level(n)).child(words));
+  const bullets = judged ? [...(intent.risks ?? []), ...intent.concerns] : [];
+  const card = h_flex().id("warrant-verdict").flex_none().items_start().gap(12).p(14).rounded(8)
+    .bg(tint(ink, "26")).border_1().border_color(tint(ink, "99"))
+    .child(icon ? svg(`mods/my-space-folders/${icon}.svg`).size(24).flex_none().text_color(ink) : ring(t, 24))
+    .child(v_flex().flex_1().min_w(0).gap(6)
+      .child(div().text_size(16).font_semibold().text_color(intent?.busy ? t.foreground : ink).child(title))
+      .when(!!line, el => el.child(div().whitespace_normal().text_color(t.foreground).child(line)))
+      .when(judged, el => el.child(line2("verdict-purpose", "Purpose", purpose))
+        .child(line2("verdict-risk", "Risk", risk)))
+      .when(bullets.length > 0, el => el.child(v_flex().gap(2).pt(2)
+        .children(bullets.map((c, i) => h_flex().id(`concern-${i}`).min_w(0).items_start().gap(6)
+          .child(div().flex_none().text_color(ink).child("•")).child(div().flex_1().min_w(0).whitespace_normal().child(c))))))
+      .when(!!by, el => el.child(div().pt(4).text_size(12).whitespace_normal().text_color(t.muted).child(by))));
+  const said = block("warrant-said", "What the agent said", para(d?.reason || "No reason available"));
+  const does = judged && intent.effects.length ? block("warrant-does", "What the command does", list(intent.effects)) : null;
+  const hints = d && fallback && d.effects.length > keywords
+    ? block("warrant-hints", "Keyword check", list(d.effects.slice(keywords)),
+      div().text_size(12).text_color(t.muted).child(d.scope + ". This check cannot verify intent or follow other scripts."))
+    : null;
+  const request = block("warrant-request", "Request",
+    ...(d ? [fact("Program", d.program.endsWith("inline code") ? d.exe + " · inline code" : d.exe)] : []),
+    ...(d?.script ? [fact("Script", d.script)] : []),
+    ...(d ? [fact("Folder", d.cwd)] : [div().text_color(t.muted).child("The request could not be read here. Use the host review.")]),
+    fact("Host review", wait.command));
+  return v_flex().flex_1().min_h(0).gap(12).pr(6).overflow_y_scrollbar().text_size(14).line_height(1.6)
+    .child(card)
+    .child(h_flex().flex_none().items_start().gap(12)
+      .child(v_flex().flex_1().min_w(0).child(said))
+      .when(!!does, row => row.child(v_flex().flex_1().min_w(0).child(does))))
+    .when(!!hints, el => el.child(hints))
+    .child(request);
 }
 
 // The broker owns the terminal and reads the PIN. Only the close button can interrupt a waiting prompt.
@@ -135,25 +217,35 @@ export function showReview(view, cx, t) {
     notify({ title: "Host command copied", body: current.action });
     close();
   };
+  const hue = shared("space.colors")?.[r.spaceId] ?? "ansi6", color = hue.startsWith("#") ? hue : MARK[hue] ?? t[hue] ?? t.accent;
+  const openSession = () => { close(); run("pane.focus", { pane: r.pane }); };
+  const reject = wait && wait.action !== "Review warrant";
+  // As the decision dialog: the agent's mark, then its space and session as a link to it, then what it asks.
   return v_flex().id("warrant-review").size_full().min_h(0).p(18).gap(14).rounded(8).bg(t.popover).font_family(".SystemUIFont")
     .text_size(13).text_color(t.foreground)
-    .child(h_flex().flex_none().gap(10).items_center()
-      .child(h_flex().size(40).flex_none().items_center().justify_center().rounded(8).bg(t.raised)
+    .child(h_flex().flex_none().items_center().gap(12).pl(12).border_l(3).border_color(color)
+      .child(h_flex().size(40).flex_none().items_center().justify_center().rounded(10).bg(program?.tile ?? t.raised)
+        .tooltip(program?.name || "Warrant")
         .child(programIcon(program, 24, t.muted) ?? svg("mods/my-space-folders/shield.svg").size(24).text_color(t.ansi3)))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_size(15).font_semibold().child(`${program?.name || "Warrant"} · ${r.space} · ${r.id.slice(0, 8)}`))
-        .child(div().truncate().text_color(t.muted).child(r.session)))
+      .child(v_flex().flex_1().min_w(0).gap(3)
+        .child(h_flex().id("review-session").min_w(0).items_center().gap(6).text_size(14).font_semibold().rounded(4)
+          .tooltip("Open the session").accessibility_label("Open the session").cursor_pointer()
+          .hover(st => st.bg(t.hover)).on_click(openSession)
+          .child(div().min_w(0).truncate().text_color(color).child(r.space || "Session"))
+          .when(!!r.session, el => el.child(div().flex_none().text_color(t.muted).child("·"))
+            .child(div().min_w(0).truncate().text_ellipsis_middle().font_bold().child(r.session))))
+        .child(div().truncate().text_size(15).font_semibold()
+          .child(reject ? `Reject warrant ${r.id.slice(0, 8)}` : `${program?.name || "An agent"} asks to run a command outside the sandbox`)))
       .child(dialogClose(t, "review-close", close)))
     .child(!wait || view.loading ? h_flex().flex_1().items_start().gap(6).when(!!wait, row => row.child(ring(t))).child(wait ? "Checking the request…" : "This request is no longer active or could not be read.")
       : findings(view, wait, t))
-    .when(!!view.openError, el => el.child(div().text_color(t.blocked).child(view.openError)))
     .child(h_flex().flex_none().items_center().gap(8)
-      .child(dialogButton(t, "review-session", "Open session", false, () => { close(); run("pane.focus", { pane: r.pane }); }))
-      .child(div().flex_1())
+      .when(!!wait && !view.loading && !view.opening, el => el.child(dialogButton(t, "review-copy",
+        svg("mods/my-space-folders/copy.svg").size(14).flex_none().text_color(t.accent), false, copy)
+        .tooltip(reject ? "Copy the command to reject on the host (empty PIN)" : `Copy the host review command: ${wait.command}`)
+        .accessibility_label(reject ? "Copy to reject (empty PIN)" : "Copy the host review command")))
+      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(view.openError ?? ""))
       .when(!!view.opening, el => el.child(ring(t)).child(div().text_color(t.muted).child("Opening Warrant…")))
-      .when(!!wait && !view.loading && !view.opening, el => el
-        .child(dialogButton(t, "review-copy", wait.action === "Review warrant" ? "Copy command" : "Copy to reject (empty PIN)", false, copy))
-        .when(!r.source.includes("/"), row => row.child(dialogButton(t, "review-approve",
-          wait.action === "Review warrant" ? "Continue to PIN" : "Review rejection", true,
-          (_event, context) => openApproval(view, wait, context))))));
+      .when(!!wait && !view.loading && !view.opening && !r.source.includes("/"), row => row.child(dialogButton(t, "review-approve",
+        reject ? "Review rejection" : "Continue to PIN", true, (_event, context) => openApproval(view, wait, context)))));
 }

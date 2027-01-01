@@ -1,20 +1,31 @@
-// sync-lib: copy of lib/warrant-waits.js sha256:ffcd6277ccce6a20c831cdcadb546f36b4abcd78674f84a800a0c116e7e3e13e. Edit the source, then run bin/sync-lib.
+// sync-lib: copy of lib/warrant-waits.js sha256:5779c220e40abe87a59d8f6e2764063e092e18e31b2a88c60f69cc98b449b0b6. Edit the source, then run bin/sync-lib.
 // ~/bin/warrant renews one label per request every 10 seconds. An interrupted
 // waiter cannot leave an actionable command behind indefinitely.
-export function warrantWaits(terminal, now = Date.now()) {
+function labelled(terminal, now) {
   if (terminal?.state !== "live") return [];
-  const waits = [];
+  const found = [];
   for (const [key, value] of Object.entries(terminal.labels ?? {})) {
     const id = /^buvis\.warrant\.([a-f0-9]{32})$/.exec(key)?.[1];
     if (!id || typeof value !== "string") continue;
-    const parts = /^(review|reject):(\d{13}):(\d{13})$/.exec(value);
+    const parts = /^(check|review|reject):(\d{13}):(\d{13})$/.exec(value);
     if (!parts) continue;
     const at = Number(parts[2]), stamp = Number(parts[3]);
     if (at > stamp || stamp > now + 5000 || now >= stamp + 35000) continue;
-    const action = parts[1] === "reject" ? "Reject warrant (empty PIN)" : "Review warrant";
-    waits.push({ id, at, action, command: `~/bin/warrant approve ${id}`, expires: stamp + 35000 });
+    found.push({ id, kind: parts[1], at, stamp });
   }
-  return waits.sort((a, b) => a.at - b.at);
+  return found;
+}
+
+export function warrantWaits(terminal, now = Date.now()) {
+  return labelled(terminal, now).filter(w => w.kind !== "check").map(({ id, kind, at, stamp }) => ({
+    id, at, action: kind === "reject" ? "Reject warrant (empty PIN)" : "Review warrant",
+    command: `~/bin/warrant approve ${id}`, expires: stamp + 35000,
+  })).sort((a, b) => a.at - b.at);
+}
+
+// A review that waits for Herdr's intent check. Its agent stays working and the sidebar shows no row yet.
+export function warrantChecks(terminal, now = Date.now()) {
+  return labelled(terminal, now).filter(w => w.kind === "check").map(w => w.id);
 }
 
 // A killed waiter sends no final update. Wake even a quiet view to drop its action.

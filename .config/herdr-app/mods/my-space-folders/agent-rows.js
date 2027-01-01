@@ -3,7 +3,9 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
-import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify, exec, appHome } from "herdr";
+import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify, exec, appHome, terminals } from "herdr";
+import { warrantChecks, warrantWaits } from "./warrant-waits.js";
+import { intentCommand } from "./warrant-review.js";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
 import { indent, where, helperChoices, openDecisions } from "./model.js";
@@ -186,6 +188,37 @@ export const agentRowViews = {
     });
   },
 
+  // Check each new request before the broker shows it. One at a time: the model server runs one slot.
+  checkIntents(cx) {
+    if (!cx?.spawn) return;
+    const live = new Set(terminals().filter(k => !k.address.includes("/"))
+      .flatMap(k => [...warrantChecks(k), ...warrantWaits(k).map(w => w.id)]));
+    // Rows that show without a check (an older broker, the 3-minute cap) get one too, so a dialog opens with it.
+    const ids = terminals().filter(k => !k.address.includes("/"))
+      .flatMap(k => [...warrantChecks(k), ...warrantWaits(k).filter(w => w.action === "Review warrant").map(w => w.id)]);
+    this.intents = Object.fromEntries(Object.entries(this.intents ?? {}).filter(([id]) => live.has(id)));
+    this.intentQueue = [...new Set([...(this.intentQueue ?? []), ...ids.filter(id => !this.intents[id])])];
+    for (const id of this.intentQueue) this.intents[id] = { busy: true };
+    // A reload can drop the running task. A claim older than the longest check is stale.
+    if (Date.now() - (this.intentBusy || 0) < 400000 || !this.intentQueue.length) return;
+    this.intentBusy = Date.now();
+    cx.spawn(async next => {
+      for (let id; (id = this.intentQueue.shift());) {
+        try {
+          const result = await exec(...intentCommand(id, true), { timeout: 360000 });
+          const out = JSON.parse(result.stdout || "{}");
+          this.intents[id] = out.verdict ? out : { error: out.error || result.stderr || "No answer" };
+        } catch (error) {
+          this.intents[id] = { error: String(error) };
+        }
+        if (this.intents[id].error) notify({ level: "error", title: "Warrant intent check failed", body: this.intents[id].error });
+      }
+      this.intentBusy = 0;
+      next.notify();
+    });
+  },
+
+
   warrants(t) {
     const list = this.ag.scoped.filter(a => a.warrants.length);
     if (!list.length) return null;
@@ -212,8 +245,9 @@ export const agentRowViews = {
       .cursor_pointer().hover(s => s.bg(t.hover)).role("button").tooltip(tip).accessibility_label(tip)
       .text_size(11.5 + size().text).on_click((_e, cx) => {
         if (Date.now() >= w.expires) return cx.notify();
-        openOverlay({ mod: "my-space-folders", kind: "dialog", width: 680, height: 620,
-          props: { warrant: { source: w.source, id: w.id, pane: a.pane, space: a.space_name, session: agentLabel(a) } } });
+        openOverlay({ mod: "my-space-folders", kind: "dialog", width: 920, height: 0.8,
+          props: { warrant: { source: w.source, id: w.id, pane: a.pane, space: a.space_name, spaceId: a.space, session: agentLabel(a),
+            intent: this.intents?.[w.id]?.busy ? null : this.intents?.[w.id] ?? null } } });
       })
       .child(h_flex().items_center().gap(6).h(18 + size().row).child(sessionIcon(a, t))
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle().child(a.space_name))

@@ -33,13 +33,24 @@ function inspect(req, script, root) {
   return { exe: clean(req.argv[0]), script: path && clean(path), unread: !!path && content === null, effects, scope };
 }
 
-export function preview(id, directory, detail = false, root = fileURLToPath(new URL("../../docs/dev/tmp", import.meta.url))) {
-  if (!/^[a-f0-9]{32}$/.test(id)) return null;
+export function load(id, directory) {
+  if (!/^[a-f0-9]{32}$/.test(id ?? "")) return null;
   try {
     const req = JSON.parse(readSmall(`${directory}/${id}.json`));
     if (req?.id !== id || !Array.isArray(req.argv) || !req.argv.length ||
         !req.argv.every(arg => typeof arg === "string" && !arg.includes("\0")) || typeof req.reason !== "string" ||
         typeof req.cwd !== "string" || !req.cwd.startsWith("/") || req.cwd.includes("\0")) return null;
+    return req;
+  } catch (error) {
+    if (error instanceof SyntaxError || ["ENOENT", "ELOOP", "EACCES", "EPERM"].includes(error.code)) return null;
+    throw error;
+  }
+}
+
+export function preview(id, directory, detail = false, root = fileURLToPath(new URL("../../docs/dev/tmp", import.meta.url))) {
+  const req = load(id, directory);
+  if (!req) return null;
+  try {
     const [exe, arg] = req.argv;
     const name = basename(exe);
     // Never echo inline code, environment values or arbitrary command arguments.
@@ -53,7 +64,7 @@ export function preview(id, directory, detail = false, root = fileURLToPath(new 
   }
 }
 
-function readSmall(path) {
+export function readSmall(path) {
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
