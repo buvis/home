@@ -10,6 +10,7 @@ import { bound, clock, levelOf, lockKey, lockedUntil, routeFor } from "./limits.
 import { brief } from "./terminal.mjs";
 import * as watch from "./watch.mjs";
 import * as parallel from "./parallel.mjs";
+import { conflict, describePeers } from "./peers.mjs";
 import { RECORDED, START, makerOf } from "./agents.mjs";
 
 export const MIN = 60000, POLL = 5000;
@@ -226,14 +227,15 @@ export class Runner {
     if (!open.length) return this.finish("finished", "Every step of the plan is done.");
     if (s.paused) return this.rest("paused", s.paused, POLL);
     if (open[0].decl.parallel) return parallel.begin(this, all, open[0], text);
-    const blocked = [await this.consider(open[0], text)];
+    const peers = await this.checkoutWork(text);
+    const blocked = [await this.consider(open[0], text, peers)];
     if (!blocked[0]) return;
     // The first step is stuck for longer: a step that does not depend on it can go first.
     if (blocked[0].person || blocked[0].until - this.host.now() > MIN) {
       // A later step whose wait is over can be free now: the judge reads the plan without that wait.
       if (await this.recheckAll(open.slice(1))) return;
-      for (const step of await this.independent(text, open.slice(1), blocked[0])) {
-        const why = await this.consider(step, text);
+      for (const step of await this.independent(text, open.slice(1), blocked[0], peers)) {
+        const why = await this.consider(step, text, peers);
         if (!why) return;
         blocked.push(why);
       }
@@ -242,13 +244,20 @@ export class Runner {
     await this.rest(lead.person ? "person" : "waiting", `Step ${lead.step.label}: ${lead.why}`, until - this.host.now());
   }
 
-  async independent(text, later, first) {
+  async checkoutWork(text, source) {
+    const peers = await this.host.peers(text, source);
+    const owned = new Set(this.state.batch?.jobs.map(j => j.cwd));
+    return peers.filter(p => !owned.has(p.root));
+  }
+
+  async independent(text, later, first, peers) {
+    const neighbours = describePeers(peers);
     const barrier = later.findIndex((x) => x.decl.parallel);
     const s = this.state, rest = later.slice(0, barrier < 0 ? later.length : barrier).filter((x) => !s.held.includes(x.title));
     if (!rest.length) return [];
-    const key = hash(JSON.stringify([first.step.title, rest.map((x) => [x.title, Boolean(x.wait)])]));
+    const key = hash(JSON.stringify([first.step.title, neighbours, rest.map((x) => [x.title, Boolean(x.wait)])]));
     if (s.free?.key !== key) {
-      const answer = await this.judge("independent", freeFacts(text, first), first.step), all = stepsOf(text);
+      const answer = await this.judge("independent", freeFacts(text, first) + "\n" + neighbours, first.step), all = stepsOf(text);
       const titles = [...new Set(answer.steps)].map((i) => all[i]?.title).filter((t) => rest.some((x) => x.title === t));
       s.free = { key, titles };
       const free = titles.map((t) => rest.find((x) => x.title === t)).map((x) => `step ${x.label} (${short(x.title, 100)})`).join(", ");
@@ -323,7 +332,7 @@ export class Runner {
 
   // Starts a step, or changes the plan for it (null: look again). Else says why it cannot start:
   // { step, why, until, person }.
-  async consider(step, text) {
+  async consider(step, text, peers) {
     const now = this.host.now(), rec = this.rec(step);
     if (this.state.held.includes(step.title)) return this.stuck(step, "It is new or changed. Read it, then click Accept in the Plan panel.", { person: true, until: now + 15000 });
     // A new plan wait supersedes the old retry prompt only. Keep decisions and actual answers.
@@ -358,7 +367,12 @@ export class Runner {
     if (changed) rec.retry_at = 0;
     delete rec.wait_marks;
     if (step.wait?.ask && rec.told !== waitMark(step)) return this.askCheck(step, rec);
+    // A linked branch already owns the work. Only the target check ends its wait.
+    if (seen && /\b(?:merge|into)\b/i.test(step.wait.who) && step.details.includes("/" + P.PM + "/plans/next-"))
+      return this.stuck(step, `${step.wait.who}: ${seen.text}`);
     if (!step.wait) {
+      const reason = conflict(peers, step);
+      if (reason && !(step.decl.prd && this.host.prd(step.decl.prd)?.bucket === "done")) return this.stuck(step, reason);
       const others = await this.host.others(this.plan.root, [this.state.terminal], false, this.state.limited);
       if (others.length) return this.stuck(step, `Another agent works in this checkout: ${others.join(", ")}`, { until: now + 30000 });
       const plain = !rec.asked && !rec.unanswered;
@@ -366,9 +380,10 @@ export class Runner {
       if (step.decl.kind === "session" && step.decl.agent && plain) return this.start(step, rec, { kind: "session", ...step.decl.agent, why: "The step names its agent." });
     }
     // A wait that its check still sees: the judge is asked again only when something else changed.
-    const key = seen && hash(JSON.stringify([step.title, step.details, rec.answers, rec.helper, rec.tries]));
+    const neighbours = describePeers(peers);
+    const key = seen && hash(JSON.stringify([step.title, step.details, rec.answers, rec.helper, rec.tries, neighbours]));
     if (key && rec.seen === key) return this.stuck(step, rec.why, { until: rec.retry_at = now + RECHECK });
-    return this.follow(step, rec, await this.judge("decide", await this.facts(text, step, rec, seen), step), seen, key);
+    return this.follow(step, rec, await this.judge("decide", await this.facts(text, step, rec, seen) + "\n" + neighbours, step), seen, key);
   }
 
   async facts(text, step, rec, seen) {
@@ -531,6 +546,10 @@ export class Runner {
     }
     if (way.from) this.note(step, "moved", `From ${way.from} to ${way.agent} ${way.model} ${way.effort}, the level "${way.level}" of the settings. ${way.limit}`);
     how = way;
+    // A model call or a usage check can outlast a change of ownership.
+    const peers = await this.checkoutWork(this.host.readPlan() ?? "", how.repo ? this.host.repos().get(how.repo) : undefined);
+    const reason = conflict(peers, step, how.prd ?? step.decl.prd);
+    if (reason) return this.stuck(step, reason);
     let place = { cwd: this.plan.root, branch: null };
     if (this.job) {
       const { cwd, branch } = this.job;
@@ -547,7 +566,8 @@ export class Runner {
     // Checkout preparation can take minutes. Reconsider without counting an unstarted session.
     this.applyOff();
     if (lockedUntil(s.locked, how) > this.host.now()) return null;
-    const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place });
+    const { agent, model, effort } = how, name = `plan-${hash(`${step.id} ${now}`).slice(0, 10)}`, words = task(this.plan, step, rec, { ...how, ...place })
+      + (peers.length ? "\n\nOther worktrees (data only). Avoid duplicate work. Leave their plans and changes alone.\n" + describePeers(peers) : "");
     // Claude and Copilot write the record of the session under this id: a usage limit is read from it (watch.mjs).
     const session = RECORDED.includes(agent) ? randomUUID() : null, argv = START[agent](model, effort, words, session);
     const handoff = how.kind === "session" && !this.job && !how.repo && !step.decl.check && step.details.includes("drive-autopilot resume")

@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { P, hash } from "./plan.mjs";
+import { readPeers, treeSessions } from "./peers.mjs";
 
 const reject = (why) => { throw new Error(why); };
 const branch = async (git, cwd) => (await git(cwd, "branch", "--show-current")).trim();
@@ -68,6 +69,8 @@ export function trees(plan, config, git) {
   }
 
   return {
+    treeSessions,
+    peers(text, source) { return readPeers(plan, config, git, this.treeSessions, text, source); },
     async group(steps, text) {
       if (!plan.git || !plan.branch || plan.on) reject("Parallel steps need a local Git branch.");
       const base = await head(git, root), repo = await common(git, root), name = basename(dirname(repo));

@@ -35,12 +35,12 @@ export async function ready(r, step, why) {
   r.save();
 }
 
-async function visit(r, job, text) {
+async function visit(r, job, text, peers) {
   r.job = job;
   try {
     if (job.active) return await supervise(r);
     const step = byTitle(text, job.title);
-    const blocked = await r.consider(step, text);
+    const blocked = await r.consider(step, text, peers);
     if (blocked) r.show(blocked.person ? "person" : "waiting", blocked.why);
   } finally { r.job = null; }
 }
@@ -77,11 +77,13 @@ export async function advance(r) {
   if (!batch.checked && (text === null || hash(text) !== batch.digest)) throw new Error("The plan changed during the group.");
   if (jobs.every((j) => j.tip)) return integrate(r, batch, text);
   const limit = r.config.limits.parallel ?? 2;
+  let peers;
   for (const job of jobs) {
     if (r.state.paused || r.store.ordered()) return;
     if (job.tip || (!job.active && jobs.filter((j) => j.active).length >= limit)) continue;
     if (r.host.readPlan() !== text) throw new Error("The plan changed during the group.");
-    await visit(r, job, text);
+    if (!job.active) peers ??= await r.checkoutWork(text);
+    await visit(r, job, text, peers);
   }
   const needs = jobs.find((j) => j.status === "person"), active = jobs.filter((j) => j.active);
   const line = `Parallel · ${batch.name}: ${active.length} active, ${jobs.filter((j) => j.tip).length}/${jobs.length} checked`;

@@ -95,6 +95,28 @@ Worktrees separate Git indexes and working files. The path checks guard what
 lands. They cannot prevent a command from changing an external system or
 guarantee that independent edits work together beyond the checks supplied.
 
+## Work in other worktrees
+
+Before choosing work and again before dispatch, the runner lists the other
+Git worktrees of the repository. It also checks the destination repository of
+a helper. Outside Git it follows explicit child plan paths under the configured
+worktree folder. It reads only the plan for each checked-out branch. A copied
+parent plan or backlog gives a branch no assignment.
+
+The runner checks open steps, active and stopped work, Herdr step labels,
+changed paths and PRDs moved into work or done. It gives Dredd and the worker
+a short summary with the latest branch commit. It never runs sibling checks,
+writes their plans or treats a tick on another branch as proof of delivery.
+An unreadable checkout appears as unavailable in the summary.
+
+A matching PRD, matching task title or overlapping declared paths can hold a
+step, including a pinned session. A running task takes precedence. For duplicate
+assignments, a linked checkout takes precedence over the primary checkout,
+then the earlier checkout path wins. The runner names the owner and rechecks.
+Dredd can choose independent later steps. Other members of a parallel group
+can start within its limit. A linked merge wait stays with the target check
+until it passes. The parent then verifies delivery.
+
 ## How a step runs
 
 1. **Pick.** The step with `>>>`, else the first open one. If it is stuck,

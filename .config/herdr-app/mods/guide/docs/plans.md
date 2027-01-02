@@ -73,6 +73,12 @@ The icons in the header steer it. Hover over an icon to read what it does.
 - To choose the agent of a step yourself instead, add a line `agent: claude opus high` to its details. The agent is `claude`, `codex`, `copilot`, `kiro` or `pi`. A line `check: <command>` says how to see that the step is finished.
 - In `plan-runner.json`, edit a model ID once under `models`. Use `profiles` for interactive effort and `roles` for helpers, loops and reports. The next picker and the next plan run read the change. Local Pi uses the target computer's model. See `docs/plan-runner.md` for all rules.
 
+## Work in other worktrees
+
+Before it starts a step, the runner checks the other Git worktrees of this repository. It looks at their branch plans, sessions, PRDs and changed files. For a folder outside Git, link the child plan under the worktree folder on a separate `Plan:` line.
+
+If another branch owns the same work, the runner names the branch and waits. It can start independent work in the meantime. A merge wait with a child plan checks delivery on the target. Closing a tab or ticking the child plan does not end that wait.
+
 ## Run independent steps together
 
 Use the pencil on two adjacent steps in a local Git plan. In the first step's details, put each of these on a separate line.

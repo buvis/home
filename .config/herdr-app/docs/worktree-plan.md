@@ -222,8 +222,28 @@ parallel: panels src/list    group name followed by the paths this step can chan
 
 ### Plan independent sessions
 
-When writing or revising a plan, check which steps can start from the same commit.
-Keep the default order unless the steps have independent results and checks.
+Whenever you write or revise a plan, prefer parallel worktrees for independent
+implementations. Check open branches, their own plans, active sessions and
+saved runner groups first. Reuse an existing owner. Keep dependent work together.
+Order changes that share files, checks or other resources and say why.
+
+For a separate branch with its own plan, see
+`~/.agents/skills/follow-up/references/worktree-planning.md`.
+With permission to edit the plan, copy only the assigned open steps and all
+their details, scope, dependencies, checks and review duties to the child plan.
+Name its base, owner and merge target. Have that owner verify delivery there.
+Check and commit the child plan. Read it back and compare it with the source.
+Only then replace those steps in the parent with one merge wait per branch.
+Link the child with an indented `Plan:` line and the full path to its plan.
+Place the wait after independent work and before the first dependent step.
+Check the merged result on the target, including the exact PR for a squash.
+Ancestry alone also holds for a branch at its starting point. Check both plans
+and commit the parent last. A wait starts no work. When execution is requested,
+start each ready child in its checkout. Outside Git, stay in the live folder
+unless the person explicitly asks for a worktree.
+
+For short independent sessions in one plan, the runner owns its temporary
+workers and merges their results locally. Never split a group into child plans.
 Use a group only in a local Git checkout with a named branch and a committed plan.
 Keep PRDs, waits, decisions, deployment, pushes and work in other repos outside it.
 

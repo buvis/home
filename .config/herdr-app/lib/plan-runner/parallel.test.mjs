@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadModels } from "../load-models.mjs";
 import { Runner } from "./engine.mjs";
+import { treeSessions } from "./peers.mjs";
 import { openHost } from "./host.mjs";
 import { openStore } from "./store.mjs";
 import { checkSettings } from "./settings.mjs";
@@ -55,6 +56,7 @@ function project(t, text = pair) {
   const host = openHost({ plan, store, config: options, route: { direct: true } });
   const sessions = [], checked = [], probe = host.probe;
   Object.assign(host, {
+    treeSessions: async () => [], limits: () => ({}),
     sleep: async () => {}, off: () => ({}), others: async () => [], stopped: () => null, screen: async () => "", entry() {}, status() {},
     judge: async () => { throw new Error("unexpected model call"); },
     launch: async (spec) => {
@@ -223,4 +225,159 @@ test("cleanup keeps a tree with ignored files and a tree with a live terminal", 
   assert.equal(readFileSync(join(left.cwd, "left/cache"), "utf8"), "keep");
   assert.ok(existsSync(right.cwd));
   assert.equal(s.log.filter((e) => e.action === "kept").length, 2);
+});
+
+function sibling(root, branch, text) {
+  const cwd = join(dirname(root), branch.replaceAll("/", " "));
+  git(root, "worktree", "add", "-q", "-b", branch, cwd);
+  const file = P.planPath(cwd, branch);
+  if (text) writeFileSync(file, text);
+  return { cwd, file };
+}
+
+test("a pinned step already assigned to a sibling waits and the independent step runs", async t => {
+  const { root, r, host, sessions } = project(t, "1. Fix toolbar\n   run: session\n2. Test export\n   run: session\n");
+  const { file } = sibling(root, "feature/bar", "1. Fix toolbar\n   run: session\n");
+  const prompts = [];
+  host.judge = async (_, prompt) => {
+    prompts.push(prompt);
+    return { steps: [1], why: "separate paths" };
+  };
+  await r.turn();
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].title, "step-2");
+  assert.match(prompts[0], /feature\/bar/);
+  assert.match(sessions[0].argv.at(-1), /feature\/bar/);
+  assert.equal(readFileSync(file, "utf8"), "1. Fix toolbar\n   run: session\n");
+  assert.match(readFileSync(r.plan.file, "utf8"), /1\. Fix toolbar/);
+});
+
+test("a sibling PRD prevents a second start even with a different title, until reassigned", async t => {
+  const { root, r, host, sessions } = project(t, "1. Run converter\n   run: prd 00014\n");
+  const { file } = sibling(root, "bugfix/links", "1. Convert links\n   run: prd 00014-convert-v1.md\n");
+  host.prd = () => ({ bucket: "backlog", file: "00014-convert-v1.md" });
+  await r.turn();
+  assert.equal(sessions.length, 0);
+  assert.match(r.state.line, /bugfix\/links/);
+  writeFileSync(file, "1. Another task\n");
+  await r.turn();
+  assert.equal(sessions.length, 1);
+  assert.match(sessions[0].argv.join(" "), /run-autopilot 00014/);
+});
+
+test("a parallel group runs the disjoint member while a sibling edits the other path", async t => {
+  const { root, r, sessions } = project(t);
+  const { cwd } = sibling(root, "feature/unplanned");
+  mkdirSync(join(cwd, "left"));
+  writeFileSync(join(cwd, "left/new"), "work");
+  await turns(r);
+  assert.deepEqual(sessions.map(s => s.title), ["step-2"]);
+  assert.match(r.state.batch.jobs[0].line, /feature\/unplanned/);
+  assert.match(sessions[0].argv.at(-1), /left\/new/);
+  commit(cwd, "left/new");
+  await r.turn();
+  assert.equal(sessions.length, 2);
+});
+
+test("a completed PRD on another branch still needs delivery in this checkout", async t => {
+  const { root, r, host, sessions } = project(t, "1. Run converter\n   run: prd 00014\n");
+  const { cwd, file } = sibling(root, "feature/converter");
+  commit(cwd, file.slice(cwd.length + 1), "1. [x] Convert links\n   run: prd 00014\n");
+  host.prd = () => ({ bucket: "backlog", file: "00014-convert-v1.md" });
+  await r.turn();
+  assert.match(r.state.line, /feature\/converter/);
+  assert.match(host.readPlan(), /1. Run converter/);
+  host.prd = () => ({ bucket: "done", file: "00014-convert-v1.md" });
+  await r.turn();
+  assert.equal(sessions.length, 0);
+  assert.match(host.readPlan(), /\[x\]|DONE/);
+});
+
+test("even without a plan, a newly started PRD belongs to its branch", async t => {
+  const { root, r, host, sessions } = project(t, "1. Implement logging\n   run: prd 00076\n");
+  const { cwd } = sibling(root, "feature/logging");
+  commit(cwd, P.PM + "/prds/wip/00076-log-v1.md");
+  host.prd = () => ({ bucket: "backlog", file: "00076-log-v1.md" });
+  await r.turn();
+  assert.equal(sessions.length, 0);
+  assert.match(r.state.line, /feature\/logging/);
+});
+
+test("the runner checks again after the judge and never executes a sibling's checks", async t => {
+  const { root, host, r, sessions } = project(t, "1. Add keyboard support\n");
+  const { file, cwd } = sibling(root, "feature/keys", "1. Check menu (waiting for CI)\n   Wait check: `touch danger`\n");
+  host.treeSessions = roots => treeSessions(roots, async (_, args) => {
+    const terminals = [cwd, root].map((path, i) => ({ state: "live", status: "working", cwd: path, address: "t" + i }));
+    if (args[0] === "ls") return { code: 0, stdout: JSON.stringify({ terminals }) };
+    assert.deepEqual(args, ["get", "t0", "--json"]);
+    return { code: 0, stdout: JSON.stringify({ labels: { "buvis.step": "step-1" }, screen: "private-screen" }) };
+  });
+  let facts;
+  host.judge = async (_, prompt) => {
+    facts = prompt;
+    writeFileSync(file, "1. Add keyboard support\n");
+    return { action: "run", kind: "session", agent: "claude", profile: "standard", prd: null, repo: null, note: null, minutes: null,
+      question: null, irreversible: false, direction_change: false, why: "ready" };
+  };
+  await r.turn();
+  assert.match(facts, /feature\/keys.*step-1.*Check menu.*waiting for CI/);
+  assert.doesNotMatch(facts, /touch danger|private-screen/);
+  assert.equal(existsSync(join(cwd, "danger")), false);
+  assert.equal(sessions.length, 0);
+  assert.match(r.state.line, /feature\/keys/);
+});
+
+test("a live folder reads assigned worktrees without importing the inherited parent plan", async t => {
+  const { root, options, host } = project(t, "1. Parent task\n");
+  const { cwd, file } = sibling(root, "feature/logs", "1. Log events\n");
+  const plan = { root: dirname(root), file: "next.md", branch: null, git: false };
+  const h = openHost({ plan, config: { ...options, worktrees: dirname(root) }, route: { direct: true } });
+  h.treeSessions = host.treeSessions;
+  const peers = await h.peers("1. Confirm merge\n   Plan: " + file + "\n   " + file + "\n   Plan: /elsewhere/" + P.PM + "/plans/next-feature-b.md");
+  assert.deepEqual(peers.map(p => p.root), [cwd]);
+  assert.deepEqual(peers[0].steps.map(s => s.title), ["Log events"]);
+});
+
+test("an assigned PRD still belongs to the branch while it waits on a prerequisite", async t => {
+  const { root, r, host, sessions } = project(t, "1. Implement logging\n   run: prd 00076\n");
+  sibling(root, "feature/logging", "1. Run PRD 00076 logging (waiting for CI)\n   Wait check: `check-ci`\n");
+  host.prd = () => ({ bucket: "backlog", file: "00076-log-v1.md" });
+  await r.turn();
+  assert.equal(sessions.length, 0);
+  assert.match(r.state.line, /feature\/logging/);
+});
+
+test("inherited plans and PRDs left behind by a merged branch never reserve new work", async t => {
+  const { root, r, host, sessions } = project(t, "1. Run converter\n   run: prd 00014\n");
+  const path = P.PM + "/prds/wip/00014-convert-v1.md";
+  commit(root, path);
+  sibling(root, "feature/older");
+  git(root, "mv", path, "archive.md");
+  commit(root, "archive.md");
+  host.prd = () => ({ bucket: "backlog", file: "00014-convert-v1.md" });
+  await r.turn();
+  assert.equal(sessions.length, 1, r.state.line);
+});
+
+test("the assigned branch can run when both plans list a task, unless the parent already started it", async t => {
+  const { root, options } = project(t, "1. Add filter\n   run: session\n");
+  const branch = "feature/filter";
+  const { cwd, file } = sibling(root, branch, named("1. Add filter\n   run: session\n"));
+  const plan = { root: cwd, file, branch, git: true };
+  const host = openHost({ plan, config: options, route: { direct: true } });
+  const store = openStore(cwd, join(dirname(root), "child"));
+  const r = new Runner({ plan, store, config: options, host });
+  let launches = 0;
+  Object.assign(host, {
+    treeSessions: async () => [{ cwd: root, step: "step-1" }],
+    limits: () => ({}), off: () => ({}), sleep: async () => {}, others: async () => [], entry() {}, status() {},
+    launch: async () => { launches++; return "t1"; },
+  });
+  r.begin({ pid: process.pid, terminal: "t0" });
+  await r.turn();
+  assert.match(r.state.line, /feature\/test/);
+  assert.equal(launches, 0);
+  host.treeSessions = async () => [{ cwd: root, step: "working" }];
+  await r.turn();
+  assert.equal(launches, 1, r.state.line);
 });

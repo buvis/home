@@ -36,7 +36,7 @@ function world(text, { answers = [], limits = {}, ...more } = {}) {
     // `local`: what the probe says about the model of this machine. `probed`: each probe that ran.
     local: async (probe) => { w.probed.push(probe); return w.local ?? { why: "no llama-server responding" }; },
     reply: async (t, words, question) => { w.replies.push({ words, question }); w.session = { ...w.session, state: "idle" }; }, end: async (t) => { w.ended.push(t); w.session.alive = false; },
-    others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
+    peers: async () => w.peers ?? [], others: async () => w.busy, repos: () => new Map([["gems", "/git/gems"]]), worktree: async (repo, slug) => ({ cwd: `/trees/${repo}/${slug}`, branch: `feature/${slug}` }),
     report: (state) => { w.report = state; }, entry: (e) => { w.entries.push(e); }, status: (status, line) => { w.shown.push([status, line]); },
   };
   const store = { read: () => w.saved, save: (s) => { w.saved = structuredClone(s); }, take: () => w.orders.shift() ?? null, log: (e) => { w.logged.push(e); } };
@@ -1403,4 +1403,17 @@ test("specialist preferences respect holds, native workflows and cheaper plans",
     assert.ok(w.launched[0].argv.includes(expected), title);
     assert.ok(!w.launched[0].argv.some(word => word.startsWith("openrouter/")));
   }
+});
+
+test("a linked merge wait cannot start a second implementation while the check fails", async () => {
+  const w = world("1. [ ] Verify change (waiting for feature/filter into master)\n   Wait check: `merged`\n   Plan: ~/git/src/worktrees/example/filter/docs/dev/project-management/plans/next-feature-filter.md\n",
+    { answers: [{ ...RUN, repo: "gems" }] });
+  await w.r.turn();
+  assert.equal(w.launched.length, 0);
+  assert.equal(w.judged.length, 0);
+  assert.match(w.r.state.line, /feature\/filter/);
+  w.checks.merged = true;
+  w.clock += 300000;
+  await w.r.turn();
+  assert.doesNotMatch(w.text, /waiting for/);
 });
