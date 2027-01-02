@@ -4,7 +4,9 @@
 import argparse
 import json
 import os
+import re
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +31,31 @@ def request(method, **params):
     return reply["result"]
 
 
+def mark_warrant_prompt(session):
+    """Codex can take a prompt mid-turn without a fresh working report. Only label the display."""
+    terminal = os.getenv("HC_TERMINAL_ID")
+    if not terminal or not isinstance(session, str) or not re.fullmatch(r"[a-f0-9-]{36}", session):
+        return
+    stamp = int(time.time() * 1000)
+    options = dict(stdin=subprocess.DEVNULL, capture_output=True, timeout=0.75, check=True)
+    try:
+        info = json.loads(subprocess.run(["hc", "get", terminal, "--json"], **options).stdout)
+        if not isinstance(info, dict) or info.get("state") != "live" or info.get("status") != {"app": "codex", "state": "blocked"}:
+            return
+        labels = info.get("labels")
+        if not isinstance(labels, dict) or labels.get("revive.session") != session:
+            return
+        for key, value in labels.items():
+            if not re.fullmatch(r"buvis\.warrant\.[a-f0-9]{32}", key):
+                continue
+            wait = re.fullmatch(r"(?:review|reject):(\d{13}):(\d{13})", str(value))
+            if wait and int(wait[1]) <= int(wait[2]) <= stamp < int(wait[2]) + 35000:
+                subprocess.run(["hc", "label", terminal, f"buvis.warrant-prompt={session}:{stamp}"], **options)
+                return
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"message-agent: cannot mark a warrant prompt: {exc}", file=sys.stderr)
+
+
 def notify(event):
     # A hook has developer authority. Only the fixed notice, never a sender's text, goes there.
     if (
@@ -37,6 +64,8 @@ def notify(event):
         or event.get("agent_id")
     ):
         return
+    if event.get("turn_id"):  # Codex
+        mark_warrant_prompt(event["session_id"])
     if request("pending", session=event["session_id"])["pending"]:
         print(
             json.dumps(

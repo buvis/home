@@ -146,7 +146,50 @@ def is_unseen(terminal: dict) -> bool:
     return terminal.get("turn", 0) > seen
 
 
+def warrant_labels(terminal: dict, now: float):
+    """Same short-lived display hints as Herdr. The broker still reviews the actual request by ID."""
+    if terminal.get("state") != "live":
+        return
+    for key, value in (terminal.get("labels") or {}).items():
+        if not key.startswith("buvis.warrant."):
+            continue
+        rid = key.removeprefix("buvis.warrant.")
+        wait = re.fullmatch(r"(check|review|reject|running):(\d{13}):(\d{13})", str(value))
+        if not wait or not re.fullmatch("[a-f0-9]{32}", rid):
+            continue
+        at, stamp = int(wait[2]), int(wait[3])
+        if at <= stamp <= now * 1000 + 5000 and now * 1000 < stamp + 35000:
+            yield rid, wait[1], at
+
+
+def warrant_kind(terminal: dict, now: float) -> str | None:
+    entries = [(phase, at) for _, phase, at in warrant_labels(terminal, now) if phase != "check"]
+    if not entries:
+        return None
+    report, since = terminal.get("status") or {}, terminal.get("status_ms") or 0
+    state = report.get("state")
+    if state == "error" or report.get("kind") or (state == "blocked" and report.get("msg")):
+        return "blocked"
+    waits = [at for phase, at in entries if phase != "running"]
+    if not waits:
+        return "blocked" if state == "blocked" and since > max(at for _, at in entries) else "working"
+    start = max(waits)
+    if not start <= since <= now * 1000:
+        return "blocked"
+    if state == "working" and since > start and "still running" not in str(report.get("msg")).lower():
+        return "working"
+    labels = terminal["labels"]
+    prompt = re.fullmatch(r"([a-f0-9-]{36}):(\d{13})", str(labels.get("buvis.warrant-prompt")))
+    if state == "blocked" and report.get("app") == "codex" and prompt and prompt[1] == labels.get("revive.session"):
+        if since < int(prompt[2]) <= now * 1000:
+            return "working"
+    return "blocked"
+
+
 def kind(terminal: dict) -> str:
+    waiting = warrant_kind(terminal, time.time())
+    if waiting:
+        return waiting
     state = (terminal.get("status") or {}).get("state")
     if state is None:
         return "shell"
@@ -248,12 +291,14 @@ def read_bytes(path: Path, limit: int = FILE_MAX_BYTES) -> bytes:
         return file.read(limit)
 
 
-def pending(spool: Path, now: float) -> list[dict]:
+def pending(spool: Path, now: float, phases: dict | None = None) -> list[dict]:
     """Requests nobody decided yet, newest first; a bad file is skipped, warrant judges the rest."""
     found = []
     for path in (spool / "requests").glob("*.json"):
         try:
             if (spool / "results" / path.name).exists():
+                continue
+            if (phases or {}).get(path.stem) in ("check", "running") or (spool / f"{path.stem}.running").is_dir():
                 continue
             request = json.loads(read_bytes(path))
             fresh = now - float(request["created"]) < REQUEST_TTL_SEC
@@ -946,20 +991,34 @@ def find_repos() -> list[Path]:
     return [p.parent for p in REPOS.glob("*/*/.git")]
 
 
+def reviewable(terminals: list[dict], now: float) -> list[dict]:
+    phases = {rid: phase for t in terminals for rid, phase, _ in warrant_labels(t, now)}
+    return [r | {"reject": phases.get(r["id"]) == "reject"} for r in pending(SPOOL, now, phases)]
+
+
 def approve() -> None:
-    requests = pending(SPOOL, time.time())
-    # Without an ID warrant also counts expired and broken files, and then refuses to choose.
-    chosen = requests[0]["id"] if len(requests) == 1 else None
+    requests = reviewable(list_terminals(), time.time())
+    if not requests:
+        input("No warrants ready for review. Enter: back to the list ")
+        return
+    chosen = requests[0]["id"]
     if len(requests) > 1:
         width = shutil.get_terminal_size().columns - 4
         rows = [
-            (r["id"], clip(clean(r.get("reason")) or clean(" ".join(map(str, r["argv"]))), width))
+            (r["id"], clip(("Reject " if r["reject"] else "Review ") + "…" + r["id"][-8:] + " " +
+                           (clean(r.get("reason")) or clean(" ".join(map(str, r["argv"])))), width))
             for r in requests
         ]
         chosen = pick(rows, "warrant", "warrant shows the full request next")
         if chosen is None:
             return
-    subprocess.run([WARRANT, "approve", *([chosen] if chosen else [])], check=False)
+    # A phone menu can remain open while the desktop acts or the agent withdraws a request.
+    current = next((r for r in reviewable(list_terminals(), time.time()) if r["id"] == chosen), None)
+    if not current or current["reject"] != next(r["reject"] for r in requests if r["id"] == chosen):
+        input("The request changed. Enter: refresh ")
+        return
+    flags = ["--reject-only"] if current["reject"] else []
+    subprocess.run([WARRANT, "approve", *flags, chosen], check=False)
     input("\nEnter: back to the list ")
 
 
@@ -1369,7 +1428,7 @@ def show(view: View) -> int:
             items = list_items(terminals, spaces, places, os.environ.get("HC_TERMINAL_ID"))
             scoped = narrow(items, focus)
             shown = [i for i in scoped if everything or is_shown(i, view, focus, now, last)]
-            count = len(pending(SPOOL, now))
+            count = len(reviewable(terminals, now))
             hidden = hidden_note(scoped, shown, focus)
             notes = [
                 f"Tab: filter · →: more · {leave_key()}: back here",

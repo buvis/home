@@ -184,7 +184,7 @@ export const attention = {
     const tucked = raw.filter((a) => nested.has(a.address) && loops.get(a.address))
       .map((a) => ({ ...a, named: tabs.get(a.tab)?.named ?? true, loop: loops.get(a.address), at: a.since ?? 0 }));
 
-    return { list, bySpace, listed, project, unlisted: loop.unlisted, tucked };
+    return { list, bySpace, listed, project, unlisted: loop.unlisted, tucked, warrants };
   },
 
   // What the filter and the search leave out (`this.ag.out`: agents; `gone`:

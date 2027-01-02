@@ -164,6 +164,28 @@ class WarrantCase(unittest.TestCase):
             self.assertLess(events.index(signal), events.index("execute"))
             self.assertEqual(events.count(signal), 1)
 
+    def test_running_is_visible_only_inside_an_authorized_command_on_either_surface(self):
+        for dialog in ("0", "1"):
+            path, req = self.submit(["true"])
+            running = self.site.spool / (req["id"] + ".running")
+            def execute(site, op):
+                self.assertTrue(running.is_dir())
+                self.assertTrue(path.exists())
+                return {"status": "executed", "exit": 0, "stdout": "", "stderr": ""}
+            with patch.dict(os.environ, WARRANT_DIALOG=dialog), patch.object(warrant, "execute", execute):
+                self.assertEqual(self.approve(path), 0)
+            self.assertFalse(running.exists())
+            self.assertFalse(path.exists())
+
+    def test_reject_only_never_accepts_a_pin_and_requires_an_explicit_yes(self):
+        path, req = self.submit(self.touch_cmd())
+        with patch.object(warrant.getpass, "getpass", side_effect=[PIN, "", "y"]), patch.object(warrant, "verify_pin") as verify:
+            for result in (2, 2, 0):
+                self.assertEqual(warrant.approve_one(self.site, path, warrant.confirm_rejection, quiet), result)
+            verify.assert_not_called()
+        self.assertEqual(warrant.decided(self.site, req["id"])["decision"], "rejected")
+        self.assertFalse(self.marker.exists())
+
     def test_pin_mismatch_is_logged_and_does_not_block_the_id(self) -> None:
         path, req = self.submit(self.touch_cmd())
         read = Mock(side_effect=["0000", KeyboardInterrupt])

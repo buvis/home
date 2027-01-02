@@ -47,7 +47,7 @@ export default class WorkspaceStatus extends View {
     const space = spaces().find(s => s.active);
     const list = agents();
     const pending = warrantStates(terminals(), () => list);
-    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    expireWarrants(this, cx, [...pending.values()]);
     const needs = list.filter(a => (pending.get(a.address)?.status ?? a.status) === "blocked").length;
     const split = shared("agents.split") ?? { agents: list.length, automations: 0 }; // written by my-space-folders: what its state chips count, and the automation runs they leave out
     const alerts = shared("alerts.log") ?? []; // written by my-toast

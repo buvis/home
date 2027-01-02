@@ -71,10 +71,10 @@ export default class Pane extends View {
     const t = background ? programInk(base, background) : base;
     const name = paneTitle(p);
     const pic = icon(p.program, 14, t.dim);
-    const all = terminals(), pending = warrantStates(all.filter(k => k.address === p.terminal || k.parent === p.terminal), agents);
+    const all = terminals(), pending = warrantStates(all, agents);
     const own = pending.get(p.terminal);
     const warrants = own?.prompt ? [] : own?.waits ?? [];
-    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    expireWarrants(this, cx, [...pending.values()]);
     const st = own?.status ?? p.status;
     const pane = p.pane;
     // A plan runner that only waits still reports work: its title or its blocked session says so.

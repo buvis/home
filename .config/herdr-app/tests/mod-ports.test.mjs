@@ -2230,6 +2230,67 @@ test("a warrant row from an older broker gets its intent check before the dialog
   find(view.render(), `warrant-t2-${id}`).on.on_click({}, cx);
   assert.equal(calls.find(([name]) => name === "openOverlay")[1].props.warrant.intent.verdict, "match");
 });
+test("rejection verifies the broker ID even when a long review scrolls its heading away", async () => {
+  const id = "e".repeat(32), now = Date.now(), jobs = [], keys = [];
+  const context = { ...cx, spawn: fn => jobs.push(fn(cx)) };
+  data.terminals = [{ address: "t2", state: "live", labels: { ["buvis.warrant." + id]: `reject:${now}:${now}` } }];
+  data.props = { warrant: { source: "t2", id }, overlay: "review" };
+  data.home = "/home";
+  data.exec = async () => ({ code: 0, stdout: "{}" });
+  let actual = "a".repeat(32);
+  data.hc = async ([cmd, terminal, key]) => {
+    if (cmd === "get") return { code: 0, stdout: JSON.stringify({ address: "t42", state: "live",
+      status: { app: "warrant", state: "blocked" }, argv: ["/usr/bin/env", "WARRANT_DIALOG=1",
+        "/opt/homebrew/opt/python3/bin/python3", "-I", "/home/bin/warrant", "approve", actual] }) };
+    if (cmd === "read") return { code: 0, stdout: "Type the warrant PIN to EXECUTE (empty rejects, Ctrl-C leaves pending): " };
+    if (cmd === "keys" && key === "enter") keys.push(terminal);
+    return { code: 0, stdout: '{"address":"t42"}' };
+  };
+  const dialog = start(Folders, context);
+  await Promise.all(jobs);
+  find(dialog.render(), "review-approve").on.on_click({}, context);
+  await Promise.all(jobs);
+  assert.deepEqual(keys, []);
+  actual = id;
+  find(dialog.render(), "review-approve").on.on_click({}, context);
+  await Promise.all(jobs);
+  assert.deepEqual(keys, ["t42"]);
+  assert.ok(!data.shared["warrant.peek"]);
+});
+test("a failed broker leaves the review open with a retry and a host command", async () => {
+  const id = "e".repeat(32), now = Date.now(), jobs = [];
+  const context = { ...cx, spawn: fn => jobs.push(fn(cx)) };
+  data.terminals = [{ address: "t2", state: "live", labels: { ["buvis.warrant." + id]: `review:${now}:${now}` } }];
+  data.props = { warrant: { source: "t2", id }, overlay: "review" };
+  data.exec = async () => ({ code: 0, stdout: "{}" });
+  data.hc = async ([cmd]) => cmd === "run" ? { code: 0, stdout: '{"address":"t42"}' }
+    : { code: 1, stderr: "terminal exited" };
+  const dialog = start(Folders, context);
+  await Promise.all(jobs);
+  find(dialog.render(), "review-approve").on.on_click({}, context);
+  await Promise.all(jobs);
+  assert.ok(!calls.some(([name]) => name === "closeOverlay"));
+  assert.ok(find(dialog.render(), "review-approve"));
+  assert.ok(find(dialog.render(), "review-copy"));
+  assert.match(text(dialog.render()), /Cannot open the PIN prompt/);
+  assert.ok(!data.shared["warrant.peek"]);
+});
+test("the sidebar keeps the PIN handoff while the terminal list catches up and reports failed focus", async () => {
+  const { watchBrokers } = await import("../mods/my-space-folders/warrant-review.js");
+  const id = "e".repeat(32), view = {}, jobs = [];
+  const context = { ...cx, spawn: fn => jobs.push(fn(cx)) };
+  data.hc = async args => { calls.push(["hc", ...args]); return { code: 0 }; };
+  data.shared["warrant.peek"] = { terminal: "t42", id, at: 0 };
+  data.terminals = [];
+  watchBrokers(view, context, 100);
+  data.terminals = [{ address: "t42", state: "live", status: "blocked", report: { app: "warrant" },
+    argv: ["/usr/bin/env", "WARRANT_DIALOG=1", "/py", "-I", "/home/bin/warrant", "approve", id] }];
+  for (const at of [200, 1250, 2300, 3350, 4400]) watchBrokers(view, context, at);
+  await Promise.all(jobs);
+  assert.equal(calls.filter(([name, cmd]) => name === "run" && cmd === "terminal.peek").length, 3);
+  assert.equal(calls.filter(([name, n]) => name === "notify" && n.level === "error").length, 1);
+  assert.deepEqual(calls.filter(([name]) => name === "hc"), [["hc", "keys", "t42", "ctrl+c"]]);
+});
 test("only a click for a live local warrant opens its broker in a peek that takes the keyboard", async () => {
   const id = "e".repeat(32), now = Date.now(), key = "buvis.warrant." + id;
   const labels = { [key]: `review:${now}:${now}` };
@@ -2239,6 +2300,9 @@ test("only a click for a live local warrant opens its broker in a peek that take
   data.home = "/home";
   data.exec = async () => ({ code: 0, stdout: "{}" });
   data.hc = async args => {
+    if (args[0] === "wait") return { code: 0, stdout: "" };
+    if (args[0] === "get") return { code: 0, stdout: JSON.stringify({ address: "t42", state: "live",
+      status: { app: "warrant", state: "blocked" }, argv: ["launcher", "run", "--", ...starts[0].slice(starts[0].indexOf("--") + 1)] }) };
     starts.push(args);
     return { code: 0, stdout: JSON.stringify({ address: "t42" }) };
   };
@@ -2403,6 +2467,32 @@ test("resuming work keeps the warrant actionable and restores the working mark a
     data.panes.push({ tab: "tb2", pane: "p3", terminal: "t3", status: "blocked" });
     data.spaces[0].tabs[0].status = "blocked";
     assert.ok(walk(find(start(Tabs).render(), "tab-tb2")).some(n => style(n).bg?.[0] === "red"));
+  }
+});
+test("accepted requests leave the sidebar and the needs count when execution starts on either device", () => {
+  const now = Date.now(), id = "a".repeat(32), key = "buvis.warrant." + id;
+  const k = { address: "t2", state: "live", status: "blocked", report: { app: "codex" },
+    labels: { [key]: `review:${now - 10000}:${now}` } };
+  const broker = { address: "t42", state: "live", status: "working", report: { app: "warrant" },
+    argv: ["/usr/bin/env", "WARRANT_DIALOG=1", "/py", "-I", "/home/bin/warrant", "approve", id] };
+  const agent2 = agent("t2", "s2", "tb2", "blocked", now - 9000);
+  for (const terminals of [[k, broker], [{ ...k, labels: { [key]: `running:${now - 500}:${now}` } }]]) {
+    const { view, root } = sidebar([agent2], { terminals });
+    assert.equal(find(root, "warrants"), undefined);
+    assert.equal(view.ag.list[0].status, "working");
+    assert.doesNotMatch(text(start(Status).render()), /needs you/);
+    data.props = { pane: "p2" };
+    data.panes = [{ tab: "tb2", pane: "p2", terminal: "t2", status: "blocked" }];
+    data.spaces = [{ active: true, tabs: [{ id: "tb2", active: true, status: "blocked" }] }];
+    for (const surface of [start(Pane).render(), find(start(Tabs).render(), "tab-tb2")])
+      assert.ok(walk(surface).some(n => style(n).spin));
+    data.terminals = [{ ...terminals[0], report: { app: "codex", kind: "permission" } }, ...terminals.slice(1)];
+    assert.ok(find(view.render(), "needs-t2"));
+  }
+  for (const other of [{ status: "blocked" }, { report: { app: "shell" } }, { address: "remote/t42" }]) {
+    const { view, root } = sidebar([agent2], { terminals: [k, { ...broker, ...other }] });
+    assert.ok(find(root, "warrants"));
+    assert.equal(view.ag.list[0].status, "blocked");
   }
 });
 test("a background shell, an old report or a new block cannot dismiss a warrant wait", () => {

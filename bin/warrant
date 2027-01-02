@@ -14,7 +14,9 @@
       working, and the human is pinged, only after Herdr's intent check writes
       spool/checked/ID or CHECK_WAIT_SEC passes.
       --expect-rejection changes only the Herdr reminder for an obsolete request.
-  warrant approve [ID]   Human side, on a terminal. Shows one pending request
+  warrant approve [--reject-only] [ID]
+                         Human side. --reject-only requires an ID and can only reject or cancel.
+                         Shows one pending request
                          and retries a wrong PIN after two seconds. Empty input
                          rejects. Ctrl-C leaves the request pending. Exits 2
                          when nothing was decided (locked, interrupted, another
@@ -500,9 +502,25 @@ def launch(site: Site, req_path: Path, op: Op, out: Guard) -> int:
     # Only the dedicated approval terminal detaches. No input or request text goes into this signal.
     if in_dialog():
         print("\x1b]7501;state=working:app=warrant\x07", end="", flush=True)
-    result = execute(site, op)
-    record(site, op.id, result["status"], {"exit": result["exit"], "argv": list(op.argv), "cwd": str(op.cwd)})
-    finish(site, req_path, op.id, result)
+    else:
+        out("Approved. Command running.")
+    # Display only, like checked/. Nothing in the spool can grant approval or stand in for the result.
+    running = site.spool / f"{op.id}.running"
+    try:
+        running.mkdir(mode=0o700)
+    except OSError as exc:
+        out(f"Cannot show command progress: {exc}")
+        running = None
+    try:
+        result = execute(site, op)
+        record(site, op.id, result["status"], {"exit": result["exit"], "argv": list(op.argv), "cwd": str(op.cwd)})
+        finish(site, req_path, op.id, result)
+    finally:
+        if running is not None:
+            try:
+                running.rmdir()
+            except OSError as exc:
+                out(f"Cannot clear command progress: {exc}")
     for stream in (result["stdout"], result["stderr"]):
         if stream:
             out(stream.rstrip("\n"))
@@ -513,6 +531,13 @@ def launch(site: Site, req_path: Path, op: Op, out: Guard) -> int:
     else:
         out(f"Approved. Command failed with exit code {result['exit']}. Request {op.id}", RED)
     return 0
+
+
+def confirm_rejection(_prompt: str) -> str:
+    """Only the empty answer can reach the existing decision path. Anything else leaves it pending."""
+    if getpass.getpass("Reject this obsolete request? Type y to reject, Enter to cancel. No PIN: ").lower() != "y":
+        raise KeyboardInterrupt
+    return ""
 
 
 def approve_one(site: Site, req_path: Path, read_secret: Secret, out: Out, now: Callable[[], float] = time.time) -> int:
@@ -694,6 +719,15 @@ def wait_for(site: Site, rid: str, timeout: float | None, out: Out, poll: float 
             if deadline is not None and now >= deadline:
                 out(f"warrant: {rid} still pending; re-attach with  ~/bin/warrant wait {rid}")
                 return EXIT_NO_VERDICT
+            if mark:
+                running = (site.spool / f"{rid}.running").is_dir()
+                if running and phase != "running":
+                    prior_phase = phase
+                    phase, refresh, started = "running", 0.0, None
+                elif not running and phase == "running":
+                    if result_path.exists():
+                        continue
+                    phase, refresh, started = prior_phase, 0.0, None
             if phase == "check":
                 check_until = check_until or now + CHECK_WAIT_SEC
                 if (site.checked / rid).exists() or now >= check_until:
@@ -706,7 +740,7 @@ def wait_for(site: Site, rid: str, timeout: float | None, out: Out, poll: float 
                     stamp = int(time.time() * 1000)
                     started = started or stamp
                     mark(rid, f"{phase}:{started}:{stamp}")
-                if before is None and phase != "check":
+                if before is None and phase in ("review", "reject"):
                     before = herdr()
                     if before and before["state"] == "blocked":
                         before = {}  # another wait owns this block
@@ -812,7 +846,9 @@ def main(argv: list[str]) -> int:
     wait.add_argument("id")
     wait.add_argument("--timeout", type=float, default=None)
     wait.add_argument("--expect-rejection", action="store_true", help="show the empty PIN reminder in Herdr")
-    sub.add_parser("approve").add_argument("id", nargs="?")
+    approve = sub.add_parser("approve")
+    approve.add_argument("id", nargs="?")
+    approve.add_argument("--reject-only", action="store_true", help="confirm rejection without a PIN or execution")
     sub.add_parser("list")
     sub.add_parser("init")
     args = parser.parse_args(opts)
@@ -852,8 +888,11 @@ def main(argv: list[str]) -> int:
     if not site.passphrase_file.is_file():
         print("warrant: run `warrant init` first", file=sys.stderr)
         return 2
+    if args.reject_only and not args.id:
+        parser.error("--reject-only requires a request ID")
     path = pick(site, args.id, print)
-    return 2 if path is None else approve_one(site, path, getpass.getpass, print)
+    read_secret = confirm_rejection if args.reject_only else getpass.getpass
+    return 2 if path is None else approve_one(site, path, read_secret, print)
 
 
 if __name__ == "__main__":

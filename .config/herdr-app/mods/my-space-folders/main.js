@@ -350,7 +350,7 @@ export default class Spaces extends View {
     const tree = this.grouped(t, collapsed, seen);
     this.loadPreviews(cx, this.ag.list);
     this.checkIntents(cx);
-    expireWarrants(this, cx, this.ag.list.flatMap(a => a.warrants));
+    expireWarrants(this, cx, [...this.ag.warrants.values()]);
     const sidebar = v_flex().size_full().min_h(0).bg(t.chrome).font_family(".SystemUIFont").text_size(13 + size().text);
     const pending = shared("decisions.pending") ?? 0;
     const divider = () => div().h(9).flex_none().flex().items_center().px(12).child(div().w_full().h(1).bg(t.border));

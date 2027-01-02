@@ -1,4 +1,4 @@
-// sync-lib: copy of lib/warrant-waits.js sha256:0e31f8b44d97785ced6b6c167869e7b900ff904ebbbaafe23db8705657ea56dc. Edit the source, then run bin/sync-lib.
+// sync-lib: copy of lib/warrant-waits.js sha256:5c85856994213bc28de3996312e8edb9ae726511ff3e6a8b6c9ba7a994809503. Edit the source, then run bin/sync-lib.
 // ~/bin/warrant renews one label per request every 10 seconds. An interrupted
 // waiter cannot leave an actionable command behind indefinitely.
 // The person matches requests by the end of the id, as the host command shows it last.
@@ -10,7 +10,7 @@ function labelled(terminal, now) {
   for (const [key, value] of Object.entries(terminal.labels ?? {})) {
     const id = /^buvis\.warrant\.([a-f0-9]{32})$/.exec(key)?.[1];
     if (!id || typeof value !== "string") continue;
-    const parts = /^(check|review|reject):(\d{13}):(\d{13})$/.exec(value);
+    const parts = /^(check|review|reject|running):(\d{13}):(\d{13})$/.exec(value);
     if (!parts) continue;
     const at = Number(parts[2]), stamp = Number(parts[3]);
     if (at > stamp || stamp > now + 5000 || now >= stamp + 35000) continue;
@@ -19,11 +19,25 @@ function labelled(terminal, now) {
   return found;
 }
 
-export function warrantWaits(terminal, now = Date.now()) {
-  return labelled(terminal, now).filter(w => w.kind !== "check").map(({ id, kind, at, stamp }) => ({
+export const isBroker = k => k.state === "live" && typeof k.address === "string" && !k.address.includes("/") && Array.isArray(k.argv)
+  && k.argv.at(-7) === "/usr/bin/env" && k.argv.at(-6) === "WARRANT_DIALOG=1" && k.argv.at(-4) === "-I"
+  && k.argv.at(-3)?.endsWith("/bin/warrant") && k.argv.at(-2) === "approve" && /^[a-f0-9]{32}$/.test(k.argv.at(-1));
+
+// The local broker reports the start immediately. A phone or host approval reaches the next wait poll.
+export function runningBrokers(terminals) {
+  return new Set(terminals.filter(k => isBroker(k) && k.status === "working" && k.report?.app === "warrant")
+    .map(k => k.argv.at(-1)));
+}
+
+function actions(entries, running) {
+  return entries.filter(w => (w.kind === "review" || w.kind === "reject") && !running?.has(w.id)).map(({ id, kind, at, stamp }) => ({
     id, at, action: kind === "reject" ? "Reject warrant (empty PIN)" : "Review warrant",
     command: `~/bin/warrant approve ${id}`, expires: stamp + 35000,
   })).sort((a, b) => a.at - b.at);
+}
+
+export function warrantWaits(terminal, now = Date.now(), running) {
+  return actions(labelled(terminal, now), running);
 }
 
 // The heartbeat keeps Review available. Only work started after the wait changes the session mark.
@@ -44,17 +58,26 @@ function resumedAt(k, agent, start, now) {
 
 export function warrantStates(terminals, readAgents, now = Date.now()) {
   const states = new Map();
+  const running = runningBrokers(terminals);
   let agents;
   for (const k of terminals) {
-    const waits = warrantWaits(k, now);
-    if (!waits.length) continue;
+    const entries = labelled(k, now).filter(w => w.kind !== "check");
+    if (!entries.length) continue;
+    const waits = actions(entries, k.address.includes("/") ? null : running);
+    const expires = Math.min(...entries.map(w => w.stamp)) + 35000;
     agents ??= readAgents();
     const agent = agents.find(a => a.address === k.address);
-    const resumed = resumedAt(k, agent, waits.at(-1).at, now);
     // The waiter emits a bare block. A separate dialog still needs its own answer.
     const prompt = k.status === "blocked" && Boolean(k.report?.kind || k.report?.msg);
+    if (!waits.length) {
+      const since = Math.max(...entries.map(w => w.at));
+      if (prompt || (k.status === "blocked" && entries.every(w => w.kind === "running") && (agent?.since ?? k.status_ms) > since)) continue;
+      states.set(k.address, { waits, status: "working", since, expires });
+      continue;
+    }
+    const resumed = resumedAt(k, agent, waits.at(-1).at, now);
     const since = prompt ? agent?.since ?? k.status_ms : resumed;
-    states.set(k.address, { waits, status: resumed ? "working" : "blocked", since: since ?? waits[0].at, prompt });
+    states.set(k.address, { waits, status: resumed ? "working" : "blocked", since: since ?? waits[0].at, prompt, expires });
   }
   return states;
 }

@@ -5,11 +5,11 @@ import { appHome, closeOverlay, exec, focused, hc, home, notify, props, run, set
 import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
 import { MARK, programIcon } from "./look.js";
-import { expireWarrants, shortId, warrantWaits } from "./warrant-waits.js";
+import { expireWarrants, isBroker, runningBrokers, shortId, warrantWaits } from "./warrant-waits.js";
 
 function live(request) {
-  const terminal = terminals().find(k => k.address === request.source);
-  return warrantWaits(terminal).find(w => w.id === request.id);
+  const all = terminals(), terminal = all.find(k => k.address === request.source);
+  return warrantWaits(terminal, Date.now(), request.source.includes("/") ? null : runningBrokers(all)).find(w => w.id === request.id);
 }
 
 export function startReview(view, cx) {
@@ -31,7 +31,7 @@ export function startReview(view, cx) {
   });
   // The sidebar checked it before the row showed. Check here only when that result is missing (a restart, the cap).
   if (request.intent) view.intent = request.intent;
-  else if (live(request).action === "Review warrant") checkIntent(view, request, cx);
+  else if (live(request)?.action === "Review warrant") checkIntent(view, request, cx);
 }
 
 // The check reads agent-written paths and talks to a port that any agent can bind. Give it an agent's rights only.
@@ -141,15 +141,34 @@ function findings(view, wait, t) {
     .child(request);
 }
 
-// The broker owns the terminal and reads the PIN. Only the close button can interrupt a waiting prompt.
-function openApproval(view, wait, cx) {
-  const request = view.review;
+// A process can exit before it ever asks for a PIN, for example when Wicket holds the lock.
+async function startPrompt(id) {
+  const dir = home() + "/bin";
+  const argv = ["/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", dir + "/warrant", "approve", id];
+  const result = await hc(["run", "--bg", "--json", "--rm", "--no-parent", "--no-notify", "--cwd", dir, "--", ...argv]);
+  if (result.code !== 0) throw new Error(result.stderr || "Cannot start Warrant");
+  const terminal = JSON.parse(result.stdout).address;
+  if (!terminal) throw new Error("Missing approval terminal");
+  await hc(["wait", terminal, "--timeout", "10"]);
+  const state = await hc(["get", terminal, "--json"]);
+  const k = state.code === 0 && JSON.parse(state.stdout);
+  // A long review can scroll the ID off screen. Match the launch arguments and its live report.
+  // The core may prepend its launcher. The full command at the end must still match.
+  if (!k || !isBroker(k) || k.address !== terminal || !argv.every((arg, i) => k.argv.at(i - argv.length) === arg))
+    throw new Error("Warrant did not reach the prompt. Check whether another review is open.");
+  if (k.status?.app !== "warrant" || k.status.state !== "blocked") {
+    if (k.status?.state !== "working") await hc(["keys", terminal, "ctrl+c"]);
+    throw new Error("Warrant did not report a ready prompt.");
+  }
+  return terminal;
+}
+
+function answerRequest(view, wait, cx) {
+  const request = view.review, reject = wait.action !== "Review warrant";
   if (view.opening || request.source.includes("/") || live(request)?.action !== wait.action) return cx.notify();
-  // A prompt for this request may still wait (a dialog closed too early). Show it again: a second
-  // broker would refuse, because the first one holds the request.
-  const waiting = terminals().find(k => isBroker(k) && k.argv.at(-1) === wait.id && k.status === "blocked");
-  if (waiting) {
-    setShared("warrant.peek", { terminal: waiting.address, at: Date.now() });
+  const waiting = terminals().find(k => isBroker(k) && k.argv.at(-1) === wait.id && k.status === "blocked" && k.report?.app === "warrant");
+  if (waiting && !reject) {
+    setShared("warrant.peek", { terminal: waiting.address, id: wait.id, at: Date.now() });
     return closeOverlay(props().overlay);
   }
   view.opening = true;
@@ -158,104 +177,87 @@ function openApproval(view, wait, cx) {
   cx.spawn(async next => {
     let terminal;
     try {
-      const dir = home() + "/bin";
-      const result = await hc(["run", "--bg", "--json", "--rm", "--no-parent", "--no-notify", "--cwd", dir,
-        "--", "/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", dir + "/warrant", "approve", wait.id]);
-      if (result.code !== 0) throw new Error(result.stderr || "Cannot start Warrant");
-      terminal = JSON.parse(result.stdout).address;
-      if (!terminal) throw new Error("Missing approval terminal");
+      terminal = await startPrompt(wait.id);
+      if (reject) {
+        // Only a new, unshown prompt for this ID can receive the empty answer.
+        const screen = await hc(["read", terminal, "--lines", "40"]);
+        if (screen.code !== 0 || !screen.stdout.replace(/\n/g, "").includes("empty rejects"))
+          throw new Error("Warrant did not show the rejection prompt.");
+      }
       if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
-      // Herdr's peek takes the keyboard; a terminal block in a dialog does not (2027-01-01, "I still have to
-      // click in the dialog to be able to type PIN"). A peek opened under this dialog closes with it
-      // ("dialog just disappears"), so the sidebar opens it after the dialog has gone (watchBrokers).
-      setShared("warrant.peek", { terminal, at: Date.now() });
+      if (reject) {
+        const keys = await hc(["keys", terminal, "enter"]);
+        if (keys.code !== 0) throw new Error(keys.stderr || "Cannot answer the prompt");
+        notify({ title: `Sent rejection for warrant …${shortId(wait.id)}` });
+      } else {
+        // A peek opened under the review closes with it. The sidebar opens it on the next tick.
+        setShared("warrant.peek", { terminal, id: wait.id, at: Date.now() });
+      }
       terminal = null;
       closeOverlay(props().overlay);
     } catch (error) {
       view.opening = false;
-      view.openError = "Cannot open the PIN prompt. Use the copy button.";
+      view.openError = reject ? "Cannot reject here. Use the copy button and leave the PIN empty." : "Cannot open the PIN prompt. Retry or use the copy button.";
       notify({ level: "error", title: view.openError, body: String(error) });
       next.notify();
-      if (terminal) run("terminal.kill", { terminal });
+      if (terminal) await hc(["keys", terminal, "ctrl+c"]);
     }
   });
 }
-
-// An obsolete request: the broker's prompt rejects on an empty PIN, so Herdr presses Enter in it. The
-// person never sees a PIN prompt here: a PIN typed into it would run the command (2027-01-02, 063bd03d).
-function rejectRequest(view, wait, cx) {
-  const request = view.review;
-  if (view.opening || request.source.includes("/") || live(request)?.action !== wait.action) return cx.notify();
-  view.opening = true;
-  view.openError = null;
-  cx.notify();
-  cx.spawn(async next => {
-    let terminal;
-    try {
-      const dir = home() + "/bin";
-      const result = await hc(["run", "--bg", "--json", "--rm", "--no-parent", "--no-notify", "--cwd", dir,
-        "--", "/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", dir + "/warrant", "approve", wait.id]);
-      if (result.code !== 0) throw new Error(result.stderr || "Cannot start Warrant");
-      terminal = JSON.parse(result.stdout).address;
-      if (!terminal) throw new Error("Missing Warrant terminal");
-      await hc(["wait", terminal, "--timeout", "10"]);
-      const screen = await hc(["read", terminal, "--lines", "40"]);
-      const text = screen.stdout.replace(/\n/g, ""); // a narrow terminal wraps the id and the prompt
-      if (screen.code !== 0 || !text.includes(`warrant request ${wait.id}`) || !text.includes("empty rejects"))
-        throw new Error("Warrant did not show the prompt for this request");
-      if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
-      const keys = await hc(["keys", terminal, "enter"]);
-      if (keys.code !== 0) throw new Error(keys.stderr || "Cannot answer the prompt");
-      terminal = null;
-      notify({ title: `Rejected warrant …${shortId(wait.id)}`, body: "Nothing executed." });
-      closeOverlay(props().overlay);
-    } catch (error) {
-      view.opening = false;
-      view.openError = "Cannot reject here. Use the copy button and leave the PIN empty.";
-      notify({ level: "error", title: view.openError, body: String(error) });
-      next.notify();
-      if (terminal) run("terminal.kill", { terminal });
-    }
-  });
-}
-
-// Started by openApproval: the broker's `approve` for one request, shown in a peek.
-export const isBroker = k => k.state === "live" && !k.address.includes("/") && Array.isArray(k.argv)
-  && k.argv.includes("WARRANT_DIALOG=1") && k.argv.at(-2) === "approve";
 
 // Each tick of the sidebar. Once a PIN prompt has had the keyboard: close its peek when the command
 // starts, and leave the request pending (Ctrl-C) when the person closes the peek or goes elsewhere.
 export function watchBrokers(view, cx, now = Date.now()) {
   const seen = view.brokers ??= new Map();
+  const brokers = terminals().filter(isBroker);
   const ask = shared("warrant.peek");
   if (ask) {
-    setShared("warrant.peek", null);
-    if (now - ask.at < 10000) seen.set(ask.terminal, { shown: false, away: null, done: false, peeks: 0, next: now });
+    const broker = brokers.find(k => k.address === ask.terminal && (!ask.id || k.argv.at(-1) === ask.id));
+    if (now - ask.at >= 10000) {
+      setShared("warrant.peek", null);
+      notify({ level: "error", title: "PIN prompt unavailable", body: "Reopen the request to try again." });
+    } else if (broker && broker.report?.app === "warrant" && broker.status === "blocked") {
+      setShared("warrant.peek", null);
+      seen.set(ask.terminal, { shown: false, away: null, done: false, peeks: 0, next: now });
+    }
   }
   const here = focused()?.terminal;
-  for (const k of terminals().filter(isBroker)) {
-    const b = seen.get(k.address) ?? { shown: false, away: null, done: false, peeks: 3, next: 0 };
+  for (const k of brokers) {
+    const b = seen.get(k.address) ?? { shown: false, away: null, done: false, peeks: 0, next: Infinity };
     seen.set(k.address, b);
     if (b.done) continue;
     if (here === k.address) { b.shown = true; b.away = null; }
-    // Open the peek, and again if it did not take the keyboard within a second (three times at most).
-    if (!b.shown && b.peeks < 3 && now >= b.next) { b.peeks += 1; b.next = now + 1000; run("terminal.peek", { terminal: k.address }); }
     if (k.status === "working" && k.report?.app === "warrant") {
       b.done = true;
+      if (ask?.terminal === k.address) setShared("warrant.peek", null);
       if (here === k.address) run("overlay.close");
       notify({ title: "PIN accepted", body: "Warrant is running in the background." });
       continue;
     }
-    if (!b.shown || here === k.address || k.status !== "blocked") continue;
-    b.away ??= now;
-    if (now - b.away < 1500) continue;
+    if (here === k.address || k.status !== "blocked" || k.report?.app !== "warrant") continue;
+    if (!b.shown) {
+      if (now < b.next) continue;
+      if (b.peeks < 3) {
+        b.peeks += 1;
+        b.next = now + 1000;
+        run("terminal.peek", { terminal: k.address });
+        continue;
+      }
+      notify({ level: "error", title: "PIN prompt did not take focus", body: "Reopen the request or copy the host command." });
+    } else {
+      b.away ??= now;
+      if (now - b.away < 1500) continue;
+    }
     b.done = true;
     cx.spawn(async () => {
       const result = await hc(["keys", k.address, "ctrl+c"]); // `hc interrupt` sends Esc, which the prompt ignores
       if (result.code !== 0) notify({ level: "error", title: "Cannot close the PIN prompt", body: result.stderr || "Press Ctrl-C in it." });
     });
   }
-  for (const address of seen.keys()) if (!terminals().some(k => k.address === address && k.state === "live")) seen.delete(address);
+  for (const [address, b] of seen) if (!brokers.some(k => k.address === address)) {
+    if (!b.done && !b.shown && b.peeks) notify({ level: "error", title: "PIN prompt closed before it opened", body: "Check the request and retry." });
+    seen.delete(address);
+  }
 }
 
 export function showReview(view, cx, t) {
@@ -299,5 +301,5 @@ export function showReview(view, cx, t) {
       .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(view.openError ?? ""))
       .when(!!view.opening, el => el.child(ring(t)).child(div().text_color(t.muted).child(reject ? "Rejecting…" : "Opening Warrant…")))
       .when(!!wait && !view.loading && !view.opening && !r.source.includes("/"), row => row.child(dialogButton(t, "review-approve",
-        reject ? "Reject" : "Continue to PIN", true, (_event, context) => (reject ? rejectRequest : openApproval)(view, wait, context)))));
+        reject ? "Reject" : "Continue to PIN", true, (_event, context) => answerRequest(view, wait, context)))));
 }

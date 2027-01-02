@@ -251,6 +251,8 @@ remain unchanged because these are partial ports. Regression command:
 
 After reinstalling the local-only mods, run `bin/sync-lib add lib/dialog-close.js mod-updater file-picker`. Restore the × in both Mod updates headers and in the file picker’s launcher and terminal header. Keep the picker’s existing terminal cleanup on close.
 
+2027-01-02: `my-space-folders` waits for the PIN prompt and retries when Herdr has not focused it. Herdr and Wicket remove the request from pending approvals when execution starts. Keep `lib/warrant-waits.js` in sync in `my-space-folders`, `my-pane`, `my-tabs` and `my-status`.
+
 2027-01-02: `my-space-folders`, `my-pane`, `my-tabs` and `my-status` show resumed work while the request stays in **Warrants**. The existing `message-agent` prompt hook marks a Codex reply during an open turn with the session ID and time only.
 
 2026-12-30: `my-space-folders` separates **Warrants** from **Needs you**, shows the space and session, and opens Warrant’s PIN prompt in a terminal dialog. `my-pane` names the action and `my-tabs` keeps the blocked mark during the wait.

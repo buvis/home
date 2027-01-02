@@ -83,7 +83,7 @@ export default class Tabs extends View {
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const all = terminals(), pending = warrantStates(all, agents);
-    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    expireWarrants(this, cx, [...pending.values()]);
     const allPanes = panes().map(p => pending.has(p.terminal) ? { ...p, status: pending.get(p.terminal).status } : p);
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     const focusMode = Array.isArray(shared("focus.hidden"));

@@ -148,9 +148,11 @@ The list keys need a visible sidebar.
 - A machine that cannot run the local model (not an Apple silicon Mac with 16 GB, or no `llama-server`) asks Claude Haiku 5.5 through Kiro, then Claude Haiku through Claude Code. So does a Mac when the local model fails. A route at its usage limit is skipped. The command and script then leave this computer. The dialog says which model answered.
 - The model reads text that the agent wrote, so its verdict is advice. An answer without a risk rating is never green. It cannot see staged changes. Long commands and scripts it cannot read never get **matches**.
 - When the model cannot answer, the dialog shows why and falls back to the keyword check. That check looks for keywords in the command and small scripts in this checkout’s `docs/dev/tmp`. It can miss changes or flag words in comments. No check approves a request.
-- Click **Continue to PIN** for a local request. Warrant opens over the tab, and its PIN prompt has the keyboard. Check the ID, folder, command and file contents. Type your PIN and press Enter. The digits stay hidden. The prompt closes when the command starts. The command runs in the background.
+- Click **Continue to PIN** for a local request. The review stays open until Warrant reports that the prompt is ready. If the prompt fails to open, retry or copy the host command.
+- Check the ID, folder, command and file contents in Warrant. Enter your PIN only at its prompt. The digits stay hidden. When execution starts, the PIN prompt closes and the request leaves **Warrants**. The session shows work until the command finishes.
 - Close the prompt or press Ctrl-C in it to leave the request pending. The copy icon at the bottom left of the review dialog copies the host command, so you can review in a separate terminal.
-- For **Review rejection**, leave the PIN empty and press Enter to reject the obsolete request.
+- For an obsolete request, click **Reject** in Herdr. In Wicket, type **y** at the rejection prompt or press Enter to cancel. Neither action asks for a PIN.
+- On the phone, Wicket checks the request again when you select it. It skips requests under review by the local model and commands already running. A normal approval opens the full Warrant review and shows the command result on the phone.
 
 ## Needs you
 

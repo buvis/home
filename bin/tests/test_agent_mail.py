@@ -104,6 +104,34 @@ class MailTests(RelayCase):
             json.loads(output.getvalue())["messages"][0]["text"], "private note"
         )
 
+    def test_a_codex_prompt_marks_only_its_own_warrant_without_changing_the_block(self):
+        event = {"session_id": ONE, "turn_id": "turn", "hook_event_name": "UserPromptSubmit",
+                 "prompt": "private text"}
+        key = "buvis.warrant." + "a" * 32
+        labels = {"revive.session": ONE, key: "review:1798880000000:1798880000000"}
+        state = {"app": "codex", "state": "blocked"}
+        live = {"labels": labels, "status": state, "state": "live"}
+        with mock.patch.dict(os.environ, HC_TERMINAL_ID="t1"), mock.patch("subprocess.run") as run, \
+                mock.patch.object(client.time, "time", return_value=1798880010):
+            client.notify(event | {"agent_id": "helper"})
+            run.assert_not_called()
+            for other in ({"labels": {}}, {"labels": labels | {"revive.session": TWO}},
+                          {"labels": labels | {key: "check:1798880000000:1798880000000"}},
+                          {"labels": labels | {key: "review:1798879900000:1798879900000"}},
+                          {"status": state | {"kind": "permission"}}, {"state": "exited"},
+                          {"status": {"state": "working", "app": "codex"}}):
+                run.return_value.stdout = json.dumps(live | other)
+                client.notify(event)
+                self.assertEqual([c.args[0] for c in run.call_args_list], [["hc", "get", "t1", "--json"]])
+                run.reset_mock()
+            run.return_value.stdout = json.dumps(live)
+            self.core.terminals[0] |= {"status": state}
+            with self.assertRaises(ValueError):  # The mail relay still refuses blocked sessions.
+                client.notify(event)
+            self.assertEqual([c.args[0] for c in run.call_args_list], [
+                ["hc", "get", "t1", "--json"], ["hc", "label", "t1", f"buvis.warrant-prompt={ONE}:1798880010000"]
+            ])
+
     def test_an_approval_or_unknown_state_blocks_queue_and_collection(self):
         self.post()
         target = self.core.terminals[1]

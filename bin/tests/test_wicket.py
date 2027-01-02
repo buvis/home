@@ -63,6 +63,21 @@ def space(sid: str, *addresses: str) -> dict:
 
 
 class Kind(unittest.TestCase):
+    def test_a_prompt_or_running_command_releases_only_the_wait_it_supersedes(self):
+        now = 1798880050
+        stamp = now * 1000
+        key, session = "buvis.warrant." + "a" * 32, "a" * 36
+        labels = {key: f"review:{stamp-5000}:{stamp}", "revive.session": session,
+                  "buvis.warrant-prompt": f"{session}:{stamp-2000}"}
+        k = terminal("a", "blocked", labels=labels, status_ms=stamp-3000)
+        with mock.patch.object(wicket.time, "time", return_value=now):
+            for status, expected in [({"app":"codex"}, "working"), ({"app":"codex", "kind":"permission"}, "blocked"),
+                                     ({"app":"codex", "state":"idle"}, "blocked"), ({"app":"kiro"}, "blocked"),
+                                     ({"state":"working", "msg":"1 shell still running"}, "blocked")]:
+                self.assertEqual(wicket.kind(k | {"status": k["status"] | status}), expected)
+            self.assertEqual(wicket.kind(k | {"labels": {key: f"running:{stamp-10}:{stamp}"}}), "working")
+            self.assertEqual(wicket.kind(k | {"labels": {key: f"running:{stamp-60000}:{stamp-40000}"}}), "blocked")
+
     def test_unseen_turn_counts_when_the_agent_already_says_idle(self) -> None:
         self.assertEqual(wicket.kind(terminal("a", "idle", turn=4)), "done")
         self.assertEqual(wicket.kind(terminal("a", "done")), "idle")
@@ -731,10 +746,48 @@ class Requests(unittest.TestCase):
         self.assertEqual([r["id"] for r in wicket.pending(self.spool, NOW)], ["good"])
 
 
+    def test_wicket_never_offers_running_or_checking_requests_or_approves_without_an_id(self):
+        rid = "a" * 32
+        self.submit(rid)
+        (self.spool / (rid + ".running")).mkdir()
+        self.assertEqual(wicket.pending(self.spool, NOW), [])
+        with mock.patch.object(wicket, "SPOOL", self.spool), mock.patch.object(wicket.time, "time", return_value=NOW), \
+                mock.patch.object(wicket, "list_terminals", return_value=[]), mock.patch("builtins.input", return_value=""), \
+                mock.patch.object(wicket.subprocess, "run") as run:
+            wicket.approve()
+            run.assert_not_called()
+        (self.spool / (rid + ".running")).rmdir()
+        self.assertEqual(wicket.pending(self.spool, NOW, {rid: "check"}), [])
+        self.assertEqual(wicket.pending(self.spool, NOW, {rid: "running"}), [])
+
+    def test_an_obsolete_warrant_on_the_phone_can_only_be_rejected(self):
+        now, rid = 1798880050, "a" * 32
+        self.submit(rid, (NOW - now) / 3600)
+        k = terminal("a", "blocked", labels={"buvis.warrant." + rid: f"reject:{now*1000}:{now*1000}"})
+        with mock.patch.object(wicket, "SPOOL", self.spool), mock.patch.object(wicket.time, "time", return_value=now), \
+                mock.patch.object(wicket, "list_terminals", return_value=[k]), mock.patch("builtins.input", return_value=""), \
+                mock.patch.object(wicket.subprocess, "run") as run:
+            wicket.approve()
+            run.assert_called_once_with([wicket.WARRANT, "approve", "--reject-only", rid], check=False)
+
+    def test_a_change_while_choosing_on_the_phone_never_opens_a_stale_approval(self):
+        now, rid = 1798880050, "a" * 32
+        self.submit(rid, (NOW - now) / 3600)
+        self.submit("b" * 32, (NOW - now) / 3600)
+        for phase in ("running", "reject"):
+            k = terminal("a", "blocked", labels={"buvis.warrant." + rid: f"{phase}:{now*1000}:{now*1000}"})
+            with mock.patch.object(wicket, "SPOOL", self.spool), mock.patch.object(wicket.time, "time", return_value=now), \
+                    mock.patch.object(wicket, "list_terminals", side_effect=[[], [k]]), mock.patch("builtins.input"), \
+                    mock.patch.object(wicket, "pick", return_value=rid) as pick, mock.patch.object(wicket.subprocess, "run") as run:
+                wicket.approve()
+                self.assertIn("Review …aaaaaaaa", dict(pick.call_args.args[0])[rid])
+                run.assert_not_called()
+
     def test_the_only_open_request_is_approved_by_id_beside_an_expired_one(self) -> None:
         self.submit("fresh")
         self.submit("expired", 25)
         with (mock.patch.object(wicket, "SPOOL", self.spool),
+              mock.patch.object(wicket, "list_terminals", return_value=[]),
               mock.patch.object(wicket.time, "time", return_value=NOW),
               mock.patch.object(wicket.subprocess, "run", autospec=True) as run,
               mock.patch("builtins.input", return_value="")):

@@ -55,6 +55,32 @@ class WaitCase(unittest.TestCase):
         self.assertRegex(first[1], r"^check:\d{13}:\d{13}$")
         self.assertEqual(last, (rid, ""))
 
+    def test_running_replaces_review_before_the_next_heartbeat_and_preserves_the_exit(self):
+        rid, events = self.path.stem, []
+        self.site.checked.mkdir()
+        (self.site.checked / rid).touch()
+        def mark(_, value):
+            events.append(value.split(":")[0])
+            if value.startswith("review"):
+                (self.site.spool / (rid + ".running")).mkdir()
+            elif value.startswith("running"):
+                warrant.finish(self.site, self.path, rid, {"status": "executed", "exit": 7})
+        with patch.object(warrant.time, "monotonic", side_effect=[0, 0, 1, 3]), patch.object(warrant.time, "sleep"):
+            self.assertEqual(warrant.wait_for(self.site, rid, 3, quiet, mark=mark), 7)
+        self.assertEqual(events, ["review", "running", ""])
+
+    def test_an_interrupted_launch_cannot_keep_a_still_open_request_hidden(self):
+        rid, events = self.path.stem, []
+        running = self.site.spool / (rid + ".running")
+        running.mkdir()
+        def mark(_, value):
+            events.append(value.split(":")[0])
+            if running.exists():
+                running.rmdir()
+        with patch.object(warrant.time, "monotonic", side_effect=[0, 0, 1, 3]), patch.object(warrant.time, "sleep"):
+            warrant.wait_for(self.site, rid, 3, quiet, mark=mark, reject=True)
+        self.assertEqual(events, ["running", "reject", ""])
+
     def test_short_probe_does_not_change_any_status_or_label(self):
         path = self.path
         with patch.object(warrant, "SPOOL", self.site.spool), \
