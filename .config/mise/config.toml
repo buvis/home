@@ -67,6 +67,7 @@ groovy = "latest"
 "npm:pyright" = "latest"
 lua-language-server = "latest"
 kind = "latest"
+gitleaks = "8.30.0"
 
 [settings]
 experimental = true
