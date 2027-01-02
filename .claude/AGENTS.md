@@ -95,7 +95,8 @@ Write for a user returning hours later. Use Simplified Technical English where a
 The user runs a hand-off top to bottom and does not read ahead. Write it so that order is safe.
 
 - **One item per message** (2026-12-27), so that the user skips nothing and decides nothing without context. An item is one action or one decision. When several wait, print the first only: `Item 1 of N`, what it is about, why it is needed, what it changes, then its steps. Name the others in one line. Check yourself that it is done, then give the next.
-- One numbered list per item, steps in execution order, commands inline. Give a terminal command, not browser steps, when one can do it. A precondition is its own step before the step that needs it. A warning comes before its step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
+- One numbered list per item, steps in execution order. Give a terminal command, not browser steps, when one can do it. A precondition is its own step before the step that needs it. A warning comes before its step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
+- Put each pasteable command in its own shell code block. Preserve its line breaks. If display wraps, use the block's Copy action. If exact copy is unavailable, give a short command to run a readable script on the host.
 - Write hand-offs in Simplified Technical English (ASD-STE100): one instruction per sentence, imperative mood, present tense, at most 20 words, one word for one meaning, no idioms. State the expected result of a step when the user needs it to continue.
 
 ## Communicating and deciding
