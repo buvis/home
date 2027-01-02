@@ -9,6 +9,7 @@
 // never closes.
 
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
 import { CLOSE_REQUEST, closeRequest } from "../mods/reaper/close-request.js";
 import { kiroEvents, kiroUser } from "./kiro-close.mjs";
 
@@ -175,16 +176,35 @@ export function runningTasks(jsonl, { since, now }) {
   return [...open.values(), ...(wake > now ? ["a scheduled wake-up"] : [])];
 }
 
-// The programs below an agent that started later than the agent itself: work, not its own helpers
-// (MCP servers start with it; its `caffeinate -t` runs no work and outlives a turn by minutes). `all`: { pid, ppid, start, command }.
+// Tool hosts can start on first use or restart mid-session. Skip only the host itself.
+const CODEX_DIR = homedir() + "/.local/share/mise/installs/aqua-openai-codex/";
+const KIRO_DIR = homedir() + "/Library/Application Support/kiro-cli/runtime/";
+function isToolHost(agent, parent, command) {
+  if (parent === agent) {
+    if (command === "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl") return true;
+    return /^(?:\S+\/)?codex(?: |$)/.test(agent.command) && command.startsWith(CODEX_DIR)
+      && /^(?:latest|\d[\w.-]*)\/bin\/codex-code-mode-host --listen grpc\+stdio:\/\/$/.test(command.slice(CODEX_DIR.length));
+  }
+  if (parent.ppid !== agent.pid || !/^(?:\S+\/)?kiro-cli(?: |$)/.test(agent.command) || !parent.command.startsWith(KIRO_DIR)) return false;
+  const version = /^(\d[\w.-]*)\/bun(?: |$)/.exec(parent.command.slice(KIRO_DIR.length))?.[1];
+  if (!version) return false;
+  const runtime = KIRO_DIR + version;
+  return command === `${runtime}/node --experimental-wasm-modules ${runtime}/kas/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio --auth=acp-callback`;
+}
+
 // A language server starts with the first file that needs it and stays until the agent ends: it and what it starts are no work.
 // Claude Code's own git watcher (its hardened git below a shell that ends it with Claude) stays as long.
 const SERVER = /(^|\/)rust-analyzer$|(langserver|language-server)\S* --stdio$|^\/bin\/sh -c exec 3<&0; "\$@" & watcher=.*\/git -c protocol\.ext\.allow=never /s;
 export function laterPrograms(all, pid) {
   const agent = all.find((p) => p.pid === pid);
   if (!agent) return ["its process is not found"];
-  const below = (parent) => all.filter((p) => p.ppid === parent && !SERVER.test(p.command.trim())).flatMap((p) => [p, ...below(p.pid)]);
-  return below(pid).filter((p) => !/^(\S*\/)?caffeinate -i -t \d+$/.test(p.command.trim()) && !(p.start - agent.start <= LATER_MS)).map((p) => cut(p.command, 60));
+  const below = (parent) => all.filter((p) => p.ppid === parent.pid).flatMap((p) => {
+    const command = p.command.trim();
+    if (SERVER.test(command)) return [];
+    const helper = p.start - agent.start <= LATER_MS || /^(\S*\/)?caffeinate -i -t \d+$/.test(command) || isToolHost(agent, parent, command);
+    return helper ? below(p) : [cut(command, 60), ...below(p)];
+  });
+  return below(agent);
 }
 
 // What the reports say: { word: "clear" }, { word: "asks", text }, { word: "waits" }, or

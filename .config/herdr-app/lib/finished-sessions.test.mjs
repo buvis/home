@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, ranClose, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
@@ -175,6 +175,38 @@ test("a program below the agent counts when it started later than the agent", ()
   assert.equal(awake("caffeinate -i npm test").length, 1, "this one runs work");
   assert.deepEqual(laterPrograms(all.slice(0, 2), 1), []);
   assert.equal(laterPrograms(all, 77).length, 1, "an agent that is not found is a doubt");
+});
+
+const codeHost = homedir() + "/.local/share/mise/installs/aqua-openai-codex/0.180.0/bin/codex-code-mode-host --listen grpc+stdio://";
+const repl = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl";
+const runtime = homedir() + "/Library/Application Support/kiro-cli/runtime/3.14.0-16362ad33f480ad8";
+const acp = `${runtime}/node --experimental-wasm-modules ${runtime}/kas/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio --auth=acp-callback`;
+const chain = (...commands) => commands.map((command, i) => ({ pid: i + 1, ppid: i, start: i * 85818, command }));
+
+test("a late tool host does not hold a finished agent open, but commands under it do", () => {
+  for (const agent of ["claude", "codex", "copilot", "pi", "kiro-cli"]) {
+    assert.deepEqual(laterPrograms(chain(agent, repl), 1), [], agent);
+    assert.deepEqual(laterPrograms(chain(agent, repl, "npm test"), 1), ["npm test"], agent);
+    assert.deepEqual(laterPrograms(chain(agent, "node server.js --stdio"), 1), ["node server.js --stdio"], agent);
+  }
+});
+
+test("a restarted Kiro server still exposes jobs from the agent", () => {
+  const tree = chain("kiro-cli chat", runtime + "/bun --trust-all-tools", acp);
+  tree[1].start = 100;
+  assert.deepEqual(laterPrograms(tree, 1), []);
+  assert.deepEqual(laterPrograms([...tree, { pid: 4, ppid: 3, start: 190000, command: "pytest" }], 1), ["pytest"]);
+  assert.equal(laterPrograms([...tree.slice(0, 2), { ...tree[2], command: acp + " --extra" }], 1).length, 1);
+  assert.equal(laterPrograms(chain("kiro-cli", acp), 1).length, 1, "wrong parent");
+  assert.equal(laterPrograms(tree.map(p => ({ ...p, command: p.command.replaceAll(homedir(), "/tmp") })), 1).length, 1);
+});
+
+test("a similar name, extra arguments or a shell cannot hide a background job", () => {
+  for (const command of [codeHost + " run", codeHost.replace(homedir(), "/tmp"), "/tmp/node_repl", repl + " build", "sh -c " + codeHost]) {
+    assert.equal(laterPrograms(chain("codex", command), 1).length, 1, command);
+  }
+  assert.equal(laterPrograms(chain("codex", "bash", codeHost), 1).length, 2);
+  assert.equal(laterPrograms(chain("claude", codeHost), 1).length, 1);
 });
 
 test("a language server of the agent is no work, and neither is what it starts", () => {
@@ -377,6 +409,17 @@ test("an explicit user close can close the shown regular tab after a fresh recei
   ]);
   assert.match(w.question, /Inspect only/);
   assert.deepEqual(closed(w), [["close", "tb1", { space: "sp1", folder: "/repo" }]]);
+});
+
+test("a late Codex host allows review and a job started during review prevents closure", async () => {
+  for (const working of [false, true]) {
+    const { w } = currentTabClose();
+    w.running = async () => laterPrograms(w.question && working ? chain("codex", codeHost, "make") : chain("codex", codeHost), 1);
+    const [result] = await sweep(w, { act: true, requested: true });
+    assert.ok(w.question, "Herdr must ask for the fresh receipt");
+    assert.equal(result.what, working ? "stays" : "closed");
+    if (working) assert.match(result.why, /still at work: make/);
+  }
 });
 
 test("the requested scan finds manual and plan requests when hc ls omits labels", async (t) => {

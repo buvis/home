@@ -130,7 +130,7 @@ The Plan panel, wicket and the runner tell each session to run `/close` before i
 - A handoff also counts when an independent successor starts. The session can name it under `Waiting:`, or the runner can start the next session for the same step. Herdr leaves the runner's current session and parallel workers alone.
 - The report asks nothing of you.
 - The tab is out of view. If the last turn has a verified `/close` request, Herdr can start the review right away. Otherwise the session must be quiet for 10 minutes.
-- Nothing of it runs: no background command, no subagent, no scheduled wake-up.
+- The session has no background command, subagent or scheduled wake-up. Herdr checks for jobs under the ChatGPT Node helper, the Codex code host and the Kiro agent server. These helpers alone can stay running while Herdr closes the tab.
 - Herdr asks the session to run `/close` again, read-only. Only a fresh receipt with a matching checker call and result closes the tab. A refusal keeps it open. If the check came before the step or PRD finished, Herdr checks again after completion.
 - Herdr can check local Claude, Codex, Copilot, Pi, and Kiro V3 transcripts. A session without a verifiable record stays open. Recall reopens a Kiro conversation by its saved ID.
 

@@ -379,6 +379,7 @@ Three lanes; `bin/hmod-merge status` shows all of them.
   other local mods. my-* clones of Herdr's own mods: gems PRDs 00156/00160.
 - Reaper checks close requests every five seconds while the window shows.
   A verified standalone user command can close the current tab after its review.
+  Reaper recognizes late ChatGPT, Codex and Kiro tool hosts and checks their child processes for work.
 - Ring from `buvis-lib.js` (PRD 00014, 2026-12-29), kept by `tests/<mod>-local.test.mjs`:
   revive, filetree, worktreeinclude, walkthrough, reviewer, on-screen. The
   lib import is a new line after the last import; upstream's import lines stay as they are.
