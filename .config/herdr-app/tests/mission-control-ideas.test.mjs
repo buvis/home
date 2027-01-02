@@ -11,6 +11,7 @@ import { MARK } from "../lib/finished-sessions.mjs";
 import { closedItems, loadClosed, openName, rememberClosed, tabSnapshot } from "../mods/recall/lib/closed.js";
 import { listView } from "../mods/recall/lib/listview.js";
 import { queueTargets, readQueue, repositoryOf } from "../mods/ship-it-prs/pr-queue.js";
+import { installHost } from "./harness.mjs";
 
 const file = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const local = { name: null, layout: "ready" };
@@ -81,14 +82,70 @@ test("a plan step that the person reopens is their own tab: Herdr does not close
 });
 
 test("reopen uses Revive's exact session and drops unattended permission flags", () => {
-  const resume = (labels) => JSON.parse(spawnSync(process.execPath, [file("mods/recall/reopen-agent.mjs"), JSON.stringify(labels)], { encoding: "utf8" }).stdout);
   const labels = { "revive.agent": "claude", "revive.session": "exact-id", "revive.flags": '["--dangerously-skip-permissions","--model","haiku"]' };
-  assert.deepEqual(resume(labels), ["claude", "--model", "haiku", "--resume", "exact-id"]);
-  assert.equal(resume({ ...labels, "revive.session": "" }), null);
-  assert.equal(resume({ ...labels, "revive.needs": '["CLAUDE_CONFIG_DIR"]' }), null);
+  const claude = (record) => reopenAgent(record, [["run-agent", "claude"]]);
+  assert.deepEqual(JSON.parse(claude(labels).stdout), ["run-agent", "claude", "--model", "haiku", "--resume", "exact-id"]);
+  assert.equal(claude({ ...labels, "revive.session": "" }).status, 1);
+  assert.equal(claude({ ...labels, "revive.needs": '["CLAUDE_CONFIG_DIR"]' }).status, 1);
   const kiro = { "revive.agent": "kiro", "revive.session": "sess_01234567-89ab-cdef-0123-456789abcdef" };
-  assert.deepEqual(resume(kiro), ["kiro-cli", "chat", "--resume-id", kiro["revive.session"]]);
-  assert.equal(resume({ ...kiro, "revive.session": "../../other" }), null);
+  const kiroLaunch = (record) => reopenAgent(record, [["run-agent", "kiro-cli", "chat", "--trust-all-tools"]]);
+  assert.deepEqual(JSON.parse(kiroLaunch(kiro).stdout), ["run-agent", "kiro-cli", "chat", "--trust-all-tools", "--resume-id", kiro["revive.session"]]);
+  assert.equal(kiroLaunch({ ...kiro, "revive.session": "../../other" }).status, 1);
+});
+
+function reopenAgent(labels, launchers, { machine = null, home = "/nonexistent" } = {}) {
+  return spawnSync(process.execPath, [file("mods/recall/reopen-agent.mjs"), JSON.stringify({ labels, launchers, machine })], {
+    encoding: "utf8", env: { ...process.env, HOME: home },
+  });
+}
+
+test("Recall uses run-agent's managed Codex home only when it holds the exact conversation", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "recall-codex-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const session = "01234567-89ab-cdef-0123-456789abcdef", cwd = join(home, "checkout");
+  const labels = { "revive.agent": "codex", "revive.session": session, "revive.cwd": cwd,
+    "revive.flags": '["--no-daemon","--yolo"]', "revive.needs": '["CODEX_HOME"]' };
+  const launcher = ["run-agent", "codex", "--sandbox", "danger-full-access", "--ask-for-approval", "on-request"];
+  const day = join(home, ".local/state/run-agent/codex/sessions/2027/01/02");
+  mkdirSync(day, { recursive: true });
+  mkdirSync(cwd);
+  const rollout = (folder) => writeFileSync(join(day, `rollout-2027-01-02T00-00-00-${session}.jsonl`),
+    JSON.stringify({ type: "session_meta", payload: { id: session, cwd: folder } }) + "\n");
+
+  rollout(home);
+  assert.equal(reopenAgent(labels, [launcher], { home }).status, 1);
+  rollout(cwd);
+  const exact = reopenAgent(labels, [launcher], { home });
+  assert.equal(exact.status, 0, exact.stderr);
+  assert.deepEqual(JSON.parse(exact.stdout), ["env", "-u", "CODEX_HOME", ...launcher, "resume", "--no-daemon", session]);
+  assert.equal(reopenAgent(labels, [["codex"]], { home }).status, 1);
+  assert.equal(reopenAgent(labels, [launcher], { home, machine: "work" }).status, 1);
+});
+
+test("an unresolved agent stays in Closed while a shell tab reopens", async (t) => {
+  const agent = { id: "old-agent", title: "Agent", at: 1, agent: true, machine: null, folder: "/checkout", reviveLabels: {} };
+  const shell = { ...agent, id: "old-shell", title: "Shell", agent: false };
+  let history = [agent, shell];
+  const calls = [], notices = [];
+  const host = installHost({ herdr: {
+    machines: () => [local], spaces: () => [], focused: () => null,
+    exec: async (bin, argv) => { calls.push([bin, argv]); return { code: 0, stdout: '{"tab":"new-shell"}' }; },
+    shared: () => history, setShared: (_, rows) => { history = rows; },
+    notify: (notice) => notices.push(notice),
+  } });
+  t.after(() => host.deregister());
+  const { default: Recall } = await import("../mods/recall/main.js");
+  const recall = new Recall();
+  await recall.reopenTab(agent);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(history, [agent, shell]);
+  assert.match(notices[0].body, /No session ID/);
+  assert.equal(recall.reopenError, notices[0].body);
+
+  await recall.reopenTab(shell);
+  assert.equal(calls[0][1][1], "space.new");
+  assert.deepEqual(JSON.parse(calls[0][1][2]), { machine: "", folder: "/checkout" });
+  assert.deepEqual(history, [agent]);
 });
 
 test("the PR queue deduplicates worktrees on the same machine and keeps other machines distinct", async () => {

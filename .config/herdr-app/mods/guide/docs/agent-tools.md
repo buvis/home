@@ -79,7 +79,7 @@ Press Ctrl-Q e. Press it again to close.
 - Drag a column edge to resize it. Double-click the edge to reset it.
 - In **Agents**, press Ctrl-S or click to sort: Recent, Priority, Grouped.
 
-**Closed** reopens a tab you closed. It resumes the agent session when a saved record allows it. If not, you get a shell.
+**Closed** reopens shells and resumes saved agent sessions by ID. Recall can use the homes that `run-agent` manages for Claude Code, Codex and Copilot. If a session cannot resume, Recall shows the reason and keeps the entry in **Closed**.
 
 **Clues** finds a pane by what it runs or shows.
 
@@ -140,7 +140,7 @@ For a tab without ☰, only your standalone close command starts a review for cl
 
 A space never closes. When the last tab of a space closes, a shell takes its place.
 
-A notice names each tab that it closed. Find it in Recall (Ctrl-Q e) under **Closed**. A reopened tab loses ☰ and stays open. If the agent needs a settings folder that Recall cannot restore, Recall opens a shell.
+A notice names each tab that it closed. Find it in Recall (Ctrl-Q e) under **Closed**. A reopened tab loses ☰ and stays open.
 
 A finished session that still asks you something stays open. Its row in the sidebar shows **?**. Point at the mark to read the question.
 

@@ -214,7 +214,7 @@ export default class Recall extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => {
-      this.open(this.rows?.[this.at]?.item);
+      this.open(this.rows?.[this.at]?.item, cx);
       cx.notify();
     });
     this.focusForMode();
@@ -312,10 +312,13 @@ export default class Recall extends View {
     closeOverlay(this.overlayId);
   }
 
-  open(item) {
+  open(item, cx) {
     if (!item || this.done) return;
     if (item.kind === "to-clues") return this.switchTo("clues"); // the query stays in the field
-    if (item.kind === "closed") return this.reopenTab(item.tab);
+    if (item.kind === "closed") return cx.spawn(async (cx) => {
+      await this.reopenTab(item.tab);
+      cx.notify();
+    });
     if (!item.actions?.length) return this.dismiss();
     this.dismiss();
     for (const [name, args] of item.actions) run(name, args);
@@ -326,9 +329,12 @@ export default class Recall extends View {
     if (this.reopening || reopeningTabs.has(key)) return;
     this.reopening = true;
     reopeningTabs.add(key);
+    this.reopenError = null;
+    const terminal = focused()?.terminal;
     try {
       if (!machines().some((m) => m.name === tab.machine && m.layout === "ready")) throw new Error("The original machine is unavailable.");
       const session = tab.reviveLabels["revive.session"];
+      if (tab.agent && !session) throw new Error("No session ID was saved for this tab.");
       let argv;
       let folder = tab.folder;
       if (session) {
@@ -339,16 +345,12 @@ export default class Recall extends View {
           if (this.role === "navigator") this.dismiss();
           return;
         }
-        const result = await exec("node", [`${appHome()}/mods/recall/reopen-agent.mjs`, JSON.stringify(tab.reviveLabels)]);
+        const launchers = (await knownAgents({ on: tab.machine })).filter((a) => a.installed).map((a) => a.run);
+        const spec = { labels: tab.reviveLabels, launchers, machine: tab.machine };
+        const result = await exec("node", [`${appHome()}/mods/recall/reopen-agent.mjs`, JSON.stringify(spec)]);
         if (result.code !== 0) throw new Error(result.stderr.trim() || "Revive could not read the saved session.");
-        const resume = JSON.parse(result.stdout);
-        if (resume) {
-          const launcher = (await knownAgents({ on: tab.machine })).find((a) => a.installed && a.run?.includes(resume[0]));
-          if (!launcher) throw new Error(`The configured ${resume[0]} launcher is unavailable.`);
-          const skip = resume[0] === "kiro-cli" && launcher.run.includes("chat") ? 2 : 1;
-          argv = [...launcher.run, ...resume.slice(skip)];
-          folder = tab.reviveLabels["revive.cwd"] || folder;
-        }
+        argv = JSON.parse(result.stdout);
+        folder = tab.reviveLabels["revive.cwd"] || folder;
       }
       const space = spaces().find((s) => s.id === tab.space && s.machine === tab.machine);
       const name = openName(tab);
@@ -358,10 +360,11 @@ export default class Recall extends View {
       const opened = JSON.parse(result.stdout);
       if (!opened.tab) throw new Error(opened.error || "Herdr did not confirm the new tab.");
       setShared(CLOSED, loadClosed(shared(CLOSED)).filter((row) => row.id !== tab.id || row.at !== tab.at));
-      if (tab.agent && !argv) notify({ title: "Opened as a shell", body: "No exact session could be resumed with the current configuration.", level: "info" });
       if (this.role === "navigator") this.dismiss();
     } catch (error) {
-      notify({ title: "Could not reopen tab", body: String(error.message ?? error), level: "error" });
+      this.reopenError = String(error.message ?? error);
+      const action = terminal ? { name: "pane.focus", args: { terminal } } : undefined;
+      notify({ title: "Could not reopen tab", body: this.reopenError, level: "error", action });
     } finally {
       reopeningTabs.delete(key);
       this.reopening = false;
@@ -430,6 +433,7 @@ export default class Recall extends View {
 
   switchTo(category, sort) {
     this.category = category;
+    this.reopenError = null;
     if (sort && AGENT_SORTS.includes(sort)) {
       this.agentSort = sort;
     }
@@ -476,7 +480,7 @@ export default class Recall extends View {
       const action = actionFor(this.keys, k);
       if (action === "dismiss") this.backOut();
       else if (action === "force_quit") this.dismiss();
-      else if (action === "select") this.open(this.rows?.[this.at]?.item);
+      else if (action === "select") this.open(this.rows?.[this.at]?.item, cx);
       else if (action === "move_up") this.move(-1);
       else if (action === "move_down") this.move(1);
       else if (action === "next_category") this.cycleCategory(1);

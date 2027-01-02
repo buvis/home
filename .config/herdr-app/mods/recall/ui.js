@@ -262,7 +262,7 @@ function list(t, u, nav, loading) {
     .on_item_click((key, cx) => {
       const r = rows.find((x) => x.item.key === key);
       if (!r) return;
-      nav.open(r.item);
+      nav.open(r.item, cx);
       if (!nav.done) { nav.focusForMode(); cx.notify(); }
     })
     .size_full();
@@ -289,10 +289,11 @@ function footer(t, u, nav) {
     .child(keyCap(keys))
     .child(div().text_color(t.dim).child(label));
   const all = hints(nav).filter(([, label]) => label !== "close");
+  const error = nav.reopenError || nav.configError;
   return h_flex().h(u(28)).flex_none().px(u(14)).gap(u(14)).items_center().border_t(1).border_color(t.border).bg(t.chrome)
     .text_size(u(11)).overflow_hidden()
     .children([
-      nav.configError ? div().flex_none().max_w(u(320)).truncate().text_color(t.blocked).child(nav.configError) : null,
+      error ? div().flex_none().max_w(u(320)).truncate().text_color(t.blocked).child(error) : null,
       ...all.map(chip),
     ].filter(Boolean));
 }
