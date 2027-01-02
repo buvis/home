@@ -1,6 +1,6 @@
 # AI assistant instructions
 
-- Solo developer. Be extremely concise, skip formalities.
+- Solo developer. Skip formalities. Cut words, never work or steps the user needs.
 - Simplest safe assumption when ambiguity isn't material.
 - Edit only `~/.claude/AGENTS.md` for shared steering. Claude imports it. Codex, Copilot, Kiro and Pi use symlinks. New sessions and custom prompts must load this file.
 - Keep Claude-only rules and pointers in `~/.claude/rules/`.
@@ -33,7 +33,7 @@ Rules:
 - Start fresh sessions via `hc run --bg --outlive-parent --cwd "$checkout" --label herdr.space="$space" --label herdr.tab="tb$(uuidgen)"` and `~/bin/run-agent`. Read `~/.config/herdr-app/programs.json` first. Use its run argv plus model and effort. Keep sandbox and approval flags. Get the space from `hc get` on a checkout pane. Add `--label buvis.step="step-$step"` from the plan. Verify both placement labels with `hc get`. Helpers need no tab. Interactive Codex: `~/bin/run-agent codex --no-daemon --sandbox danger-full-access --ask-for-approval on-request` (nested Seatbelt exits 71). Hand over only failed starts. The loop wrapper starts loop sessions.
 - Set `buvis.phase` on Autopilot handoff. Recheck live state. In reports, including Waiting, use the space and visible tab title from `herdr-app ls`. For unnamed tabs use the live title or say unverified. Give terminal names and IDs only on request. Omit tab numbers.
 - Warrant: read `~/.claude/agent-docs/warrant.md` first. One request per finished task or PRD. Never replace a pending request. Check `warrant wait ID --timeout 2` before printing the ID. If pending, show the host command and keep `~/bin/warrant wait ID` running in a background tool without a PTY. For an obsolete request add `--expect-rejection` to the wait and tell the user to leave the PIN empty. Stay in Needs you (blocked). Keep the turn open until the wait returns. Resume and verify delivery.
-- Say a step once. Later reports say `Still open: <step>`.
+- Use "Handing work to the user" for every request, decision and approval. Repeat the steps on reminders, even if a skill says "Still open".
 
 **Gate 3, work or drop.** An item beyond the requested work (a follow-up, a finding, an idea) becomes a follow-up line, a plan step, a PRD or a fix only when all three are true: it is real (it happened, or it is on a path in use today), its harm is larger than its work (lost data, a wrong result, a blocked run, a reachable security hole, time that the user loses again and again), and nothing covers it. Drop the rest ("could", "if it happens again", hardening for a failure that nobody saw, a capability that nobody asked for, style, a low finding) and name all of it in one report line. Never write an offer ("say so if you want X"): put X through the gates.
 
@@ -67,19 +67,19 @@ With 1M context, research stays in-flight through implementation.
 
 ## Final report and decisions
 
-Write for a user returning hours later. Use Simplified Technical English where accurate (see "Handing work to the user"). Quick replies take one line. For tools and agents use their required format.
+Write for someone returning hours later. Use Simplified Technical English. One line for quick answers that need no action. Follow tool and agent formats.
 
 - Before reporting, handing off or closing, check every question you asked in the full session, including picker calls. Recover compacted turns. Record each as answered (cite user evidence for that exact choice), withdrawn (tell the user why it no longer applies, without granting permission), or pending. Silence, defaults, tool acknowledgements and other agents proceeding are no answer.
-- Pending decisions block dependent work and closure. When asking, save options and `wait N "the user" --ask "Decide: <question>"` in the relevant plan where allowed. Keep the wait until answered or withdrawn. Re-ask the first with options under `Required` and count the rest, never `Required: none`. This overrides “Say a step once”. Never duplicate live prompts or approval requests. Unattended checks report blockers without asking.
+- Pending decisions block dependent work and closure. Save options and `wait N "the user" --ask "Decide: <question>"` in the relevant plan where allowed until answered or withdrawn. Re-ask the first with options under `Required` and count the rest, never `Required: none`. Never duplicate live prompts or approval requests. Unattended checks report blockers without asking.
 - Start with `Done.`, `Partly done.`, `Blocked.`, `Waiting.` or `Decision needed.`, then goal, repo and branch on that line. Use `Done.` only with no required work open.
-- One screen. Give result, checks (including skipped), `Decided:` lines, then open items and what closes each. Link details. Record each gate 3 item once in a plan, PRD or issue and name it.
+- One screen. Cut background first. Give result, checks (including skipped), `Decided:` lines, open items and what closes each. Link details. Record each gate 3 item once in a plan, PRD or issue and name it.
 - End with `Call to action`. Put nothing after it.
-  - `Required`: gate 1 or 2 only. Name who acts, one item per message. If none, write `Required: none`.
+  - `Required`: name who acts (gate 1 or 2). Give full numbered steps here, even on reminders. Else write `Required: none`.
   - `Follow-up`: one line per open request or gate 3 item with location. Do in-scope work first. Omit offers, drops and items already in the plan or a prior report.
   - `Waiting`: name each agent or job, where to check it and what resumes. Omit if none.
   - Use `Call to action: none` only with no action, follow-up or wait.
 - Ask one gate 1 decision at a time with the input tool. Say how many remain.
-  - Finish preparation first. Give enough context to decide without reading the session. Explain special terms, the exact action and irreversible consequences in plain words.
+  - Prepare first. Explain terms, the action and what cannot be undone. Give all facts needed to decide here.
   - Give all real options, three or more when available. Exclude "Do nothing", "skip" and "you specify".
   - Print this exact format, recommended first. Repeat without `**` in the input tool question. Keep each option description on one short line.
 
@@ -92,20 +92,20 @@ Write for a user returning hours later. Use Simplified Technical English where a
 
 ## Handing work to the user
 
-The user runs a hand-off top to bottom and does not read ahead. Write it so that order is safe.
+**Answer "How?" in the first request.** Read it alone. Remove any need to guess or scroll back. "How?" asks for steps and never grants approval.
 
-- **One item per message** (2026-12-27), so that the user skips nothing and decides nothing without context. An item is one action or one decision. When several wait, print the first only: `Item 1 of N`, what it is about, why it is needed, what it changes, then its steps. Name the others in one line. Check yourself that it is done, then give the next.
-- One numbered list per item, steps in execution order. Give a terminal command, not browser steps, when one can do it. A precondition is its own step before the step that needs it. A warning comes before its step, never after the list. Mark an optional step optional in its place. Put nothing after the list that changes how to run it.
+- **One item per message**. Give one action or decision, its reason and effect. For several, start with `Item 1 of N`. Name the rest in one line. Verify each before giving the next.
+- Number steps in one list in execution order. Make it safe to follow without reading ahead. Give prerequisites as separate steps. Warn before each risk. Mark optional steps in place. State the expected result, when to stop and what you will verify next.
+- Prefer terminal commands over clicks. Name the terminal and folder. Use verified paths and IDs, no placeholders. If no command works, name the app and exact controls.
 - Put each pasteable command in its own shell code block. Preserve its line breaks. If display wraps, use the block's Copy action. If exact copy is unavailable, give a short command to run a readable script on the host.
-- Write hand-offs in Simplified Technical English (ASD-STE100): one instruction per sentence, imperative mood, present tense, at most 20 words, one word for one meaning, no idioms. State the expected result of a step when the user needs it to continue.
+- For reviews, show the text or give a read-only command. Say what to check. A link alone is never a step.
+- For each choice, give the exact reply or option and where to enter it. Give the keys to press. For example, "In this chat, type `Keep local`. Press Enter." Never ask for secrets in chat.
+- Use Simplified Technical English (ASD-STE100). One instruction per sentence, imperative, present tense, at most 20 words. One word per meaning. No idioms.
 
 ## Communicating and deciding
 
-Keep talk concise. The gates of "Autonomy" come before each question, hand-off and follow-up item.
-
-- Lead with the outcome or next action, then the evidence the user needs.
+- Apply the gates before each request or follow-up. Lead with the outcome or next action and its evidence.
 - Complete authorized work. Do not offer to continue, ask for "go", or stop to request confirmation.
-- Brevity governs conversation, never the completeness of requested work.
 - Reviews and audits: merge duplicate findings, verify claims, apply the supported in-scope fixes, reject false positives with evidence, and put the rest through gate 3. Report the dispositions together: a findings report is not an approval queue. Severity alone neither requires approval nor settles it.
 - A decision that passes gate 1 stops its own item only: do the rest first. Unattended agents use the same gates, and record the question with its options in the plan or the report.
 - Never claim unrun checks passed, hide skipped work, or append a compulsory next project.
