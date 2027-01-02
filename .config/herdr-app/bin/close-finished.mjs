@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { P, exec, stepsOf } from "../lib/plan-runner/plan.mjs";
 import { openStore } from "../lib/plan-runner/store.mjs";
-import { laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
+import { isAgentInFront, laterPrograms, runningTasks, sweep } from "../lib/finished-sessions.mjs";
 import { kiroTasks } from "../lib/kiro-close.mjs";
 
 const args = process.argv.slice(2), HOME = homedir();
@@ -89,8 +89,7 @@ const host = {
   },
   async running(t, agent, id) {
     table = await programs();
-    const program = agent === "kiro" ? "kiro-cli" : agent;
-    const later = !table ? ["not known, this shell cannot list programs"] : t.foreground?.name === program ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
+    const later = !table ? ["not known, this shell cannot list programs"] : isAgentInFront(agent, t.foreground) ? laterPrograms(table, t.foreground.pid) : ["the agent is not in front of its terminal"];
     if (agent === "kiro") return [...later, ...kiroTasks(transcript(agent, id) ?? "")];
     return [...later, ...(agent === "claude" ? runningTasks(transcript(agent, id) ?? "", { since: host.claude(id)?.startedAt ?? 0, now: Date.now() }) : [])];
   },

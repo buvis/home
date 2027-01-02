@@ -3,12 +3,12 @@
 // keeps it open, and a space never closes.
 // Run: node --test lib/finished-sessions.test.mjs
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, laterPrograms, mustStay, question, ranClose, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
+import { ASKED, ASKS, MARK, QUIET_MS, finalAnswers, finishedWork, isAgentInFront, laterPrograms, mustStay, question, ranClose, readReports, replyOf, runningTasks, sweep } from "./finished-sessions.mjs";
 import { kiroTasks } from "./kiro-close.mjs";
 
 const NOW = 1_800_000_000_000;
@@ -576,8 +576,12 @@ test("Pi and Copilot require the same final checker call, matching successful re
       pi({ role: "assistant", stopReason: "stop", content: [{ type: "text", text: YES }] }),
     ],
     copilot: [
+      copilot("user.message", { content: "/close\n" }),
+      copilot("user.message", { content: "", source: "memory" }),
       copilot("tool.execution_start", { toolName: "bash", toolCallId: "c", arguments: args }),
       copilot("tool.execution_complete", { success: true, toolCallId: "c", result: { content: YES } }),
+      copilot("user.message", { content: "", source: "memory" }),
+      copilot("assistant.message", { parentToolCallId: "sub", toolRequests: [], content: "subagent summary" }),
       copilot("assistant.message", { toolRequests: [], content: YES }),
     ],
   };
@@ -585,10 +589,91 @@ test("Pi and Copilot require the same final checker call, matching successful re
     const text = rows.map(r => JSON.stringify(r)).join("\n");
     assert.deepEqual(finalAnswers(agent, text), [YES]);
     assert.ok(ranClose(agent, text, ticket, YES));
+    if (agent === "copilot") {
+      assert.equal(ranClose("copilot", text, ticket, YES, YES, u => u === "/close"), true);
+      const interrupted = text + "\n" + JSON.stringify(copilot("user.message", { content: "Wait" }));
+      assert.equal(ranClose("copilot", interrupted, ticket, YES), false);
+    }
     for (const bad of [text.replace(ticket, "wrong"), text.replace(YES, "no"), text.replace('"c"', '"x"'),
-      text.replace('"success":true', '"success":false').replace('"isError":false', '"isError":true'), text + "\n" + JSON.stringify(rows[0])]) {
+      text.replace('"success":true', '"success":false').replace('"isError":false', '"isError":true'),
+      text + "\n" + JSON.stringify(rows.find(r => r.data?.toolName || r.message?.stopReason === "toolUse"))]) {
       assert.equal(ranClose(agent, bad, ticket, YES), false);
     }
+  }
+});
+
+test("Node-launched Copilot and Pi count as in front of their terminal while shells and other scripts stay open", async (t) => {
+  assert.equal(isAgentInFront("claude", { name: "claude", pid: 1 }), true);
+  assert.equal(isAgentInFront("kiro", { name: "kiro-cli", pid: 1 }), true);
+  assert.equal(isAgentInFront("copilot", { name: "copilot", pid: 1 }), true);
+  assert.equal(isAgentInFront("pi", { name: "node", pid: 1, argv: ["node", "/m/@mariozechner/pi-coding-agent/dist/cli.js"] }), true);
+  assert.equal(isAgentInFront("unknown", { name: "unknown", pid: 1 }), false);
+  assert.equal(isAgentInFront("copilot", null), false);
+
+  const dir = mkdtempSync(join(tmpdir(), "reaper-node-front-"));
+  const idle = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+  t.after(() => {
+    idle.kill();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  mkdirSync(join(dir, "docs/dev/project-management/plans"), { recursive: true });
+  writeFileSync(join(dir, "docs/dev/project-management/plans/next.md"), "# Plan\n\n1. [x] Done step\n");
+  mkdirSync(join(dir, ".copilot/session-state/cp1"), { recursive: true });
+  mkdirSync(join(dir, ".pi/agent/sessions/work"), { recursive: true });
+  const copilotRows = [
+    { type: "tool.execution_start", data: { toolName: "bash", toolCallId: "r", arguments: { command: "python3 ~/.agents/skills/close/scripts/check_close.py --request-close" } } },
+    { type: "tool.execution_complete", data: { success: true, toolCallId: "r", result: { content: "Herdr close requested: " + TOKEN + "\nSAFE TO CLOSE" } } },
+    { type: "assistant.message", data: { toolRequests: [], content: SAFE } },
+  ].map(r => JSON.stringify(r)).join("\n");
+  for (const id of ["cp1", "cp2", "cp3", "cp4", "cp5"]) {
+    mkdirSync(join(dir, ".copilot/session-state", id), { recursive: true });
+    writeFileSync(join(dir, ".copilot/session-state", id, "events.jsonl"), copilotRows);
+  }
+  const piText = JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: SAFE }] } });
+  for (const id of ["pi1", "pi2"]) writeFileSync(join(dir, `.pi/agent/sessions/work/2027_${id}.jsonl`), piText);
+  mkdirSync(join(dir, ".claude/projects/repo"), { recursive: true });
+  mkdirSync(join(dir, ".claude/sessions"), { recursive: true });
+  writeFileSync(join(dir, ".claude/projects/repo/cl1.jsonl"), claudeLine(SAFE));
+  writeFileSync(join(dir, ".claude/sessions/1.json"), JSON.stringify({ sessionId: "cl1", status: "idle", startedAt: 1 }));
+
+  const cases = [
+    ["t1", "copilot", "cp1", { name: "node", pid: idle.pid, argv: ["node", "/m/@github+copilot@1.0.129/node_modules/@github/copilot/npm-loader.js", "--allow-all"] }, "ready"],
+    ["t2", "copilot", "cp2", { name: "node", pid: idle.pid, argv: ["/opt/node/bin/node", "/usr/local/bin/copilot", "--allow-all"] }, "ready"],
+    ["t3", "pi", "pi1", { name: "node", pid: idle.pid, argv: ["pi", "", ""] }, "ready"],
+    ["t4", "pi", "pi2", { name: "node", pid: idle.pid, argv: ["node", "/m/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"] }, "ready"],
+    ["t5", "copilot", "cp3", { name: "zsh", pid: idle.pid, argv: ["-zsh"] }, "stays"],
+    ["t6", "copilot", "cp4", { name: "node", pid: idle.pid, argv: ["node", "copilot.js"] }, "stays"],
+    ["t7", "copilot", "cp5", { name: "node", pid: idle.pid, argv: ["pi", "", ""] }, "stays"],
+    ["t8", "claude", "cl1", { name: "node", pid: idle.pid, argv: ["node", "/m/@github/copilot/npm-loader.js"] }, "stays"],
+  ];
+  const tabs = cases.map(([id], i) => ({ id: `tb${i + 1}`, name: "☰ step-1", active: false, terminals: [{ terminal: id, sub_agents: [] }] }));
+  writeFileSync(join(dir, "spaces.json"), JSON.stringify({ spaces: [{ id: "sp1", name: "repo", machine: null, active: true, tabs }] }));
+  const requestLabel = `${Date.now() + 60_000}:${TOKEN}`;
+  for (const [id, agent, sid, foreground] of cases) {
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify({
+      address: id, state: "live", cwd: dir, status: { state: "idle" }, status_ms: Date.now() - QUIET_MS - 1000,
+      foreground, labels: { "revive.agent": agent, "revive.session": sid, ...(id === "t1" ? { [REQUEST]: requestLabel } : {}) },
+    }));
+  }
+  writeFileSync(join(dir, "herdr-app"), '#!/bin/sh\ncat "$HOME/spaces.json"\n', { mode: 0o700 });
+  writeFileSync(join(dir, "hc"), `#!/bin/sh
+case "$1" in
+  ls) printf '%s\\n' '{"terminals":[]}' ;;
+  get) cat "$HOME/$2.json" ;;
+  read) printf '%s\\n' '❯ ' ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+  const cli = new URL("../bin/close-finished.mjs", import.meta.url).pathname;
+  const result = spawnSync(process.execPath, [cli, "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: dir, XDG_STATE_HOME: dir, PATH: `${dir}:${process.env.PATH}` },
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const byTerminal = Object.fromEntries(JSON.parse(result.stdout).map(r => [r.terminal, r]));
+  for (const [id, , , , expected] of cases) {
+    assert.equal(byTerminal[id]?.what, expected, `${id}: ${JSON.stringify(byTerminal[id])}`);
+    if (expected === "stays") assert.match(byTerminal[id]?.why ?? "", /not in front of its terminal/);
   }
 });
 

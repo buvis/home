@@ -74,8 +74,9 @@ function readEvent(agent, row) {
     return user ? { user } : undefined;
   }
   if (agent === "copilot") {
-    const d = row.data;
-    if (row.type === "user.message") return { user: d.content ?? "", reset: true };
+    const d = row.data ?? {};
+    if (d.parentToolCallId) return;
+    if (row.type === "user.message") return d.source ? undefined : { user: (d.content ?? "").trim(), reset: true };
     if (row.type === "tool.execution_start") return { call: d.toolCallId, command: d.toolName === "bash" && d.arguments?.command };
     if (row.type === "tool.execution_complete") return { result: d.toolCallId, output: d.success === true && d.result?.content };
     if (row.type === "assistant.message") return d.toolRequests?.length ? { reset: true } : { final: d.content?.trim() };
@@ -190,6 +191,20 @@ function isToolHost(agent, parent, command) {
   if (!version) return false;
   const runtime = KIRO_DIR + version;
   return command === `${runtime}/node --experimental-wasm-modules ${runtime}/kas/node_modules/@kiro/agent/dist/server/acp-server.js --transport=stdio --auth=acp-callback`;
+}
+
+const NODE_AGENT = {
+  copilot: /(?:^|\/)(?:@github\/copilot\/(?:npm-loader|index)\.js|(?:bin|\.bin)\/copilot(?:\.m?js)?)$/,
+  pi: /(?:^|\/)(?:@(?:earendil-works|mariozechner)\/pi-coding-agent\/dist\/(?:bundle\/)?cli\.js|(?:bin|\.bin)\/pi(?:\.m?js)?)$/,
+};
+export function isAgentInFront(agent, foreground) {
+  if (!Object.hasOwn(endings, agent) || !foreground?.name) return false;
+  const program = agent === "kiro" ? "kiro-cli" : agent;
+  if (foreground.name === program) return true;
+  if (foreground.name !== "node" || !Array.isArray(foreground.argv)) return false;
+  const argv = foreground.argv.map((a) => String(a ?? "").replaceAll("\\", "/"));
+  if (agent === "pi" && argv[0]?.trim() === "pi" && argv.slice(1).every((a) => !a.trim())) return true;
+  return /(?:^|\/)node$/.test(argv[0] ?? "") && Boolean(NODE_AGENT[agent]?.test(argv[1] ?? ""));
 }
 
 // A language server starts with the first file that needs it and stays until the agent ends: it and what it starts are no work.
