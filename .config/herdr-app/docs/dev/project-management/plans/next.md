@@ -6,32 +6,17 @@ Also review cost and quality for the remaining Claude Code automations (user req
 The 2027-01-02 Runway review includes resolving intakes 00003, 00016, 00020, 00021 and 00023.
 For these five, assess the need and record the outcome. A review step grants no build approval.
 
->>> 23. [ ] Finish PRD 00024 agent-dispatch and verify independent review
-  The build started in the home and agent-skills worktrees on feature/agent-dispatch.
-  Use the existing session. Review in a separate context and verify delivery in both repos.
-  Keep the live plan when integrating. Hand off recovery only after acceptance.
-  2027-01-02: the user authorized up to two repair and review passes after cycle 6.
-  Cycle 7 rejected Home e6a0cfda and agent-skills 79b9b63c. Cycle 8 is the final pass.
-  The step-23 session chain owns it. Do not duplicate it. Pause on rejection or incomplete review.
-  In ~/git/src/worktrees/home/agent-dispatch/.config/herdr-app/docs/ read
-  dev/tmp/00024-rework-07/repair-limit.md and dev/tmp/00024-rework-08/build-handoff.md.
-  Check dev/project-management/autopilot/contract-card.md and the latest review for 00024.
-  Use saved evidence only. Keep the full fresh independent review and the Codex review guard.
-  Merge preview on 2027-01-01 at 19:47 CET against origin/master found eight Home conflicts (535f9141)
-  across Autocodex, scheduled jobs and planner files. Skills (4293e5fc) conflicts in
-  CHANGELOG.md and tests/test_dispatch_limits.py. Preserve the Windows tests. Recheck
-  both heads and live edits before integration. Test the resolved versions together.
-  One warrant must check the full Autocodex suite outside Seatbelt, Home with a full index
-  and the integrated persisted registry before any delivery write. Preserve both skills
-  histories, live edits, shared staging and this plan. Verify both masters, remotes, live paths and braid.
-  The chain's mandate starts step 24 itself after delivery: see the note in step 24.
+Work in the live ~/.config/herdr-app folder. Keep PRD builds serial.
+Intake reviews in steps 32-35 can proceed here one at a time during the branch work.
 
-24. [ ] Run PRD 00025 agent-recovery (waiting for delivery of PRD 00024)
-  Wait check: `git -C "$HOME" --git-dir="$HOME/.buvis" --work-tree="$HOME" ls-tree -r --name-only origin/master -- .config/herdr-app/docs/dev/project-management/prds/done/00024-agent-dispatch-v1.md | grep -q .`
-  Start a fresh attended session from the integrated baseline in its own worktree.
-  Review independently in a separate session before delivery.
-  The step 23 chain's mandate also starts this step after delivery. First run `hc ls` and look
-  for a live session with label buvis.step=step-24. If one runs, use it and start no other.
+23. [ ] Verify PRD 00024 and PRD 00025 (waiting for feature/agent-dispatch to merge)
+  Wait check: `cd ~/git/src/github.com/buvis/home && git merge-base --is-ancestor feature/agent-dispatch origin/master && p=origin/master:.config/herdr-app/docs/dev/project-management/prds/done && git cat-file -e $p/00024-agent-dispatch-v1.md && git cat-file -e $p/00025-agent-recovery-v1.md`
+  Steps 23 and 24 belong to the branch plan. Keep both sessions and decisions there.
+  ~/git/src/worktrees/home/agent-dispatch/docs/dev/project-management/plans/next-feature-agent-dispatch.md
+  Verify both PRDs on master and in the live folder before closing this wait.
+  For a squash, verify the merged PR and both delivered changes before clearing the wait.
+
+## Automations and Waypoint
 
 25. [x] Reduce Claude Code automation costs without lowering report quality
   Start with the failed Brush run for gems. This work can proceed during the PRDs.
@@ -108,16 +93,20 @@ link an existing PRD or prepare one within scope and add its missing run step. F
 need, cite the delivered fix or the reason to drop it. Move the folder to intake/processed/
 only after recording that outcome. Keep unresolved items open with a specific wait.
 
-32. [ ] Resolve intake 00021 on runner replies and Kiro trust prompts
+32. [x] Resolve intake 00021 on runner replies and Kiro trust prompts
   In a scratch checkout, fail a check once. Trace the reply, the retry and completion.
   Confirm a refused reply preserves the session. Check what happens unattended and when Kiro
   asks for trust. Respect the relay refusal and leave trust to the user. Record any unmet need.
+  2027-01-02: without a tab, reply, retry and completion worked. In a tab, a refused reply kept
+  the session. Unattended, it waits for you. Trust prompts show no status, and the runner asks
+  about a failed check instead. Evidence in intake/processed/00021-*/idea.md.
+  Step 37 builds the fix.
 
-33. [ ] Resolve intake 00016 on stale Runway lane labels
-  Compare the Runway model against active worktree scopes and an old planned wave.
-  Test a finished PRD, a renamed one and a live lane. Record which labels still mislead.
+33. [x] Resolve intake 00016 on stale Runway lane labels
+  2027-01-02: no current card affected. Reproduced the old label on an open PRD in a fixture.
+  Evidence in intake/processed/00016-runway-stale-wave-lane-chips/idea.md. Step 36 owns the check.
 
-34. [ ] Resolve intake 00020 on showing which checkouts can take a loop
+>>> 34. [ ] Resolve intake 00020 on showing which checkouts can take a loop
   Compare Runway and the Loops panel for a free checkout, a busy one and an attended-only home.
   Record what a read-only hint can prove. Never run select or eligibility commands in a poll.
   Specify how unknowns and restrictions appear. A candidate flag grants no authority to start.
@@ -132,4 +121,10 @@ only after recording that outcome. Keep unresolved items open with a specific wa
     Verify the certified host can run the port before reassessing the panel. Keep the wait
     on the actual blocker if execution is still unavailable. Work from the existing discovery.
     Compare start commands, status, spec input and lane paths. Cite evidence for each row.
+    Test the stale wave case from processed intake 00016 against the current worktree scope.
     Verify card targets and stages against the port or link the required changes to a PRD.
+
+37. [ ] Run PRD 00021 so the runner leaves trust prompts to you and resumes unanswered replies
+  Build in the live folder, serial after the PRDs above. Never answer a trust prompt in a test.
+  Run its engine and host tests, then its live trial in a new scratch checkout.
+  Verify the Kiro start-prompt question and a `resumed` log entry with resume_minutes set to 1.
