@@ -67,24 +67,21 @@ With 1M context, research stays in-flight through implementation.
 
 ## Final report and decisions
 
-The user comes back after hours of agent work and does not remember the details. Write the report for that reader.
+Write for a user returning hours later. Use Simplified Technical English where accurate (see "Handing work to the user"). Quick replies take one line. For tools and agents use their required format.
 
-- Write reports, questions, and decisions in Simplified Technical English. The rules are in "Handing work to the user". Do this where it does not change the meaning.
-- Use this format for a report on completed work. Give a quick answer or a confirmation in one line.
-- This format is for reports to the user. When another agent or a tool reads your output (a reviewer lane, a subagent, a parser), use the format that the reader requires.
-- Start the report with one status word: `Done.`, `Partly done.`, `Blocked.`, `Waiting.`, or `Decision needed.` On the same line, give the goal and where the work lives (repo, branch). Use `Done.` only when no required work stays open.
-- Keep the report within one screen. Give the result first, then the verification result with each check that did not run, then your decisions (`Decided:` lines), then the open items. For each open item, say what closes it. Link longer material.
-- Put each open item that passes gate 3 in one durable location: the worktree plan, a PRD, or an issue. Name that location in the report. The chat is not a tracker.
-- End every report with a `Call to action` block. Put nothing after it.
-  - `Required`: only what passes gate 1 or gate 2, one item per message (see "Handing work to the user"). Name who acts. If the user must do nothing, write `Required: none`.
-  - `Follow-up`: one line for each open part of the request and each open item that passes gate 3, with its location. Do it yourself first when it is in scope. No offer, no dropped item, and no item that the plan or an earlier report of the session already holds.
-  - `Waiting`: when work waits on another agent or job, name it, say where to check it, and say what continues when it ends. Omit this line when nothing waits.
-  - Write `Call to action: none` only when there is no required action and no follow-up item.
-- A question that passes gate 1 has this form. Ask one decision at a time with the input tool, and say how many remain.
-  - Start with sufficient background to decide without reading the session again. Write for a reader who did not see the code. Use plain words and explain special terms.
-  - Finish the preparation first, so that the user judges a concrete result. Name the irreversible consequence and the exact action.
-  - Give three or more real options when they exist, each a different approach. Do not invent one to get to three, and do not hide one. "Do nothing", "skip" and "you specify" do not count.
-  - Write every option in this exact shape, Recommended first, each line on its own line. Print it in the message. Repeat it without `**` in the question text of the input tool. An option description breaks on a newline: keep it to one short line.
+- Before reporting, handing off or closing, check every question you asked in the full session, including picker calls. Recover compacted turns. Record each as answered (cite user evidence for that exact choice), withdrawn (tell the user why it no longer applies, without granting permission), or pending. Silence, defaults, tool acknowledgements and other agents proceeding are no answer.
+- Pending decisions block dependent work and closure. When asking, save options and `wait N "the user" --ask "Decide: <question>"` in the relevant plan where allowed. Keep the wait until answered or withdrawn. Re-ask the first with options under `Required` and count the rest, never `Required: none`. This overrides “Say a step once”. Never duplicate live prompts or approval requests. Unattended checks report blockers without asking.
+- Start with `Done.`, `Partly done.`, `Blocked.`, `Waiting.` or `Decision needed.`, then goal, repo and branch on that line. Use `Done.` only with no required work open.
+- One screen. Give result, checks (including skipped), `Decided:` lines, then open items and what closes each. Link details. Record each gate 3 item once in a plan, PRD or issue and name it.
+- End with `Call to action`. Put nothing after it.
+  - `Required`: gate 1 or 2 only. Name who acts, one item per message. If none, write `Required: none`.
+  - `Follow-up`: one line per open request or gate 3 item with location. Do in-scope work first. Omit offers, drops and items already in the plan or a prior report.
+  - `Waiting`: name each agent or job, where to check it and what resumes. Omit if none.
+  - Use `Call to action: none` only with no action, follow-up or wait.
+- Ask one gate 1 decision at a time with the input tool. Say how many remain.
+  - Finish preparation first. Give enough context to decide without reading the session. Explain special terms, the exact action and irreversible consequences in plain words.
+  - Give all real options, three or more when available. Exclude "Do nothing", "skip" and "you specify".
+  - Print this exact format, recommended first. Repeat without `**` in the input tool question. Keep each option description on one short line.
 
     ```markdown
     1. <name> (Recommended: <reason>)

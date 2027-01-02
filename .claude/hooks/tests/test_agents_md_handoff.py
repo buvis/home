@@ -24,3 +24,14 @@ def test_workflow_handoff_gets_its_own_tab_in_the_checkout_space() -> None:
     for flag in ("--outlive-parent", "--label herdr.space=", "--label herdr.tab="):
         assert flag in launch
     assert "--label buvis.step=" in gate
+
+
+def test_unanswered_choices_survive_the_final_handoff() -> None:
+    rules = (Path.home() / ".claude/AGENTS.md").read_text(encoding="utf-8")
+    report = rules.split("## Final report and decisions", 1)[1].split("\n## ", 1)[0]
+    audit = next(line for line in report.splitlines() if "every question" in line)
+    for requirement in ("picker", "answered", "withdrawn", "pending", "user evidence"):
+        assert requirement in audit
+    pending = next(line for line in report.splitlines() if "Re-ask" in line)
+    assert "`Required`" in pending and "Decide:" in pending
+    assert "never `Required: none`" in pending
