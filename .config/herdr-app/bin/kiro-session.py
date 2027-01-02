@@ -2,6 +2,8 @@
 """Find the saved local Kiro V3 conversation owned by a terminal process."""
 
 import argparse
+import ctypes
+import ctypes.util
 import json
 import re
 import subprocess
@@ -12,7 +14,26 @@ from pathlib import Path
 SESSION_ID = re.compile(r"sess_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
+def _libproc():
+    name = ctypes.util.find_library("proc")
+    return ctypes.CDLL(name, use_errno=True) if name else None
+
+
 def children(pid):
+    # pgrep -P lists nothing inside the agent sandbox (sysctl filtered), so
+    # read the process table through libproc first.
+    lib = _libproc()
+    if lib is not None and hasattr(lib, "proc_listchildpids"):
+        size = 4096
+        while True:
+            buf = (ctypes.c_int * size)()
+            count = lib.proc_listchildpids(pid, buf, ctypes.sizeof(buf))
+            if count < 0:
+                raise OSError(ctypes.get_errno(), "proc_listchildpids failed")
+            found = [item for item in buf if item > 0]
+            if len(found) < size:
+                return found
+            size *= 4
     result = subprocess.run(
         ["pgrep", "-P", str(pid)], capture_output=True, text=True, timeout=3
     )

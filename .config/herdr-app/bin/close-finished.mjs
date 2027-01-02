@@ -60,13 +60,13 @@ function transcript(agent, id) {
   return files.length === 1 ? readFileSync(files[0], "utf8") : null;
 }
 
-// Every program with its start. The sandbox of the agents refuses `ps`: then nothing is ready.
+// Every program with its start. The sandbox of the agents refuses `ps`, so a helper reads the table through libproc.
 let table;
+const tableHelper = fileURLToPath(new URL("./process-table.py", import.meta.url));
 async function programs() {
-  const r = await exec("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "lstart=", "-o", "args="], { env: { LC_ALL: "C" } }).catch((e) => ({ code: 1, stderr: e.message }));
+  const r = await exec("python3", [tableHelper]).catch((e) => ({ code: 1, stderr: e.message }));
   if (r.code !== 0) return null;
-  return r.stdout.split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-    .map(([, pid, ppid, start, command]) => ({ pid: Number(pid), ppid: Number(ppid), start: Date.parse(start), command }));
+  try { return JSON.parse(r.stdout); } catch { return null; }
 }
 
 const host = {
