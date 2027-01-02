@@ -110,6 +110,10 @@ only after recording that outcome. Keep unresolved items open with a specific wa
   Compare Runway and the Loops panel for a free checkout, a busy one and an attended-only home.
   Record what a read-only hint can prove. Never run select or eligibility commands in a poll.
   Specify how unknowns and restrictions appear. A candidate flag grants no authority to start.
+  2027-01-02: Runway already scans repos.csv in All repos; Loops shows active/stopped loops only.
+  Passive Runway badges cover restrictions, unknowns (open plan, check needed, read error) and
+  loop candidates without calling select, eligibility commands or git status. No start authority.
+  Evidence in intake/processed/00020-loop-eligibility-flag/idea.md. Step 38 builds PRD 00020.
 
 35. [ ] Resolve intake 00023 on automatic worktreeinclude setup
   Trace creation in my-worktree and the existing post-checkout hook using a scratch repository.
@@ -128,3 +132,9 @@ only after recording that outcome. Keep unresolved items open with a specific wa
   Build in the live folder, serial after the PRDs above. Never answer a trust prompt in a test.
   Run its engine and host tests, then its live trial in a new scratch checkout.
   Verify the Kiro start-prompt question and a `resumed` log entry with resume_minutes set to 1.
+
+38. [ ] Run PRD 00020 to show read-only loop candidate and restriction hints in Runway
+  Build in the live folder, serial after the PRDs above. Keep candidate badges passive.
+  Never execute autopilot select, eligibility commands or git status in Runway's poll.
+  Run `herdr-app check ~/.config/herdr-app/mods/runway` and the PRD's Runway, settings and guide tests.
+  Check This repo and All repos in Herdr on a free checkout, a busy one and ~/.config/herdr-app.
