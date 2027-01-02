@@ -326,6 +326,7 @@ The aegis redirect hook and `enforce_prd_location.py` enforce these paths.
 - One current open step starts with `>>> 2. Run it`, never `2. >>> Run it`. Without `>>>`, the first open step is current.
 - Limit steps to 100 characters. Indent and follow details (commands, lists, evidence). Use `add "text" --before N` before dependents and the PR, then `check`.
 - Check every new step or PRD against `Scope:` or the scope guard. Outside scope, add nothing and report only what passes gate 3. If missing, write and report `Scope:` from the branch purpose.
+- On plan review or revision, check both ways. Verify named records. Match every Runway item (PRD, new intake, incomplete spec) to an open step that closes it. Add missing in-scope steps. For exceptions give the reason and owner or restart condition. Report counts and gaps.
 - Look for independent sessions. Group only disjoint, checked steps with `parallel:` per the spec. The runner owns group starts, plan edits, integration and cleanup. Workers commit locally only.
 - Use `node ~/.config/herdr-app/bin/plan.mjs` for step changes. Before reporting, tick finished steps, move `>>>`, list PRDs from `prds/`, add gate 3 follow-ups, revise waits (`waits`). Commit the plan last.
 - Quote the current step and its state in the `Call to action`.

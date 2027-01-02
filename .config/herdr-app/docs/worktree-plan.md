@@ -287,9 +287,11 @@ precedence over the editing duties below. See [recovery](plan-runner.md#parallel
    Also check, when you tick steps, that every open step that gates the
    pull request still serves the scope.
 4. Before the final report: tick the finished steps and put `>>>` before the
-   current step (not in a session of the plan runner: the runner does it). Find each PRD that the plan names in `prds/backlog`,
-   `prds/wip`, `prds/hold` or `prds/done`, and correct its step. Add the
-   follow-ups as steps. Revise the waits (duty 8).
+   current step (the plan runner does this for its sessions). Find each PRD
+   the plan names in `prds/backlog`, `prds/wip`, `prds/hold` or `prds/done`.
+   Check intake and spec references too. Correct their steps. On every plan
+   review or revision also [check Runway against the plan](#check-runway-against-the-plan).
+   Add follow-ups that pass gate 3 and revise the waits (duty 8).
 5. Commit the plan with your last commit, or after it. Herdr compares the last
    commit of the plan with HEAD: one later commit makes the plan "older than
    HEAD". The message for a commit of the plan alone is
@@ -315,6 +317,36 @@ precedence over the editing duties below. See [recovery](plan-runner.md#parallel
    instructions in place of an older `Wait check: false`. If `waits`
    prints `not run`, it gives the reason and the command. Read the command.
    Run it yourself only if you would run it as your own command.
+
+## Check Runway against the plan
+
+Start from the current Runway cards, including items the plan never mentions.
+This read-only command lists card IDs and their checkouts from the project root.
+
+```sh
+jq -nc --arg folder "$PWD" '{folder:$folder,view:"runway"}' |
+  node ~/.config/herdr-app/bin/pocket.mjs |
+  jq -r 'if .error then error(.error) else .rows[] | select(.go) | [.go.id,.go.checkout] | @tsv end'
+```
+
+1. Compare with the source records. Include backlog and WIP PRDs, new intakes
+   and incomplete specs. Count waiting cards too. Check parked items separately.
+   The phone reader can omit specs. Check the project's spec status when it
+   uses Specflow. Report unavailable sources as unverified. Never infer an
+   empty queue from a failed read.
+2. Match by kind, ID and owning checkout. Check versions and work in other
+   trees before adding a step. Count each card once, even across several
+   phases. An open step must say what closes the item and how to verify it.
+   A closed step, a prerequisite or a mention in a note does not cover it.
+3. Add missing steps within scope (duty 3). Include any real wait (duty 8).
+   For an intake, plan the decision and record its outcome. Link the work
+   that takes it forward or give evidence for closing it. An idea alone
+   gives no authority to build it.
+4. For each exception give its ID, reason and owning plan or restart condition
+   in the review. Respect scope, existing holds and runner ownership. Never
+   widen scope to make the counts match. Recheck the cards after editing.
+   Report totals for covered items, exceptions and gaps. Name any remaining
+   gaps and keep the review open until each has a step or a reason.
 
 ## The plan command
 

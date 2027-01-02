@@ -291,6 +291,20 @@ test("the words for an agent are one line, so a terminal cannot send them in par
   for (const words of [nudge(plan, found, false), nudge(plan, [], false, true)]) assert.ok(!words.includes("plan.mjs waits"), words);
 });
 
+test("a plan revision accounts for every Runway item even if no step names it", () => {
+  const plan = { file: "/r/plans/next-master.md" }, faults = lint("1. >>> a");
+  for (const prompt of [nudge(plan), nudge(plan, faults, true)]) {
+    assert.match(prompt, /check the PRDs that the plan names against prds\//);
+    assert.match(prompt, /every Runway item/);
+    assert.match(prompt, /open step/);
+    assert.match(prompt, /scope/i);
+    assert.match(prompt, /reason/);
+  }
+  for (const prompt of [nudge(plan, faults, false), nudge(plan, [], false, true)]) {
+    assert.doesNotMatch(prompt, /Runway/);
+  }
+});
+
 test("a plan with edits that no commit holds asks for a commit only", () => {
   const plan = { file: "/r/plans/next-master.md" }, found = lint("1. >>> a\n>>> 2. b DONE.");
   const words = nudge(plan, [], false, true);

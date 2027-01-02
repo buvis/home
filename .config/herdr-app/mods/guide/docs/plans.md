@@ -125,7 +125,7 @@ A step can wait for a person, another session, a job or a date. The plan file ho
 
 - **N commits since the plan changed**: the plan may be old.
 - **N format problems**: hover to read them. **Fix** repairs them.
-- **Ask agent**: shows when an idle agent works in this checkout. It sends a prompt about the plan.
+- **Ask agent** appears when an idle agent works in this checkout. For an old plan, the prompt asks the agent to check each step against its source and each Runway card against the open steps. The agent adds missing steps within scope and reports how many cards it covered and why it left any out.
 - **not committed**: click **Commit**.
 - **This tab has an old note**: click **Move into plan**.
 

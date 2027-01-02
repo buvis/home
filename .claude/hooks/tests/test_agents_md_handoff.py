@@ -35,3 +35,10 @@ def test_unanswered_choices_survive_the_final_handoff() -> None:
     pending = next(line for line in report.splitlines() if "Re-ask" in line)
     assert "`Required`" in pending and "Decide:" in pending
     assert "never `Required: none`" in pending
+
+
+def test_plan_reviews_account_for_runway_items_missing_from_the_plan() -> None:
+    rules = (Path.home() / ".claude/AGENTS.md").read_text(encoding="utf-8")
+    plan = rules.split("### Worktree plan", 1)[1].split("\n## ", 1)[0]
+    for requirement in ("every Runway item", "PRD", "intake", "spec", "open step", "reason"):
+        assert requirement in plan

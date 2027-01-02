@@ -730,7 +730,7 @@ export function probe(plan, command, { through = null, direct = false, timeout =
 export function nudge(plan, problems = [], stale = true, unsaved = false) {
   const name = `The worktree plan ${plan.file}`, rule = 'the "Worktree plan" rule in AGENTS.md';
   if (!problems.length && !stale && unsaved) return `${name} has changes that no commit holds. Commit it with the message "docs(plan): update worktree plan".`;
-  const how = 'tick finished steps ("[x]"; without a box: "DONE <date>" at the end of the line), start the line of the current step with >>> (">>> 2. text", never "2. >>> text"), check the PRDs that the plan names against prds/, add follow-ups as steps, verify each step that waits with "node ~/.config/herdr-app/bin/plan.mjs waits"';
+  const how = 'tick finished steps ("[x]"; without a box: "DONE <date>" at the end of the line), start the line of the current step with >>> (">>> 2. text", never "2. >>> text"), check the PRDs that the plan names against prds/, match every Runway item to an open step that closes it, add missing steps within scope, report counts and the reason for each exception, add follow-ups as steps, verify each step that waits with "node ~/.config/herdr-app/bin/plan.mjs waits"';
   const commit = plan.git === false ? "" : " Then commit it.";
   if (!problems.length) return `${name} is older than HEAD. Update it as ${rule} says: ${how}.${commit} If the plan is still correct, say so and change nothing.`;
   return oneLine(`${name} breaks its format: ${problems.join("; ")}. Fix these lines as ${rule} says.${stale ? ` The plan is also older than HEAD: ${how}.` : ""}${commit}`);
