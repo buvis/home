@@ -5,7 +5,7 @@ import { appHome, closeOverlay, exec, focused, hc, home, notify, props, run, set
 import { ring, tint } from "./buvis-lib.js";
 import { dialogButton } from "./model.js";
 import { MARK, programIcon } from "./look.js";
-import { expireWarrants, warrantWaits } from "./warrant-waits.js";
+import { expireWarrants, shortId, warrantWaits } from "./warrant-waits.js";
 
 function live(request) {
   const terminal = terminals().find(k => k.address === request.source);
@@ -181,6 +181,44 @@ function openApproval(view, wait, cx) {
   });
 }
 
+// An obsolete request: the broker's prompt rejects on an empty PIN, so Herdr presses Enter in it. The
+// person never sees a PIN prompt here: a PIN typed into it would run the command (2027-01-02, 063bd03d).
+function rejectRequest(view, wait, cx) {
+  const request = view.review;
+  if (view.opening || request.source.includes("/") || live(request)?.action !== wait.action) return cx.notify();
+  view.opening = true;
+  view.openError = null;
+  cx.notify();
+  cx.spawn(async next => {
+    let terminal;
+    try {
+      const dir = home() + "/bin";
+      const result = await hc(["run", "--bg", "--json", "--rm", "--no-parent", "--no-notify", "--cwd", dir,
+        "--", "/usr/bin/env", "WARRANT_DIALOG=1", "/opt/homebrew/opt/python3/bin/python3", "-I", dir + "/warrant", "approve", wait.id]);
+      if (result.code !== 0) throw new Error(result.stderr || "Cannot start Warrant");
+      terminal = JSON.parse(result.stdout).address;
+      if (!terminal) throw new Error("Missing Warrant terminal");
+      await hc(["wait", terminal, "--timeout", "10"]);
+      const screen = await hc(["read", terminal, "--lines", "40"]);
+      const text = screen.stdout.replace(/\n/g, ""); // a narrow terminal wraps the id and the prompt
+      if (screen.code !== 0 || !text.includes(`warrant request ${wait.id}`) || !text.includes("empty rejects"))
+        throw new Error("Warrant did not show the prompt for this request");
+      if (live(request)?.action !== wait.action) throw new Error("The request changed. Reopen it.");
+      const keys = await hc(["keys", terminal, "enter"]);
+      if (keys.code !== 0) throw new Error(keys.stderr || "Cannot answer the prompt");
+      terminal = null;
+      notify({ title: `Rejected warrant …${shortId(wait.id)}`, body: "Nothing executed." });
+      closeOverlay(props().overlay);
+    } catch (error) {
+      view.opening = false;
+      view.openError = "Cannot reject here. Use the copy button and leave the PIN empty.";
+      notify({ level: "error", title: view.openError, body: String(error) });
+      next.notify();
+      if (terminal) run("terminal.kill", { terminal });
+    }
+  });
+}
+
 // Started by openApproval: the broker's `approve` for one request, shown in a peek.
 export const isBroker = k => k.state === "live" && !k.address.includes("/") && Array.isArray(k.argv)
   && k.argv.includes("WARRANT_DIALOG=1") && k.argv.at(-2) === "approve";
@@ -249,7 +287,7 @@ export function showReview(view, cx, t) {
           .when(!!r.session, el => el.child(div().flex_none().text_color(t.muted).child("·"))
             .child(div().min_w(0).truncate().text_ellipsis_middle().font_bold().child(r.session))))
         .child(div().truncate().text_size(15).font_semibold()
-          .child(reject ? `Reject warrant ${r.id.slice(0, 8)}` : `${program?.name || "An agent"} asks to run a command outside the sandbox`)))
+          .child(reject ? `Reject warrant …${shortId(r.id)}` : `${program?.name || "An agent"} asks to run a command outside the sandbox`)))
       .child(dialogClose(t, "review-close", close)))
     .child(!wait || view.loading ? h_flex().flex_1().items_start().gap(6).when(!!wait, row => row.child(ring(t))).child(wait ? "Checking the request…" : "This request is no longer active or could not be read.")
       : findings(view, wait, t))
@@ -259,7 +297,7 @@ export function showReview(view, cx, t) {
         .tooltip(reject ? "Copy the command to reject on the host (empty PIN)" : `Copy the host review command: ${wait.command}`)
         .accessibility_label(reject ? "Copy to reject (empty PIN)" : "Copy the host review command")))
       .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(view.openError ?? ""))
-      .when(!!view.opening, el => el.child(ring(t)).child(div().text_color(t.muted).child("Opening Warrant…")))
+      .when(!!view.opening, el => el.child(ring(t)).child(div().text_color(t.muted).child(reject ? "Rejecting…" : "Opening Warrant…")))
       .when(!!wait && !view.loading && !view.opening && !r.source.includes("/"), row => row.child(dialogButton(t, "review-approve",
-        reject ? "Review rejection" : "Continue to PIN", true, (_event, context) => openApproval(view, wait, context)))));
+        reject ? "Reject" : "Continue to PIN", true, (_event, context) => (reject ? rejectRequest : openApproval)(view, wait, context)))));
 }

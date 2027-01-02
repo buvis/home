@@ -2374,6 +2374,100 @@ test("a Warrant wait takes precedence over a spinner on both its pane and its ta
   assert.match(text(start(Pane).render()), /Review warrant/);
   assert.ok(walk(find(start(Tabs).render(), "tab-tb1")).some(n => style(n).bg?.[0] === "red"));
 });
+test("resuming work keeps the warrant actionable and restores the working mark across heartbeats", () => {
+  const now = Date.now(), at = now - 60000, resumed = now - 20000, id = "a".repeat(32);
+  const key = "buvis.warrant." + id, session = "aa101010-1010-1010-1010-101010101010";
+  const spins = root => walk(root).some(n => style(n).spin);
+  for (const status of ["working", "blocked"]) {
+    // Codex can accept another prompt in the same turn without sending working again.
+    const since = status === "blocked" ? at + 1000 : resumed;
+    const labels = { [key]: `review:${at}:${now - 10000}`, "revive.session": session,
+      ...(status === "blocked" && { "buvis.warrant-prompt": `${session}:${resumed}` }) };
+    const terminal = { address: "t2", state: "live", labels, status, status_ms: null,
+      report: { app: status === "blocked" ? "codex" : "kiro-cli", state: status } };
+    const { view } = sidebar([agent("t2", "s2", "tb2", status, since)], { terminals: [terminal] });
+    labels[key] = `review:${at}:${now}`;
+    const tree = view.render();
+    assert.ok(spins(find(tree, "agent-t2")), status);
+    assert.equal(view.ag.listed.get("t2"), "working");
+    assert.equal(view.ag.list[0].at, resumed);
+    assert.equal(find(tree, "needs-t2"), undefined);
+    assert.doesNotMatch(text(start(Status).render()), /needs you/);
+    find(tree, `warrant-t2-${id}`).on.on_click({}, cx);
+    assert.equal(calls.findLast(([name]) => name === "openOverlay")[1].props.warrant.id, id);
+    data.props = { pane: "p2" };
+    data.panes = [{ tab: "tb2", pane: "p2", terminal: "t2", status }];
+    data.spaces = [{ active: true, tabs: [{ id: "tb2", active: true, status }] }];
+    assert.ok(spins(start(Pane).render()));
+    assert.ok(spins(find(start(Tabs).render(), "tab-tb2")));
+    data.panes.push({ tab: "tb2", pane: "p3", terminal: "t3", status: "blocked" });
+    data.spaces[0].tabs[0].status = "blocked";
+    assert.ok(walk(find(start(Tabs).render(), "tab-tb2")).some(n => style(n).bg?.[0] === "red"));
+  }
+});
+test("a background shell, an old report or a new block cannot dismiss a warrant wait", () => {
+  const now = Date.now(), at = now - 10000, id = "a".repeat(32), key = "buvis.warrant." + id;
+  const labels = { [key]: `review:${at}:${now}` };
+  const base = { address: "t2", state: "live", status: "working", status_ms: now - 1000, labels };
+  const session = "aa101010-1010-1010-1010-101010101010";
+  const prompt = { ...labels, "revive.session": session, "buvis.warrant-prompt": `${session}:${now - 500}` };
+  for (const extra of [
+    { status_ms: at }, { status_ms: null }, { status_ms: now + 60000 },
+    { report: { app: "claude-code", msg: "1 shell still running" } },
+    { status: "idle", labels: prompt }, { status: "done", labels: prompt },
+    { status: "blocked", labels: prompt, report: { app: "codex", kind: "permission" } },
+    { status: "blocked", labels: prompt, report: { app: "codex", msg: "Answer in the terminal" } },
+    { status: "blocked", labels: prompt, report: { app: "codex" }, status_ms: now },
+    { status: "blocked", labels: { ...prompt, "revive.session": "two" }, report: { app: "codex" } },
+    { labels: { ...labels, ["buvis.warrant." + "b".repeat(32)]: `reject:${now}:${now}` } },
+  ]) {
+    const k = { ...base, ...extra };
+    const { view, root } = sidebar([agent("t2", "s2", "tb2", k.status, k.status_ms)], { terminals: [k] });
+    assert.equal(view.ag.list[0].status, "blocked", JSON.stringify(extra));
+    assert.ok(find(root, "warrants"));
+    if (k.report?.kind) {
+      assert.ok(find(root, "needs-t2"), "an independent permission prompt still needs an answer");
+      data.props = { pane: "p2" };
+      data.panes = [{ pane: "p2", terminal: "t2", status: k.status }];
+      assert.match(text(start(Pane).render()), /Needs you/);
+    }
+  }
+});
+test("a reopened wait restores the block and the previous prompt cannot mask it", t => {
+  const now = Date.now(), key = "buvis.warrant." + "a".repeat(32);
+  const session = "aa101010-1010-1010-1010-101010101010";
+  const clock = t.mock.method(Date, "now", () => now);
+  const k = { address: "t2", state: "live", status: "blocked", report: { app: "codex" },
+    labels: { [key]: `review:${now - 30000}:${now}`, "revive.session": session,
+      "buvis.warrant-prompt": `${session}:${now - 1000}` } };
+  const { view } = sidebar([agent("t2", "s2", "tb2", "blocked", now - 10000)], { terminals: [k] });
+  assert.equal(view.ag.list[0].status, "working");
+  data.terminals = [{ ...k, labels: { ...k.labels, [key]: `reject:${now}:${now}` } }];
+  assert.ok(find(view.render(), "warrants"));
+  assert.equal(view.ag.list[0].warrants[0].action, "Reject warrant (empty PIN)");
+  assert.equal(view.ag.list[0].status, "blocked");
+  assert.match(text(start(Status).render()), /1 needs you/);
+  clock.mock.mockImplementation(() => now + 35000);
+  const root = view.render();
+  assert.equal(find(root, "warrants"), undefined);
+  assert.ok(find(root, "needs-t2"), "an expired wait cannot override the agent");
+});
+test("a resumed helper releases its runner and returns to blocked while the same warrant waits", () => {
+  const now = Date.now(), id = "a".repeat(32), key = "buvis.warrant." + id;
+  const runner = { ...agent("t2", "s2", "tb2", "working", 1), app: "plan-runner" };
+  const step = agent("t3", "s2", "tb3", "working", now - 1000);
+  const k = { address: "t3", state: "live", parent: "t2", status: step.status, status_ms: step.since,
+    labels: { [key]: `review:${now - 60000}:${now}` } };
+  const { view } = sidebar([runner, step], { terminals: [k] });
+  assert.equal(view.ag.list[0].rests, null);
+  for (const status of ["idle", "done", "blocked"]) {
+    data.terminals = [{ ...k, status, status_ms: now }];
+    data.agents = [runner, { ...step, status, since: now }];
+    assert.ok(find(view.render(), `warrant-t3-${id}`));
+    assert.match(view.ag.list[0].rests, /blocked/);
+    assert.equal(view.ag.list[1].status, "blocked");
+  }
+});
 test("Needs you shows the longest wait first, and follows the age button once it is clicked", () => {
   // The list was put to youngest first before "Needs you" had an order: that is no choice for it.
   const blocked = [agent("t2", "s2", "tb2", "blocked", 2), agent("t4", "s3", "tb4", "blocked", 1), agent("t3", "s2", "tb3", "blocked", 3)];

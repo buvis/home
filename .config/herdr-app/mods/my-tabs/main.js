@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
-import { expireWarrants, warrantWaits } from "./warrant-waits.js";
+import { spaces, panes, terminals, agents, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { expireWarrants, warrantStates } from "./warrant-waits.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -82,7 +82,9 @@ export default class Tabs extends View {
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
-    const allPanes = panes();
+    const all = terminals(), pending = warrantStates(all, agents);
+    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    const allPanes = panes().map(p => pending.has(p.terminal) ? { ...p, status: pending.get(p.terminal).status } : p);
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     const focusMode = Array.isArray(shared("focus.hidden"));
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
@@ -127,15 +129,17 @@ export default class Tabs extends View {
     const labels = available >= 145 + 205;
     const tabRoom = Math.max(0, available - (focusMode ? 0 : labels ? 205 : 66));
     // A plan runner that only waits still reports work: its title or its blocked session says so.
-    const held = p => p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") || terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error")));
+    const held = p => p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") ||
+      all.some(k => k.parent === p.terminal && k.state === "live" && ["blocked", "error"].includes(pending.get(k.address)?.status ?? k.status)));
     // A working runner reads its session's result itself, so that tab has no "done" dot.
     const runners = new Set(allPanes.filter(p => p.app === "plan-runner" && p.status === "working").map(p => p.terminal));
-    const read = p => terminals().some(k => k.address === p.terminal && runners.has(k.parent));
-    const pending = new Map(terminals().map(k => [k.address, warrantWaits(k)]).filter(([, waits]) => waits.length));
-    expireWarrants(this, cx, [...pending.values()].flat());
-    const blockedTabs = new Set(allPanes.filter(p => pending.has(p.terminal)).map(p => p.tab));
+    const read = p => all.some(k => k.address === p.terminal && runners.has(k.parent));
+    const affected = new Set(allPanes.filter(p => pending.has(p.terminal)).map(p => p.tab));
     const item = (tab, i) => {
-      const c = blockedTabs.has(tab.id) ? { ...tab, status: "blocked" } : tab;
+      // Recompute only the affected tabs. A second pane may still need the person.
+      const status = affected.has(tab.id) && ["blocked", "done", "working"].find(
+        state => allPanes.some(p => p.tab === tab.id && p.status === state));
+      const c = status ? { ...tab, status } : tab;
       const done = c.status === "done" ? allPanes.filter(p => p.tab === c.id && p.status === "done") : [];
       const taken = done.length > 0 && done.every(read);
       const busy = c.status === "working" ? allPanes.filter(p => p.tab === c.id && p.status === "working") : [];

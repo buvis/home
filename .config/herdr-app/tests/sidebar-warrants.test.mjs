@@ -74,3 +74,8 @@ test("a request under intent check keeps its row hidden until the broker asks fo
   assert.deepEqual(warrantChecks(terminal(`review:${now}:${now}`), now), []);
   assert.equal(warrantWaits(terminal(`review:${now}:${now}`), now)[0].action, "Review warrant");
 });
+
+test("a short warrant id is the end of the id, the part the person matches", async () => {
+  const { shortId } = await import("../lib/warrant-waits.js");
+  assert.equal(shortId("063bd03d2ea66a18b78df260de6d999a"), "de6d999a");
+});

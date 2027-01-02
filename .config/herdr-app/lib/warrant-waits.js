@@ -1,5 +1,8 @@
 // ~/bin/warrant renews one label per request every 10 seconds. An interrupted
 // waiter cannot leave an actionable command behind indefinitely.
+// The person matches requests by the end of the id, as the host command shows it last.
+export const shortId = (id) => id.slice(-8);
+
 function labelled(terminal, now) {
   if (terminal?.state !== "live") return [];
   const found = [];
@@ -20,6 +23,39 @@ export function warrantWaits(terminal, now = Date.now()) {
     id, at, action: kind === "reject" ? "Reject warrant (empty PIN)" : "Review warrant",
     command: `~/bin/warrant approve ${id}`, expires: stamp + 35000,
   })).sort((a, b) => a.at - b.at);
+}
+
+// The heartbeat keeps Review available. Only work started after the wait changes the session mark.
+// Claude's turn-end "1 shell still running" can refer to the waiter itself.
+function resumedAt(k, agent, start, now) {
+  // Herdr can omit status_ms on the terminal while the agent still has its state change time.
+  const since = agent?.since ?? k.status_ms;
+  const status = k.status ?? agent?.status;
+  if (agent && agent.status !== status) return null;
+  if (!Number.isSafeInteger(since) || since < start || since > now || k.report?.kind) return null;
+  if (status === "working" && since > start && !/still running/i.test(k.report?.msg ?? "")) return since;
+  // A mid-turn Codex prompt can leave the wait's bare blocked report in place.
+  if (status !== "blocked" || k.report?.app !== "codex" || k.report.msg) return null;
+  const prompt = /^([a-f0-9-]{36}):(\d{13})$/.exec(k.labels["buvis.warrant-prompt"]);
+  const at = Number(prompt?.[2]);
+  return prompt?.[1] === k.labels["revive.session"] && at > since && at <= now ? at : null;
+}
+
+export function warrantStates(terminals, readAgents, now = Date.now()) {
+  const states = new Map();
+  let agents;
+  for (const k of terminals) {
+    const waits = warrantWaits(k, now);
+    if (!waits.length) continue;
+    agents ??= readAgents();
+    const agent = agents.find(a => a.address === k.address);
+    const resumed = resumedAt(k, agent, waits.at(-1).at, now);
+    // The waiter emits a bare block. A separate dialog still needs its own answer.
+    const prompt = k.status === "blocked" && Boolean(k.report?.kind || k.report?.msg);
+    const since = prompt ? agent?.since ?? k.status_ms : resumed;
+    states.set(k.address, { waits, status: resumed ? "working" : "blocked", since: since ?? waits[0].at, prompt });
+  }
+  return states;
 }
 
 // A review that waits for Herdr's intent check. Its agent stays working and the sidebar shows no row yet.

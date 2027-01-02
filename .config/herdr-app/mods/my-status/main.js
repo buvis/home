@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, terminals, machines, theme, run, window, keys, shared, setShared, openOverlay, nextCommand, checking } from "herdr";
 import { prune } from "./prune.js";
+import { expireWarrants, warrantStates } from "./warrant-waits.js";
 
 const openLog = () => openOverlay({ mod: "my-toast", kind: "dialog", width: 760, height: 520, props: { log: true } });
 const SEVERITIES = [
@@ -41,11 +42,13 @@ export default class WorkspaceStatus extends View {
     return key ? `${key}  commands` : "commands";
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(s => s.active);
     const list = agents();
-    const needs = list.filter(a => a.status === "blocked").length;
+    const pending = warrantStates(terminals(), () => list);
+    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    const needs = list.filter(a => (pending.get(a.address)?.status ?? a.status) === "blocked").length;
     const split = shared("agents.split") ?? { agents: list.length, automations: 0 }; // written by my-space-folders: what its state chips count, and the automation runs they leave out
     const alerts = shared("alerts.log") ?? []; // written by my-toast
     const counts = SEVERITIES.map(([level, icon, color, label]) => ({

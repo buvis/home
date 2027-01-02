@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { byAge, middle, lastMessage, fade, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, openOverlay, hc, layoutOptions, checking, shared, notify, exec, appHome, terminals } from "herdr";
-import { warrantChecks, warrantWaits } from "./warrant-waits.js";
+import { shortId, warrantChecks, warrantWaits } from "./warrant-waits.js";
 import { intentCommand } from "./warrant-review.js";
 import { NO_NOTE, kind, agentLabel, duration, guest, helperStatus, PRIORITY } from "./agents.js";
 import { STEP, agentNames, nameInk, sessionIcon, size } from "./look.js";
@@ -97,7 +97,7 @@ export const agentRowViews = {
   needs(t, pending) {
     const full = this.focusBlock === "Needs you";
     const asks = shared("decisions.list"), asked = new Set((asks ?? []).flatMap((d) => d.terminals ?? []));
-    const blocked = this.ag.scoped.filter((a) => !a.warrants.length && (kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask)));
+    const blocked = this.ag.scoped.filter((a) => !a.warrantBlocked && kind(a) === "blocked" && !asked.has(a.address) && !asked.has(a.ask));
     // The plain list starts with blocked agents unless a filter hides one.
     const listed = !full && this.flat && blocked.every((a) => this.order.includes(a.address));
     const list = byAge(listed ? [] : blocked, this.needsOldest);
@@ -252,11 +252,11 @@ export const agentRowViews = {
       .child(h_flex().items_center().gap(6).h(18 + size().row).child(sessionIcon(a, t))
         .child(space.flex_1().min_w(0).truncate().text_ellipsis_middle().child(a.space_name))
         .child(div().flex_none().text_size(10.5 + size().text).text_color(full ? t.dim : t.accent)
-          .child(full ? age : reject ? "Review rejection" : "Review")))
+          .child(full ? age : reject ? "Reject" : "Review")))
       .child(h_flex().ml(20).gap(4).items_center()
         .child(session.flex_1().text_ellipsis_middle().child(agentLabel(a)))
         .when(full, el => el.child(div().flex_none().text_color(reject ? t.ansi3 : t.muted)
-          .child((reject ? "Reject · " : "") + w.id.slice(0, 8)))));
+          .child((reject ? "Reject · …" : "…") + shortId(w.id)))));
   },
 
   questionRow(item, d, t, full, sessions) {

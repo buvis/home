@@ -7,7 +7,7 @@ import { byAge, outByAge } from "./comfort.js";
 import { spaces, panes, agents, focused, run, closeOverlay, hc, shared, notify, checking } from "herdr";
 import { ASKS, LOOP, PIN, WAITING, NO_NOTE, agentText, attend as nextAgent, helperStatus, helpers, matches, stays, exempt, hiddenApp, loopAgents } from "./agents.js";
 import { remembered } from "./space-focus.js";
-import { warrantWaits } from "./warrant-waits.js";
+import { warrantStates } from "./warrant-waits.js";
 import { AUTOMATIONS, folders, folderOf, machineFolder, narrow, dialogButton, dialogField } from "./model.js";
 
 // watch.mjs names the answer tab in the runner's title even when the step reports done or idle.
@@ -67,10 +67,10 @@ export const attention = {
     const front = new Set([focused()?.terminal, ...raw.filter((a) => a.focused).map((a) => a.address)]);
     const notes = new Map(all.map((k) => [k.address, k.labels?.[WAITING] ?? null]));
     const open = new Map(all.map((k) => [k.address, k.labels?.[ASKS] ?? null]));
-    const warrants = new Map(all.map(k => [k.address, warrantWaits(k)]).filter(([, waits]) => waits.length));
-    for (const [address, waits] of warrants) {
-      if (listed.has(address)) listed.set(address, "blocked");
-      since.set(address, waits[0].at);
+    const warrants = warrantStates(all, () => reported);
+    for (const [address, state] of warrants) {
+      if (listed.has(address)) listed.set(address, state.status);
+      since.set(address, state.since);
     }
     const loops = new Map(all.map((k) => [k.address, k.labels?.[LOOP] || null]));
     // The registry doesn't say autoclaude or autocodex, and the row of a stopped loop doesn't either.
@@ -82,13 +82,14 @@ export const attention = {
     const byAddress = new Map(raw.map((a) => [a.address, a]));
     const terminalsByAddress = new Map(all.map((k) => [k.address, k]));
     // Stop at the next tab, even through a chain of terminals without panes.
-    const kids = new Map(raw.map((a) => [a.address, helpers(all, a.address,
+    const effective = warrants.size ? all.map(k => warrants.has(k.address) ? { ...k, status: warrants.get(k.address).status } : k) : all;
+    const kids = new Map(raw.map((a) => [a.address, helpers(effective, a.address,
       (k) => !byAddress.has(k.address) || byAddress.get(k.address).tab === a.tab)]));
     const nested = new Set([...kids.values()].flat().map((h) => h.t.address));
     // The runner still reads its step's result and waits on its questions across tabs.
     const blockedStep = new Map();
     for (const a of raw) if (a.app === "plan-runner" && a.status === "working") {
-      const steps = helpers(all, a.address);
+      const steps = helpers(effective, a.address);
       for (const h of steps) if (listed.get(h.t.address) === "done") listed.set(h.t.address, "idle");
       blockedStep.set(a.address, steps.find((h) => helperStatus(h.t, listed) === "blocked")?.t);
     }
@@ -108,12 +109,13 @@ export const attention = {
       jams.set(h.t.address, since.get(h.t.address) || this.jams?.get(h.t.address) || now);
     this.jams = jams;
     const list = raw.filter((a) => !nested.has(a.address)).map((agent) => {
-      const a = { ...agent, status: listed.get(agent.address) };
+      const a = { ...agent, status: listed.get(agent.address), since: since.get(agent.address) };
       // A parent at work gets HELPER_GRACE to deal with its blocked helper. The plan runner can't answer one.
       const hushed = (h) => a.status === "working" && a.app !== "plan-runner" && now - jams.get(h.t.address) < HELPER_GRACE;
       const mine = kids.get(a.address), asking = mine.filter((h) => !hushed(h));
       const waits = [a.address, ...mine.map(h => h.t.address)].flatMap(k =>
-        (warrants.get(k) ?? []).map(w => ({ ...w, source: k })));
+        (warrants.get(k)?.waits ?? []).map(w => ({ ...w, source: k })));
+      const blocking = waits.filter(w => warrants.get(w.source).status === "blocked" && !warrants.get(w.source).prompt);
       const jammed = asking.some((h) => helperStatus(h.t, listed) === "blocked");
       // A finished parent with a blocked helper asks through that helper, not itself.
       const own = a.status === "blocked" || (a.status === "done" && !jammed);
@@ -138,7 +140,8 @@ export const attention = {
         parent: terminalsByAddress.get(a.address)?.parent,
         via: culprit ? culprit.t.name || culprit.t.address : null,
         warrants: waits,
-        status: waits.length ? "blocked" : this.reading.has(a.address) ? "done" : a.status,
+        warrantBlocked: blocking.length > 0,
+        status: blocking.length ? "blocked" : this.reading.has(a.address) ? "done" : a.status,
         named: tabs.get(a.tab)?.named ?? true,
         loop: loops.get(a.address) ?? null,
         // Work again ends the wait (the mark comes off below).
@@ -147,7 +150,7 @@ export const attention = {
         asks: waits.length || a.status === "working" ? null : open.get(a.address) ?? null,
         // ponytail: the core's time only; unknown (0, an older core) counts as the longest wait.
         // Needing you only through a helper: since that helper did, not since its own work began.
-        at: waits.length ? Math.min(...waits.map(w => w.at)) : !own && ask ? since.get(ask) : a.since ?? 0,
+        at: blocking.length ? Math.min(...blocking.map(w => w.at)) : !own && ask ? since.get(ask) : a.since ?? 0,
         project: project.get(a.space) ?? a.space,
         helpers: mine,
         // Why the runner only waits: it reports work then, so every mark here looks at this first.

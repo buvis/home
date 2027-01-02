@@ -6,10 +6,10 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, theme, home, openOverlay } from "herdr";
+import { panes, terminals, agents, props, run, theme, home, openOverlay } from "herdr";
 import { paneTitle } from "./task-title.js";
 import { ring } from "./buvis-lib.js";
-import { expireWarrants, warrantWaits } from "./warrant-waits.js";
+import { expireWarrants, warrantStates } from "./warrant-waits.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -71,12 +71,15 @@ export default class Pane extends View {
     const t = background ? programInk(base, background) : base;
     const name = paneTitle(p);
     const pic = icon(p.program, 14, t.dim);
-    const warrants = warrantWaits(terminals().find(k => k.address === p.terminal));
-    expireWarrants(this, cx, warrants);
-    const st = warrants.length ? "blocked" : p.status;
+    const all = terminals(), pending = warrantStates(all.filter(k => k.address === p.terminal || k.parent === p.terminal), agents);
+    const own = pending.get(p.terminal);
+    const warrants = own?.prompt ? [] : own?.waits ?? [];
+    expireWarrants(this, cx, [...pending.values()].flatMap(s => s.waits));
+    const st = own?.status ?? p.status;
     const pane = p.pane;
     // A plan runner that only waits still reports work: its title or its blocked session says so.
-    const waits = st === "working" && p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") || terminals().some(k => k.parent === p.terminal && k.state === "live" && (k.status === "blocked" || k.status === "error")));
+    const waits = st === "working" && p.app === "plan-runner" && (/^Plan runner waits:/.test(p.title ?? "") ||
+      all.some(k => k.parent === p.terminal && k.state === "live" && ["blocked", "error"].includes(pending.get(k.address)?.status ?? k.status)));
     return h_flex()
       .id(`pane-head-${pane}`)
       .size_full()
