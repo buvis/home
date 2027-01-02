@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, parse, relative } from "node:path";
 import { P, hash } from "./plan.mjs";
 import { readPeers, treeSessions } from "./peers.mjs";
 
@@ -21,10 +21,30 @@ async function clean(git, cwd, ignored = false) {
   }
 }
 
-// A unique checkout per job, including two runs of the same plan from different branches.
-function place(dir, token, id) {
-  const slug = `plan-${token}-${id}`;
-  return { cwd: join(dir, `feature-${slug}`), branch: id === "join" ? "" : `feature/${slug}`, space: `sp-${slug}` };
+const slug = text => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+// Keep short titles intact. For a sentence, prefer the named code or link
+// over its opening words, then the first file the worker will change.
+function nameWorker({ title, label, decl }) {
+  const { name, paths } = decl.parallel, group = slug(name), words = slug(title);
+  const term = title.match(/`([^`]+)`|\[([^\[\]]+)\]/);
+  const topic = words && words.length <= 30 ? words :
+    slug(term?.[1] ?? term?.[2] ?? "") || slug(parse(paths[0]).name) || `step-${label}`;
+  const full = topic === group || topic.startsWith(group + "-") ? topic : group + "-" + topic;
+  return full.slice(0, 48).replace(/-$/, "");
+}
+
+// Only the internal space needs a run ID. Keep old checkouts and branches
+// untouched. Git's worktree add -b still rejects a race after this snapshot.
+function allocatePlaces(dir, refs) {
+  const token = randomUUID().slice(0, 12).replace("-", "");
+  const taken = new Set(refs.toLowerCase().split("\n").map(ref => ref.split("/")[0]));
+  return (name, id) => {
+    let leaf = name;
+    for (let n = 2; taken.has(leaf) || existsSync(join(dir, "feature-" + leaf)); n++) leaf = name + "-" + n;
+    taken.add(leaf);
+    return { cwd: join(dir, "feature-" + leaf), branch: id === "join" ? "" : "feature/" + leaf, space: `sp-plan-${token}-${id}` };
+  };
 }
 
 export function trees(plan, config, git) {
@@ -78,10 +98,11 @@ export function trees(plan, config, git) {
       const dir = join(config.worktrees.replace(/^~(?=\/)/, homedir()), name);
       if (!dir.startsWith("/") || dir === root || dir.startsWith(root + "/")) reject("Use an absolute worktree folder outside the checkout.");
       if (lstatSync(file).isSymbolicLink() || await git(root, "show", `${base}:${path}`) !== text) reject("Commit the plan before starting a parallel group.");
-      const token = randomUUID().slice(0, 12).replace("-", "");
-      const jobs = steps.map(({ title, label, id, decl }) => ({ title, label, paths: decl.parallel.paths, check: decl.check,
-        ...place(dir, token, id.slice(0, 8)), active: null, status: "waiting", line: "Queued" }));
-      const batch = { name: steps[0].decl.parallel.name, common: repo, base, digest: hash(text), jobs, integration: place(dir, token, "join") };
+      const place = allocatePlaces(dir, await git(root, "for-each-ref", "--format=%(refname:strip=3)", "refs/heads/feature/"));
+      const group = steps[0].decl.parallel.name;
+      const jobs = steps.map(step => ({ title: step.title, label: step.label, paths: step.decl.parallel.paths, check: step.decl.check,
+        ...place(nameWorker(step), step.id.slice(0, 8)), active: null, status: "waiting", line: "Queued" }));
+      const batch = { name: group, common: repo, base, digest: hash(text), jobs, integration: place(slug(group) + "-integration", "join") };
       await original(batch);
       return batch;
     },

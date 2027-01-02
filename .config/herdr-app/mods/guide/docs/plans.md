@@ -91,6 +91,8 @@ check: node --test tests/list.test.mjs
 
 In the second step, keep `panels` and replace both file names with `tests/tree.test.mjs`. Give each step all its write paths, separated by spaces. Keep shared files, shared services, PRDs and waits outside the group. Commit the plan and start with a clean branch.
 
+The group and step title name each branch. For example, **Test list** in `panels` gets `feature/panels-test-list`. For long titles, the runner uses a code span, link label or file name. It adds a number only when a name is taken. Resume keeps existing names.
+
 The cyan **Parallel** label shows the group. Use **Play** in the header. Each worker gets its own worktree and space. Two can run at once by default. Click a step button in the bar to visit its tab. Hover for the branch and folder. **Checked** means the worker passed its check. The runner tests the combined work before it updates your branch and ticks all steps. It closes clean worktrees and leaves the result local.
 
 Stop leaves workers running. Play takes them over. If the run pauses, read the reason and the history. The runner keeps the worktrees. See `docs/plan-runner.md` for recovery and `limits.parallel` in `plan-runner.json` for the cap.

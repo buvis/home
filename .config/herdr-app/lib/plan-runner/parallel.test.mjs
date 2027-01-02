@@ -84,12 +84,50 @@ function finish(session, path) {
   session.state = "idle";
 }
 
+test("long worker titles use the group and the named subject in Git and on disk", async t => {
+  const text = pair.replaceAll("parallel: panels", "parallel: links")
+    .replace("Build left", "Stop reporting a working [[note#section]] link as broken")
+    .replace("Build right", "Add an e2e test: `exclude_docs` with a link to an excluded page builds under `--strict`");
+  const { r, sessions } = project(t, text);
+  const s = await turns(r);
+  assert.equal(sessions.length, 2, s.line);
+  for (const [i, slug] of ["links-note-section", "links-exclude-docs"].entries()) {
+    const cwd = sessions[i].cwd;
+    assert.equal(git(cwd, "branch", "--show-current"), "feature/" + slug);
+    assert.equal(cwd, join(dirname(cwd), "feature-" + slug));
+    assert.ok(sessions[i].argv.at(-1).includes("feature/" + slug));
+  }
+});
+
+test("existing branches, worktree folders and duplicate slugs get distinct readable names", async t => {
+  const { root, options, r, sessions } = project(t, pair.replace("Build right", "Build LEFT!"));
+  git(root, "branch", "feature/panels-build-left");
+  const folder = join(options.worktrees, "repo", "feature-panels-build-left-2");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "mine"), "untouched");
+  const s = await turns(r);
+  assert.equal(sessions.length, 2, s.line);
+  assert.deepEqual(s.batch.jobs.map(j => j.branch), ["feature/panels-build-left-3", "feature/panels-build-left-4"]);
+  assert.equal(readFileSync(join(folder, "mine"), "utf8"), "untouched");
+  assert.equal(git(root, "rev-parse", "feature/panels-build-left"), s.batch.base);
+});
+
+test("a long sentence falls back to the file and a short title keeps its words", async t => {
+  const text = pair.replace("Build left", "Handle the case where a file has no heading at all")
+    .replace("panels left", "panels src/parse_heading.js").replace("Build right", "Café: Check / Déjà vu!");
+  const { r } = project(t, text);
+  await r.turn();
+  assert.deepEqual(r.state.batch.jobs.map(j => j.branch), ["feature/panels-parse-heading", "feature/panels-cafe-check-deja-vu"]);
+});
+
 test("parallel workers start together in separate spaces, then land only after combined checks", async (t) => {
   const { root, r, host, sessions, checked } = project(t);
   const before = git(root, "rev-parse", "HEAD");
   const s = await turns(r);
   assert.equal(sessions.length, 2, s.line);
   const [left, right] = sessions;
+  assert.equal(git(left.cwd, "branch", "--show-current"), "feature/panels-build-left");
+  assert.equal(git(right.cwd, "branch", "--show-current"), "feature/panels-build-right");
   assert.notEqual(left.space, right.space);
   assert.notEqual(left.cwd, right.cwd);
   assert.match(left.argv.at(-1), /Sign and commit locally/);
@@ -148,6 +186,7 @@ test("pause, stop and restart keep ownership and the cap, stop-session leaves wo
   await turns(r);
   assert.ok(sessions.every((a) => a.alive));
   const next = start();
+  assert.deepEqual(next.state.batch.jobs.map(j => j.branch), r.state.batch.jobs.map(j => j.branch));
   finish(sessions[1], "right");
   await turns(next, 4);
   assert.equal(sessions.length, 3);

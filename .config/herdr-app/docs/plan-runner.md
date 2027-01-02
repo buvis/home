@@ -67,7 +67,11 @@ continues the plan. Starting a group includes local integration after checks.
 Existing plans keep their order. Dredd cannot form a group or skip through one.
 
 - The coordinator records the commit and plan, then creates a fresh local
-  `feature/plan-*` branch, worktree and Herdr space for each worker as it starts.
+  branch, worktree and Herdr space for each worker as it starts. The branch
+  uses the group and a short step title, for example `feature/panels-test-list`.
+  For a long title the runner uses the first code span or link label, then
+  the first file name as a fallback. It adds `-2`, `-3` and so on when a branch
+  or directory already exists. Resume keeps the names saved with the group.
   The cap is `limits.parallel` (default 2, range 1 to 4). Run limits, agent turns
   and usage locks apply across the group. A retry stays in its own worktree.
 - Each check runs in its worker's folder. The runner verifies committed changes
