@@ -281,8 +281,7 @@ led to agents that were still at work.
   2026-12-27): `needs.age` holds its order, apart from `agents.age`.
 - The funnel pauses and resumes the state, age and program filters with their
   settings intact. It is lit while filters apply. A right-click resets them.
-  Pausing folds both rows. Resuming restores their previous visibility.
-  The chevron can show unfiltered counts while paused. A chip edit starts a new filter.
+  Pausing folds both rows. Resuming shows both rows, even with no filters set.
 - The same looks mean the same on every filter: normal is shown, dim is hidden,
   lit is "only this".
 - Row 2 has a toggle for each state: blocked, done, idle, working, waiting. A

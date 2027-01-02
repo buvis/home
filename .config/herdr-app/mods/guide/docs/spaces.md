@@ -100,9 +100,7 @@ A machine header shows when a remote machine has spaces that are not in a local 
 
 - The first header button switches between the tree and the flat agent list.
 - The second button switches between youngest first and oldest first. It also sorts **Needs you**, which shows the longest wait first until you click the button.
-- Click the lit funnel to pause the state, age and program filters. Click again to resume with the same settings. Right-click to reset the filters.
-- Click the chevron beside the funnel to show or hide the filter controls.
-- Pausing hides both filter rows. Resuming restores their previous visibility. While paused, open the chevron to see unfiltered counts or start a new filter.
+- Click the funnel to pause the state, age and program filters and hide both filter rows. Click again to show the rows and resume with the same settings. Right-click to reset the filters.
 
 In the filter row:
 

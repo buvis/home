@@ -49,6 +49,8 @@ export const attention = {
       const reviveAgent = terminal.labels?.["revive.agent"];
       const revived = Boolean(reviveAgent && terminal.labels?.["revive.session"]);
       if (!pane.program?.agent && !revived) continue;
+      // No status from pane or core: the agent exited and left its name on a shell. Not working.
+      if (!revived && pane.status == null && terminal.status == null) continue;
       known.add(pane.terminal);
       const appKey = ["claude", "codex", "kiro", "copilot", "pi"].includes(reviveAgent) ? reviveAgent : "agent";
       const program = revived ? { ...pane.program, key: appKey, agent: true } : pane.program;

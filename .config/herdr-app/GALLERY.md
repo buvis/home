@@ -221,7 +221,7 @@ window model, so `terminal.keep` can no longer find them.
 
 2026-12-30: `my-space-folders` hides spaces with no matching sessions while agent filters are on. Live agent programs and revived sessions without status reports show as working rows.
 
-2026-12-30: The `my-space-folders` funnel pauses filters and folds both rows. Resuming restores the saved filters and row visibility. The chevron can show unfiltered counts while paused. At the default width, search and add buttons fit beside these controls.
+2026-12-30: The `my-space-folders` funnel pauses filters and folds both rows. Click it again to show both rows and restore the saved filters. Right-click to reset.
 
 2026-12-28: `automations` remembers the selected list filter. All shows the full list. Inbox, Sessions and Plans each show one section.
 

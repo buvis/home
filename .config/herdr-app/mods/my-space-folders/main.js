@@ -145,7 +145,6 @@ export default class Spaces extends View {
     // Finished agents you are on stay "done" until you leave (see agentState).
     this.reading = new Set();
     this.was = new Map();
-    this.noChips = localStorage.getItem("agents.filters") === "hidden"; // the filter row is put away; its filters still apply
     this.typed = ""; // the search box's text
     this.query = ""; // what the list is searched for: the text, but not on the rail (no box there)
     this.search = InputState.new({ placeholder: "Search" });
@@ -403,13 +402,10 @@ export default class Spaces extends View {
       .on_click((_e, cx) => { flip(); cx.notify(); })
       .child(svg(icon).size(13).flex_none());
     const filterTip = this.filtersPaused ? "Resume filters. Right-click to reset." :
-      this.filtering ? "Pause filters. Right-click to reset." : "No filters set";
+      "Pause filters and hide controls. Right-click to reset.";
     const filters = toggle("agents-filters", "mods/my-space-folders/filter.svg", filterTip, () => this.toggleFilters())
-      .disabled(!this.hasFilters)
       .when(this.filtering, (el) => el.border_color(t.accent).text_color(t.accent).bg(t.accent + "26"))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.resetStates(); cx.notify(); });
-    const chips = toggle("agents-filter-row", `mods/workspace-chrome/chevron-${this.filterRowHidden ? "right" : "down"}.svg`,
-      this.filterRowHidden ? "Show filter controls" : "Hide filter controls", () => this.toggleFilterRow());
     // The view's icon is where a click goes; the order's is the order now.
     const view = toggle("agents-view", `mods/my-space-folders/${this.flat ? "view-tabs" : "view-list"}.svg`, this.flat ? "Switch to spaces and tabs" : "Switch to the agent list", () => this.toggleView());
     const age = toggle("agents-age", `mods/my-space-folders/${this.oldest ? "sort-oldest" : "sort-youngest"}.svg`,
@@ -417,13 +413,13 @@ export default class Spaces extends View {
 
     return sidebar
       .child(h_flex().flex_none().min_h(31).flex_wrap().px(collapsed ? 6 : 10).gap(5).items_center().text_size(11.5).text_color(t.dim)
-        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(filters).child(chips)).child(search))
+        .when(!collapsed, el => el.child(h_flex().flex_none().gap(3).child(view).child(age).child(filters)).child(search))
         .child(h_flex().flex_none().gap(2)
           .when(!collapsed && !this.focusSpace, el => el.child(button("folder-new", "folder-plus", () => this.newFolder(null))))
           .when(!collapsed || !this.focusSpace, el => el.child(button("space-new", "plus", () => newSpaceIn(null, null))))
           // The rail has no header button (traffic lights), so it unfolds from here.
           .when(collapsed, el => el.child(button("sidebar-expand", "sidebar", () => run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 }))))))
-      .when(!collapsed && !this.filterRowHidden, el => el.child(this.stateToggles(t)))
+      .when(!collapsed && !this.filtersPaused, el => el.child(this.stateToggles(t)))
       .when(!collapsed && this.filtering && (localStorage.getItem("hide.before") ?? null) !== null, el => el.child(this.onlyBar(t)))
       .when(Boolean(this.focusSpace || this.focusFolder), el => el.child(this.focusBar(t, collapsed)))
       .when(collapsed && pending > 0, el => el.child(h_flex().flex_none().pb(2).justify_center()

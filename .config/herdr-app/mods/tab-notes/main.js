@@ -543,7 +543,7 @@ export default class Notes extends View {
         if (place(this.at) !== place(at)) return;
         openRoster({ title: `Run step ${n} with`, folder: plan.root, on: plan.on, paths,
           models: stepModels(runnerLines(r.details ?? "")),
-          choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ Step ${n} ${a.name}`, argv: agentArgv(a, { prompt: true }), task })) });
+          choices: list.map((a) => ({ key: a.key, name: a.name, icon: a.icon ?? null, tint: Boolean(a.tint), via: "", name_tab: `☰ step-${n}`, argv: agentArgv(a, { prompt: true }), task })) });
       } finally { this.listing = false; }
     });
   }

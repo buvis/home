@@ -18,13 +18,11 @@ export const appFilter = {
   },
 
   toggleApp(app) {
-    this.startFilterEdit();
     this.setApps(this.hideApps.includes(app) ? this.hideApps.filter((x) => x !== app) : [...this.hideApps, app]);
   },
 
   // Right-click: only this program, until a second right-click on it.
   soloApp(app, all) {
-    this.startFilterEdit();
     const others = all.filter((x) => x !== app);
 
     if (!this.hideApps.includes(app) && others.every((x) => this.hideApps.includes(x))) return this.setApps([]);

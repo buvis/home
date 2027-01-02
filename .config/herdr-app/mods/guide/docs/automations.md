@@ -143,7 +143,10 @@ The Saturday review lists fallback models, checks and usage separately. Look und
 ## The sidebar folder
 
 Click **Automations** in the sidebar to fold or show the items that need you and the open sessions. Click an item marked **Failed**, **Missed** or **Review** to open the inbox.
-Right-click the heading and choose **Open Automations panel** for the full list and history.
+
+A dedicated run space stays in this folder if its original terminal exits and a replacement opens in the same space. Right-click the heading and choose **Open Automations panel** for the full list and history.
+
+If a job runs in an existing project space, that space stays in its project folder. Use the Automations panel to open the run.
 
 - The badge counts the attention rows shown above the open sessions. A search limits the count to matching rows.
 - When no item needs you, the badge counts working sessions.

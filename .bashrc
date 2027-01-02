@@ -91,3 +91,5 @@ command -v zoxide >/dev/null && eval "$(zoxide init --cmd cd bash)"
 [ -f "$BASH_IT/bash_it.sh" ] && source "$BASH_IT"/bash_it.sh
 
 [[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path bash)"
+# Added by Kiro CLI
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="${PATH:+$PATH:}$HOME/.local/bin" ;; esac

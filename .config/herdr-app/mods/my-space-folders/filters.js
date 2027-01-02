@@ -2,32 +2,12 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals } from "herdr";
-import { QUIET, STATES, automationNames, exempt, hiddenApp, kind, outsideAutomations, stays } from "./agents.js";
+import { QUIET, STATES, exempt, hiddenApp, kind, outsideAutomations, stays } from "./agents.js";
 import { isOld, outByAge } from "./comfort.js";
 
 export const filterRow = {
-  get filterRowHidden() {
-    return this.filtersPaused ? !this.showPausedFilters : this.noChips;
-  },
-
-  toggleFilterRow() {
-    if (this.filtersPaused) {
-      this.showPausedFilters = !this.showPausedFilters;
-      return;
-    }
-    this.noChips = !this.noChips;
-    localStorage.setItem("agents.filters", this.noChips ? "hidden" : "shown");
-  },
-
   toggleFilters() {
-    if (!this.hasFilters) return;
     this.filtersPaused = !this.filtersPaused;
-    this.showPausedFilters = false;
-  },
-
-  startFilterEdit() {
-    if (this.filtersPaused) this.resetStates();
   },
 
   // A filter set by hand: nothing left to go back to from a right-click.
@@ -39,7 +19,6 @@ export const filterRow = {
   },
 
   toggleState(state) {
-    this.startFilterEdit();
     this.setOff(this.off.includes(state) ? this.off.filter((s) => s !== state) : [...this.off, state]);
   },
 
@@ -59,7 +38,6 @@ export const filterRow = {
   // right-click). "hide.before" keeps the filter to go back to, also across
   // right-clicks on other states.
   soloState(state) {
-    this.startFilterEdit();
     const others = STATES.filter((s) => s !== state);
 
     if (!this.off.includes(state) && others.every((s) => this.off.includes(s))) return this.back();
@@ -99,18 +77,18 @@ export const filterRow = {
     const ids = this.focusFolder && new Set(this.seen.map((s) => s.id));
     // Over the plain list the counts are of what it holds.
     const from = this.flat ? this.listable(this.seen) : this.ag.scoped;
-    const counted = outsideAutomations(from, automationNames(terminals()))
+    const counted = outsideAutomations(from, this.automationNames())
       .filter((a) => (!ids || ids.has(a.space)) && !this.ag.missed.has(a.address));
 
     // Programs left out by the chips below do not count in the state chips or the clock.
     // Like the list (attention.js), an agent you are on, hold or pinned is exempt from every filter.
-    const { off, old, hideApps } = this.filtersPaused ? { off: [], old: "", hideApps: [] } : this;
+    const { off, old, hideApps } = this;
     const now = Date.now(), inAge = (a) => exempt(a) || !outByAge(a, old, now);
     const byApp = counted.filter((a) => !hiddenApp(a, hideApps));
     const olds = byApp.filter((a) => isOld(a, now)).length;
     // The age filter, on top of the states, and clicked like them; lit in the accent color while only the old show.
     const only = old === "only", hidden = old === "hide";
-    const setAge = (mode, cx) => { this.startFilterEdit(); this.setOld(mode); cx.notify(); };
+    const setAge = (mode, cx) => { this.setOld(mode); cx.notify(); };
     const clock = div().id("agents-old").flex_none().w(24).h(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
       .border_1().border_color(only ? t.accent : t.border).text_color(only ? t.accent : hidden ? t.dim : t.foreground)
       .when(only, (el) => el.bg(t.accent + "26"))

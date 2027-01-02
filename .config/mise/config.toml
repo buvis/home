@@ -1,6 +1,6 @@
 [tools]
 "cargo:eza" = "latest"
-"cargo:rumdl" = "latest"
+"aqua:rvben/rumdl" = "latest"
 "cargo:zoxide" = "latest"
 "github:neovim/neovim" = "latest"
 "lazygit" = "latest"

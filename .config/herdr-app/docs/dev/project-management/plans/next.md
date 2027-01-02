@@ -8,13 +8,32 @@ Also review cost and quality for the remaining Claude Code automations (user req
   The build started in the home and agent-skills worktrees on feature/agent-dispatch.
   Use the existing session. Review in a separate context and verify delivery in both repos.
   Keep the live plan when integrating. Hand off recovery only after acceptance.
+  2027-01-01 19:47 CET: the owner resumed after cycle 5 for one repair and independent cycle 6.
+  Pause if cycle 6 fails or is incomplete. See the Home worktree under .config/herdr-app/
+  docs/dev/tmp/00024-rework-06/build-handoff.md for the mandate and evidence.
+  The owner is the step-23 session chain. Do not start a duplicate or retry automatically.
+  Home 7dd878c1 holds the pause record and WIP PRD. Skills 03e53325 is the paired revision.
+  In ~/git/src/worktrees/home/agent-dispatch/.config/herdr-app/docs/dev/project-management/
+  read autopilot/contract-card.md and reviews/00024-agent-dispatch-v1-review-05.md.
+  R1-R7 cover reset and denial handling, legacy locks and the Sonnet guide. Verify R10-R13.
+  Use saved evidence only. Keep the full fresh independent review and the Codex review guard.
+  Merge preview at 19:47 CET against origin/master found eight Home conflicts (535f9141)
+  across Autocodex, scheduled jobs and planner files. Skills (4293e5fc) conflicts in
+  CHANGELOG.md and tests/test_dispatch_limits.py. Preserve the Windows tests. Recheck
+  both heads and live edits before integration. Test the resolved versions together.
+  One warrant must check the full Autocodex suite outside Seatbelt, Home with a full index
+  and the integrated persisted registry before any delivery write. Preserve both skills
+  histories, live edits, shared staging and this plan. Verify both masters, remotes, live paths and braid.
+  The chain's mandate starts step 24 itself after delivery: see the note in step 24.
 
 24. [ ] Run PRD 00025 agent-recovery (waiting for delivery of PRD 00024)
   Wait check: `git -C "$HOME" --git-dir="$HOME/.buvis" --work-tree="$HOME" ls-tree -r --name-only origin/master -- .config/herdr-app/docs/dev/project-management/prds/done/00024-agent-dispatch-v1.md | grep -q .`
   Start a fresh attended session from the integrated baseline in its own worktree.
   Review independently in a separate session before delivery.
+  The step 23 chain's mandate also starts this step after delivery. First run `hc ls` and look
+  for a live session with label buvis.step=step-24. If one runs, use it and start no other.
 
-25. [ ] Reduce Claude Code automation costs without lowering report quality
+25. [x] Reduce Claude Code automation costs without lowering report quality
   Start with the failed Brush run for gems. This work can proceed during the PRDs.
   Check the scheduled runs from 2026-12-30 and the 2027-01-02 model review.
   Aim to reduce nine weekly Claude Code jobs to two only where repeated comparisons pass.
@@ -48,6 +67,9 @@ Also review cost and quality for the remaining Claude Code automations (user req
     Wait check: `herdr-automations history agents-model-review --json | jq -e 'any(.[]; .automation=="agents-model-review" and .trigger=="cron" and (.at | startswith("2027-01-02")) and (.status!="running"))'`
     Read docs/dev/project-management/reviews/automation-costs-2026-12-30.md for pins and cases.
     Verify natural launches and the January 2 archive. Check holds before any model test.
+    Checked 2027-01-01 19:45 CET. Since Dec 31, eight cron runs have archives. Three exited 1
+    with no archive (Brush agent-plugins, backlog review and Brush agent-skills). Check those
+    failures against the review. The Claude hold ends Jan 3 at 10:00 CET. Recheck before trials.
     Use only authorized report trials. Compare Brush first, then upstream, then backlog high.
     Repeat on identical frozen inputs. Never replay writes. Keep checkup and hygiene on Claude.
     Require equal accuracy, no new omissions or false alarms and unchanged controls and proof.

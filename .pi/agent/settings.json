@@ -1,6 +1,6 @@
 {
   "packages": [],
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.12.0",
   "theme": "dark",
   "defaultProvider": "llamacpp8002",
   "defaultModel": "unsloth/Qwen3.8-27B-GGUF:UD-Q6_K_XL"

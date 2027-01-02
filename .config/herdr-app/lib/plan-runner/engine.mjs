@@ -74,8 +74,6 @@ export class Runner {
     this.host.report(waits ? "working" : REPORT[status], `Plan runner${waits ? " waits" : ""}: ${short(line, 80)}`);
     // The last lines in the terminal of the runner: what happens now, or what the person must do. They
     // say which of the two waits for the person: the runner, or the session.
-    // The last lines in the terminal of the runner: what happens now, or what the person must do. They
-    // say which of the two waits for the person: the runner, or the session.
     this.host.status(fault ? "fault" : session !== null && !own ? "session" : status === "running" && this.state.paused && this.state.active ? "pausing" : status, this.state.line);
   }
   rest(status, line, ms, as) { this.show(status, line, as); if (!this.job) return this.host.sleep(clamp(ms, 1000, RECHECK)); }

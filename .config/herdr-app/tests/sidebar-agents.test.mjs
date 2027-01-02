@@ -32,6 +32,15 @@ test("automation spaces use their job labels and distinguish machines with the s
   ]);
 });
 
+test("a configured project space keeps its place even with automation labels and history", () => {
+  const terminals = [
+    { address: "t1", labels: { "herdr.space": "sp1", automation: "project-job" } },
+    { address: "remote/t1", labels: { "herdr.space": "sp1", automation: "dedicated-job" } },
+  ];
+  assert.deepEqual([...automationNames(terminals, [["sp1", "older-job"]], new Set(["sp1"]))],
+    [["remote/sp1", "dedicated-job"]]);
+});
+
 const agent = (address, status, at, project = "p", more = {}) => ({ address, status, at, project, waiting: null, ...more });
 const order = (list, here) => queue(list, here).map((a) => a.address);
 

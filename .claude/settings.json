@@ -132,6 +132,10 @@
     "additionalDirectories": []
   },
   "model": "sonnet",
+  "modelOverrides": {
+    "claude-opus-5": "claude-opus-5-6",
+    "claude-sonnet-5": "claude-sonnet-5-6"
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -399,13 +403,9 @@
   },
   "feedbackDrafts": "off",
   "effortLevel": "xhigh",
-  "modelOverrides": {
-    "claude-opus-5": "claude-opus-5-6",
-    "claude-sonnet-5": "claude-sonnet-5-6"
-  },
   "modelSettings": {
     "claude-opus-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
     },
     "claude-sonnet-5": {
       "effortLevel": "medium"

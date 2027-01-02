@@ -186,6 +186,8 @@ they change it. The rest is an agent's note: change it when it is wrong.
   at all times, and it shows in the same column in each row (2026-12-27: "the focus
   button appears at different places which makes it very weird").
   The headings obey this. On an agent row the button to wait takes the place of the age.
+- The funnel is the only control for folding and opening the filter rows
+  (2026-12-30: "just clicking the funnel achieves the same").
 - At narrow widths wrap controls before the search field, counts, clock or reset
   get cut off. Check two-digit counts with a filter active.
 - A thin line ends a section, as between two folders.

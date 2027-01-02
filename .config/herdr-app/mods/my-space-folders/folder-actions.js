@@ -3,8 +3,7 @@
 import { dialogClose } from "./dialog-close.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, terminals, run, openOverlay, closeOverlay, shared, setShared, pickFolder, pickFiles, home } from "herdr";
-import { automationNames } from "./agents.js";
+import { spaces, panes, run, openOverlay, closeOverlay, shared, setShared, pickFolder, pickFiles, home } from "herdr";
 import { repoPath } from "./space-focus.js";
 import { MARK } from "./look.js";
 import { AUTOMATIONS, key, all, folders, localId, readFolders, newSpaceIn, folderOf, saveFolders, where, NEW_FOLDER, lastPart, dialogButton, dialogField } from "./model.js";
@@ -55,7 +54,7 @@ export const folderActions = {
   drop(index, id) {
     const s = spaces()[index], machine = s?.machine ?? null, f = folders(machine);
 
-    if (!s || (id && !f.list.some((x) => x.id === id)) || automationNames(terminals()).has(s.id)) return;
+    if (!s || (id && !f.list.some((x) => x.id === id)) || this.automationNames().has(s.id)) return;
     const of = { ...f.of };
 
     if (id) of[localId(s)] = id;
